@@ -89,19 +89,20 @@ class OracleDiagnostics:
         sel_mask: torch.Tensor,
     ) -> None:
         """Record mass recall and effective selected count on valid query rows."""
-        # Move compact 2D/3D reduced scalars off XPU to avoid zero-stride boolean index bugs
-        if teacher_probs.device.type != "cpu":
-            teacher_probs = teacher_probs.detach().cpu()
-            effective_mask = effective_mask.detach().cpu()
-            sel_mask = sel_mask.detach().cpu()
-
+        # Reduce per-query scalars on device, then transfer only [B, Tq_c] tensors off XPU
         valid_queries = effective_mask.any(dim=-1)
-        if not valid_queries.any():
-            return
-
         num_valid = effective_mask.sum(dim=-1)
         eff_tok = sel_mask.sum(dim=-1)
         mass_rec = (teacher_probs * sel_mask.to(teacher_probs.dtype)).sum(dim=-1)
+
+        if valid_queries.device.type != "cpu":
+            valid_queries = valid_queries.detach().cpu()
+            num_valid = num_valid.detach().cpu()
+            eff_tok = eff_tok.detach().cpu()
+            mass_rec = mass_rec.detach().cpu()
+
+        if not valid_queries.any():
+            return
 
         vq = valid_queries
         m_all = mass_rec[vq]
@@ -474,9 +475,12 @@ class OracleAttentionBackend:
             dense_probs_fp32 = torch.where(
                 has_valid, dense_probs_fp32, torch.zeros_like(dense_probs_fp32)
             )
-            teacher_a = dense_probs_fp32.mean(dim=1)  # [B, Tq_c, Tk] FP32
+            teacher_a: torch.Tensor | None = None
+            if is_sparse_layer or self.teacher_hook is not None:
+                teacher_a = dense_probs_fp32.mean(dim=1)  # [B, Tq_c, Tk] FP32
 
             if is_sparse_layer:
+                assert teacher_a is not None
                 sel_mask = build_oracle_selection_mask(
                     teacher_probs=teacher_a,
                     query_positions=q_pos_chunk,
@@ -506,8 +510,10 @@ class OracleAttentionBackend:
                     sel_mask,
                 )
             if self.diagnostics is not None and is_sparse_layer:
+                assert teacher_a is not None
                 self.diagnostics.record_chunk(inputs.layer_idx, teacher_a, mask_chunk, sel_mask)
             if self.teacher_hook is not None:
+                assert teacher_a is not None
                 self.teacher_hook(
                     inputs.layer_idx,
                     q_pos_chunk,

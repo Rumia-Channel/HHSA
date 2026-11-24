@@ -9,7 +9,7 @@ corpus:
   dir: data/eval_corpus_v1
   dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
   split: dev
-  screen_docs_per_domain: 8
+  screen_docs_per_domain: 4
 
 seeds: [42, 43, 44]
 
@@ -36,7 +36,7 @@ cross_layer_diag:
   num_docs_2048: 12
   docs_per_domain_2048: 4
   docs_per_domain_4096: 2
-  query_stride_2048: 1
+  query_stride_2048: 2
   query_stride_4096: 4
   distances: [1, 2, 4, 7]
   candidate_multipliers: [2, 4, 8, 16]
@@ -58,10 +58,10 @@ gate1_criteria:
 gpu_safety:
   inter_doc_cooldown_ms: 100
   max_vram_fraction: 0.75
-  max_safe_doc_seconds: 25.0
+  max_safe_doc_seconds: 35.0
   chunk_sizes:
-    "2048": 128
-    "4096": 64
-    "8192": 64
-    "16384": 32
-    "32768": 16
+    "2048": 256
+    "4096": 256
+    "8192": 128
+    "16384": 64
+    "32768": 32
