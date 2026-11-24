@@ -1,0 +1,107 @@
+phase: 0
+description: Phase 0 baseline, adapter equivalence, and streaming attention observer configuration
+
+model:
+  repo_id: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+  expected_architecture:
+    model_type: qwen3
+    num_hidden_layers: 28
+    num_attention_heads: 16
+    num_key_value_heads: 8
+    hidden_size: 1024
+    head_dim: 128
+    intermediate_size: 3072
+    max_position_embeddings: 32768
+    rope_theta: 1000000
+    vocab_size: 151936
+    sliding_window: null
+    torch_dtype: bfloat16
+
+datasets:
+  en:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.en
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  ja:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.ja
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  code:
+    repo_id: codeparrot/codeparrot-clean-valid
+    config: default
+    revision: 4db92d2ec0c1b4c41eeb439cfae16854511d9dcd
+    allowed_licenses:
+      - mit
+      - apache-2.0
+      - bsd-2-clause
+      - bsd-3-clause
+      - isc
+      - unlicense
+
+corpus:
+  output_dir: data/eval_corpus_v1
+  min_tokens: 2048
+  dev_counts:
+    en: 34
+    ja: 33
+    code: 33
+  test_counts:
+    en: 33
+    ja: 34
+    code: 33
+  seed: 42
+  preprocessing: raw_utf8_no_truncation
+  max_scan_rows_per_source: 50000
+
+seeds: [42, 43, 44]
+sequence_lengths: [2048, 4096, 8192, 16384, 32768]
+
+eval:
+  nll:
+    lm_head_chunk_size: 512
+    bootstrap_resamples: 1000
+    bootstrap_seed: 42
+    adapter_check_docs: 5
+    adapter_check_max_delta_nll: 1.0e-4
+  retrieval:
+    context_lengths: [2048, 4096, 8192, 16384]
+    depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+    seeds: [42, 43, 44]
+    max_new_tokens: 16
+    unsolvable_em_threshold: 0.2
+  observer:
+    num_docs: 12
+    docs_per_domain: 4
+    seq_len: 2048
+    query_chunk_size: 128
+    sink_tokens: 4
+    local_windows: [64, 128, 256]
+    topk_values: [64, 128, 256, 512]
+    min_query_pos: 0
+    query_stride: 1
+  benchmark:
+    dtype: bf16
+    batch_size: 1
+    gen_tokens: 128
+    warmup: 5
+    iters: 20
+    max_stage_seconds: 300
+    fallback_warmup: 2
+    fallback_iters: 5
+
+gpu_safety:
+  inter_doc_cooldown_ms: 100
+  inter_iter_cooldown_ms: 200
+  max_vram_fraction: 0.75
+  max_safe_prefill_ms: 1200.0
+  tdr_escalation_guard_ms: 1500.0
+
+gate0_criteria:
+  fp32_small_atol: 1.0e-5
+  fp32_small_rtol: 1.0e-4
+  fp32_real_atol: 1.0e-5
+  fp32_real_rtol: 1.0e-4
+  bf16_anchor_rule: empirical_max_abs_bounded_by_unmodified_eager_vs_sdpa_and_prefill_decode_consistent
