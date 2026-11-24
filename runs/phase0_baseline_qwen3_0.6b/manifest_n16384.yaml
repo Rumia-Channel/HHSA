@@ -1,0 +1,49 @@
+run_id: phase0_baseline_qwen3_0.6b_n16384
+phase: 0
+parent_run: phase0_baseline_qwen3_0.6b
+status: blocked
+git_sha: 29baf5c141bdab24fab283a13f49edc08976d8f4
+git_dirty: true
+model_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+tokenizer_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: Intel(R) Arc(TM) A770 Graphics
+  device_type: xpu
+  vram_total_bytes: 16706793472
+  torch: 2.15.0+xpu
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  python: 3.14.7
+  os: Windows-11-10.0.26300-SP0
+config:
+  dtype: bf16
+  sequence_length: 16384
+  block_size: null
+  token_budget: null
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: 1.0
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+failure_reason: 'Skipped N=16384 to protect display GPU from Windows WDDM TDR reset:
+  projected_prefill=1996.1ms > guard=1500.0ms (prior N=8192 prefill=614.3652000027942ms)'
+artifact_paths:
+- runs/phase0_baseline_qwen3_0.6b/nll_results.json
+- runs/phase0_baseline_qwen3_0.6b/retrieval_results.json
+- runs/phase0_baseline_qwen3_0.6b/benchmark_results.json
+command: uv run python -m hhsa.eval.run_phase0

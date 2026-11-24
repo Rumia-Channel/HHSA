@@ -1,0 +1,169 @@
+{
+  "model_repo": "Qwen/Qwen3-0.6B-Base",
+  "model_revision": "da87bfb608c14b7cf20ba1ce41287e8de496c0cd",
+  "attn_implementation": "sdpa",
+  "dtype": "torch.bfloat16",
+  "device": "xpu:0",
+  "batch_size": 1,
+  "by_length": {
+    "2048": {
+      "requested_seq_len": 2048,
+      "effective_input_len": 2048,
+      "gen_tokens": 128,
+      "warmup": 2,
+      "iters": 5,
+      "cooldown_ms": 200.0,
+      "decode_yield_every": 8,
+      "decode_yield_ms": 10.0,
+      "status": "ok",
+      "prefill_ms": {
+        "median": 142.89040000585373,
+        "p95": 145.1267199969152,
+        "mean": 143.4324600006221,
+        "min": 142.42299999750685,
+        "max": 145.40409999608528
+      },
+      "ttft_ms": {
+        "median": 148.6882000026526,
+        "p95": 150.57125999592245,
+        "mean": 149.04439999663737,
+        "min": 147.80429999518674,
+        "max": 150.86029999656603
+      },
+      "decode_ms_per_token": {
+        "median": 98.81712283444587,
+        "p95": 99.62736377932542,
+        "mean": 98.79021291326782,
+        "min": 97.3339078745779,
+        "max": 99.62992598410369
+      },
+      "e2e_ms": {
+        "median": 12697.917500030599,
+        "p95": 12801.606619983795,
+        "mean": 12695.707920013228,
+        "min": 12512.560100003611,
+        "max": 12801.979199968628
+      },
+      "peak_allocated_vram_bytes": 1482603520,
+      "peak_reserved_vram_bytes": 1572864000,
+      "kv_bytes_per_token_measured": 114688.0,
+      "kv_bytes_per_token_theoretical": 114688
+    },
+    "4096": {
+      "requested_seq_len": 4096,
+      "effective_input_len": 4096,
+      "gen_tokens": 128,
+      "warmup": 2,
+      "iters": 5,
+      "cooldown_ms": 200.0,
+      "decode_yield_every": 8,
+      "decode_yield_ms": 10.0,
+      "status": "ok",
+      "prefill_ms": {
+        "median": 266.99200000439305,
+        "p95": 274.0349600004265,
+        "mean": 268.68132000090554,
+        "min": 264.37959999020677,
+        "max": 274.297399999341
+      },
+      "ttft_ms": {
+        "median": 274.290800007293,
+        "p95": 281.33076000085566,
+        "mean": 275.78920000232756,
+        "min": 271.110999994562,
+        "max": 281.68169999844395
+      },
+      "decode_ms_per_token": {
+        "median": 104.547681102454,
+        "p95": 105.83612330715762,
+        "mean": 103.93583637806148,
+        "min": 100.17626141722765,
+        "max": 106.00843700794796
+      },
+      "e2e_ms": {
+        "median": 13557.800100010354,
+        "p95": 13721.229320002021,
+        "mean": 13475.953660003142,
+        "min": 12993.798099996638,
+        "max": 13745.057099993574
+      },
+      "peak_allocated_vram_bytes": 1773091840,
+      "peak_reserved_vram_bytes": 1979711488,
+      "kv_bytes_per_token_measured": 114688.0,
+      "kv_bytes_per_token_theoretical": 114688
+    },
+    "8192": {
+      "requested_seq_len": 8192,
+      "effective_input_len": 8192,
+      "gen_tokens": 128,
+      "warmup": 2,
+      "iters": 5,
+      "cooldown_ms": 200.0,
+      "decode_yield_every": 8,
+      "decode_yield_ms": 10.0,
+      "status": "ok",
+      "prefill_ms": {
+        "median": 614.3652000027942,
+        "p95": 617.9539800068596,
+        "mean": 613.8825200032443,
+        "min": 609.7188999992795,
+        "max": 618.8146000058623
+      },
+      "ttft_ms": {
+        "median": 622.0948999980465,
+        "p95": 626.3815000012983,
+        "mean": 622.0285799994599,
+        "min": 617.7432999975281,
+        "max": 627.3756000009598
+      },
+      "decode_ms_per_token": {
+        "median": 100.25338346494259,
+        "p95": 101.49797937002283,
+        "mean": 100.25322944903013,
+        "min": 99.06285433084923,
+        "max": 101.73718425180346
+      },
+      "e2e_ms": {
+        "median": 13353.0106000253,
+        "p95": 13511.791819977225,
+        "mean": 13354.49656000128,
+        "min": 13208.66440005193,
+        "max": 13543.04379997484
+      },
+      "peak_allocated_vram_bytes": 2354068480,
+      "peak_reserved_vram_bytes": 2898264064,
+      "kv_bytes_per_token_measured": 114688.0,
+      "kv_bytes_per_token_theoretical": 114688
+    },
+    "16384": {
+      "requested_seq_len": 16384,
+      "effective_input_len": 16384,
+      "gen_tokens": 128,
+      "status": "skipped_tdr_guard",
+      "reason": "Skipped N=16384 to protect display GPU from Windows WDDM TDR reset: projected_prefill=1996.1ms > guard=1500.0ms (prior N=8192 prefill=614.3652000027942ms)",
+      "prefill_ms": null,
+      "ttft_ms": null,
+      "decode_ms_per_token": null,
+      "e2e_ms": null,
+      "peak_allocated_vram_bytes": null,
+      "peak_reserved_vram_bytes": null,
+      "kv_bytes_per_token_measured": null,
+      "kv_bytes_per_token_theoretical": 114688
+    },
+    "32768": {
+      "requested_seq_len": 32768,
+      "effective_input_len": 32640,
+      "gen_tokens": 128,
+      "status": "skipped_tdr_guard",
+      "reason": "Skipped N=32768 to protect display GPU from Windows WDDM TDR reset: projected_prefill=6442.3ms > guard=1500.0ms (prior N=8192 prefill=614.3652000027942ms)",
+      "prefill_ms": null,
+      "ttft_ms": null,
+      "decode_ms_per_token": null,
+      "e2e_ms": null,
+      "peak_allocated_vram_bytes": null,
+      "peak_reserved_vram_bytes": null,
+      "kv_bytes_per_token_measured": null,
+      "kv_bytes_per_token_theoretical": 114688
+    }
+  }
+}

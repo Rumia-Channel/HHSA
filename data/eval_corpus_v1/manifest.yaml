@@ -1,0 +1,57 @@
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+tokenizer_repo: Qwen/Qwen3-0.6B-Base
+tokenizer_revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+min_tokens: 2048
+seed: 42
+preprocessing: raw_utf8_no_truncation
+sources:
+  en:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.en
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  ja:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.ja
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  code:
+    repo_id: codeparrot/codeparrot-clean-valid
+    config: default
+    revision: 4db92d2ec0c1b4c41eeb439cfae16854511d9dcd
+    allowed_licenses:
+    - mit
+    - apache-2.0
+    - bsd-2-clause
+    - bsd-3-clause
+    - isc
+    - unlicense
+scanned_rows:
+  en: 92
+  ja: 97
+  code: 406
+splits:
+  dev:
+    total: 100
+    by_domain:
+      en: 34
+      ja: 33
+      code: 33
+    length_buckets:
+      ge_2048: 100
+      ge_4096: 64
+      ge_8192: 34
+      ge_16384: 11
+      ge_32768: 1
+  test:
+    total: 100
+    by_domain:
+      en: 33
+      ja: 34
+      code: 33
+    length_buckets:
+      ge_2048: 100
+      ge_4096: 73
+      ge_8192: 37
+      ge_16384: 11
+      ge_32768: 2
