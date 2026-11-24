@@ -1,0 +1,279 @@
+{
+  "gate1_candidate": {
+    "name": "all_block_oracle_sum_r4_K512",
+    "mode": "block_oracle_sum",
+    "token_budget": 512,
+    "block_size": 4,
+    "sparse_layers": "all"
+  },
+  "by_length": {
+    "8192": {
+      "seq_len": 8192,
+      "status": "ok",
+      "num_eligible_docs": 34,
+      "num_eval_docs": 12,
+      "dense_adapter": {
+        "label": "O4_dense_adapter_8192",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "dense",
+        "token_budget": 8192,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.9063517742772507,
+        "ppl": 6.728496891957139,
+        "doc_mean_nll": 1.9063517742772504,
+        "ci_95": [
+          1.4417536728383953,
+          2.3243025767887113
+        ],
+        "delta_vs_dense_adapter": null,
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0002539800461436199,
+          "ci_95": [
+            -1.9795279583788974e-05,
+            0.0005240576241918033
+          ]
+        },
+        "oracle_diagnostics": null,
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8883524034183666,
+            "ppl": 2.4311208433565494
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.253080745972261,
+            "ppl": 9.517010210623992
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.5776221734411244,
+            "ppl": 13.16579493318738
+          }
+        },
+        "elapsed_seconds": 83.41431030000967
+      },
+      "oracle": {
+        "label": "O4_all_block_oracle_sum_r4_K512_8192",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "block_oracle_sum",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.920383159656235,
+        "ppl": 6.8235724861539575,
+        "doc_mean_nll": 1.920383159656235,
+        "ci_95": [
+          1.4527283768220558,
+          2.342128566715087
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.014031385378984481,
+          "ci_95": [
+            0.010125162761270536,
+            0.01759035498048146
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0142853654251281,
+          "ci_95": [
+            0.010346771189859147,
+            0.01794314198367231
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.906381353866198,
+          "mass_recall_eligible_mean": 0.9001531116866724,
+          "effective_tokens_mean": 494.625,
+          "effective_tokens_eligible_mean": 510.500195287072,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8942573094685251,
+            "ppl": 2.445518851139099
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.2719649514091302,
+            "ppl": 9.69843906483521
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.59492721809105,
+            "ppl": 13.395612367687647
+          }
+        },
+        "elapsed_seconds": 233.35778609997942
+      },
+      "retrieval": {
+        "context_len": 8192,
+        "status": "ok",
+        "num_trials": 15,
+        "retrieval_em": 1.0,
+        "by_depth": {
+          "0.1": 1.0,
+          "0.3": 1.0,
+          "0.5": 1.0,
+          "0.7": 1.0,
+          "0.9": 1.0
+        },
+        "trials": [
+          {
+            "seed": 42,
+            "depth": 0.1,
+            "prompt_tokens": 8160,
+            "expected": "713374",
+            "predicted_text": "713374.\n\nThe paradox is that Achilles, being the fastest",
+            "exact_match": true
+          },
+          {
+            "seed": 42,
+            "depth": 0.3,
+            "prompt_tokens": 8160,
+            "expected": "869166",
+            "predicted_text": "869166. This number is significant in the context of the",
+            "exact_match": true
+          },
+          {
+            "seed": 42,
+            "depth": 0.5,
+            "prompt_tokens": 8160,
+            "expected": "970178",
+            "predicted_text": "970178.\n of the US Open, where Agassi won",
+            "exact_match": true
+          },
+          {
+            "seed": 42,
+            "depth": 0.7,
+            "prompt_tokens": 8160,
+            "expected": "846977",
+            "predicted_text": "846977.\n the first two tournaments of the PowerShares Series",
+            "exact_match": true
+          },
+          {
+            "seed": 42,
+            "depth": 0.9,
+            "prompt_tokens": 8160,
+            "expected": "762202",
+            "predicted_text": "762202.\ncells was made possible by the discovery of the",
+            "exact_match": true
+          },
+          {
+            "seed": 43,
+            "depth": 0.1,
+            "prompt_tokens": 8160,
+            "expected": "620847",
+            "predicted_text": "620847.\nis a key in the International System of Units",
+            "exact_match": true
+          },
+          {
+            "seed": 43,
+            "depth": 0.3,
+            "prompt_tokens": 8160,
+            "expected": "410606",
+            "predicted_text": "410606.\n\nin the group, and he suggested that the",
+            "exact_match": true
+          },
+          {
+            "seed": 43,
+            "depth": 0.5,
+            "prompt_tokens": 8160,
+            "expected": "692780",
+            "predicted_text": "692780.",
+            "exact_match": true
+          },
+          {
+            "seed": 43,
+            "depth": 0.7,
+            "prompt_tokens": 8160,
+            "expected": "237251",
+            "predicted_text": "237251.\nThe Alaska Native Language Center at the University of",
+            "exact_match": true
+          },
+          {
+            "seed": 43,
+            "depth": 0.9,
+            "prompt_tokens": 8160,
+            "expected": "707993",
+            "predicted_text": "707993.\n, that the world was a single, un",
+            "exact_match": true
+          },
+          {
+            "seed": 44,
+            "depth": 0.1,
+            "prompt_tokens": 8160,
+            "expected": "757065",
+            "predicted_text": "757065.\n\nThe effect size is the ratio of the treatment",
+            "exact_match": true
+          },
+          {
+            "seed": 44,
+            "depth": 0.3,
+            "prompt_tokens": 8160,
+            "expected": "734590",
+            "predicted_text": "734590.\n\nThe IUPAC nomenclature for al",
+            "exact_match": true
+          },
+          {
+            "seed": 44,
+            "depth": 0.5,
+            "prompt_tokens": 8160,
+            "expected": "344684",
+            "predicted_text": "344684. This number is the sum of the atomic numbers",
+            "exact_match": true
+          },
+          {
+            "seed": 44,
+            "depth": 0.7,
+            "prompt_tokens": 8160,
+            "expected": "405240",
+            "predicted_text": "405240.\n\nLithium is also the only alkali",
+            "exact_match": true
+          },
+          {
+            "seed": 44,
+            "depth": 0.9,
+            "prompt_tokens": 8160,
+            "expected": "539622",
+            "predicted_text": "539622.\n\nmetals decrease going down the group.\n\nHe",
+            "exact_match": true
+          }
+        ]
+      }
+    },
+    "16384": {
+      "seq_len": 16384,
+      "status": "blocked",
+      "reason": "Skipped N>8192 to protect display GPU: N=8192 oracle avg doc=19.4s (projected next > 35.0s)",
+      "num_eligible_docs": 11,
+      "num_eval_docs": 0,
+      "dense_adapter": null,
+      "oracle": null,
+      "retrieval": null
+    },
+    "32768": {
+      "seq_len": 32768,
+      "status": "blocked",
+      "reason": "Skipped N>8192 to protect display GPU: N=8192 oracle avg doc=19.4s (projected next > 35.0s)",
+      "num_eligible_docs": 1,
+      "num_eval_docs": 0,
+      "dense_adapter": null,
+      "oracle": null,
+      "retrieval": null
+    }
+  }
+}
