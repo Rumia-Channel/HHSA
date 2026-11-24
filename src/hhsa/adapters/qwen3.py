@@ -1,0 +1,272 @@
+"""Qwen3 Transformer Adapter isolating HF Qwen3 specifics from HHSA Core."""
+
+from __future__ import annotations
+
+import weakref
+from typing import Any
+
+import torch
+from torch import nn
+from transformers.cache_utils import Cache
+from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
+
+from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
+from hhsa.core.contracts import AttentionInputs, ModelSpec
+from hhsa.core.observer import AttentionObserver
+from hhsa.kernels.torch_reference import dense_attention_reference
+
+
+def _resolve_layers(model: nn.Module) -> nn.ModuleList:
+    if hasattr(model, "model") and hasattr(model.model, "layers"):
+        return model.model.layers
+    if hasattr(model, "layers"):
+        return model.layers
+    raise ValueError(f"Cannot locate decoder layers on model of type {type(model).__name__}")
+
+
+def _to_valid_mask(
+    attention_mask: torch.Tensor | None,
+    batch_size: int,
+    tq: int,
+    tk: int,
+    device: torch.device,
+) -> torch.BoolTensor:
+    """Normalize Hugging Face attention_mask (None, 2D, 4D float, 4D bool) to [B, Tq, Tk] bool."""
+    if attention_mask is None:
+        return torch.ones((batch_size, tq, tk), dtype=torch.bool, device=device)
+
+    if attention_mask.ndim == 4:
+        mask_3d = (
+            attention_mask[:, 0, :, :]
+            if attention_mask.shape[1] == 1
+            else attention_mask.any(dim=1)
+        )
+        mask_3d = mask_3d.to(device=device)
+        if mask_3d.dtype == torch.bool:
+            return mask_3d
+        thresh = torch.finfo(mask_3d.dtype).min / 2.0
+        return mask_3d > thresh
+
+    if attention_mask.ndim == 2:
+        key_valid = attention_mask.to(device=device, dtype=torch.bool)
+        if key_valid.shape[1] != tk:
+            raise ValueError(
+                f"2D attention_mask length {key_valid.shape[1]} != key length {tk}"
+            )
+        return key_valid[:, None, :].expand(batch_size, tq, tk)
+
+    raise ValueError(f"Unsupported attention_mask ndim={attention_mask.ndim}")
+
+
+class Qwen3AttentionWrapper(nn.Module):
+    """Wraps a Qwen3Attention instance without duplicating or mutating its weights."""
+
+    def __init__(self, base_attn: nn.Module, adapter: Qwen3Adapter) -> None:
+        super().__init__()
+        self.base_attn = base_attn
+        self._adapter = adapter
+
+    def _resolve_positions(
+        self,
+        *,
+        batch_size: int,
+        tq: int,
+        tk: int,
+        device: torch.device,
+        position_ids: torch.LongTensor | None,
+        cache: Cache | None,
+    ) -> tuple[torch.LongTensor, torch.LongTensor]:
+        if position_ids is None:
+            past_seen = tk - tq
+            q_pos = (
+                torch.arange(past_seen, past_seen + tq, device=device, dtype=torch.long)
+                .unsqueeze(0)
+                .expand(batch_size, tq)
+                .clone()
+            )
+        else:
+            q_pos = position_ids.to(device=device, dtype=torch.long)
+            if q_pos.shape[0] == 1 and batch_size > 1:
+                q_pos = q_pos.expand(batch_size, tq)
+            if q_pos.shape != (batch_size, tq):
+                raise ValueError(
+                    f"position_ids shape {tuple(q_pos.shape)} != expected {(batch_size, tq)}"
+                )
+
+        if cache is None:
+            k_pos = q_pos.clone() if tk == tq else (
+                torch.arange(tk, device=device, dtype=torch.long)
+                .unsqueeze(0)
+                .expand(batch_size, tk)
+                .clone()
+            )
+            return q_pos, k_pos
+
+        layer_idx = int(self.base_attn.layer_idx)
+        cache_map = self._adapter._cache_positions.setdefault(cache, {})
+        prev = cache_map.get(layer_idx)
+
+        if prev is not None and prev.shape[0] == batch_size and prev.shape[1] + tq == tk:
+            k_pos = torch.cat([prev.to(device=device), q_pos], dim=1)
+        elif tk == tq:
+            k_pos = q_pos.clone()
+        else:
+            k_pos = (
+                torch.arange(tk, device=device, dtype=torch.long)
+                .unsqueeze(0)
+                .expand(batch_size, tk)
+                .clone()
+            )
+        cache_map[layer_idx] = k_pos.detach()
+        return q_pos, k_pos
+
+    def forward(
+        self,
+        hidden_states: torch.Tensor,
+        position_embeddings: tuple[torch.Tensor, torch.Tensor],
+        attention_mask: torch.Tensor | None,
+        cache: Cache | None = None,
+        **kwargs: Any,
+    ) -> tuple[torch.Tensor, torch.Tensor | None]:
+        if cache is None and "past_key_values" in kwargs:
+            cache = kwargs.pop("past_key_values")
+        position_ids = kwargs.get("position_ids", None)
+        output_attentions = bool(kwargs.get("output_attentions", False))
+
+        input_shape = hidden_states.shape[:-1]
+        batch_size, tq = input_shape[0], input_shape[1]
+        hidden_shape = (*input_shape, -1, self.base_attn.head_dim)
+
+        query_states = self.base_attn.q_norm(
+            self.base_attn.q_proj(hidden_states).view(hidden_shape)
+        ).transpose(1, 2)
+        key_states = self.base_attn.k_norm(
+            self.base_attn.k_proj(hidden_states).view(hidden_shape)
+        ).transpose(1, 2)
+        value_states = self.base_attn.v_proj(hidden_states).view(hidden_shape).transpose(1, 2)
+
+        cos, sin = position_embeddings
+        query_states, key_states = apply_rotary_pos_emb(query_states, key_states, cos, sin)
+
+        if cache is not None:
+            key_states, value_states = cache.update(
+                key_states, value_states, self.base_attn.layer_idx, kwargs=kwargs
+            )
+
+        tk = key_states.shape[2]
+        q_pos, k_pos = self._resolve_positions(
+            batch_size=batch_size,
+            tq=tq,
+            tk=tk,
+            device=query_states.device,
+            position_ids=position_ids,
+            cache=cache,
+        )
+
+        valid_mask = _to_valid_mask(
+            attention_mask=attention_mask,
+            batch_size=batch_size,
+            tq=tq,
+            tk=tk,
+            device=query_states.device,
+        )
+        if self.base_attn.sliding_window is not None:
+            valid_mask = valid_mask & (
+                (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window
+            )
+
+        attn_inputs = AttentionInputs(
+            query=query_states,
+            key=key_states,
+            value=value_states,
+            query_positions=q_pos,
+            key_positions=k_pos,
+            valid_mask=valid_mask,
+            scaling=float(self.base_attn.scaling),
+            layer_idx=int(self.base_attn.layer_idx),
+            hidden_states=hidden_states,
+            dropout_p=float(self.base_attn.attention_dropout if self.training else 0.0),
+            training=bool(self.training),
+            return_attn_probs=output_attentions,
+        )
+
+        core_out = self._adapter.attention_backend(
+            attn_inputs,
+            self._adapter.query_chunk_size,
+            self._adapter.observer,
+        )
+
+        attn_output = (
+            core_out.output.transpose(1, 2).contiguous().reshape(*input_shape, -1)
+        )
+        attn_output = self.base_attn.o_proj(attn_output)
+        attn_weights = core_out.diagnostics.get("attn_weights")
+        return attn_output, attn_weights
+
+
+class Qwen3Adapter(BaseModelAdapter):
+    """Adapter connecting Hugging Face Qwen3ForCausalLM / Qwen3Model to HHSA Core."""
+
+    model_family = "qwen3"
+
+    def __init__(
+        self,
+        *,
+        observer: AttentionObserver | None = None,
+        query_chunk_size: int | None = None,
+        attention_backend: AttentionBackendFn = dense_attention_reference,
+    ) -> None:
+        self.observer = observer
+        self.query_chunk_size = query_chunk_size
+        self.attention_backend: AttentionBackendFn = attention_backend
+        self._cache_positions: weakref.WeakKeyDictionary[Any, dict[int, torch.LongTensor]] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._installed_models: weakref.WeakSet[nn.Module] = weakref.WeakSet()
+
+    def install(self, model: nn.Module) -> nn.Module:
+        layers = _resolve_layers(model)
+        for layer in layers:
+            if not isinstance(layer.self_attn, Qwen3AttentionWrapper):
+                layer.self_attn = Qwen3AttentionWrapper(layer.self_attn, self)
+        self._installed_models.add(model)
+        return model
+
+    def uninstall(self, model: nn.Module) -> nn.Module:
+        layers = _resolve_layers(model)
+        for layer in layers:
+            if isinstance(layer.self_attn, Qwen3AttentionWrapper):
+                layer.self_attn = layer.self_attn.base_attn
+        self.reset_state()
+        return model
+
+    def get_model_spec(self, model: nn.Module) -> ModelSpec:
+        cfg = model.config
+        head_dim = getattr(cfg, "head_dim", cfg.hidden_size // cfg.num_attention_heads)
+        rope_theta = getattr(cfg, "rope_theta", None)
+        if rope_theta is None and hasattr(cfg, "rope_parameters") and isinstance(cfg.rope_parameters, dict):
+            rope_theta = cfg.rope_parameters.get("rope_theta")
+        return ModelSpec(
+            model_family=getattr(cfg, "model_type", self.model_family),
+            num_layers=int(cfg.num_hidden_layers),
+            num_q_heads=int(cfg.num_attention_heads),
+            num_kv_heads=int(cfg.num_key_value_heads),
+            head_dim=int(head_dim),
+            hidden_size=int(cfg.hidden_size),
+            max_position_embeddings=int(cfg.max_position_embeddings),
+            rope_theta=float(rope_theta) if rope_theta is not None else None,
+            vocab_size=int(cfg.vocab_size),
+            sliding_window=getattr(cfg, "sliding_window", None),
+        )
+
+    def set_observer(self, observer: AttentionObserver | None) -> None:
+        self.observer = observer
+
+    def set_query_chunk_size(self, chunk_size: int | None) -> None:
+        self.query_chunk_size = chunk_size
+
+    def set_attention_backend(self, backend: AttentionBackendFn) -> None:
+        self.attention_backend = backend
+
+    def reset_state(self) -> None:
+        self._cache_positions.clear()
