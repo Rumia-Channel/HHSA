@@ -1,0 +1,67 @@
+phase: 1
+description: Phase 1 Oracle Sparse Attention (no training) and cross-layer candidate sharing diagnostics
+
+model:
+  repo_id: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+corpus:
+  dir: data/eval_corpus_v1
+  dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+  split: dev
+  screen_docs_per_domain: 8
+
+seeds: [42, 43, 44]
+
+matrices:
+  o1:
+    seq_len: 2048
+    k_values: [256, 512, 1024]
+    block_sizes: [1, 4]
+    single_layer_idx: 14
+  o2:
+    seq_len: 4096
+    token_budget: 512
+    block_sizes: [1, 2, 4, 8, 16]
+  o3:
+    seq_len: 4096
+    layer_counts: [1, 7, 14, 28]
+    placement_14_modes: [even_stride, first_half, second_half]
+    include_skip_early_3: true
+  o4:
+    seq_lens: [8192, 16384, 32768]
+
+cross_layer_diag:
+  seq_lens: [2048, 4096]
+  num_docs_2048: 12
+  docs_per_domain_2048: 4
+  docs_per_domain_4096: 2
+  query_stride_2048: 1
+  query_stride_4096: 4
+  distances: [1, 2, 4, 7]
+  candidate_multipliers: [2, 4, 8, 16]
+
+eval:
+  lm_head_chunk_size: 512
+  bootstrap_resamples: 1000
+  bootstrap_seed: 42
+  retrieval:
+    depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+    seeds: [42, 43, 44]
+    max_new_tokens: 16
+    unsolvable_em_threshold: 0.2
+
+gate1_criteria:
+  max_delta_nll: 0.03
+  max_retrieval_em_drop_pp: 2.0
+
+gpu_safety:
+  inter_doc_cooldown_ms: 100
+  max_vram_fraction: 0.75
+  max_safe_doc_seconds: 25.0
+  chunk_sizes:
+    "2048": 128
+    "4096": 64
+    "8192": 64
+    "16384": 32
+    "32768": 16
