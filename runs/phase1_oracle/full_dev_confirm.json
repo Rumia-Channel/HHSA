@@ -1,0 +1,471 @@
+{
+  "gate1_candidate": {
+    "name": "all_block_oracle_sum_r4_K512",
+    "mode": "block_oracle_sum",
+    "token_budget": 512,
+    "block_size": 4,
+    "sparse_layers": "all"
+  },
+  "2048": [
+    {
+      "label": "full_dev_dense_adapter_2048",
+      "seq_len": 2048,
+      "status": "ok",
+      "num_docs": 100,
+      "total_eval_tokens": 204700,
+      "mode": "dense",
+      "token_budget": 2048,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.0147402522502205,
+      "ppl": 7.498779337154966,
+      "doc_mean_nll": 2.0147402522502205,
+      "ci_95": [
+        1.857417147545332,
+        2.166777376441182
+      ],
+      "delta_vs_dense_adapter": null,
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.00023629471332079836,
+        "ci_95": [
+          -1.0049691826912903e-05,
+          0.0004860944400837305
+        ]
+      },
+      "oracle_diagnostics": null,
+      "by_domain": {
+        "code": {
+          "num_docs": 33,
+          "nll_mean": 1.0079560667027998,
+          "ppl": 2.739994920874437
+        },
+        "en": {
+          "num_docs": 34,
+          "nll_mean": 2.3926928292273404,
+          "ppl": 10.942921722714257
+        },
+        "ja": {
+          "num_docs": 33,
+          "nll_mean": 2.632118752427275,
+          "ppl": 13.903196148242543
+        }
+      },
+      "elapsed_seconds": 59.7682622000284
+    },
+    {
+      "label": "full_dev_all_block_oracle_sum_r4_K512_2048",
+      "seq_len": 2048,
+      "status": "ok",
+      "num_docs": 100,
+      "total_eval_tokens": 204700,
+      "mode": "block_oracle_sum",
+      "token_budget": 512,
+      "block_size": 4,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.0164460076246833,
+      "ppl": 7.51158133574612,
+      "doc_mean_nll": 2.0164460076246833,
+      "ci_95": [
+        1.8589792617365504,
+        2.1686196678338194
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 0.001705755374463075,
+        "ci_95": [
+          0.001280740628431221,
+          0.0021317683142106315
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.0019420500877838731,
+        "ci_95": [
+          0.0015212060157764463,
+          0.002375619232800171
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 5734400,
+        "eligible_count": 4303600,
+        "mass_recall_all_mean": 0.9748466942938311,
+        "mass_recall_eligible_mean": 0.9664840793153541,
+        "effective_tokens_mean": 447.0,
+        "effective_tokens_eligible_mean": 510.50097592713075,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 33,
+          "nll_mean": 1.0090086492055141,
+          "ppl": 2.7428805099795572
+        },
+        "en": {
+          "num_docs": 34,
+          "nll_mean": 2.3944819043767143,
+          "ppl": 10.962516955475213
+        },
+        "ja": {
+          "num_docs": 33,
+          "nll_mean": 2.634391836056912,
+          "ppl": 13.934835221313259
+        }
+      },
+      "elapsed_seconds": 191.33515409995744
+    },
+    {
+      "label": "full_dev_token_oracle_r1_K512_2048",
+      "seq_len": 2048,
+      "status": "ok",
+      "num_docs": 100,
+      "total_eval_tokens": 204700,
+      "mode": "token_oracle",
+      "token_budget": 512,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.0157055301927156,
+      "ppl": 7.506021238106074,
+      "doc_mean_nll": 2.015705530192716,
+      "ci_95": [
+        1.858317845307156,
+        2.167817431733151
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 0.0009652779424953648,
+        "ci_95": [
+          0.0006219567450070435,
+          0.0013038035478019066
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.001201572655816163,
+        "ci_95": [
+          0.0008319352173956578,
+          0.0015536273195502531
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 5734400,
+        "eligible_count": 4303600,
+        "mass_recall_all_mean": 0.9844045570812056,
+        "mass_recall_eligible_mean": 0.9792196050073142,
+        "effective_tokens_mean": 448.125,
+        "effective_tokens_eligible_mean": 512.0,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 33,
+          "nll_mean": 1.0083644069031188,
+          "ppl": 2.741113999416128
+        },
+        "en": {
+          "num_docs": 34,
+          "nll_mean": 2.3936892361773707,
+          "ppl": 10.953830759990122
+        },
+        "ja": {
+          "num_docs": 33,
+          "nll_mean": 2.633608895801153,
+          "ppl": 13.923929347741948
+        }
+      },
+      "elapsed_seconds": 143.1646771999949
+    },
+    {
+      "label": "full_dev_recent_K512_2048",
+      "seq_len": 2048,
+      "status": "ok",
+      "num_docs": 100,
+      "total_eval_tokens": 204700,
+      "mode": "recent",
+      "token_budget": 512,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 3.424074116694269,
+      "ppl": 30.694212432109396,
+      "doc_mean_nll": 3.4240741166942694,
+      "ci_95": [
+        3.2278337646525372,
+        3.6042966301978128
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 1.409333864444049,
+        "ci_95": [
+          1.338987298078635,
+          1.4831404453840382
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 1.4095701591573695,
+        "ci_95": [
+          1.339158831507856,
+          1.4836187667473968
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 5734400,
+        "eligible_count": 4303600,
+        "mass_recall_all_mean": 0.4870472754725571,
+        "mass_recall_eligible_mean": 0.3165080157200586,
+        "effective_tokens_mean": 448.125,
+        "effective_tokens_eligible_mean": 512.0,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 33,
+          "nll_mean": 2.199235463830287,
+          "ppl": 9.01811618713998
+        },
+        "en": {
+          "num_docs": 34,
+          "nll_mean": 3.7895574269066863,
+          "ppl": 44.236817917646384
+        },
+        "ja": {
+          "num_docs": 33,
+          "nll_mean": 4.272354207521216,
+          "ppl": 71.69021074427961
+        }
+      },
+      "elapsed_seconds": 142.4651712000341
+    }
+  ],
+  "4096": [
+    {
+      "label": "full_dev_dense_adapter_4096",
+      "seq_len": 4096,
+      "status": "ok",
+      "num_docs": 64,
+      "total_eval_tokens": 262080,
+      "mode": "dense",
+      "token_budget": 4096,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.161774883034465,
+      "ppl": 8.686541579618334,
+      "doc_mean_nll": 2.161774883034465,
+      "ci_95": [
+        1.9823844809817455,
+        2.3243399016935746
+      ],
+      "delta_vs_dense_adapter": null,
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.00045171110039079164,
+        "ci_95": [
+          0.0002813185280204545,
+          0.0006394957884763512
+        ]
+      },
+      "oracle_diagnostics": null,
+      "by_domain": {
+        "code": {
+          "num_docs": 15,
+          "nll_mean": 0.9688935214870579,
+          "ppl": 2.6350272447068326
+        },
+        "en": {
+          "num_docs": 27,
+          "nll_mean": 2.4333092664974716,
+          "ppl": 11.396533913531973
+        },
+        "ja": {
+          "num_docs": 22,
+          "nll_mean": 2.6418563407485527,
+          "ppl": 14.039241048312295
+        }
+      },
+      "elapsed_seconds": 114.80498030000308
+    },
+    {
+      "label": "full_dev_all_block_oracle_sum_r4_K512_4096",
+      "seq_len": 4096,
+      "status": "ok",
+      "num_docs": 64,
+      "total_eval_tokens": 262080,
+      "mode": "block_oracle_sum",
+      "token_budget": 512,
+      "block_size": 4,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.1691097337829905,
+      "ppl": 8.750490306104474,
+      "doc_mean_nll": 2.1691097337829905,
+      "ci_95": [
+        1.9896586820683346,
+        2.3316999592536534
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 0.007334850748525625,
+        "ci_95": [
+          0.0064715875927200284,
+          0.008214934023963703
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.007786561848916416,
+        "ci_95": [
+          0.00690274438578568,
+          0.00868876856470865
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 7340032,
+        "eligible_count": 6424320,
+        "mass_recall_all_mean": 0.9418242944707994,
+        "mass_recall_eligible_mean": 0.933532025145497,
+        "effective_tokens_mean": 478.75,
+        "effective_tokens_eligible_mean": 510.50041841004185,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 15,
+          "nll_mean": 0.972219954829513,
+          "ppl": 2.643807081867583
+        },
+        "en": {
+          "num_docs": 27,
+          "nll_mean": 2.4422830110628504,
+          "ppl": 11.499263744046319
+        },
+        "ja": {
+          "num_docs": 22,
+          "nll_mean": 2.649912833680534,
+          "ppl": 14.152804943690905
+        }
+      },
+      "elapsed_seconds": 317.42842740003834
+    },
+    {
+      "label": "full_dev_token_oracle_r1_K512_4096",
+      "seq_len": 4096,
+      "status": "ok",
+      "num_docs": 64,
+      "total_eval_tokens": 262080,
+      "mode": "token_oracle",
+      "token_budget": 512,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 2.16499211028382,
+      "ppl": 8.714533161386727,
+      "doc_mean_nll": 2.16499211028382,
+      "ci_95": [
+        1.98578533229956,
+        2.327308913737135
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 0.003217227249355135,
+        "ci_95": [
+          0.0025936792941902674,
+          0.003812674866200103
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 0.0036689383497459267,
+        "ci_95": [
+          0.003004299599827388,
+          0.0043156389351729834
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 7340032,
+        "eligible_count": 6424320,
+        "mass_recall_all_mean": 0.9623388556460019,
+        "mass_recall_eligible_mean": 0.9569706981088525,
+        "effective_tokens_mean": 480.0625,
+        "effective_tokens_eligible_mean": 512.0,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 15,
+          "nll_mean": 0.9702557931976876,
+          "ppl": 2.638619313910656
+        },
+        "en": {
+          "num_docs": 27,
+          "nll_mean": 2.4366524904353137,
+          "ppl": 11.43469883991996
+        },
+        "ja": {
+          "num_docs": 22,
+          "nll_mean": 2.6461836781111683,
+          "ppl": 14.10012521880736
+        }
+      },
+      "elapsed_seconds": 257.1211682999856
+    },
+    {
+      "label": "full_dev_recent_K512_4096",
+      "seq_len": 4096,
+      "status": "ok",
+      "num_docs": 64,
+      "total_eval_tokens": 262080,
+      "mode": "recent",
+      "token_budget": 512,
+      "block_size": 1,
+      "sparse_layers": "all",
+      "seed": 42,
+      "token_weighted_nll": 3.8344951082353043,
+      "ppl": 46.27006039702906,
+      "doc_mean_nll": 3.8344951082353047,
+      "ci_95": [
+        3.6012265439784574,
+        4.042852585769835
+      ],
+      "delta_vs_dense_adapter": {
+        "mean": 1.6727202252008393,
+        "ci_95": [
+          1.6054742575059295,
+          1.7376660754618045
+        ]
+      },
+      "delta_vs_phase0_sdpa": {
+        "mean": 1.6731719363012303,
+        "ci_95": [
+          1.6058711641979593,
+          1.7381692364619037
+        ]
+      },
+      "oracle_diagnostics": {
+        "query_count": 7340032,
+        "eligible_count": 6424320,
+        "mass_recall_all_mean": 0.3838858263775689,
+        "mass_recall_eligible_mean": 0.2960659260353514,
+        "effective_tokens_mean": 480.0625,
+        "effective_tokens_eligible_mean": 512.0,
+        "effective_tokens_min": 1,
+        "effective_tokens_max": 512
+      },
+      "by_domain": {
+        "code": {
+          "num_docs": 15,
+          "nll_mean": 2.3354567357374973,
+          "ppl": 10.334178840433951
+        },
+        "en": {
+          "num_docs": 27,
+          "nll_mean": 4.085670592568921,
+          "ppl": 59.48181244132329
+        },
+        "ja": {
+          "num_docs": 22,
+          "nll_mean": 4.548305904165279,
+          "ppl": 94.47222766516325
+        }
+      },
+      "elapsed_seconds": 256.9097546999692
+    }
+  ]
+}
