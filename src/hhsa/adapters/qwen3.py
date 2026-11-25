@@ -12,6 +12,7 @@ from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
 from hhsa.core.contracts import AttentionInputs, ModelSpec
+from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
 from hhsa.kernels.torch_reference import dense_attention_reference
 
@@ -175,6 +176,11 @@ class Qwen3AttentionWrapper(nn.Module):
                 (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window
             )
 
+        indexer_state = (
+            self._adapter._indexer_caches.setdefault(cache, IndexerKVCache())
+            if cache is not None
+            else None
+        )
         attn_inputs = AttentionInputs(
             query=query_states,
             key=key_states,
@@ -185,6 +191,7 @@ class Qwen3AttentionWrapper(nn.Module):
             scaling=float(self.base_attn.scaling),
             layer_idx=int(self.base_attn.layer_idx),
             hidden_states=hidden_states,
+            indexer_state=indexer_state,
             dropout_p=float(self.base_attn.attention_dropout if self.training else 0.0),
             training=bool(self.training),
             return_attn_probs=output_attentions,
@@ -220,6 +227,9 @@ class Qwen3Adapter(BaseModelAdapter):
         self.query_chunk_size = query_chunk_size
         self.attention_backend: AttentionBackendFn = attention_backend
         self._cache_positions: weakref.WeakKeyDictionary[Any, dict[int, torch.LongTensor]] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._indexer_caches: weakref.WeakKeyDictionary[Any, IndexerKVCache] = (
             weakref.WeakKeyDictionary()
         )
         self._installed_models: weakref.WeakSet[nn.Module] = weakref.WeakSet()
@@ -270,3 +280,4 @@ class Qwen3Adapter(BaseModelAdapter):
 
     def reset_state(self) -> None:
         self._cache_positions.clear()
+        self._indexer_caches.clear()

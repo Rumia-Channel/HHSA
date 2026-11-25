@@ -1,0 +1,94 @@
+phase: 2
+description: Phase 2 DSA-style r=1 learnable Token Indexer distillation and sparse evaluation
+
+model:
+  repo_id: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+datasets:
+  en:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.en
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  ja:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.ja
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  code:
+    repo_id: codeparrot/codeparrot-clean-valid
+    config: default
+    revision: 4db92d2ec0c1b4c41eeb439cfae16854511d9dcd
+    allowed_licenses:
+      - mit
+      - apache-2.0
+      - bsd-2-clause
+      - bsd-3-clause
+      - isc
+      - unlicense
+
+train_corpus:
+  output_dir: data/train_corpus_v1
+  exclude_eval_dir: data/eval_corpus_v1
+  min_tokens: 2048
+  target_tokens_per_domain: 2500000
+  max_scan_rows_per_source: 50000
+  seed: 100
+
+eval_corpus:
+  dir: data/eval_corpus_v1
+  dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+  split: dev
+  screen_docs_per_domain: 4
+
+indexer:
+  block_size: 1
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 64
+  use_head_weights: true
+  use_qk_norm: true
+  rms_norm_eps: 1.0e-6
+  token_budget: 512
+
+training:
+  seeds: [42, 43, 44]
+  stages_tokens: [1000000, 5000000, 20000000]
+  seq_len: 2048
+  batch_size: 1
+  grad_accum_steps: 4
+  lr: 1.0e-3
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  betas: [0.9, 0.95]
+  grad_clip_norm: 1.0
+  eval_every_tokens: 250000
+  log_every_steps: 10
+
+eval:
+  lm_head_chunk_size: 512
+  bootstrap_resamples: 1000
+  bootstrap_seed: 42
+  retrieval:
+    depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+    seeds: [42, 43, 44]
+    max_new_tokens: 16
+
+gate2_criteria:
+  max_delta_nll: 0.03
+  max_retrieval_em_drop_pp: 2.0
+  target_mass_recall: 0.95
+  target_candidate_recall: 0.95
+
+gpu_safety:
+  inter_step_cooldown_ms: 50
+  inter_doc_cooldown_ms: 100
+  max_vram_fraction: 0.75
+  max_safe_step_seconds: 15.0
+  max_safe_doc_seconds: 35.0
+  chunk_sizes:
+    "2048": 256
+    "4096": 128
+    "8192": 128
