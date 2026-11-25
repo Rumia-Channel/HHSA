@@ -1,0 +1,45 @@
+train_dataset_sha: e1d0b416d3dfedbdb2a0c404a0e4bb0bb2265d0c5443c657b10b95faaa0b6bff
+tokenizer_repo: Qwen/Qwen3-0.6B-Base
+tokenizer_revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+exclude_eval_dir: data/eval_corpus_v1
+excluded_eval_hashes_count: 200
+min_tokens: 2048
+target_tokens_per_domain: 2500000
+seed: 100
+sources:
+  en:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.en
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  ja:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.ja
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+  code:
+    repo_id: codeparrot/codeparrot-clean-valid
+    config: default
+    revision: 4db92d2ec0c1b4c41eeb439cfae16854511d9dcd
+    allowed_licenses:
+    - mit
+    - apache-2.0
+    - bsd-2-clause
+    - bsd-3-clause
+    - isc
+    - unlicense
+total_docs: 977
+total_tokens: 7520037
+by_domain:
+  en:
+    num_docs: 338
+    total_tokens: 2506358
+    scanned_rows: 621
+  ja:
+    num_docs: 272
+    total_tokens: 2512196
+    scanned_rows: 584
+  code:
+    num_docs: 367
+    total_tokens: 2501483
+    scanned_rows: 2605
