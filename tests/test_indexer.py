@@ -462,3 +462,37 @@ def test_train_corpus_disjoint_from_eval_if_present() -> None:
     assert len(train_hashes) == len(train_recs)
     assert len(train_hashes & dev_hashes) == 0
     assert len(train_hashes & test_hashes) == 0
+
+
+def test_positive_head_weights_scale_invariance_under_large_outliers() -> None:
+    set_seed(42)
+    spec = ModelSpec(
+        "tiny",
+        num_layers=1,
+        num_q_heads=4,
+        num_kv_heads=1,
+        head_dim=16,
+        hidden_size=64,
+        max_position_embeddings=64,
+        rope_theta=10000.0,
+        vocab_size=100,
+    )
+    cfg = IndexerConfig(head_dim=16, use_head_weights=True, positive_head_weights=True)
+    bank = IndexerBank.from_model_spec(spec, cfg)
+    layer = bank.get_layer(0)
+
+    h = torch.randn(1, 8, 64)
+    h_scaled = h * 100.0
+    pos = torch.arange(8, dtype=torch.long).unsqueeze(0)
+
+    w_base = layer.project_w(h)
+    w_scaled = layer.project_w(h_scaled)
+    assert w_base is not None and w_scaled is not None
+    torch.testing.assert_close(w_base, w_scaled, atol=1e-5, rtol=1e-5)
+    assert bool((w_scaled > 0.0).all().item())
+    assert bool((w_scaled < 10.0).all().item())
+
+    k_idx = layer.project_k(h_scaled, pos)
+    scores = layer.score_chunk(h_scaled, pos, k_idx)
+    assert bool((scores >= 0.0).all().item())
+

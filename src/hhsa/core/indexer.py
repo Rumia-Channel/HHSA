@@ -23,6 +23,7 @@ class IndexerConfig:
     num_k_heads: int = 1
     head_dim: int = 64
     use_head_weights: bool = True
+    positive_head_weights: bool = True
     use_qk_norm: bool = True
     rope_theta: float = 1_000_000.0
     rms_norm_eps: float = 1e-6
@@ -167,7 +168,10 @@ class TokenIndexer(nn.Module):
         nn.init.normal_(self.k_proj.weight, mean=0.0, std=0.02)
         if self.w_proj is not None:
             nn.init.normal_(self.w_proj.weight, mean=0.0, std=0.02)
-            nn.init.ones_(self.w_proj.bias)
+            if self.config.positive_head_weights:
+                nn.init.constant_(self.w_proj.bias, math.log(math.e - 1.0))
+            else:
+                nn.init.ones_(self.w_proj.bias)
 
     def _cast_input(self, hidden_states: torch.Tensor) -> torch.Tensor:
         target_dtype = self.q_proj.weight.dtype
@@ -199,6 +203,12 @@ class TokenIndexer(nn.Module):
         if self.w_proj is None:
             return None
         x = self._cast_input(hidden_states)
+        if self.config.positive_head_weights:
+            x_fp32 = x.to(torch.float32)
+            var = x_fp32.pow(2).mean(dim=-1, keepdim=True)
+            x_norm = (x_fp32 * torch.rsqrt(var + self.config.rms_norm_eps)).to(x.dtype)
+            raw_w = self.w_proj(x_norm).transpose(1, 2).to(torch.float32)
+            return F.softplus(raw_w)
         return self.w_proj(x).transpose(1, 2).to(torch.float32)  # [B, Hq, Tq]
 
     def score_from_qk(
@@ -273,6 +283,7 @@ class IndexerBank(nn.Module):
             num_k_heads=config.num_k_heads,
             head_dim=config.head_dim,
             use_head_weights=config.use_head_weights,
+            positive_head_weights=config.positive_head_weights,
             use_qk_norm=config.use_qk_norm,
             rope_theta=float(spec.rope_theta) if spec.rope_theta is not None else config.rope_theta,
             rms_norm_eps=config.rms_norm_eps,
@@ -319,7 +330,9 @@ class IndexerBank(nn.Module):
         cls, path: Path, map_location: str | torch.device = "cpu"
     ) -> tuple[IndexerBank, dict[str, Any]]:
         payload = torch.load(path, map_location=map_location, weights_only=True)
-        cfg = IndexerConfig(**payload["config"])
+        cfg_dict = dict(payload["config"])
+        cfg_dict.setdefault("positive_head_weights", False)
+        cfg = IndexerConfig(**cfg_dict)
         bank = cls(
             hidden_size=int(payload["hidden_size"]),
             num_layers=int(payload["num_layers"]),

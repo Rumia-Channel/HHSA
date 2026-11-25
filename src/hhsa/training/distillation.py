@@ -89,8 +89,7 @@ class DenseDistillationBackend:
         )
         effective_mask = inputs.valid_mask & logical_causal
         total_active = int((effective_mask.sum(dim=-1) >= 2).sum().item())
-        num_sparse = max(1, len(self.indexer_bank.layer_indices))
-        loss_scale = 1.0 / (max(1, total_active) * num_sparse * self.grad_accum_steps)
+        loss_scale = 1.0 / (max(1, total_active) * self.grad_accum_steps)
 
         with torch.no_grad():
             k_rep = repeat_kv(inputs.key, n_rep)
@@ -305,6 +304,8 @@ def run_distillation(
     run_id: str,
     max_tokens: int,
     seed: int,
+    seq_len: int | None = None,
+    lr: float | None = None,
     out_dir: Path | None = None,
     resume_checkpoint: Path | None = None,
     no_val_during_train: bool = False,
@@ -327,9 +328,11 @@ def run_distillation(
     t_cfg = cfg["training"]
     i_cfg = cfg["indexer"]
     safety = cfg.get("gpu_safety", {})
-    seq_len = int(t_cfg["seq_len"])
+    eff_seq_len = int(seq_len) if seq_len is not None else int(t_cfg["seq_len"])
     grad_accum = int(t_cfg["grad_accum_steps"])
-    lr = float(t_cfg["lr"])
+    eff_lr = float(lr) if lr is not None else float(t_cfg["lr"])
+    seq_len = eff_seq_len
+    lr = eff_lr
     min_lr_ratio = float(t_cfg["min_lr_ratio"])
     warmup_ratio = float(t_cfg["warmup_ratio"])
     weight_decay = float(t_cfg["weight_decay"])
@@ -367,6 +370,7 @@ def run_distillation(
             num_k_heads=int(i_cfg["num_k_heads"]),
             head_dim=int(i_cfg["head_dim"]),
             use_head_weights=bool(i_cfg["use_head_weights"]),
+            positive_head_weights=bool(i_cfg.get("positive_head_weights", True)),
             use_qk_norm=bool(i_cfg["use_qk_norm"]),
             rms_norm_eps=float(i_cfg.get("rms_norm_eps", 1e-6)),
             block_size=1,
@@ -647,6 +651,8 @@ def main() -> None:
     parser.add_argument("--run-id", type=str, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--seq-len", type=int, default=None)
+    parser.add_argument("--lr", type=float, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--resume-checkpoint", type=Path, default=None)
     parser.add_argument("--no-val-during-train", action="store_true")
@@ -658,6 +664,8 @@ def main() -> None:
         run_id=args.run_id,
         max_tokens=args.max_tokens,
         seed=args.seed,
+        seq_len=args.seq_len,
+        lr=args.lr,
         out_dir=args.out_dir,
         resume_checkpoint=args.resume_checkpoint,
         no_val_during_train=args.no_val_during_train,
