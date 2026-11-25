@@ -306,6 +306,9 @@ def run_distillation(
     seed: int,
     seq_len: int | None = None,
     lr: float | None = None,
+    grad_accum_steps: int | None = None,
+    eval_every_tokens: int | None = None,
+    max_step_seconds: float | None = None,
     out_dir: Path | None = None,
     resume_checkpoint: Path | None = None,
     no_val_during_train: bool = False,
@@ -329,7 +332,7 @@ def run_distillation(
     i_cfg = cfg["indexer"]
     safety = cfg.get("gpu_safety", {})
     eff_seq_len = int(seq_len) if seq_len is not None else int(t_cfg["seq_len"])
-    grad_accum = int(t_cfg["grad_accum_steps"])
+    grad_accum = int(grad_accum_steps) if grad_accum_steps is not None else int(t_cfg["grad_accum_steps"])
     eff_lr = float(lr) if lr is not None else float(t_cfg["lr"])
     seq_len = eff_seq_len
     lr = eff_lr
@@ -338,13 +341,19 @@ def run_distillation(
     weight_decay = float(t_cfg["weight_decay"])
     betas = tuple(float(b) for b in t_cfg["betas"])
     grad_clip = float(t_cfg["grad_clip_norm"])
-    eval_every_tokens = int(t_cfg["eval_every_tokens"])
+    eval_every_tokens = (
+        int(eval_every_tokens) if eval_every_tokens is not None else int(t_cfg["eval_every_tokens"])
+    )
     log_every_steps = int(t_cfg["log_every_steps"])
 
     step_cooldown_s = float(safety.get("inter_step_cooldown_ms", 50)) / 1000.0
     doc_cooldown_s = float(safety.get("inter_doc_cooldown_ms", 100)) / 1000.0
     max_vram_frac = float(safety.get("max_vram_fraction", 0.75))
-    max_step_s = float(safety.get("max_safe_step_seconds", 15.0))
+    max_step_s = (
+        float(max_step_seconds)
+        if max_step_seconds is not None
+        else float(safety.get("max_safe_step_seconds", 15.0))
+    )
     qc = int(safety.get("chunk_sizes", {}).get(str(seq_len), 256))
     vram_total = env_info.get("vram_total_bytes")
 
@@ -361,9 +370,11 @@ def run_distillation(
     adapter = Qwen3Adapter(query_chunk_size=qc)
     spec = adapter.get_model_spec(model)
 
+    prev_tokens_seen = 0
     if resume_checkpoint is not None:
         indexer_bank, _meta = IndexerBank.load_checkpoint(resume_checkpoint, map_location=device)
         indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
+        prev_tokens_seen = int(_meta.get("tokens_seen", 0))
     else:
         idx_cfg = IndexerConfig(
             num_q_heads=int(i_cfg["num_q_heads"]),
@@ -419,7 +430,8 @@ def run_distillation(
     lm_chunk = int(cfg["eval"]["lm_head_chunk_size"])
 
     reset_peak_memory_stats(device)
-    tokens_seen = 0
+    stage_tokens_seen = 0
+    tokens_seen = prev_tokens_seen
     opt_step = 0
     next_val_tokens = eval_every_tokens
     accum_kl_vals: list[float] = []
@@ -448,7 +460,8 @@ def run_distillation(
             synchronize(device)
             dt_seq = time.perf_counter() - t_seq0
             step_times.append(dt_seq)
-            tokens_seen += len(seq_ids)
+            stage_tokens_seen += len(seq_ids)
+            tokens_seen = prev_tokens_seen + stage_tokens_seen
 
             layer_kls = list(distill_backend.last_layer_kl.values())
             mean_seq_kl = float(sum(layer_kls) / max(1, len(layer_kls)))
@@ -492,6 +505,7 @@ def run_distillation(
                         "type": "train",
                         "step": opt_step,
                         "seqs_seen": seq_idx + 1,
+                        "stage_tokens_seen": stage_tokens_seen,
                         "tokens_seen": tokens_seen,
                         "train_kl_mean": float(sum(accum_kl_vals) / max(1, len(accum_kl_vals))),
                         "train_kl_min_layer": min(layer_kls) if layer_kls else None,
@@ -506,8 +520,8 @@ def run_distillation(
                     _append_jsonl(curve_path, log_row)
                     print(
                         f"[{run_id}] step={opt_step}/{total_opt_steps} tok={tokens_seen:,} "
-                        f"kl={log_row['train_kl_mean']:.4f} gn={log_row['grad_norm_mean']:.3f} "
-                        f"lr={cur_lr:.2e} ({dt_seq:.2f}s/seq)",
+                        f"(stage={stage_tokens_seen:,}) kl={log_row['train_kl_mean']:.4f} "
+                        f"gn={log_row['grad_norm_mean']:.3f} lr={cur_lr:.2e} ({dt_seq:.2f}s/seq)",
                         flush=True,
                     )
                 accum_kl_vals.clear()
@@ -515,7 +529,7 @@ def run_distillation(
             if step_cooldown_s > 0.0:
                 time.sleep(step_cooldown_s)
 
-            if val_docs and (tokens_seen >= next_val_tokens or seq_idx + 1 == len(train_seqs)):
+            if val_docs and (stage_tokens_seen >= next_val_tokens or seq_idx + 1 == len(train_seqs)):
                 val_res = _evaluate_validation_screen(
                     model=model,
                     adapter=adapter,
@@ -535,6 +549,7 @@ def run_distillation(
                     {
                         "type": "val",
                         "step": opt_step,
+                        "stage_tokens_seen": stage_tokens_seen,
                         "tokens_seen": tokens_seen,
                         **val_res,
                     },
@@ -545,14 +560,25 @@ def run_distillation(
                     f"mass_rec={val_res['val_mass_recall_eligible']:.4f}",
                     flush=True,
                 )
+                val_ckpt_meta = {
+                    "run_id": run_id,
+                    "seed": seed,
+                    "tokens_seen": tokens_seen,
+                    "stage_tokens_seen": stage_tokens_seen,
+                    "opt_steps": opt_step,
+                    "status": "ok",
+                    "backbone_sha": backbone_sha_before,
+                    **val_res,
+                }
+                indexer_bank.save_checkpoint(run_dir / "indexer.pt", metadata=val_ckpt_meta)
                 cand_rec = float(val_res.get("val_candidate_recall_eligible") or -1.0)
                 if cand_rec > best_cand_rec:
                     best_cand_rec = cand_rec
                     indexer_bank.save_checkpoint(
                         run_dir / "indexer_best.pt",
-                        metadata={"run_id": run_id, "tokens_seen": tokens_seen, "seed": seed, **val_res},
+                        metadata=val_ckpt_meta,
                     )
-                while next_val_tokens <= tokens_seen:
+                while next_val_tokens <= stage_tokens_seen:
                     next_val_tokens += eval_every_tokens
     finally:
         adapter.uninstall(model)
@@ -569,6 +595,8 @@ def run_distillation(
         "run_id": run_id,
         "seed": seed,
         "tokens_seen": tokens_seen,
+        "stage_tokens_seen": stage_tokens_seen,
+        "prev_tokens_seen": prev_tokens_seen,
         "opt_steps": opt_step,
         "status": status,
         "backbone_sha": backbone_sha_after,
@@ -582,6 +610,8 @@ def run_distillation(
         "seed": seed,
         "seq_len": seq_len,
         "target_tokens": max_tokens,
+        "prev_tokens_seen": prev_tokens_seen,
+        "stage_tokens_seen": stage_tokens_seen,
         "tokens_seen": tokens_seen,
         "seqs_seen": len(step_times),
         "opt_steps": opt_step,
@@ -636,7 +666,7 @@ def run_distillation(
             str(curve_path.as_posix()),
             str((run_dir / "train_summary.json").as_posix()),
         ],
-        command=f"uv run python -m hhsa.training.distillation --max-tokens {max_tokens} --seed {seed} --run-id {run_id}",
+        command=f"uv run python -m hhsa.training.distillation --max-tokens {max_tokens} --seq-len {seq_len} --seed {seed} --run-id {run_id}",
     )
     save_run_manifest(run_dir, manifest, "train_manifest.yaml")
 
@@ -653,6 +683,9 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--seq-len", type=int, default=None)
     parser.add_argument("--lr", type=float, default=None)
+    parser.add_argument("--grad-accum-steps", type=int, default=None)
+    parser.add_argument("--eval-every-tokens", type=int, default=None)
+    parser.add_argument("--max-step-seconds", type=float, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--resume-checkpoint", type=Path, default=None)
     parser.add_argument("--no-val-during-train", action="store_true")
@@ -666,6 +699,9 @@ def main() -> None:
         seed=args.seed,
         seq_len=args.seq_len,
         lr=args.lr,
+        grad_accum_steps=args.grad_accum_steps,
+        eval_every_tokens=args.eval_every_tokens,
+        max_step_seconds=args.max_step_seconds,
         out_dir=args.out_dir,
         resume_checkpoint=args.resume_checkpoint,
         no_val_during_train=args.no_val_during_train,
