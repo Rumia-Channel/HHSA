@@ -610,6 +610,8 @@ def test_block_indexer_search_target_reduction_diagnostics() -> None:
     )
     bank_r4 = IndexerBank.from_model_spec(spec, IndexerConfig(block_size=4, head_dim=64))
     assert bank_r4.kv_bytes_per_token(torch.bfloat16) == 896
+    bank_r4_d128 = IndexerBank.from_model_spec(spec, IndexerConfig(block_size=4, head_dim=128))
+    assert bank_r4_d128.kv_bytes_per_token(torch.bfloat16) == 1792
 
     small_spec = ModelSpec(
         "tiny",
@@ -647,6 +649,29 @@ def test_block_indexer_checkpoint_roundtrip_and_phase2_compat(tmp_path: Path) ->
     assert loaded.config.teacher_pool == "max"
     assert meta["tokens_seen"] == 999
     for (k1, v1), (k2, v2) in zip(bank.state_dict().items(), loaded.state_dict().items()):
+        assert k1 == k2 and torch.equal(v1, v2)
+
+    ckpt_d128 = tmp_path / "idx_r4_d128.pt"
+    spec_d128 = Qwen3Adapter().get_model_spec(model)
+    bank_d128 = IndexerBank.from_model_spec(
+        spec_d128,
+        IndexerConfig(
+            num_q_heads=4,
+            num_k_heads=1,
+            head_dim=128,
+            block_size=4,
+            teacher_pool="sum",
+            rope_theta=10000.0,
+        ),
+    )
+    bank_d128.save_checkpoint(
+        ckpt_d128, metadata={"block_size": 4, "head_dim": 128, "teacher_pool": "sum", "tokens_seen": 100}
+    )
+    loaded_d128, meta_d128 = IndexerBank.load_checkpoint(ckpt_d128)
+    assert loaded_d128.config.head_dim == 128
+    assert loaded_d128.config.block_size == 4
+    assert meta_d128["head_dim"] == 128
+    for (k1, v1), (k2, v2) in zip(bank_d128.state_dict().items(), loaded_d128.state_dict().items()):
         assert k1 == k2 and torch.equal(v1, v2)
 
     p2_ckpt = Path("runs/phase2_indexer/p2_r1_5m_v2_s42/indexer.pt")

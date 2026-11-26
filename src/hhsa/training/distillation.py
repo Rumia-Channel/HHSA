@@ -366,6 +366,7 @@ def run_distillation(
     eval_every_tokens: int | None = None,
     max_step_seconds: float | None = None,
     block_size: int | None = None,
+    head_dim: int | None = None,
     teacher_pool: str | None = None,
     out_dir: Path | None = None,
     resume_checkpoint: Path | None = None,
@@ -395,6 +396,7 @@ def run_distillation(
     grad_accum = int(grad_accum_steps) if grad_accum_steps is not None else int(t_cfg["grad_accum_steps"])
     eff_lr = float(lr) if lr is not None else float(t_cfg["lr"])
     eff_block_size = int(block_size) if block_size is not None else int(i_cfg.get("block_size", 1))
+    eff_head_dim = int(head_dim) if head_dim is not None else int(i_cfg["head_dim"])
     eff_teacher_pool = str(teacher_pool) if teacher_pool is not None else str(i_cfg.get("teacher_pool", "sum"))
     block_rope_position = str(i_cfg.get("block_rope_position", "start"))
 
@@ -442,17 +444,22 @@ def run_distillation(
             raise ValueError(
                 f"Checkpoint block_size={indexer_bank.config.block_size} != requested {eff_block_size}"
             )
+        if head_dim is not None and indexer_bank.config.head_dim != eff_head_dim:
+            raise ValueError(
+                f"Checkpoint head_dim={indexer_bank.config.head_dim} != requested {eff_head_dim}"
+            )
         if teacher_pool is not None and indexer_bank.config.teacher_pool != eff_teacher_pool:
             raise ValueError(
                 f"Checkpoint teacher_pool={indexer_bank.config.teacher_pool} != requested {eff_teacher_pool}"
             )
+        eff_head_dim = indexer_bank.config.head_dim
         eff_teacher_pool = indexer_bank.config.teacher_pool
         prev_tokens_seen = int(_meta.get("tokens_seen", 0))
     else:
         idx_cfg = IndexerConfig(
             num_q_heads=int(i_cfg["num_q_heads"]),
             num_k_heads=int(i_cfg["num_k_heads"]),
-            head_dim=int(i_cfg["head_dim"]),
+            head_dim=eff_head_dim,
             use_head_weights=bool(i_cfg["use_head_weights"]),
             positive_head_weights=bool(i_cfg.get("positive_head_weights", True)),
             use_qk_norm=bool(i_cfg["use_qk_norm"]),
@@ -648,6 +655,7 @@ def run_distillation(
                     "run_id": run_id,
                     "seed": seed,
                     "block_size": eff_block_size,
+                    "head_dim": eff_head_dim,
                     "teacher_pool": eff_teacher_pool,
                     "tokens_seen": tokens_seen,
                     "stage_tokens_seen": stage_tokens_seen,
@@ -681,6 +689,7 @@ def run_distillation(
         "run_id": run_id,
         "seed": seed,
         "block_size": eff_block_size,
+        "head_dim": eff_head_dim,
         "teacher_pool": eff_teacher_pool,
         "tokens_seen": tokens_seen,
         "stage_tokens_seen": stage_tokens_seen,
@@ -699,6 +708,7 @@ def run_distillation(
         "seed": seed,
         "seq_len": seq_len,
         "block_size": eff_block_size,
+        "head_dim": eff_head_dim,
         "teacher_pool": eff_teacher_pool,
         "target_tokens": max_tokens,
         "prev_tokens_seen": prev_tokens_seen,
@@ -764,7 +774,7 @@ def run_distillation(
         ],
         command=(
             f"uv run python -m hhsa.training.distillation --config {config_path.as_posix()} "
-            f"--block-size {eff_block_size} --teacher-pool {eff_teacher_pool} "
+            f"--block-size {eff_block_size} --head-dim {eff_head_dim} --teacher-pool {eff_teacher_pool} "
             f"--max-tokens {max_tokens} --seq-len {seq_len} --seed {seed} --run-id {run_id}"
         ),
     )
@@ -787,6 +797,7 @@ def main() -> None:
     parser.add_argument("--eval-every-tokens", type=int, default=None)
     parser.add_argument("--max-step-seconds", type=float, default=None)
     parser.add_argument("--block-size", type=int, default=None)
+    parser.add_argument("--head-dim", type=int, default=None)
     parser.add_argument("--teacher-pool", choices=["sum", "max"], default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--resume-checkpoint", type=Path, default=None)
@@ -805,6 +816,7 @@ def main() -> None:
         eval_every_tokens=args.eval_every_tokens,
         max_step_seconds=args.max_step_seconds,
         block_size=args.block_size,
+        head_dim=args.head_dim,
         teacher_pool=args.teacher_pool,
         out_dir=args.out_dir,
         resume_checkpoint=args.resume_checkpoint,
