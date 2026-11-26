@@ -30,6 +30,12 @@ class IndexerConfig:
     block_size: int = 1
     teacher_pool: str = "sum"
     block_rope_position: str = "start"
+    partial_rotary_factor: float = 1.0
+    pre_pool_k_norm: bool = False
+
+    @property
+    def rotary_dim(self) -> int:
+        return int(round(self.head_dim * self.partial_rotary_factor))
 
     def validate(self) -> None:
         if self.block_size < 1:
@@ -42,12 +48,29 @@ class IndexerConfig:
             )
         if self.head_dim <= 0 or self.head_dim % 2 != 0:
             raise ValueError(f"Indexer head_dim must be a positive even integer, got {self.head_dim}")
+        if not (0.0 <= float(self.partial_rotary_factor) <= 1.0):
+            raise ValueError(
+                f"Indexer partial_rotary_factor must be in [0, 1], got {self.partial_rotary_factor}"
+            )
+        rd = self.rotary_dim
+        if rd < 0 or rd > self.head_dim or rd % 2 != 0:
+            raise ValueError(
+                f"Indexer rotary_dim must be even in [0, {self.head_dim}], got {rd}"
+            )
         if self.num_q_heads <= 0 or self.num_k_heads <= 0:
             raise ValueError("Indexer head counts must be positive")
         if self.num_q_heads % self.num_k_heads != 0:
             raise ValueError(
                 f"num_q_heads ({self.num_q_heads}) must be divisible by num_k_heads ({self.num_k_heads})"
             )
+
+
+def rms_normalize_no_weight(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+    """Apply parameter-free RMS normalization along the last dimension in FP32."""
+    orig_dtype = x.dtype
+    x_fp32 = x.to(torch.float32)
+    var = x_fp32.pow(2).mean(dim=-1, keepdim=True)
+    return (x_fp32 * torch.rsqrt(var + eps)).to(orig_dtype)
 
 
 class IndexerRMSNorm(nn.Module):
@@ -60,9 +83,7 @@ class IndexerRMSNorm(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         orig_dtype = x.dtype
-        x_fp32 = x.to(torch.float32)
-        var = x_fp32.pow(2).mean(dim=-1, keepdim=True)
-        normed = x_fp32 * torch.rsqrt(var + self.eps)
+        normed = rms_normalize_no_weight(x.to(torch.float32), eps=self.eps)
         return (normed * self.weight.to(torch.float32)).to(orig_dtype)
 
 
@@ -75,22 +96,33 @@ def apply_rope_from_positions(
     x: torch.Tensor,
     positions: torch.LongTensor,
     rope_theta: float,
+    *,
+    rotary_dim: int | None = None,
 ) -> torch.Tensor:
-    """Apply standard rotary position embedding to x [B, H, T, D] using logical positions [B, T]."""
+    """Apply (partial) rotary position embedding to x [B, H, T, D] using logical positions [B, T]."""
     head_dim = x.shape[-1]
+    rd = head_dim if rotary_dim is None else int(rotary_dim)
+    if rd == 0:
+        return x
+    if rd < 0 or rd > head_dim or rd % 2 != 0:
+        raise ValueError(f"rotary_dim must be even in [0, {head_dim}], got {rd}")
+
+    x_rope = x if rd == head_dim else x[..., :rd]
     orig_dtype = x.dtype
-    inv_idx = torch.arange(0, head_dim, 2, device=x.device, dtype=torch.float32)
-    inv_freq = 1.0 / (float(rope_theta) ** (inv_idx / float(head_dim)))
+    inv_idx = torch.arange(0, rd, 2, device=x.device, dtype=torch.float32)
+    inv_freq = 1.0 / (float(rope_theta) ** (inv_idx / float(rd)))
 
     # Clamp -1 padding sentinels to >=0; masked out keys will be excluded downstream.
     pos_fp32 = positions.to(device=x.device, dtype=torch.float32).clamp_min(0.0)
-    freqs = torch.einsum("bt,f->btf", pos_fp32, inv_freq)  # [B, T, D/2]
-    emb = torch.cat((freqs, freqs), dim=-1).unsqueeze(1)  # [B, 1, T, D]
+    freqs = torch.einsum("bt,f->btf", pos_fp32, inv_freq)  # [B, T, rd/2]
+    emb = torch.cat((freqs, freqs), dim=-1).unsqueeze(1)  # [B, 1, T, rd]
     cos = emb.cos()
     sin = emb.sin()
-    x_fp32 = x.to(torch.float32)
-    out = (x_fp32 * cos) + (_rotate_half(x_fp32) * sin)
-    return out.to(orig_dtype)
+    x_fp32 = x_rope.to(torch.float32)
+    out_rope = ((x_fp32 * cos) + (_rotate_half(x_fp32) * sin)).to(orig_dtype)
+    if rd == head_dim:
+        return out_rope
+    return torch.cat((out_rope, x[..., rd:]), dim=-1)
 
 
 class IndexerKVCache:
@@ -153,6 +185,9 @@ class IndexerKVCache:
         block_size: int,
         k_norm: IndexerRMSNorm | None,
         rope_theta: float,
+        rotary_dim: int | None = None,
+        pre_pool_k_norm: bool = False,
+        rms_norm_eps: float = 1e-6,
         expected_tk: int,
     ) -> tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor]:
         """Buffer pre-RoPE `new_raw_keys` `[B, Hk, Tq, d_idx]` into completed micro-blocks.
@@ -201,16 +236,15 @@ class IndexerKVCache:
             n_new_blks = t_buf // r
             used = n_new_blks * r
             if n_new_blks > 0:
-                pooled = (
-                    buf_raw[:, :, :used, :]
-                    .view(b, hk, n_new_blks, r, d)
-                    .to(torch.float32)
-                    .mean(dim=3)
-                    .to(dtype)
-                )
+                blk_slice = buf_raw[:, :, :used, :].view(b, hk, n_new_blks, r, d).to(torch.float32)
+                if pre_pool_k_norm:
+                    blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
+                pooled = blk_slice.mean(dim=3).to(dtype)
                 normed = k_norm(pooled) if k_norm is not None else pooled
                 blk_start_pos = buf_pos[:, 0:used:r].clone()
-                roped = apply_rope_from_positions(normed, blk_start_pos, rope_theta).detach()
+                roped = apply_rope_from_positions(
+                    normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
+                ).detach()
                 blk_val = torch.ones((b, n_new_blks), dtype=torch.bool, device=device)
                 if layer_idx in self._block_keys:
                     self._block_keys[layer_idx] = torch.cat([self._block_keys[layer_idx], roped], dim=2)
@@ -283,11 +317,17 @@ class IndexerKVCache:
                 st["pend_r"][bi].append(raw_det[bi, :, ti, :])
                 st["pend_p"][bi].append(pos_v)
                 if len(st["pend_r"][bi]) == r:
-                    stacked = torch.stack(st["pend_r"][bi], dim=1).unsqueeze(0)  # [1, Hk, r, D]
-                    pooled = stacked.to(torch.float32).mean(dim=2, keepdim=True).to(dtype)
+                    stacked = torch.stack(st["pend_r"][bi], dim=1).unsqueeze(0).to(torch.float32)  # [1, Hk, r, D]
+                    if pre_pool_k_norm:
+                        stacked = rms_normalize_no_weight(stacked, eps=rms_norm_eps)
+                    pooled = stacked.mean(dim=2, keepdim=True).to(dtype)
                     normed = k_norm(pooled) if k_norm is not None else pooled
                     bpos_t = torch.tensor([[st["pend_p"][bi][0]]], dtype=torch.long, device=device)
-                    roped = apply_rope_from_positions(normed, bpos_t, rope_theta).squeeze(0).squeeze(1)
+                    roped = (
+                        apply_rope_from_positions(normed, bpos_t, rope_theta, rotary_dim=rotary_dim)
+                        .squeeze(0)
+                        .squeeze(1)
+                    )
                     st["blks"][bi].append(roped.detach())
                     st["bpos"][bi].append(st["pend_p"][bi][0])
                     st["pend_r"][bi].clear()
@@ -384,7 +424,9 @@ class TokenIndexer(nn.Module):
         q = self.q_proj(x).view(b, tq, self.num_q_heads, self.head_dim).transpose(1, 2)
         if self.q_norm is not None:
             q = self.q_norm(q)
-        return apply_rope_from_positions(q, positions, self.config.rope_theta)
+        return apply_rope_from_positions(
+            q, positions, self.config.rope_theta, rotary_dim=self.config.rotary_dim
+        )
 
     def project_k_raw(self, hidden_states: torch.Tensor) -> torch.Tensor:
         """Project hidden states `[B, Tk, hidden]` -> pre-norm, pre-RoPE `[B, Hk, Tk, D]`."""
@@ -397,7 +439,9 @@ class TokenIndexer(nn.Module):
     ) -> torch.Tensor:
         """Apply optional RMSNorm and RoPE at logical `positions` `[B, Tk]`."""
         k = self.k_norm(raw_k) if self.k_norm is not None else raw_k
-        return apply_rope_from_positions(k, positions, self.config.rope_theta)
+        return apply_rope_from_positions(
+            k, positions, self.config.rope_theta, rotary_dim=self.config.rotary_dim
+        )
 
     def project_k(
         self, hidden_states: torch.Tensor, positions: torch.LongTensor
@@ -409,9 +453,7 @@ class TokenIndexer(nn.Module):
             return None
         x = self._cast_input(hidden_states)
         if self.config.positive_head_weights:
-            x_fp32 = x.to(torch.float32)
-            var = x_fp32.pow(2).mean(dim=-1, keepdim=True)
-            x_norm = (x_fp32 * torch.rsqrt(var + self.config.rms_norm_eps)).to(x.dtype)
+            x_norm = rms_normalize_no_weight(x, eps=self.config.rms_norm_eps)
             raw_w = self.w_proj(x_norm).transpose(1, 2).to(torch.float32)
             return F.softplus(raw_w)
         return self.w_proj(x).transpose(1, 2).to(torch.float32)  # [B, Hq, Tq]
@@ -495,6 +537,8 @@ class IndexerBank(nn.Module):
             block_size=config.block_size,
             teacher_pool=config.teacher_pool,
             block_rope_position=config.block_rope_position,
+            partial_rotary_factor=config.partial_rotary_factor,
+            pre_pool_k_norm=config.pre_pool_k_norm,
         )
         return cls(
             hidden_size=spec.hidden_size,
@@ -545,6 +589,8 @@ class IndexerBank(nn.Module):
         cfg_dict.setdefault("positive_head_weights", False)
         cfg_dict.setdefault("teacher_pool", "sum")
         cfg_dict.setdefault("block_rope_position", "start")
+        cfg_dict.setdefault("partial_rotary_factor", 1.0)
+        cfg_dict.setdefault("pre_pool_k_norm", False)
         cfg = IndexerConfig(**cfg_dict)
         bank = cls(
             hidden_size=int(payload["hidden_size"]),

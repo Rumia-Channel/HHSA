@@ -713,3 +713,180 @@ def test_block_indexer_xpu_smoke_if_available() -> None:
         torch.testing.assert_close(torch.cat(dec, dim=1), out_full[:, 10:, :], atol=5e-2, rtol=5e-2)
         g = diag.summary()["global"]
         assert g is not None and g["query_count"] == 80  # 20 full + 20 cached across 2 layers
+
+    # QSA partial RoPE (0.5) + pre-pool RMSNorm on XPU
+    spec_qsa = Qwen3Adapter().get_model_spec(model)
+    bank_qsa = IndexerBank.from_model_spec(
+        spec_qsa,
+        IndexerConfig(
+            num_q_heads=4,
+            num_k_heads=1,
+            head_dim=16,
+            block_size=4,
+            teacher_pool="sum",
+            rope_theta=10000.0,
+            partial_rotary_factor=0.5,
+            pre_pool_k_norm=True,
+        ),
+    ).to(device=dev, dtype=torch.float32)
+    seq_q = torch.randint(0, 256, (1, 20), dtype=torch.long, device=dev)
+    be_train_q = DenseDistillationBackend(bank_qsa, grad_accum_steps=1, backward_enabled=True, teacher_pool="sum")
+    adapter_q = Qwen3Adapter(query_chunk_size=6, attention_backend=be_train_q)
+    adapter_q.install(model)
+    with torch.no_grad():
+        _ = model.model(input_ids=seq_q, use_cache=False)
+    for p in bank_qsa.parameters():
+        assert p.grad is not None and torch.isfinite(p.grad).all()
+    diag_qsa = SparseEvalDiagnostics(token_budget=8, block_size=4, teacher_pool="sum")
+    adapter_q.set_attention_backend(IndexedSparseAttentionBackend(bank_qsa, token_budget=8, diagnostics=diag_qsa))
+    with torch.no_grad():
+        out_full_q = model(input_ids=seq_q, use_cache=False).logits
+        cache_q = DynamicCache()
+        _ = model(input_ids=seq_q[:, :10], cache=cache_q, use_cache=True)
+        dec_q = [model(input_ids=seq_q[:, s : s + 1], cache=cache_q, use_cache=True).logits for s in range(10, 20)]
+    adapter_q.uninstall(model)
+    assert torch.isfinite(out_full_q).all()
+    torch.testing.assert_close(torch.cat(dec_q, dim=1), out_full_q[:, 10:, :], atol=5e-2, rtol=5e-2)
+    gq = diag_qsa.summary()["global"]
+    assert gq is not None and gq["query_count"] == 80
+
+
+def test_block_indexer_partial_rope_and_pre_pool_k_norm_contracts(tmp_path: Path) -> None:
+    set_seed(314)
+    model = _build_tiny_qwen3(seed=42)
+    spec = Qwen3Adapter().get_model_spec(model)
+    cfg = IndexerConfig(
+        num_q_heads=4,
+        num_k_heads=1,
+        head_dim=16,
+        block_size=4,
+        teacher_pool="sum",
+        rope_theta=10000.0,
+        partial_rotary_factor=0.5,
+        pre_pool_k_norm=True,
+    )
+    assert cfg.rotary_dim == 8
+    bank = IndexerBank.from_model_spec(spec, cfg)
+    bank.eval()
+
+    # 1. Dense-limit equivalence (token_budget >= N)
+    inputs = _make_inputs(tq=18, tk=18, seed=77)
+    ref = dense_attention_reference(inputs, query_chunk_size=5)
+    out_dense = IndexedSparseAttentionBackend(bank, token_budget=18)(inputs, query_chunk_size=5)
+    torch.testing.assert_close(out_dense.output, ref.output, atol=1e-5, rtol=1e-4)
+
+    # 2. Scale invariance inside a block under pre_pool_k_norm when one token raw_k/hidden is scaled 100x
+    raw_a = torch.randn(1, 1, 8, 16)
+    raw_b = raw_a.clone()
+    raw_b[:, :, 1, :] = raw_b[:, :, 1, :] * 100.0  # outlier at intra-block offset 1
+    qpos8 = torch.arange(8, dtype=torch.long).unsqueeze(0)
+    kpos8 = torch.arange(8, dtype=torch.long).unsqueeze(0)
+    eff8 = kpos8[:, None, :] <= qpos8[:, :, None]
+    comp_a = compress_keys_to_blocks(
+        raw_a, qpos8, kpos8, eff8, 4, k_norm=bank.get_layer(0).k_norm,
+        rope_theta=10000.0, rotary_dim=8, pre_pool_k_norm=True,
+    )
+    comp_b = compress_keys_to_blocks(
+        raw_b, qpos8, kpos8, eff8, 4, k_norm=bank.get_layer(0).k_norm,
+        rope_theta=10000.0, rotary_dim=8, pre_pool_k_norm=True,
+    )
+    torch.testing.assert_close(comp_a.block_keys, comp_b.block_keys, atol=1e-5, rtol=1e-4)
+
+    # 3. Strict causality under suffix mutation
+    backend = IndexedSparseAttentionBackend(
+        bank, token_budget=8, return_selected_positions=True, record_last_scores=True
+    )
+    adapter = Qwen3Adapter(query_chunk_size=5, attention_backend=backend)
+    adapter.install(model)
+    ids_a = torch.randint(0, 256, (1, 18), dtype=torch.long)
+    ids_b = ids_a.clone()
+    ids_b[:, 11:] = (ids_b[:, 11:] + 41) % 256
+    out_a = model(input_ids=ids_a, use_cache=False)
+    sa = {l: s[:, :11, :2].clone() for l, s in backend.last_scores.items()}
+    pa = {l: p[:, :11, :].clone() for l, p in backend.last_selected_positions.items()}
+    out_b = model(input_ids=ids_b, use_cache=False)
+    sb = {l: s[:, :11, :2].clone() for l, s in backend.last_scores.items()}
+    pb = {l: p[:, :11, :].clone() for l, p in backend.last_selected_positions.items()}
+    torch.testing.assert_close(out_a.logits[:, :11], out_b.logits[:, :11], atol=1e-5, rtol=1e-4)
+    for l_idx in bank.layer_indices:
+        torch.testing.assert_close(sa[l_idx], sb[l_idx], atol=1e-5, rtol=1e-4)
+        assert torch.equal(pa[l_idx], pb[l_idx])
+
+    # 4. Prefill vs sequential decode parity (uniform fast path + left-padded ragged fallback)
+    seq_u = torch.randint(0, 256, (1, 17), dtype=torch.long)
+    full_u = model(input_ids=seq_u, use_cache=False).logits
+    cache_u = DynamicCache()
+    _ = model(input_ids=seq_u[:, :9], cache=cache_u, use_cache=True)
+    dec_u = torch.cat(
+        [model(input_ids=seq_u[:, s : s + 1], cache=cache_u, use_cache=True).logits for s in range(9, 17)],
+        dim=1,
+    )
+    torch.testing.assert_close(dec_u, full_u[:, 9:, :], atol=1e-4, rtol=1e-4)
+
+    # Left-padded ragged batch: row 0 has 3 left-pads + 11 real tokens, row 1 has 14 real tokens
+    seq_rag = torch.randint(0, 256, (2, 14), dtype=torch.long)
+    mask_rag = torch.tensor([[0, 0, 0] + [1] * 11, [1] * 14], dtype=torch.long)
+    pos_rag = (mask_rag.cumsum(-1) - 1).clamp_min(0)
+    full_rag = model(
+        input_ids=seq_rag, attention_mask=mask_rag, position_ids=pos_rag, use_cache=False
+    ).logits
+    cache_rag = DynamicCache()
+    _ = model(
+        input_ids=seq_rag[:, :10],
+        attention_mask=mask_rag[:, :10],
+        position_ids=pos_rag[:, :10],
+        cache=cache_rag,
+        use_cache=True,
+    )
+    dec_rag_steps = []
+    for s in range(10, 14):
+        dec_rag_steps.append(
+            model(
+                input_ids=seq_rag[:, s : s + 1],
+                attention_mask=mask_rag[:, : s + 1],
+                position_ids=pos_rag[:, s : s + 1],
+                cache=cache_rag,
+                use_cache=True,
+            ).logits
+        )
+    dec_rag = torch.cat(dec_rag_steps, dim=1)
+    torch.testing.assert_close(dec_rag, full_rag[:, 10:, :], atol=1e-4, rtol=1e-4)
+    adapter.uninstall(model)
+
+    # 5. Chunked vs unchunked grad exactness & backbone SHA invariance
+    sha_before = compute_backbone_fingerprint(model)
+    model_copy = _build_tiny_qwen3(seed=42)
+    bank_u = copy.deepcopy(bank)
+    bank_c = copy.deepcopy(bank)
+    bank_u.train()
+    bank_c.train()
+    ad_u = Qwen3Adapter(
+        query_chunk_size=None, attention_backend=DenseDistillationBackend(bank_u, backward_enabled=True)
+    )
+    ad_c = Qwen3Adapter(
+        query_chunk_size=5, attention_backend=DenseDistillationBackend(bank_c, backward_enabled=True)
+    )
+    ad_u.install(model)
+    ad_c.install(model_copy)
+    inp_tr = torch.randint(0, 256, (1, 19), dtype=torch.long)
+    with torch.no_grad():
+        _ = model.model(input_ids=inp_tr, use_cache=False)
+        _ = model_copy.model(input_ids=inp_tr, use_cache=False)
+    for (name, pu), (_nc, pc) in zip(bank_u.named_parameters(), bank_c.named_parameters()):
+        assert pu.grad is not None and pc.grad is not None and torch.isfinite(pc.grad).all()
+        assert pc.grad.abs().sum().item() > 0.0, f"Zero grad for {name}"
+        torch.testing.assert_close(pc.grad, pu.grad, atol=1e-5, rtol=1e-4)
+    ad_u.uninstall(model)
+    ad_c.uninstall(model_copy)
+    assert compute_backbone_fingerprint(model) == sha_before
+
+    # 6. Checkpoint roundtrip preserving partial_rotary_factor and pre_pool_k_norm
+    ckpt = tmp_path / "qsa_cfg.pt"
+    bank.save_checkpoint(ckpt, metadata={"partial_rotary_factor": 0.5, "pre_pool_k_norm": True})
+    loaded, meta = IndexerBank.load_checkpoint(ckpt)
+    assert loaded.config.partial_rotary_factor == pytest.approx(0.5)
+    assert loaded.config.pre_pool_k_norm is True
+    assert loaded.config.rotary_dim == 8
+    assert meta["partial_rotary_factor"] == 0.5 and meta["pre_pool_k_norm"] is True
+    for (k1, v1), (k2, v2) in zip(bank.state_dict().items(), loaded.state_dict().items()):
+        assert k1 == k2 and torch.equal(v1, v2)

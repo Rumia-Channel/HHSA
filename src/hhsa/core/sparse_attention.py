@@ -458,6 +458,9 @@ class IndexedSparseAttentionBackend:
                     block_size=r,
                     k_norm=layer_indexer.k_norm,
                     rope_theta=layer_indexer.config.rope_theta,
+                    rotary_dim=layer_indexer.config.rotary_dim,
+                    pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+                    rms_norm_eps=layer_indexer.config.rms_norm_eps,
                     expected_tk=tk,
                 )
                 n_blk = blk_keys.shape[2]
@@ -519,6 +522,9 @@ class IndexedSparseAttentionBackend:
                     r,
                     k_norm=layer_indexer.k_norm,
                     rope_theta=layer_indexer.config.rope_theta,
+                    rotary_dim=layer_indexer.config.rotary_dim,
+                    pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+                    rms_norm_eps=layer_indexer.config.rms_norm_eps,
                 )
                 blk_keys = comp.block_keys
                 blk_pos = comp.block_positions

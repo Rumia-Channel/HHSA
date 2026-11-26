@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import torch
 import torch.nn.functional as F
 
-from hhsa.core.indexer import IndexerRMSNorm, apply_rope_from_positions
+from hhsa.core.indexer import IndexerRMSNorm, apply_rope_from_positions, rms_normalize_no_weight
 
 
 def is_contiguous_arange(key_positions: torch.Tensor) -> bool:
@@ -86,6 +86,9 @@ def compress_keys_to_blocks(
     *,
     k_norm: IndexerRMSNorm | None = None,
     rope_theta: float = 1_000_000.0,
+    rotary_dim: int | None = None,
+    pre_pool_k_norm: bool = False,
+    rms_norm_eps: float = 1e-6,
 ) -> BlockCompressionResult:
     """Pool pre-RoPE `raw_keys` `[B, Hk, Tk, D]` into complete micro-blocks and apply Norm + RoPE.
 
@@ -100,7 +103,9 @@ def compress_keys_to_blocks(
 
     if r == 1:
         k_normed = k_norm(raw_keys) if k_norm is not None else raw_keys
-        k_roped = apply_rope_from_positions(k_normed, key_positions, rope_theta)
+        k_roped = apply_rope_from_positions(
+            k_normed, key_positions, rope_theta, rotary_dim=rotary_dim
+        )
         tok2blk = torch.arange(tk, device=device, dtype=torch.long).unsqueeze(0).expand(b, tk).clone()
         return BlockCompressionResult(
             block_keys=k_roped,
@@ -140,6 +145,8 @@ def compress_keys_to_blocks(
 
         used = n_complete * r
         raw_used = raw_keys[:, :, :used, :].view(b, hk, n_complete, r, d).to(torch.float32)
+        if pre_pool_k_norm:
+            raw_used = rms_normalize_no_weight(raw_used, eps=rms_norm_eps)
         valid_used = key_ever_valid[:, :used].view(b, 1, n_complete, r, 1).to(torch.float32)
         sums = (raw_used * valid_used).sum(dim=3)
         cnts = valid_used.sum(dim=3).clamp_min(1.0)
@@ -152,7 +159,9 @@ def compress_keys_to_blocks(
             .expand(b, n_complete)
             .clone()
         )
-        blk_roped = apply_rope_from_positions(blk_normed, blk_pos, rope_theta)
+        blk_roped = apply_rope_from_positions(
+            blk_normed, blk_pos, rope_theta, rotary_dim=rotary_dim
+        )
 
         blk_elig = comp_valid[:, :, :used].view(b, tq, n_complete, r).any(dim=-1)
         tok2blk = torch.arange(tk, device=device, dtype=torch.long) // r
@@ -221,8 +230,11 @@ def compress_keys_to_blocks(
     valid_mapped = tok2blk_t >= 0
 
     safe_idx_k = tok2blk_t.clamp_min(0).view(b, 1, tk, 1).expand(b, hk, tk, d).contiguous()
+    raw_fp32 = raw_keys.to(torch.float32)
+    if pre_pool_k_norm:
+        raw_fp32 = rms_normalize_no_weight(raw_fp32, eps=rms_norm_eps)
     raw_masked = torch.where(
-        valid_mapped.view(b, 1, tk, 1), raw_keys.to(torch.float32), 0.0
+        valid_mapped.view(b, 1, tk, 1), raw_fp32, 0.0
     )
     blk_sums = torch.zeros((b, hk, max_blks, d), dtype=torch.float32, device=device)
     blk_sums.scatter_add_(dim=2, index=safe_idx_k, src=raw_masked)
@@ -233,7 +245,9 @@ def compress_keys_to_blocks(
     pooled = (blk_sums / cnts.view(b, 1, max_blks, 1).clamp_min(1.0)).to(raw_keys.dtype)
 
     blk_normed = k_norm(pooled) if k_norm is not None else pooled
-    blk_roped = apply_rope_from_positions(blk_normed, blk_pos_t, rope_theta)
+    blk_roped = apply_rope_from_positions(
+        blk_normed, blk_pos_t, rope_theta, rotary_dim=rotary_dim
+    )
 
     comp_valid_mapped = comp_valid & valid_mapped[:, None, :]
     idx_q = tok2blk_t.clamp_min(0)[:, None, :].expand(b, tq, tk).contiguous()

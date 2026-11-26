@@ -130,6 +130,9 @@ class DenseDistillationBackend:
                     r,
                     k_norm=layer_indexer.k_norm,
                     rope_theta=layer_indexer.config.rope_theta,
+                    rotary_dim=layer_indexer.config.rotary_dim,
+                    pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+                    rms_norm_eps=layer_indexer.config.rms_norm_eps,
                 )
                 total_active = int((comp.block_eligible_mask.sum(dim=-1) >= 2).sum().item())
                 loss_scale = 1.0 / (max(1, total_active) * self.grad_accum_steps)
@@ -399,6 +402,8 @@ def run_distillation(
     eff_head_dim = int(head_dim) if head_dim is not None else int(i_cfg["head_dim"])
     eff_teacher_pool = str(teacher_pool) if teacher_pool is not None else str(i_cfg.get("teacher_pool", "sum"))
     block_rope_position = str(i_cfg.get("block_rope_position", "start"))
+    eff_partial_rotary = float(i_cfg.get("partial_rotary_factor", 1.0))
+    eff_pre_pool_k_norm = bool(i_cfg.get("pre_pool_k_norm", False))
 
     seq_len = eff_seq_len
     lr = eff_lr
@@ -454,6 +459,8 @@ def run_distillation(
             )
         eff_head_dim = indexer_bank.config.head_dim
         eff_teacher_pool = indexer_bank.config.teacher_pool
+        eff_partial_rotary = indexer_bank.config.partial_rotary_factor
+        eff_pre_pool_k_norm = indexer_bank.config.pre_pool_k_norm
         prev_tokens_seen = int(_meta.get("tokens_seen", 0))
     else:
         idx_cfg = IndexerConfig(
@@ -467,6 +474,8 @@ def run_distillation(
             block_size=eff_block_size,
             teacher_pool=eff_teacher_pool,
             block_rope_position=block_rope_position,
+            partial_rotary_factor=eff_partial_rotary,
+            pre_pool_k_norm=eff_pre_pool_k_norm,
         )
         indexer_bank = IndexerBank.from_model_spec(spec, idx_cfg).to(
             device=device, dtype=torch.float32
@@ -656,6 +665,9 @@ def run_distillation(
                     "seed": seed,
                     "block_size": eff_block_size,
                     "head_dim": eff_head_dim,
+                    "partial_rotary_factor": eff_partial_rotary,
+                    "rotary_dim": indexer_bank.config.rotary_dim,
+                    "pre_pool_k_norm": eff_pre_pool_k_norm,
                     "teacher_pool": eff_teacher_pool,
                     "tokens_seen": tokens_seen,
                     "stage_tokens_seen": stage_tokens_seen,
@@ -690,6 +702,9 @@ def run_distillation(
         "seed": seed,
         "block_size": eff_block_size,
         "head_dim": eff_head_dim,
+        "partial_rotary_factor": eff_partial_rotary,
+        "rotary_dim": indexer_bank.config.rotary_dim,
+        "pre_pool_k_norm": eff_pre_pool_k_norm,
         "teacher_pool": eff_teacher_pool,
         "tokens_seen": tokens_seen,
         "stage_tokens_seen": stage_tokens_seen,
@@ -709,6 +724,9 @@ def run_distillation(
         "seq_len": seq_len,
         "block_size": eff_block_size,
         "head_dim": eff_head_dim,
+        "partial_rotary_factor": eff_partial_rotary,
+        "rotary_dim": indexer_bank.config.rotary_dim,
+        "pre_pool_k_norm": eff_pre_pool_k_norm,
         "teacher_pool": eff_teacher_pool,
         "target_tokens": max_tokens,
         "prev_tokens_seen": prev_tokens_seen,
