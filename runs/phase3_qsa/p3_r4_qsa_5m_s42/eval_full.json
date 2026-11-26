@@ -1,0 +1,3268 @@
+{
+  "scope": "full",
+  "checkpoint": "runs/phase3_qsa/p3_r4_qsa_5m_s42/indexer.pt",
+  "checkpoint_metadata": {
+    "run_id": "p3_r4_qsa_5m_s42",
+    "seed": 42,
+    "block_size": 4,
+    "head_dim": 128,
+    "partial_rotary_factor": 0.5,
+    "rotary_dim": 64,
+    "pre_pool_k_norm": true,
+    "teacher_pool": "sum",
+    "tokens_seen": 5003264,
+    "stage_tokens_seen": 4001792,
+    "prev_tokens_seen": 1001472,
+    "opt_steps": 489,
+    "status": "ok",
+    "backbone_sha": "240eb89f065ea87a30b7aad0555606a39393fa2e61ea71df2497adb374b1a89a"
+  },
+  "block_size": 4,
+  "teacher_pool": "sum",
+  "indexer_kv_bytes_per_token_bf16": 1792,
+  "by_length": {
+    "2048": {
+      "seq_len": 2048,
+      "num_docs": 100,
+      "dense_adapter": {
+        "label": "baseline_full_dense_adapter",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "dense",
+        "token_budget": 2048,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.0147402522502205,
+        "ppl": 7.498779337154966,
+        "doc_mean_nll": 2.0147402522502205,
+        "ci_95": [
+          1.857417147545332,
+          2.166777376441182
+        ],
+        "delta_vs_dense_adapter": null,
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.00023629471332079836,
+          "ci_95": [
+            -1.0049691826912903e-05,
+            0.0004860944400837305
+          ]
+        },
+        "oracle_diagnostics": null,
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 1.0079560667027998,
+            "ppl": 2.739994920874437
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 2.3926928292273404,
+            "ppl": 10.942921722714257
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 2.632118752427275,
+            "ppl": 13.903196148242543
+          }
+        },
+        "elapsed_seconds": 60.59528190000492
+      },
+      "oracle_r1": {
+        "label": "baseline_full_oracle_r1_K512",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "token_oracle",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.0157055301927156,
+        "ppl": 7.506021238106074,
+        "doc_mean_nll": 2.015705530192716,
+        "ci_95": [
+          1.858317845307156,
+          2.167817431733151
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.0009652779424953648,
+          "ci_95": [
+            0.0006219567450070435,
+            0.0013038035478019066
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.001201572655816163,
+          "ci_95": [
+            0.0008319352173956578,
+            0.0015536273195502531
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "mass_recall_all_mean": 0.9844045570812056,
+          "mass_recall_eligible_mean": 0.9792196050073142,
+          "effective_tokens_mean": 448.125,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 1.0083644069031188,
+            "ppl": 2.741113999416128
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 2.3936892361773707,
+            "ppl": 10.953830759990122
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 2.633608895801153,
+            "ppl": 13.923929347741948
+          }
+        },
+        "elapsed_seconds": 144.10811719999765
+      },
+      "learned_r4": {
+        "label": "learned_r4_full",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "token_budget": 512,
+        "block_size": 4,
+        "teacher_pool": "sum",
+        "token_weighted_nll": 2.017277399094791,
+        "ppl": 7.517828997162012,
+        "doc_mean_nll": 2.017277399094791,
+        "ci_95": [
+          1.8599725487271808,
+          2.1692381193962804
+        ],
+        "delta_total_vs_dense_adapter": {
+          "mean": 0.0025371468445704237,
+          "ci_95": [
+            0.0020278672561683153,
+            0.0030604059070742226
+          ]
+        },
+        "delta_total_vs_phase0_sdpa": {
+          "mean": 0.002773441557891222,
+          "ci_95": [
+            0.002285855392508224,
+            0.003265989958744966
+          ]
+        },
+        "delta_sparsity_oracle_vs_dense": {
+          "mean": 0.001705755374463075,
+          "ci_95": [
+            0.001280740628431221,
+            0.0021317683142106315
+          ]
+        },
+        "delta_indexer_additional_vs_oracle": {
+          "mean": 0.0008313914701073491,
+          "ci_95": [
+            0.00043646685449337205,
+            0.0012485516829553753
+          ]
+        },
+        "delta_vs_token_oracle_r1": {
+          "mean": 0.0015718689020750593,
+          "ci_95": [
+            0.0011029825872133712,
+            0.002071184118491708
+          ]
+        },
+        "delta_vs_recent": {
+          "mean": -1.406796717599478,
+          "ci_95": [
+            -1.4809952802620812,
+            -1.3364407106218072
+          ]
+        },
+        "delta_vs_random": {
+          "mean": -1.4847332249656793,
+          "ci_95": [
+            -1.5402626211348542,
+            -1.4340174583123846
+          ]
+        },
+        "diagnostics_global": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "active_kl_count": 5712000,
+          "kl_mean": 0.07671644138596972,
+          "mass_recall_all_mean": 0.9684606295957097,
+          "mass_recall_eligible_mean": 0.9579748662367902,
+          "mass_recall_eligible_p05": 0.8819139003753662,
+          "candidate_recall_eligible_mean": 0.8240243683247798,
+          "candidate_recall_eligible_p05": 0.6929134130477905,
+          "token_oracle_recall_eligible_mean": 0.7368162923373746,
+          "token_oracle_recall_eligible_p05": 0.59375,
+          "scored_candidates_mean": 255.5,
+          "scored_candidates_eligible_mean": 319.3747560182173,
+          "token_level_candidates_eligible_mean": 1280.0,
+          "score_target_reduction_ratio": 4.007830850372495,
+          "total_scored_candidates": 1465139200,
+          "effective_tokens_mean": 447.0,
+          "effective_tokens_eligible_mean": 510.50097592713075,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "diagnostics_layers": {
+          "0": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.04378776776323132,
+            "mass_recall_all_mean": 0.9590300499647856,
+            "mass_recall_eligible_mean": 0.9454089409993233,
+            "mass_recall_eligible_p05": 0.8780924677848816,
+            "candidate_recall_eligible_mean": 0.8708770169200413,
+            "candidate_recall_eligible_p05": 0.7952755689620972,
+            "token_oracle_recall_eligible_mean": 0.7465089764964216,
+            "token_oracle_recall_eligible_p05": 0.6484375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "1": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.06471288388149411,
+            "mass_recall_all_mean": 0.9304074125736952,
+            "mass_recall_eligible_mean": 0.9072702543527644,
+            "mass_recall_eligible_p05": 0.8341410160064697,
+            "candidate_recall_eligible_mean": 0.8727661622245356,
+            "candidate_recall_eligible_p05": 0.8031495809555054,
+            "token_oracle_recall_eligible_mean": 0.7185973461898179,
+            "token_oracle_recall_eligible_p05": 0.609375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "2": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.10091830367200515,
+            "mass_recall_all_mean": 0.9295143909752369,
+            "mass_recall_eligible_mean": 0.9060803335815881,
+            "mass_recall_eligible_p05": 0.8169190883636475,
+            "candidate_recall_eligible_mean": 0.8496298884911124,
+            "candidate_recall_eligible_p05": 0.7559055089950562,
+            "token_oracle_recall_eligible_mean": 0.6872422688272609,
+            "token_oracle_recall_eligible_p05": 0.556640625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "3": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.06901613279651193,
+            "mass_recall_all_mean": 0.9623742626607418,
+            "mass_recall_eligible_mean": 0.9498649901969912,
+            "mass_recall_eligible_p05": 0.8832530975341797,
+            "candidate_recall_eligible_mean": 0.8121981517665171,
+            "candidate_recall_eligible_p05": 0.6850393414497375,
+            "token_oracle_recall_eligible_mean": 0.7146038981172739,
+            "token_oracle_recall_eligible_p05": 0.576171875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "4": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.0532046676885848,
+            "mass_recall_all_mean": 0.9813615506887436,
+            "mass_recall_eligible_mean": 0.9751649029369702,
+            "mass_recall_eligible_p05": 0.9384052753448486,
+            "candidate_recall_eligible_mean": 0.7962681539879267,
+            "candidate_recall_eligible_p05": 0.6771653294563293,
+            "token_oracle_recall_eligible_mean": 0.7236883945998699,
+            "token_oracle_recall_eligible_p05": 0.595703125,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "5": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.03096799096289803,
+            "mass_recall_all_mean": 0.9895952443033457,
+            "mass_recall_eligible_mean": 0.9861360184317994,
+            "mass_recall_eligible_p05": 0.9706952571868896,
+            "candidate_recall_eligible_mean": 0.7956805521183845,
+            "candidate_recall_eligible_p05": 0.6771653294563293,
+            "token_oracle_recall_eligible_mean": 0.7267047464622641,
+            "token_oracle_recall_eligible_p05": 0.595703125,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "6": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.1528617043728922,
+            "mass_recall_all_mean": 0.9701578428596258,
+            "mass_recall_eligible_mean": 0.9602363449338976,
+            "mass_recall_eligible_p05": 0.9043533802032471,
+            "candidate_recall_eligible_mean": 0.788236970324445,
+            "candidate_recall_eligible_p05": 0.6456692814826965,
+            "token_oracle_recall_eligible_mean": 0.7057412725683149,
+            "token_oracle_recall_eligible_p05": 0.5546875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "7": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.04411141190575618,
+            "mass_recall_all_mean": 0.9749100492894649,
+            "mass_recall_eligible_mean": 0.9665684976815091,
+            "mass_recall_eligible_p05": 0.9262619018554688,
+            "candidate_recall_eligible_mean": 0.8212731426291133,
+            "candidate_recall_eligible_p05": 0.7007874250411987,
+            "token_oracle_recall_eligible_mean": 0.7479107662044567,
+            "token_oracle_recall_eligible_p05": 0.615234375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "8": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.08092450322356878,
+            "mass_recall_all_mean": 0.9644726595282554,
+            "mass_recall_eligible_mean": 0.9526610323443534,
+            "mass_recall_eligible_p05": 0.8882189989089966,
+            "candidate_recall_eligible_mean": 0.8217816467880815,
+            "candidate_recall_eligible_p05": 0.7007874250411987,
+            "token_oracle_recall_eligible_mean": 0.7345393446039362,
+            "token_oracle_recall_eligible_p05": 0.59765625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "9": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.06068299402676377,
+            "mass_recall_all_mean": 0.9627641597390175,
+            "mass_recall_eligible_mean": 0.9503845147269844,
+            "mass_recall_eligible_p05": 0.8790832757949829,
+            "candidate_recall_eligible_mean": 0.8334662345732352,
+            "candidate_recall_eligible_p05": 0.7165354490280151,
+            "token_oracle_recall_eligible_mean": 0.7322637824292453,
+            "token_oracle_recall_eligible_p05": 0.59765625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "10": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.0454912583991593,
+            "mass_recall_all_mean": 0.9736202857643366,
+            "mass_recall_eligible_mean": 0.9648499318439617,
+            "mass_recall_eligible_p05": 0.9237269163131714,
+            "candidate_recall_eligible_mean": 0.8304149902184907,
+            "candidate_recall_eligible_p05": 0.7165354490280151,
+            "token_oracle_recall_eligible_mean": 0.7408582440427781,
+            "token_oracle_recall_eligible_p05": 0.619140625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "11": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.1340736459610509,
+            "mass_recall_all_mean": 0.9698715205490589,
+            "mass_recall_eligible_mean": 0.9598548302327803,
+            "mass_recall_eligible_p05": 0.8983439207077026,
+            "candidate_recall_eligible_mean": 0.8391883417252372,
+            "candidate_recall_eligible_p05": 0.7244094610214233,
+            "token_oracle_recall_eligible_mean": 0.7436921686930709,
+            "token_oracle_recall_eligible_p05": 0.609375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "12": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.06354060325669307,
+            "mass_recall_all_mean": 0.9625612902641296,
+            "mass_recall_eligible_mean": 0.9501141980827514,
+            "mass_recall_eligible_p05": 0.8811200857162476,
+            "candidate_recall_eligible_mean": 0.8468798738776203,
+            "candidate_recall_eligible_p05": 0.7401574850082397,
+            "token_oracle_recall_eligible_mean": 0.750847290277326,
+            "token_oracle_recall_eligible_p05": 0.62109375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "13": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.10370571067286473,
+            "mass_recall_all_mean": 0.9678566525876522,
+            "mass_recall_eligible_mean": 0.9571700875035493,
+            "mass_recall_eligible_p05": 0.8883576989173889,
+            "candidate_recall_eligible_mean": 0.8568229559139532,
+            "candidate_recall_eligible_p05": 0.7559055089950562,
+            "token_oracle_recall_eligible_mean": 0.7717386116419974,
+            "token_oracle_recall_eligible_p05": 0.6484375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "14": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07919377457160576,
+            "mass_recall_all_mean": 0.9750798801332712,
+            "mass_recall_eligible_mean": 0.966794791479117,
+            "mass_recall_eligible_p05": 0.91547691822052,
+            "candidate_recall_eligible_mean": 0.8289507935523366,
+            "candidate_recall_eligible_p05": 0.7165354490280151,
+            "token_oracle_recall_eligible_mean": 0.7540961237394275,
+            "token_oracle_recall_eligible_p05": 0.623046875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "15": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.05455355051685782,
+            "mass_recall_all_mean": 0.9693988839536906,
+            "mass_recall_eligible_mean": 0.959225058122432,
+            "mass_recall_eligible_p05": 0.9019657969474792,
+            "candidate_recall_eligible_mean": 0.8343454916661796,
+            "candidate_recall_eligible_p05": 0.7086614370346069,
+            "token_oracle_recall_eligible_mean": 0.7493226964053351,
+            "token_oracle_recall_eligible_p05": 0.6092773675918579,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "16": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.11383912301063538,
+            "mass_recall_all_mean": 0.9733305535465478,
+            "mass_recall_eligible_mean": 0.9644638735571696,
+            "mass_recall_eligible_p05": 0.9039509296417236,
+            "candidate_recall_eligible_mean": 0.8396025874696929,
+            "candidate_recall_eligible_p05": 0.7244094610214233,
+            "token_oracle_recall_eligible_mean": 0.7746149408344177,
+            "token_oracle_recall_eligible_p05": 0.6484375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "17": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07928794596709457,
+            "mass_recall_all_mean": 0.9672135223448276,
+            "mass_recall_eligible_mean": 0.9563131384168574,
+            "mass_recall_eligible_p05": 0.8864219188690186,
+            "candidate_recall_eligible_mean": 0.8430130047571682,
+            "candidate_recall_eligible_p05": 0.7244094610214233,
+            "token_oracle_recall_eligible_mean": 0.771189334946324,
+            "token_oracle_recall_eligible_p05": 0.638671875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "18": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07884977947029413,
+            "mass_recall_all_mean": 0.9609935918450355,
+            "mass_recall_eligible_mean": 0.9480252934875004,
+            "mass_recall_eligible_p05": 0.8746139407157898,
+            "candidate_recall_eligible_mean": 0.8362934512136505,
+            "candidate_recall_eligible_p05": 0.7165354490280151,
+            "token_oracle_recall_eligible_mean": 0.7579285565427781,
+            "token_oracle_recall_eligible_p05": 0.62109375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "19": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07973146790850397,
+            "mass_recall_all_mean": 0.9693040923029185,
+            "mass_recall_eligible_mean": 0.9590987514782511,
+            "mass_recall_eligible_p05": 0.8921622037887573,
+            "candidate_recall_eligible_mean": 0.8254571792314638,
+            "candidate_recall_eligible_p05": 0.7007874250411987,
+            "token_oracle_recall_eligible_mean": 0.7543731828440143,
+            "token_oracle_recall_eligible_p05": 0.6171875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "20": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.10099550639648064,
+            "mass_recall_all_mean": 0.9736773411929608,
+            "mass_recall_eligible_mean": 0.9649259562533478,
+            "mass_recall_eligible_p05": 0.9061192274093628,
+            "candidate_recall_eligible_mean": 0.8117995293542171,
+            "candidate_recall_eligible_p05": 0.6850393414497375,
+            "token_oracle_recall_eligible_mean": 0.736656013642648,
+            "token_oracle_recall_eligible_p05": 0.59375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "21": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.0973944171293109,
+            "mass_recall_all_mean": 0.9703500159829855,
+            "mass_recall_eligible_mean": 0.9604924090721426,
+            "mass_recall_eligible_p05": 0.890410304069519,
+            "candidate_recall_eligible_mean": 0.8043474957597047,
+            "candidate_recall_eligible_p05": 0.6614173054695129,
+            "token_oracle_recall_eligible_mean": 0.732405698499512,
+            "token_oracle_recall_eligible_p05": 0.583984375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "22": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.06539768035739076,
+            "mass_recall_all_mean": 0.9708609944581985,
+            "mass_recall_eligible_mean": 0.961173270427723,
+            "mass_recall_eligible_p05": 0.9002470970153809,
+            "candidate_recall_eligible_mean": 0.8136650610621594,
+            "candidate_recall_eligible_p05": 0.6771653294563293,
+            "token_oracle_recall_eligible_mean": 0.7293729922332466,
+            "token_oracle_recall_eligible_p05": 0.58203125,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "23": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.0832309347671621,
+            "mass_recall_all_mean": 0.9797555906325579,
+            "mass_recall_eligible_mean": 0.9730250160102342,
+            "mass_recall_eligible_p05": 0.9203450679779053,
+            "candidate_recall_eligible_mean": 0.7822397531622326,
+            "candidate_recall_eligible_p05": 0.6299212574958801,
+            "token_oracle_recall_eligible_mean": 0.7156494490078075,
+            "token_oracle_recall_eligible_p05": 0.560546875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "24": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.08879929894092037,
+            "mass_recall_all_mean": 0.9796762143820524,
+            "mass_recall_eligible_mean": 0.9729192498723795,
+            "mass_recall_eligible_p05": 0.9136771559715271,
+            "candidate_recall_eligible_mean": 0.7942108656635669,
+            "candidate_recall_eligible_p05": 0.6456692814826965,
+            "token_oracle_recall_eligible_mean": 0.7159777315793754,
+            "token_oracle_recall_eligible_p05": 0.5625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "25": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07619664840721617,
+            "mass_recall_all_mean": 0.9710830595344305,
+            "mass_recall_eligible_mean": 0.9614691645515842,
+            "mass_recall_eligible_p05": 0.8819209337234497,
+            "candidate_recall_eligible_mean": 0.7998333845467404,
+            "candidate_recall_eligible_p05": 0.6535432934761047,
+            "token_oracle_recall_eligible_mean": 0.7202594466696487,
+            "token_oracle_recall_eligible_p05": 0.568359375,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "26": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.07746736334118189,
+            "mass_recall_all_mean": 0.9646495834738016,
+            "mass_recall_eligible_mean": 0.9528967774527058,
+            "mass_recall_eligible_p05": 0.8674447536468506,
+            "candidate_recall_eligible_mean": 0.8067183561703565,
+            "candidate_recall_eligible_p05": 0.6614173054695129,
+            "token_oracle_recall_eligible_mean": 0.7235117873698764,
+            "token_oracle_recall_eligible_p05": 0.57421875,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "27": {
+            "query_count": 204800,
+            "eligible_count": 153700,
+            "active_kl_count": 204000,
+            "kl_mean": 0.02512328943902371,
+            "mass_recall_all_mean": 0.9930269331485033,
+            "mass_recall_eligible_mean": 0.9907086265994577,
+            "mass_recall_eligible_p05": 0.9772433638572693,
+            "candidate_recall_eligible_mean": 0.8167212779256688,
+            "candidate_recall_eligible_p05": 0.7086614370346069,
+            "token_oracle_recall_eligible_mean": 0.7505611199780416,
+            "token_oracle_recall_eligible_p05": 0.634765625,
+            "scored_candidates_mean": 255.5,
+            "scored_candidates_eligible_mean": 319.3747560182173,
+            "token_level_candidates_eligible_mean": 1280.0,
+            "score_target_reduction_ratio": 4.007830850372495,
+            "total_scored_candidates": 52326400,
+            "effective_tokens_mean": 447.0,
+            "effective_tokens_eligible_mean": 510.50097592713075,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          }
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 1.0099069095960622,
+            "ppl": 2.745345437805454
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 2.3955757967435534,
+            "ppl": 10.974515330363065
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 2.634885903137219,
+            "ppl": 13.941721665708265
+          }
+        },
+        "peak_vram_allocated_bytes": 2048140800,
+        "peak_vram_reserved_bytes": 2413821952,
+        "elapsed_seconds": 334.05726950004464
+      },
+      "recent": {
+        "label": "baseline_full_recent_K512",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "recent",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 3.424074116694269,
+        "ppl": 30.694212432109396,
+        "doc_mean_nll": 3.4240741166942694,
+        "ci_95": [
+          3.2278337646525372,
+          3.6042966301978128
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 1.409333864444049,
+          "ci_95": [
+            1.338987298078635,
+            1.4831404453840382
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 1.4095701591573695,
+          "ci_95": [
+            1.339158831507856,
+            1.4836187667473968
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "mass_recall_all_mean": 0.4870472754725571,
+          "mass_recall_eligible_mean": 0.3165080157200586,
+          "effective_tokens_mean": 448.125,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 2.199235463830287,
+            "ppl": 9.01811618713998
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 3.7895574269066863,
+            "ppl": 44.236817917646384
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 4.272354207521216,
+            "ppl": 71.69021074427961
+          }
+        },
+        "elapsed_seconds": 143.51019039999846
+      },
+      "random_r4": {
+        "label": "baseline_full_random_r4_K512",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "random",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 3.5020106240604703,
+        "ppl": 33.18210166447162,
+        "doc_mean_nll": 3.5020106240604703,
+        "ci_95": [
+          3.3462765487452866,
+          3.650913269484632
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 1.4872703718102498,
+          "ci_95": [
+            1.4363222855608464,
+            1.542434385573625
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 1.4875066665235703,
+          "ci_95": [
+            1.4365191346295707,
+            1.5426617535936813
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "mass_recall_all_mean": 0.6510832992695006,
+          "mass_recall_eligible_mean": 0.5350804143772742,
+          "effective_tokens_mean": 447.0,
+          "effective_tokens_eligible_mean": 510.50097592713075,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 2.5388005908854763,
+            "ppl": 12.664471974631669
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 3.794340098533498,
+            "ppl": 44.44889483443498
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 4.164032713839011,
+            "ppl": 64.33042640742103
+          }
+        },
+        "elapsed_seconds": 224.8934979999467
+      },
+      "oracle_block_sum": {
+        "label": "baseline_full_oracle_r4_sum_K512",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "block_oracle_sum",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.0164460076246833,
+        "ppl": 7.51158133574612,
+        "doc_mean_nll": 2.0164460076246833,
+        "ci_95": [
+          1.8589792617365504,
+          2.1686196678338194
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.001705755374463075,
+          "ci_95": [
+            0.001280740628431221,
+            0.0021317683142106315
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0019420500877838731,
+          "ci_95": [
+            0.0015212060157764463,
+            0.002375619232800171
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "mass_recall_all_mean": 0.9748466942938311,
+          "mass_recall_eligible_mean": 0.9664840793153541,
+          "effective_tokens_mean": 447.0,
+          "effective_tokens_eligible_mean": 510.50097592713075,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 1.0090086492055141,
+            "ppl": 2.7428805099795572
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 2.3944819043767143,
+            "ppl": 10.962516955475213
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 2.634391836056912,
+            "ppl": 13.934835221313259
+          }
+        },
+        "elapsed_seconds": 167.57242879991827
+      },
+      "oracle_block_max": {
+        "label": "baseline_full_oracle_r4_max_K512",
+        "seq_len": 2048,
+        "status": "ok",
+        "num_docs": 100,
+        "total_eval_tokens": 204700,
+        "mode": "block_oracle_max",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.0167155247917976,
+        "ppl": 7.513606108711559,
+        "doc_mean_nll": 2.0167155247917976,
+        "ci_95": [
+          1.8594108401206741,
+          2.168882955733077
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.0019752725415772858,
+          "ci_95": [
+            0.0015312601694201578,
+            0.002466213175070614
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0022115672548980846,
+          "ci_95": [
+            0.0017492597819422885,
+            0.002665736225446856
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 5734400,
+          "eligible_count": 4303600,
+          "mass_recall_all_mean": 0.973875367503081,
+          "mass_recall_eligible_mean": 0.9651898195447255,
+          "effective_tokens_mean": 447.0,
+          "effective_tokens_eligible_mean": 510.50097592713075,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 33,
+            "nll_mean": 1.0090968100155076,
+            "ppl": 2.7431223352066296
+          },
+          "en": {
+            "num_docs": 34,
+            "nll_mean": 2.3947233220188675,
+            "ppl": 10.965163819957704
+          },
+          "ja": {
+            "num_docs": 33,
+            "nll_mean": 2.6348716606068643,
+            "ppl": 13.941523101728276
+          }
+        },
+        "elapsed_seconds": 165.41382749998593
+      }
+    },
+    "4096": {
+      "seq_len": 4096,
+      "num_docs": 64,
+      "dense_adapter": {
+        "label": "baseline_full_dense_adapter",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "dense",
+        "token_budget": 4096,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.1616474649553914,
+        "ppl": 8.685434827688066,
+        "doc_mean_nll": 2.1616474649553914,
+        "ci_95": [
+          1.9821752176179992,
+          2.3242219019693042
+        ],
+        "delta_vs_dense_adapter": null,
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.00032429302131734656,
+          "ci_95": [
+            0.0001298823730703377,
+            0.0005314069156681391
+          ]
+        },
+        "oracle_diagnostics": null,
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 0.9688428651641238,
+            "ppl": 2.6348937672965502
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 2.433147114969489,
+            "ppl": 11.394686097961296
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 2.6417192125230455,
+            "ppl": 14.037316004091839
+          }
+        },
+        "elapsed_seconds": 123.13401240000712
+      },
+      "oracle_r1": {
+        "label": "baseline_full_oracle_r1_K512",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "token_oracle",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.16500974678149,
+        "ppl": 8.71468685658584,
+        "doc_mean_nll": 2.1650097467814904,
+        "ci_95": [
+          1.9858588101677552,
+          2.3274341477855804
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.0033622818260984504,
+          "ci_95": [
+            0.002751949798493149,
+            0.004011711481872176
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.003686574847415797,
+          "ci_95": [
+            0.0030401954094859724,
+            0.004351826813049166
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "mass_recall_all_mean": 0.9623374685678365,
+          "mass_recall_eligible_mean": 0.9569691133188482,
+          "effective_tokens_mean": 480.0625,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 0.9704462295302444,
+            "ppl": 2.6391218507449277
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 2.4368045718387514,
+            "ppl": 11.43643797720929
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 2.6459184959734277,
+            "ppl": 14.09638661318705
+          }
+        },
+        "elapsed_seconds": 347.3112190000047
+      },
+      "learned_r4": {
+        "label": "learned_r4_full",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "token_budget": 512,
+        "block_size": 4,
+        "teacher_pool": "sum",
+        "token_weighted_nll": 2.170351928770906,
+        "ppl": 8.761366875315812,
+        "doc_mean_nll": 2.170351928770906,
+        "ci_95": [
+          1.9899328943442949,
+          2.3319649599960144
+        ],
+        "delta_total_vs_dense_adapter": {
+          "mean": 0.008704463815514433,
+          "ci_95": [
+            0.007552110939235496,
+            0.010050541064969219
+          ]
+        },
+        "delta_total_vs_phase0_sdpa": {
+          "mean": 0.009028756836831778,
+          "ci_95": [
+            0.007879404087206388,
+            0.010317777882856618
+          ]
+        },
+        "delta_sparsity_oracle_vs_dense": {
+          "mean": 0.007438864856412563,
+          "ci_95": [
+            0.0065256480022955555,
+            0.008379545942840426
+          ]
+        },
+        "delta_indexer_additional_vs_oracle": {
+          "mean": 0.0012655989591018688,
+          "ci_95": [
+            2.4730210193631017e-05,
+            0.0026393051676551964
+          ]
+        },
+        "delta_vs_token_oracle_r1": {
+          "mean": 0.005342181989415981,
+          "ci_95": [
+            0.004198662510576151,
+            0.00670589422932184
+          ]
+        },
+        "delta_vs_recent": {
+          "mean": -1.664089485620841,
+          "ci_95": [
+            -1.7291911402661284,
+            -1.596592273834788
+          ]
+        },
+        "delta_vs_random": {
+          "mean": -2.82065295732065,
+          "ci_95": [
+            -2.884036578898829,
+            -2.761590754208911
+          ]
+        },
+        "diagnostics_global": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "active_kl_count": 7325696,
+          "kl_mean": 0.09175994061835101,
+          "mass_recall_all_mean": 0.9315481778238401,
+          "mass_recall_eligible_mean": 0.9217911677435597,
+          "mass_recall_eligible_p05": 0.8058643341064453,
+          "candidate_recall_eligible_mean": 0.7663131847024606,
+          "candidate_recall_eligible_p05": 0.6062992215156555,
+          "token_oracle_recall_eligible_mean": 0.6556315593639677,
+          "token_oracle_recall_eligible_p05": 0.49609375,
+          "scored_candidates_mean": 511.5,
+          "scored_candidates_eligible_mean": 575.3748953974896,
+          "token_level_candidates_eligible_mean": 2304.0,
+          "score_target_reduction_ratio": 4.00434572038169,
+          "total_scored_candidates": 3754426368,
+          "effective_tokens_mean": 478.75,
+          "effective_tokens_eligible_mean": 510.50041841004185,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "diagnostics_layers": {
+          "0": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.05237576304233237,
+            "mass_recall_all_mean": 0.9354094671143685,
+            "mass_recall_eligible_mean": 0.9262028388538744,
+            "mass_recall_eligible_p05": 0.8479673862457275,
+            "candidate_recall_eligible_mean": 0.8572469840654935,
+            "candidate_recall_eligible_p05": 0.787401556968689,
+            "token_oracle_recall_eligible_mean": 0.7095420167037134,
+            "token_oracle_recall_eligible_p05": 0.626953125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "1": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.07549345509992975,
+            "mass_recall_all_mean": 0.8704507362854201,
+            "mass_recall_eligible_mean": 0.8519849974373707,
+            "mass_recall_eligible_p05": 0.7571023106575012,
+            "candidate_recall_eligible_mean": 0.8497103859024899,
+            "candidate_recall_eligible_p05": 0.7716535329818726,
+            "token_oracle_recall_eligible_mean": 0.654875985415577,
+            "token_oracle_recall_eligible_p05": 0.544921875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "2": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.12029232103979022,
+            "mass_recall_all_mean": 0.8665879816689994,
+            "mass_recall_eligible_mean": 0.847571652137377,
+            "mass_recall_eligible_p05": 0.7373724579811096,
+            "candidate_recall_eligible_mean": 0.8118042886340302,
+            "candidate_recall_eligible_p05": 0.7244094610214233,
+            "token_oracle_recall_eligible_mean": 0.6058705605223588,
+            "token_oracle_recall_eligible_p05": 0.486328125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "3": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.08143548124402382,
+            "mass_recall_all_mean": 0.927717464917805,
+            "mass_recall_eligible_mean": 0.9174144313206982,
+            "mass_recall_eligible_p05": 0.8283833265304565,
+            "candidate_recall_eligible_mean": 0.7470851272386154,
+            "candidate_recall_eligible_p05": 0.6062992215156555,
+            "token_oracle_recall_eligible_mean": 0.6272147078893174,
+            "token_oracle_recall_eligible_p05": 0.48828125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "4": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.0648107577439711,
+            "mass_recall_all_mean": 0.9626089467783459,
+            "mass_recall_eligible_mean": 0.9572792875914311,
+            "mass_recall_eligible_p05": 0.9060034155845642,
+            "candidate_recall_eligible_mean": 0.7293906937749483,
+            "candidate_recall_eligible_p05": 0.5905511975288391,
+            "token_oracle_recall_eligible_mean": 0.642801860984898,
+            "token_oracle_recall_eligible_p05": 0.5078125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "5": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.0372050445628901,
+            "mass_recall_all_mean": 0.9801004045875743,
+            "mass_recall_eligible_mean": 0.9772639490058711,
+            "mass_recall_eligible_p05": 0.9580154418945312,
+            "candidate_recall_eligible_mean": 0.7508820478221196,
+            "candidate_recall_eligible_p05": 0.6141732335090637,
+            "token_oracle_recall_eligible_mean": 0.6590029664618201,
+            "token_oracle_recall_eligible_p05": 0.515625,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "6": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.18254203285015902,
+            "mass_recall_all_mean": 0.9348111824074294,
+            "mass_recall_eligible_mean": 0.9255192756302125,
+            "mass_recall_eligible_p05": 0.8398770689964294,
+            "candidate_recall_eligible_mean": 0.7204501304333845,
+            "candidate_recall_eligible_p05": 0.5590550899505615,
+            "token_oracle_recall_eligible_mean": 0.6174313256597586,
+            "token_oracle_recall_eligible_p05": 0.462890625,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "7": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.05358591331478842,
+            "mass_recall_all_mean": 0.9459933022153564,
+            "mass_recall_eligible_mean": 0.9382952763926306,
+            "mass_recall_eligible_p05": 0.876128613948822,
+            "candidate_recall_eligible_mean": 0.7658859179442231,
+            "candidate_recall_eligible_p05": 0.6062992215156555,
+            "token_oracle_recall_eligible_mean": 0.6725193848337256,
+            "token_oracle_recall_eligible_p05": 0.51171875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "8": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.0959065591992989,
+            "mass_recall_all_mean": 0.9247655381332152,
+            "mass_recall_eligible_mean": 0.9140417417547714,
+            "mass_recall_eligible_p05": 0.8197750449180603,
+            "candidate_recall_eligible_mean": 0.7624961502548707,
+            "candidate_recall_eligible_p05": 0.6220472455024719,
+            "token_oracle_recall_eligible_mean": 0.6478289616157819,
+            "token_oracle_recall_eligible_p05": 0.501953125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "9": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.07154750630419898,
+            "mass_recall_all_mean": 0.9215240705816541,
+            "mass_recall_eligible_mean": 0.9103382407517446,
+            "mass_recall_eligible_p05": 0.809033989906311,
+            "candidate_recall_eligible_mean": 0.7771499044559325,
+            "candidate_recall_eligible_p05": 0.6377952694892883,
+            "token_oracle_recall_eligible_mean": 0.6506704588481738,
+            "token_oracle_recall_eligible_p05": 0.501953125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "10": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.05676748797866113,
+            "mass_recall_all_mean": 0.9482048998761456,
+            "mass_recall_eligible_mean": 0.9408221115437407,
+            "mass_recall_eligible_p05": 0.8866791725158691,
+            "candidate_recall_eligible_mean": 0.7892486536353203,
+            "candidate_recall_eligible_p05": 0.6614173054695129,
+            "token_oracle_recall_eligible_mean": 0.6735917478425733,
+            "token_oracle_recall_eligible_p05": 0.546875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "11": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.16500482309806486,
+            "mass_recall_all_mean": 0.9257690714730415,
+            "mass_recall_eligible_mean": 0.9151883170847759,
+            "mass_recall_eligible_p05": 0.8108751773834229,
+            "candidate_recall_eligible_mean": 0.7751442018080622,
+            "candidate_recall_eligible_p05": 0.6377952694892883,
+            "token_oracle_recall_eligible_mean": 0.6525751132512857,
+            "token_oracle_recall_eligible_p05": 0.50390625,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "12": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.07503821007695975,
+            "mass_recall_all_mean": 0.9172325927065685,
+            "mass_recall_eligible_mean": 0.9054350626845864,
+            "mass_recall_eligible_p05": 0.7992144227027893,
+            "candidate_recall_eligible_mean": 0.7993440997816695,
+            "candidate_recall_eligible_p05": 0.6692913174629211,
+            "token_oracle_recall_eligible_mean": 0.6747165142575401,
+            "token_oracle_recall_eligible_p05": 0.53125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "13": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.12138534741614691,
+            "mass_recall_all_mean": 0.9211306310608052,
+            "mass_recall_eligible_mean": 0.9098887210114336,
+            "mass_recall_eligible_p05": 0.7953714728355408,
+            "candidate_recall_eligible_mean": 0.8058643561526821,
+            "candidate_recall_eligible_p05": 0.6929134130477905,
+            "token_oracle_recall_eligible_mean": 0.6904565021083944,
+            "token_oracle_recall_eligible_p05": 0.552734375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "14": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.097530637998061,
+            "mass_recall_all_mean": 0.9424642085796222,
+            "mass_recall_eligible_mean": 0.934263151557012,
+            "mass_recall_eligible_p05": 0.8522547483444214,
+            "candidate_recall_eligible_mean": 0.7701671728695453,
+            "candidate_recall_eligible_p05": 0.6377952694892883,
+            "token_oracle_recall_eligible_mean": 0.6764658141834466,
+            "token_oracle_recall_eligible_p05": 0.53515625,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "15": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.06485982430295074,
+            "mass_recall_all_mean": 0.9326076695579104,
+            "mass_recall_eligible_mean": 0.9230016776824285,
+            "mass_recall_eligible_p05": 0.8398747444152832,
+            "candidate_recall_eligible_mean": 0.782523621142825,
+            "candidate_recall_eligible_p05": 0.6377952694892883,
+            "token_oracle_recall_eligible_mean": 0.6758630302993157,
+            "token_oracle_recall_eligible_p05": 0.52734375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "16": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.13923736888033186,
+            "mass_recall_all_mean": 0.9330313391692471,
+            "mass_recall_eligible_mean": 0.9234857364634319,
+            "mass_recall_eligible_p05": 0.8201277852058411,
+            "candidate_recall_eligible_mean": 0.7803668099633487,
+            "candidate_recall_eligible_p05": 0.6456692814826965,
+            "token_oracle_recall_eligible_mean": 0.6954608401161524,
+            "token_oracle_recall_eligible_p05": 0.5546875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "17": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.09181692437113877,
+            "mass_recall_all_mean": 0.9271520637557842,
+            "mass_recall_eligible_mean": 0.9167684388101475,
+            "mass_recall_eligible_p05": 0.8082388639450073,
+            "candidate_recall_eligible_mean": 0.793137478396151,
+            "candidate_recall_eligible_p05": 0.6535432934761047,
+            "token_oracle_recall_eligible_mean": 0.7028180195530422,
+            "token_oracle_recall_eligible_p05": 0.5546875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "18": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.09151619675053455,
+            "mass_recall_all_mean": 0.9084916441643145,
+            "mass_recall_eligible_mean": 0.8954481937186052,
+            "mass_recall_eligible_p05": 0.7805142402648926,
+            "candidate_recall_eligible_mean": 0.7783680377811235,
+            "candidate_recall_eligible_p05": 0.6377952694892883,
+            "token_oracle_recall_eligible_mean": 0.6743186195192643,
+            "token_oracle_recall_eligible_p05": 0.521484375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "19": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.09369444935409436,
+            "mass_recall_all_mean": 0.92696340958355,
+            "mass_recall_eligible_mean": 0.9165528941834592,
+            "mass_recall_eligible_p05": 0.8060699701309204,
+            "candidate_recall_eligible_mean": 0.763098165912442,
+            "candidate_recall_eligible_p05": 0.6141732335090637,
+            "token_oracle_recall_eligible_mean": 0.672355075128574,
+            "token_oracle_recall_eligible_p05": 0.51953125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "20": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.11474490906029881,
+            "mass_recall_all_mean": 0.9363009941298515,
+            "mass_recall_eligible_mean": 0.9272214426694119,
+            "mass_recall_eligible_p05": 0.828142523765564,
+            "candidate_recall_eligible_mean": 0.7443255497321923,
+            "candidate_recall_eligible_p05": 0.5984252095222473,
+            "token_oracle_recall_eligible_mean": 0.6458592370962997,
+            "token_oracle_recall_eligible_p05": 0.490234375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "21": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.11937733148197313,
+            "mass_recall_all_mean": 0.9307322690729052,
+            "mass_recall_eligible_mean": 0.9208589607026204,
+            "mass_recall_eligible_p05": 0.8049303293228149,
+            "candidate_recall_eligible_mean": 0.7264794617018441,
+            "candidate_recall_eligible_p05": 0.5590550899505615,
+            "token_oracle_recall_eligible_mean": 0.6358744048008194,
+            "token_oracle_recall_eligible_p05": 0.47265625,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "22": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.07816276736575709,
+            "mass_recall_all_mean": 0.9347484313766472,
+            "mass_recall_eligible_mean": 0.9254475801715542,
+            "mass_recall_eligible_p05": 0.8308225274085999,
+            "candidate_recall_eligible_mean": 0.7435587731032857,
+            "candidate_recall_eligible_p05": 0.5905511975288391,
+            "token_oracle_recall_eligible_mean": 0.638829842837452,
+            "token_oracle_recall_eligible_p05": 0.484375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "23": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.10072074405240249,
+            "mass_recall_all_mean": 0.9494176288717426,
+            "mass_recall_eligible_mean": 0.9422077009376435,
+            "mass_recall_eligible_p05": 0.8482947945594788,
+            "candidate_recall_eligible_mean": 0.6996018670592846,
+            "candidate_recall_eligible_p05": 0.5196850299835205,
+            "token_oracle_recall_eligible_mean": 0.6160044394776412,
+            "token_oracle_recall_eligible_p05": 0.44921875,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "24": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.1096833668086029,
+            "mass_recall_all_mean": 0.9465752545802388,
+            "mass_recall_eligible_mean": 0.9389601792929748,
+            "mass_recall_eligible_p05": 0.8253515362739563,
+            "candidate_recall_eligible_mean": 0.7129522090177656,
+            "candidate_recall_eligible_p05": 0.5354330539703369,
+            "token_oracle_recall_eligible_mean": 0.6133986128590263,
+            "token_oracle_recall_eligible_p05": 0.443359375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "25": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.09500819832585941,
+            "mass_recall_all_mean": 0.9285940157424193,
+            "mass_recall_eligible_mean": 0.9184159242611696,
+            "mass_recall_eligible_p05": 0.7797581553459167,
+            "candidate_recall_eligible_mean": 0.7206600209825375,
+            "candidate_recall_eligible_p05": 0.5511810779571533,
+            "token_oracle_recall_eligible_mean": 0.6199619266611096,
+            "token_oracle_recall_eligible_p05": 0.455078125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "26": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.09525755466619933,
+            "mass_recall_all_mean": 0.9185362933203578,
+            "mass_recall_eligible_mean": 0.9069245906367461,
+            "mass_recall_eligible_p05": 0.7701901793479919,
+            "candidate_recall_eligible_mean": 0.728730510534768,
+            "candidate_recall_eligible_p05": 0.5590550899505615,
+            "token_oracle_recall_eligible_mean": 0.6237826252914705,
+            "token_oracle_recall_eligible_p05": 0.4609375,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "27": {
+            "query_count": 262144,
+            "eligible_count": 229440,
+            "active_kl_count": 261632,
+            "kl_mean": 0.024277360924408423,
+            "mass_recall_all_mean": 0.9854274673562031,
+            "mass_recall_eligible_mean": 0.9833503225319493,
+            "mass_recall_eligible_p05": 0.96149080991745,
+            "candidate_recall_eligible_mean": 0.7710965515679395,
+            "candidate_recall_eligible_p05": 0.6535432934761047,
+            "token_oracle_recall_eligible_mean": 0.6875930679725636,
+            "token_oracle_recall_eligible_p05": 0.564453125,
+            "scored_candidates_mean": 511.5,
+            "scored_candidates_eligible_mean": 575.3748953974896,
+            "token_level_candidates_eligible_mean": 2304.0,
+            "score_target_reduction_ratio": 4.00434572038169,
+            "total_scored_candidates": 134086656,
+            "effective_tokens_mean": 478.75,
+            "effective_tokens_eligible_mean": 510.50041841004185,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          }
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 0.9757547372795481,
+            "ppl": 2.6531689009910684
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 2.4415414127992796,
+            "ppl": 11.490739071353316
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 2.6520265562074643,
+            "ppl": 14.182751684720468
+          }
+        },
+        "peak_vram_allocated_bytes": 2052351488,
+        "peak_vram_reserved_bytes": 2413821952,
+        "elapsed_seconds": 778.2646561000147
+      },
+      "recent": {
+        "label": "baseline_full_recent_K512",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "recent",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 3.834441414391747,
+        "ppl": 46.26757604634249,
+        "doc_mean_nll": 3.8344414143917467,
+        "ci_95": [
+          3.601141760422051,
+          4.043058140865902
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 1.6727939494363555,
+          "ci_95": [
+            1.6055598081369975,
+            1.7378039719835743
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 1.6731182424576727,
+          "ci_95": [
+            1.6058182591662011,
+            1.738274622768418
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "mass_recall_all_mean": 0.38386758111934277,
+          "mass_recall_eligible_mean": 0.29604508012804476,
+          "effective_tokens_mean": 480.0625,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 2.334717653404177,
+            "ppl": 10.326543853213245
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 4.08580982106644,
+            "ppl": 59.49009458124075
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 4.548482752327967,
+            "ppl": 94.48893638246032
+          }
+        },
+        "elapsed_seconds": 353.9119984999961
+      },
+      "random_r4": {
+        "label": "baseline_full_random_r4_K512",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "random",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 4.991004886091556,
+        "ppl": 147.0841520767755,
+        "doc_mean_nll": 4.991004886091555,
+        "ci_95": [
+          4.84540530279297,
+          5.127193105666192
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 2.8293574211361645,
+          "ci_95": [
+            2.771482152798382,
+            2.8918982426809445
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 2.8296817141574815,
+          "ci_95": [
+            2.7718329191528106,
+            2.892244072987701
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "mass_recall_all_mean": 0.467538187302385,
+          "mass_recall_eligible_mean": 0.39164195681583863,
+          "effective_tokens_mean": 478.75,
+          "effective_tokens_eligible_mean": 510.50041841004185,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 4.129268444590711,
+            "ppl": 62.13245297282567
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 5.155130066572124,
+            "ppl": 173.31834821634692
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 5.377126101979617,
+            "ppl": 216.39947090422456
+          }
+        },
+        "elapsed_seconds": 534.9004179999902
+      },
+      "oracle_block_sum": {
+        "label": "baseline_full_oracle_r4_sum_K512",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "block_oracle_sum",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.169086329811804,
+        "ppl": 8.750285512277987,
+        "doc_mean_nll": 2.1690863298118046,
+        "ci_95": [
+          1.9896778827032326,
+          2.3317736892371244
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.007438864856412563,
+          "ci_95": [
+            0.0065256480022955555,
+            0.008379545942840426
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.007763157877729909,
+          "ci_95": [
+            0.006845974188220674,
+            0.008665708752123847
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "mass_recall_all_mean": 0.9418260214526006,
+          "mass_recall_eligible_mean": 0.9335339982884421,
+          "effective_tokens_mean": 478.75,
+          "effective_tokens_eligible_mean": 510.50041841004185,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 0.9720260664831587,
+            "ppl": 2.6432945281750997
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 2.4422146256320523,
+            "ppl": 11.498477388829247
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 2.6500608735746676,
+            "ppl": 14.154900278529208
+          }
+        },
+        "elapsed_seconds": 381.2407197000284
+      },
+      "oracle_block_max": {
+        "label": "baseline_full_oracle_r4_max_K512",
+        "seq_len": 4096,
+        "status": "ok",
+        "num_docs": 64,
+        "total_eval_tokens": 262080,
+        "mode": "block_oracle_max",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 2.1692028209839984,
+        "ppl": 8.751304902668185,
+        "doc_mean_nll": 2.1692028209839984,
+        "ci_95": [
+          1.98971825460229,
+          2.3317810496349476
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.007555356028606894,
+          "ci_95": [
+            0.006600257739406532,
+            0.008517945405546111
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.00787964904992424,
+          "ci_95": [
+            0.00686830827786659,
+            0.008818398565599734
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 7340032,
+          "eligible_count": 6424320,
+          "mass_recall_all_mean": 0.9401383345497639,
+          "mass_recall_eligible_mean": 0.9316057512719792,
+          "effective_tokens_mean": 478.75,
+          "effective_tokens_eligible_mean": 510.50041841004185,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 15,
+            "nll_mean": 0.9721535741909277,
+            "ppl": 2.643631590089885
+          },
+          "en": {
+            "num_docs": 27,
+            "nll_mean": 2.442119892930982,
+            "ppl": 11.497388158601684
+          },
+          "ja": {
+            "num_docs": 22,
+            "nll_mean": 2.650429082771612,
+            "ppl": 14.160113202658003
+          }
+        },
+        "elapsed_seconds": 381.50220270006685
+      }
+    },
+    "8192": {
+      "seq_len": 8192,
+      "num_docs": 12,
+      "dense_adapter": {
+        "label": "baseline_balanced12_dense_adapter",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "dense",
+        "token_budget": 8192,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.9063517742772507,
+        "ppl": 6.728496891957139,
+        "doc_mean_nll": 1.9063517742772504,
+        "ci_95": [
+          1.4417536728383953,
+          2.3243025767887113
+        ],
+        "delta_vs_dense_adapter": null,
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0002539800461436199,
+          "ci_95": [
+            -1.9795279583788974e-05,
+            0.0005240576241918033
+          ]
+        },
+        "oracle_diagnostics": null,
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8883524034183666,
+            "ppl": 2.4311208433565494
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.253080745972261,
+            "ppl": 9.517010210623992
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.5776221734411244,
+            "ppl": 13.16579493318738
+          }
+        },
+        "elapsed_seconds": 81.29143130000011
+      },
+      "oracle_r1": {
+        "label": "baseline_balanced12_oracle_r1_K512",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "token_oracle",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.9128737875972142,
+        "ppl": 6.772523653810941,
+        "doc_mean_nll": 1.9128737875972142,
+        "ci_95": [
+          1.4466837862212933,
+          2.3325450668626817
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.006522013319963542,
+          "ci_95": [
+            0.004551264822800842,
+            0.008213609541670067
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.006775993366107162,
+          "ci_95": [
+            0.004733640582057067,
+            0.008451115293816773
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.9366132116327728,
+          "mass_recall_eligible_mean": 0.9323962283152077,
+          "effective_tokens_mean": 496.03125,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8913127425068859,
+            "ppl": 2.43832844863215
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.2603245258855234,
+            "ppl": 9.586199631948206
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.5869840943992335,
+            "ppl": 13.289630831175987
+          }
+        },
+        "elapsed_seconds": 200.1903438999907
+      },
+      "learned_r4": {
+        "label": "learned_r4_full",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "token_budget": 512,
+        "block_size": 4,
+        "teacher_pool": "sum",
+        "token_weighted_nll": 1.924139979683872,
+        "ppl": 6.849255633203573,
+        "doc_mean_nll": 1.924139979683872,
+        "ci_95": [
+          1.4589941284369623,
+          2.3441209244164374
+        ],
+        "delta_total_vs_dense_adapter": {
+          "mean": 0.01778820540662152,
+          "ci_95": [
+            0.012746991879511312,
+            0.023088051901871545
+          ]
+        },
+        "delta_total_vs_phase0_sdpa": {
+          "mean": 0.01804218545276514,
+          "ci_95": [
+            0.01291358855813383,
+            0.02324418843760334
+          ]
+        },
+        "delta_sparsity_oracle_vs_dense": {
+          "mean": 0.014031385378984481,
+          "ci_95": [
+            0.010125162761270536,
+            0.01759035498048146
+          ]
+        },
+        "delta_indexer_additional_vs_oracle": {
+          "mean": 0.0037568200276370395,
+          "ci_95": [
+            -0.0018712981359543333,
+            0.009596478724146928
+          ]
+        },
+        "delta_vs_token_oracle_r1": {
+          "mean": 0.011266192086657979,
+          "ci_95": [
+            0.006702890810607315,
+            0.016160593750624955
+          ]
+        },
+        "delta_vs_recent": {
+          "mean": -1.7232534637702661,
+          "ci_95": [
+            -1.8467592040595862,
+            -1.5864975324641681
+          ]
+        },
+        "delta_vs_random": {
+          "mean": -4.123006198362849,
+          "ci_95": [
+            -4.403964056803941,
+            -3.8758932296645585
+          ]
+        },
+        "diagnostics_global": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "active_kl_count": 2749824,
+          "kl_mean": 0.21095641965414755,
+          "mass_recall_all_mean": 0.886155556180581,
+          "mass_recall_eligible_mean": 0.8785817362615226,
+          "mass_recall_eligible_p05": 0.7219588756561279,
+          "candidate_recall_eligible_mean": 0.6647101753505987,
+          "candidate_recall_eligible_p05": 0.35433071851730347,
+          "token_oracle_recall_eligible_mean": 0.5574152573619158,
+          "token_oracle_recall_eligible_p05": 0.3125,
+          "scored_candidates_mean": 1023.5,
+          "scored_candidates_eligible_mean": 1087.374951178232,
+          "token_level_candidates_eligible_mean": 4352.0,
+          "score_target_reduction_ratio": 4.002299294538983,
+          "total_scored_candidates": 2817196032,
+          "effective_tokens_mean": 494.625,
+          "effective_tokens_eligible_mean": 510.500195287072,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "diagnostics_layers": {
+          "0": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.20237558778847572,
+            "mass_recall_all_mean": 0.8897382217304161,
+            "mass_recall_eligible_mean": 0.8824027486538993,
+            "mass_recall_eligible_p05": 0.7562713623046875,
+            "candidate_recall_eligible_mean": 0.7314645552373422,
+            "candidate_recall_eligible_p05": 0.22834645211696625,
+            "token_oracle_recall_eligible_mean": 0.5973807163848566,
+            "token_oracle_recall_eligible_p05": 0.228515625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "1": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.13131897656915242,
+            "mass_recall_all_mean": 0.8168673097000768,
+            "mass_recall_eligible_mean": 0.8046838954606467,
+            "mass_recall_eligible_p05": 0.6806674599647522,
+            "candidate_recall_eligible_mean": 0.796294988839053,
+            "candidate_recall_eligible_p05": 0.5905511975288391,
+            "token_oracle_recall_eligible_mean": 0.6028967709486069,
+            "token_oracle_recall_eligible_p05": 0.44921875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "2": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.24498241568095291,
+            "mass_recall_all_mean": 0.7934976815401266,
+            "mass_recall_eligible_mean": 0.7797595374517359,
+            "mass_recall_eligible_p05": 0.62195885181427,
+            "candidate_recall_eligible_mean": 0.6717921343807006,
+            "candidate_recall_eligible_p05": 0.35433071851730347,
+            "token_oracle_recall_eligible_mean": 0.49786286100985117,
+            "token_oracle_recall_eligible_p05": 0.291015625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "3": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.19469576291606416,
+            "mass_recall_all_mean": 0.8778069358474264,
+            "mass_recall_eligible_mean": 0.8696777006148133,
+            "mass_recall_eligible_p05": 0.738759458065033,
+            "candidate_recall_eligible_mean": 0.607183726552056,
+            "candidate_recall_eligible_p05": 0.36220473051071167,
+            "token_oracle_recall_eligible_mean": 0.5039328434543571,
+            "token_oracle_recall_eligible_p05": 0.302734375,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "4": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.24205317150142303,
+            "mass_recall_all_mean": 0.9257902472745627,
+            "mass_recall_eligible_mean": 0.9208532359918434,
+            "mass_recall_eligible_p05": 0.8283164501190186,
+            "candidate_recall_eligible_mean": 0.587779572558104,
+            "candidate_recall_eligible_p05": 0.27559053897857666,
+            "token_oracle_recall_eligible_mean": 0.5174233320246387,
+            "token_oracle_recall_eligible_p05": 0.259765625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "5": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.28170248007164517,
+            "mass_recall_all_mean": 0.9565700615445772,
+            "mass_recall_eligible_mean": 0.9536807634628662,
+            "mass_recall_eligible_p05": 0.8882896900177002,
+            "candidate_recall_eligible_mean": 0.5269375664179138,
+            "candidate_recall_eligible_p05": 0.18110236525535583,
+            "token_oracle_recall_eligible_mean": 0.47340203217218896,
+            "token_oracle_recall_eligible_p05": 0.1796875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "6": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.44360255315273506,
+            "mass_recall_all_mean": 0.8939860579557717,
+            "mass_recall_eligible_mean": 0.8869331840598552,
+            "mass_recall_eligible_p05": 0.7654916048049927,
+            "candidate_recall_eligible_mean": 0.6542256069344757,
+            "candidate_recall_eligible_p05": 0.4645669162273407,
+            "token_oracle_recall_eligible_mean": 0.5449268970308228,
+            "token_oracle_recall_eligible_p05": 0.376953125,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "7": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.2842035454874825,
+            "mass_recall_all_mean": 0.9012146007735282,
+            "mass_recall_eligible_mean": 0.8946426258998494,
+            "mass_recall_eligible_p05": 0.7808807492256165,
+            "candidate_recall_eligible_mean": 0.5487269412538469,
+            "candidate_recall_eligible_p05": 0.12598425149917603,
+            "token_oracle_recall_eligible_mean": 0.4896301844310094,
+            "token_oracle_recall_eligible_p05": 0.130859375,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "8": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.16616095171354617,
+            "mass_recall_all_mean": 0.8640608243489017,
+            "mass_recall_eligible_mean": 0.8550170906257004,
+            "mass_recall_eligible_p05": 0.6970511674880981,
+            "candidate_recall_eligible_mean": 0.6976295717111329,
+            "candidate_recall_eligible_p05": 0.5118110179901123,
+            "token_oracle_recall_eligible_mean": 0.5723549832446404,
+            "token_oracle_recall_eligible_p05": 0.396484375,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "9": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.15664707179341808,
+            "mass_recall_all_mean": 0.8751557418921342,
+            "mass_recall_eligible_mean": 0.866850128575745,
+            "mass_recall_eligible_p05": 0.7250431180000305,
+            "candidate_recall_eligible_mean": 0.7220147425932939,
+            "candidate_recall_eligible_p05": 0.5433070659637451,
+            "token_oracle_recall_eligible_mean": 0.5878658326959381,
+            "token_oracle_recall_eligible_p05": 0.423828125,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "10": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.17840116950520943,
+            "mass_recall_all_mean": 0.9071194157780459,
+            "mass_recall_eligible_mean": 0.9009402752283447,
+            "mass_recall_eligible_p05": 0.7984073162078857,
+            "candidate_recall_eligible_mean": 0.6934580671514627,
+            "candidate_recall_eligible_p05": 0.3779527544975281,
+            "token_oracle_recall_eligible_mean": 0.578761547704292,
+            "token_oracle_recall_eligible_p05": 0.322265625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "11": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.2873735208101947,
+            "mass_recall_all_mean": 0.872277988664185,
+            "mass_recall_eligible_mean": 0.8637809247665716,
+            "mass_recall_eligible_p05": 0.7150733470916748,
+            "candidate_recall_eligible_mean": 0.6794976870674166,
+            "candidate_recall_eligible_p05": 0.4488188922405243,
+            "token_oracle_recall_eligible_mean": 0.5575044143015232,
+            "token_oracle_recall_eligible_p05": 0.357421875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "12": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.22770162928168491,
+            "mass_recall_all_mean": 0.8581020830509564,
+            "mass_recall_eligible_mean": 0.8486619273985766,
+            "mass_recall_eligible_p05": 0.6928985118865967,
+            "candidate_recall_eligible_mean": 0.6319977411590392,
+            "candidate_recall_eligible_p05": 0.25196850299835205,
+            "token_oracle_recall_eligible_mean": 0.5355838854600637,
+            "token_oracle_recall_eligible_p05": 0.23828125,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "13": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.1826205977781,
+            "mass_recall_all_mean": 0.8611118894380828,
+            "mass_recall_eligible_mean": 0.851871969569957,
+            "mass_recall_eligible_p05": 0.6849638819694519,
+            "candidate_recall_eligible_mean": 0.7399711569983197,
+            "candidate_recall_eligible_p05": 0.5511810779571533,
+            "token_oracle_recall_eligible_mean": 0.6108877543478497,
+            "token_oracle_recall_eligible_p05": 0.435546875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "14": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.22951350460158532,
+            "mass_recall_all_mean": 0.9011866473592818,
+            "mass_recall_eligible_mean": 0.894612812803333,
+            "mass_recall_eligible_p05": 0.771156370639801,
+            "candidate_recall_eligible_mean": 0.6828091107003315,
+            "candidate_recall_eligible_p05": 0.4015747904777527,
+            "token_oracle_recall_eligible_mean": 0.5863994420756846,
+            "token_oracle_recall_eligible_p05": 0.345703125,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "15": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.22404810901198374,
+            "mass_recall_all_mean": 0.8952191985833148,
+            "mass_recall_eligible_mean": 0.888248362815334,
+            "mass_recall_eligible_p05": 0.7862192392349243,
+            "candidate_recall_eligible_mean": 0.700217934649722,
+            "candidate_recall_eligible_p05": 0.4409448802471161,
+            "token_oracle_recall_eligible_mean": 0.5949853983924077,
+            "token_oracle_recall_eligible_p05": 0.37109375,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "16": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.24015523265572625,
+            "mass_recall_all_mean": 0.8805238237449279,
+            "mass_recall_eligible_mean": 0.8725753370802606,
+            "mass_recall_eligible_p05": 0.7146477103233337,
+            "candidate_recall_eligible_mean": 0.6759950782836469,
+            "candidate_recall_eligible_p05": 0.4015747904777527,
+            "token_oracle_recall_eligible_mean": 0.5935168252017966,
+            "token_oracle_recall_eligible_p05": 0.353515625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "17": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.20824829274627665,
+            "mass_recall_all_mean": 0.8766015916286657,
+            "mass_recall_eligible_mean": 0.8683921675051592,
+            "mass_recall_eligible_p05": 0.7125917673110962,
+            "candidate_recall_eligible_mean": 0.6909697370045363,
+            "candidate_recall_eligible_p05": 0.4330708682537079,
+            "token_oracle_recall_eligible_mean": 0.606691582720349,
+            "token_oracle_recall_eligible_p05": 0.3828125,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "18": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.1782913448154907,
+            "mass_recall_all_mean": 0.8512028376571834,
+            "mass_recall_eligible_mean": 0.8413036904150126,
+            "mass_recall_eligible_p05": 0.693568229675293,
+            "candidate_recall_eligible_mean": 0.7055926024331787,
+            "candidate_recall_eligible_p05": 0.5118110179901123,
+            "token_oracle_recall_eligible_mean": 0.5970400870790479,
+            "token_oracle_recall_eligible_p05": 0.41015625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "19": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.14749116131549705,
+            "mass_recall_all_mean": 0.8831887911073864,
+            "mass_recall_eligible_mean": 0.8754175988473821,
+            "mass_recall_eligible_p05": 0.7367900013923645,
+            "candidate_recall_eligible_mean": 0.7010441025900033,
+            "candidate_recall_eligible_p05": 0.5196850299835205,
+            "token_oracle_recall_eligible_mean": 0.603504712148212,
+            "token_oracle_recall_eligible_p05": 0.435546875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "20": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.22969498745089598,
+            "mass_recall_all_mean": 0.8955329176969826,
+            "mass_recall_eligible_mean": 0.8885829529675666,
+            "mass_recall_eligible_p05": 0.7626998424530029,
+            "candidate_recall_eligible_mean": 0.6867872958370977,
+            "candidate_recall_eligible_p05": 0.5275590419769287,
+            "token_oracle_recall_eligible_mean": 0.5747373541449681,
+            "token_oracle_recall_eligible_p05": 0.416015625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "21": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.18523605806348223,
+            "mass_recall_all_mean": 0.8877779908943921,
+            "mass_recall_eligible_mean": 0.8803121079790381,
+            "mass_recall_eligible_p05": 0.7306037545204163,
+            "candidate_recall_eligible_mean": 0.6597437052161196,
+            "candidate_recall_eligible_p05": 0.4724409580230713,
+            "token_oracle_recall_eligible_mean": 0.5598432609347199,
+            "token_oracle_recall_eligible_p05": 0.38671875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "22": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.16611270926001795,
+            "mass_recall_all_mean": 0.8970274991200616,
+            "mass_recall_eligible_mean": 0.8901769656036296,
+            "mass_recall_eligible_p05": 0.7684519290924072,
+            "candidate_recall_eligible_mean": 0.6712462543142714,
+            "candidate_recall_eligible_p05": 0.4803149700164795,
+            "token_oracle_recall_eligible_mean": 0.5611610672506293,
+            "token_oracle_recall_eligible_p05": 0.388671875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "23": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.22746210585115553,
+            "mass_recall_all_mean": 0.9157497942602882,
+            "mass_recall_eligible_mean": 0.9101448137749143,
+            "mass_recall_eligible_p05": 0.78643399477005,
+            "candidate_recall_eligible_mean": 0.6125600123495473,
+            "candidate_recall_eligible_p05": 0.4015747904777527,
+            "token_oracle_recall_eligible_mean": 0.5226736003748427,
+            "token_oracle_recall_eligible_p05": 0.337890625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "24": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.20855259729027942,
+            "mass_recall_all_mean": 0.9074167772196233,
+            "mass_recall_eligible_mean": 0.9012574194783175,
+            "mass_recall_eligible_p05": 0.7499944567680359,
+            "candidate_recall_eligible_mean": 0.6275599532691688,
+            "candidate_recall_eligible_p05": 0.4251968562602997,
+            "token_oracle_recall_eligible_mean": 0.5210175380335135,
+            "token_oracle_recall_eligible_p05": 0.341796875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "25": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.19986418291620495,
+            "mass_recall_all_mean": 0.8817413075206181,
+            "mass_recall_eligible_mean": 0.873873817369336,
+            "mass_recall_eligible_p05": 0.6876623630523682,
+            "candidate_recall_eligible_mean": 0.622954821196539,
+            "candidate_recall_eligible_p05": 0.4015747904777527,
+            "token_oracle_recall_eligible_mean": 0.5196307582563034,
+            "token_oracle_recall_eligible_p05": 0.326171875,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "26": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.16121786514053751,
+            "mass_recall_all_mean": 0.8712172992527485,
+            "mass_recall_eligible_mean": 0.862649670029087,
+            "mass_recall_eligible_p05": 0.6866770386695862,
+            "candidate_recall_eligible_mean": 0.6635633367727093,
+            "candidate_recall_eligible_p05": 0.4881889820098877,
+            "token_oracle_recall_eligible_mean": 0.5460985982727944,
+            "token_oracle_recall_eligible_p05": 0.384765625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          },
+          "27": {
+            "query_count": 98304,
+            "eligible_count": 92172,
+            "active_kl_count": 98208,
+            "kl_mean": 0.07705216514691346,
+            "mass_recall_all_mean": 0.9746700374719998,
+            "mass_recall_eligible_mean": 0.9729848908938576,
+            "mass_recall_eligible_p05": 0.9407724142074585,
+            "candidate_recall_eligible_mean": 0.6218669063457364,
+            "candidate_recall_eligible_p05": 0.34645670652389526,
+            "token_oracle_recall_eligible_mean": 0.5499129260377338,
+            "token_oracle_recall_eligible_p05": 0.306640625,
+            "scored_candidates_mean": 1023.5,
+            "scored_candidates_eligible_mean": 1087.374951178232,
+            "token_level_candidates_eligible_mean": 4352.0,
+            "score_target_reduction_ratio": 4.002299294538983,
+            "total_scored_candidates": 100614144,
+            "effective_tokens_mean": 494.625,
+            "effective_tokens_eligible_mean": 510.500195287072,
+            "effective_tokens_min": 1,
+            "effective_tokens_max": 512
+          }
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.9082174063631211,
+            "ppl": 2.4798979406419313
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.264436241413499,
+            "ppl": 9.625696502131214
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.5997662912749964,
+            "ppl": 13.46059180961623
+          }
+        },
+        "peak_vram_allocated_bytes": 2323523584,
+        "peak_vram_reserved_bytes": 2552233984,
+        "elapsed_seconds": 386.18135370001255
+      },
+      "recent": {
+        "label": "baseline_balanced12_recent_K512",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "recent",
+        "token_budget": 512,
+        "block_size": 1,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 3.647393443454138,
+        "ppl": 38.374510243982805,
+        "doc_mean_nll": 3.6473934434541384,
+        "ci_95": [
+          3.0693632581249215,
+          4.173387134694667
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 1.7410416691768875,
+          "ci_95": [
+            1.6022377062953836,
+            1.8664705076618555
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 1.7412956492230312,
+          "ci_95": [
+            1.6024289740828404,
+            1.8665795466375255
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.33450926166044936,
+          "mass_recall_eligible_mean": 0.2902356296726777,
+          "effective_tokens_mean": 496.03125,
+          "effective_tokens_eligible_mean": 512.0,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 2.434492078372926,
+            "ppl": 11.410021844453835
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 3.9637072971489764,
+            "ppl": 52.65216177803688
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 4.543980954840512,
+            "ppl": 94.06452235583153
+          }
+        },
+        "elapsed_seconds": 201.64980479999576
+      },
+      "random_r4": {
+        "label": "baseline_balanced12_random_r4_K512",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "random",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 6.047146178046722,
+        "ppl": 422.9044123790436,
+        "doc_mean_nll": 6.047146178046721,
+        "ci_95": [
+          5.637423070621098,
+          6.3915363590422265
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 4.140794403769472,
+          "ci_95": [
+            3.893165956007102,
+            4.420760698122103
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 4.1410483838156145,
+          "ci_95": [
+            3.893076417796687,
+            4.421040626940834
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.3347883336998729,
+          "mass_recall_eligible_mean": 0.29053326775977023,
+          "effective_tokens_mean": 494.625,
+          "effective_tokens_eligible_mean": 510.500195287072,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 5.55256326549904,
+            "ppl": 257.89776984821043
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 6.080741773346174,
+            "ppl": 437.35349158905126
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 6.508133495294951,
+            "ppl": 670.573619961731
+          }
+        },
+        "elapsed_seconds": 267.19536330000847
+      },
+      "oracle_block_sum": {
+        "label": "baseline_balanced12_oracle_r4_sum_K512",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "block_oracle_sum",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.920383159656235,
+        "ppl": 6.8235724861539575,
+        "doc_mean_nll": 1.920383159656235,
+        "ci_95": [
+          1.4527283768220558,
+          2.342128566715087
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.014031385378984481,
+          "ci_95": [
+            0.010125162761270536,
+            0.01759035498048146
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.0142853654251281,
+          "ci_95": [
+            0.010346771189859147,
+            0.01794314198367231
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.906381353866198,
+          "mass_recall_eligible_mean": 0.9001531116866724,
+          "effective_tokens_mean": 494.625,
+          "effective_tokens_eligible_mean": 510.500195287072,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8942573094685251,
+            "ppl": 2.445518851139099
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.2719649514091302,
+            "ppl": 9.69843906483521
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.59492721809105,
+            "ppl": 13.395612367687647
+          }
+        },
+        "elapsed_seconds": 208.43637679997482
+      },
+      "oracle_block_max": {
+        "label": "baseline_balanced12_oracle_r4_max_K512",
+        "seq_len": 8192,
+        "status": "ok",
+        "num_docs": 12,
+        "total_eval_tokens": 98292,
+        "mode": "block_oracle_max",
+        "token_budget": 512,
+        "block_size": 4,
+        "sparse_layers": "all",
+        "seed": 42,
+        "token_weighted_nll": 1.920908574398604,
+        "ppl": 6.827158633758717,
+        "doc_mean_nll": 1.9209085743986039,
+        "ci_95": [
+          1.4530355436900002,
+          2.342908169563177
+        ],
+        "delta_vs_dense_adapter": {
+          "mean": 0.014556800121353526,
+          "ci_95": [
+            0.010330163938185302,
+            0.018548538032548557
+          ]
+        },
+        "delta_vs_phase0_sdpa": {
+          "mean": 0.014810780167497145,
+          "ci_95": [
+            0.010523028050238177,
+            0.018858627179930934
+          ]
+        },
+        "oracle_diagnostics": {
+          "query_count": 2752512,
+          "eligible_count": 2580816,
+          "mass_recall_all_mean": 0.9040626155273501,
+          "mass_recall_eligible_mean": 0.897680112796965,
+          "effective_tokens_mean": 494.625,
+          "effective_tokens_eligible_mean": 510.500195287072,
+          "effective_tokens_min": 1,
+          "effective_tokens_max": 512
+        },
+        "by_domain": {
+          "code": {
+            "num_docs": 4,
+            "nll_mean": 0.8943677878237195,
+            "ppl": 2.4457890429642695
+          },
+          "en": {
+            "num_docs": 4,
+            "nll_mean": 2.272415639891058,
+            "ppl": 9.702811024736393
+          },
+          "ja": {
+            "num_docs": 4,
+            "nll_mean": 2.5959422954810347,
+            "ppl": 13.409216854562452
+          }
+        },
+        "elapsed_seconds": 209.0109723000205
+      }
+    }
+  }
+}
