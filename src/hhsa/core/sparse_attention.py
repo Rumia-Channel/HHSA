@@ -9,10 +9,15 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from hhsa.core.compressor import (
+    aggregate_teacher_to_blocks,
+    compress_keys_to_blocks,
+    is_contiguous_arange,
+)
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
 from hhsa.core.indexer import IndexerBank, IndexerKVCache, compute_indexer_kl_loss
 from hhsa.core.observer import AttentionObserver
-from hhsa.core.selector import select_topk_tokens_from_scores
+from hhsa.core.selector import select_topk_blocks_from_scores, select_topk_tokens_from_scores
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
 
 
@@ -24,6 +29,10 @@ class _SparseLayerStats:
     mass_recall_sum: float = 0.0
     mass_recall_eligible_sum: float = 0.0
     candidate_recall_eligible_sum: float = 0.0
+    token_oracle_recall_eligible_sum: float = 0.0
+    scored_candidates_sum: float = 0.0
+    scored_candidates_eligible_sum: float = 0.0
+    valid_tokens_eligible_sum: float = 0.0
     kl_sum: float = 0.0
     effective_tokens_sum: float = 0.0
     effective_tokens_eligible_sum: float = 0.0
@@ -31,13 +40,23 @@ class _SparseLayerStats:
     effective_tokens_max: int | None = None
     elig_mass_chunks: list[np.ndarray] = field(default_factory=list)
     elig_cand_chunks: list[np.ndarray] = field(default_factory=list)
+    elig_tok_cand_chunks: list[np.ndarray] = field(default_factory=list)
 
 
 class SparseEvalDiagnostics:
-    """Device-reduced accumulator for Mass Recall, Candidate Recall vs Oracle r=1, KL, and selection counts."""
+    """Device-reduced accumulator for Mass Recall, Block/Token Oracle Candidate Recall, KL, and scored targets."""
 
-    def __init__(self, token_budget: int, *, collect_quantiles: bool = True) -> None:
+    def __init__(
+        self,
+        token_budget: int,
+        *,
+        block_size: int = 1,
+        teacher_pool: str = "sum",
+        collect_quantiles: bool = True,
+    ) -> None:
         self.token_budget = int(token_budget)
+        self.block_size = int(block_size)
+        self.teacher_pool = str(teacher_pool)
         self.collect_quantiles = collect_quantiles
         self._layers: dict[int, _SparseLayerStats] = {}
 
@@ -52,6 +71,13 @@ class SparseEvalDiagnostics:
         teacher_probs: torch.Tensor,
         effective_mask: torch.BoolTensor,
         sel_mask: torch.BoolTensor,
+        *,
+        block_eligible_mask: torch.BoolTensor | None = None,
+        selected_blocks_mask: torch.BoolTensor | None = None,
+        token_to_block: torch.LongTensor | None = None,
+        is_contiguous_blocks: bool = False,
+        query_positions: torch.LongTensor | None = None,
+        key_positions: torch.LongTensor | None = None,
     ) -> None:
         b, tq_c, tk = effective_mask.shape
         valid_queries = effective_mask.any(dim=-1)
@@ -61,7 +87,7 @@ class SparseEvalDiagnostics:
         teacher_fp32 = teacher_probs.to(torch.float32)
         mass_rec = (teacher_fp32 * sel_mask.to(torch.float32)).sum(dim=-1)
 
-        # Compute exact token Oracle (r=1, full attention causal teacher) overlap on device
+        # Token-level Oracle (r=1, full attention causal teacher) overlap on device
         if self.token_budget > 0 and tk > 0:
             k_top = min(self.token_budget, tk)
             oracle_scores = teacher_fp32.masked_fill(~effective_mask, -1.0)
@@ -72,13 +98,67 @@ class SparseEvalDiagnostics:
             oracle_mask = torch.where(
                 (num_valid <= self.token_budget).unsqueeze(-1), effective_mask, oracle_mask
             )
-            overlap = (sel_mask & oracle_mask).sum(dim=-1).to(torch.float32)
-            oracle_cnt = oracle_mask.sum(dim=-1).clamp_min(1).to(torch.float32)
-            cand_rec = overlap / oracle_cnt
+            tok_overlap = (sel_mask & oracle_mask).sum(dim=-1).to(torch.float32)
+            tok_oracle_cnt = oracle_mask.sum(dim=-1).clamp_min(1).to(torch.float32)
+            tok_cand_rec = tok_overlap / tok_oracle_cnt
         else:
-            cand_rec = torch.zeros((b, tq_c), dtype=torch.float32, device=effective_mask.device)
+            tok_cand_rec = torch.zeros((b, tq_c), dtype=torch.float32, device=effective_mask.device)
 
-        kl_sum_t, active_cnt = compute_indexer_kl_loss(indexer_scores, teacher_fp32, effective_mask)
+        if self.block_size <= 1 or block_eligible_mask is None:
+            scored_cnt = num_valid
+            cand_rec = tok_cand_rec
+            kl_sum_t, active_cnt = compute_indexer_kl_loss(indexer_scores, teacher_fp32, effective_mask)
+        else:
+            scored_cnt = block_eligible_mask.sum(dim=-1)
+            num_blks = block_eligible_mask.shape[-1]
+            if query_positions is None or key_positions is None or token_to_block is None:
+                raise ValueError("Block diagnostics require query_positions, key_positions, and token_to_block")
+            q_blk = torch.div(query_positions, self.block_size, rounding_mode="floor")
+            k_blk = torch.div(key_positions, self.block_size, rounding_mode="floor")
+            tail_mask = effective_mask & (k_blk[:, None, :] == q_blk[:, :, None])
+            tail_count = tail_mask.sum(dim=-1).clamp(max=self.token_budget)
+            n_blocks_q = (self.token_budget - tail_count).clamp_min(0) // self.block_size
+            comp_valid = effective_mask & (k_blk[:, None, :] < q_blk[:, :, None])
+
+            teacher_blk = aggregate_teacher_to_blocks(
+                teacher_fp32,
+                comp_valid,
+                token_to_block,
+                num_blks,
+                block_eligible_mask,
+                block_size=self.block_size,
+                is_contiguous=is_contiguous_blocks,
+                mode=self.teacher_pool,
+            )
+            kl_sum_t, active_cnt = compute_indexer_kl_loss(
+                indexer_scores, teacher_blk, block_eligible_mask
+            )
+
+            max_nb = int(n_blocks_q.max().item())
+            if max_nb > 0 and num_blks > 0 and selected_blocks_mask is not None:
+                k_blk_top = min(max_nb, num_blks)
+                blk_oracle_scores = teacher_blk.masked_fill(~block_eligible_mask, -1.0)
+                top_vals, oracle_bidx = torch.topk(blk_oracle_scores, k=k_blk_top, dim=-1)
+                ranks = torch.arange(k_blk_top, device=effective_mask.device, dtype=torch.long).view(
+                    1, 1, k_blk_top
+                )
+                take_blk = (ranks < n_blocks_q.unsqueeze(-1)) & (top_vals >= 0.0)
+                oracle_blk_mask = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+                oracle_blk_mask.scatter_(dim=-1, index=oracle_bidx, src=take_blk)
+                oracle_blk_mask = oracle_blk_mask & block_eligible_mask
+                oracle_blk_mask = torch.where(
+                    (num_valid <= self.token_budget).unsqueeze(-1), block_eligible_mask, oracle_blk_mask
+                )
+                blk_overlap = (selected_blocks_mask & oracle_blk_mask).sum(dim=-1).to(torch.float32)
+                blk_oracle_cnt = oracle_blk_mask.sum(dim=-1)
+                cand_rec = torch.where(
+                    blk_oracle_cnt > 0,
+                    blk_overlap / blk_oracle_cnt.clamp_min(1).to(torch.float32),
+                    torch.ones_like(blk_overlap),
+                )
+            else:
+                cand_rec = torch.ones((b, tq_c), dtype=torch.float32, device=effective_mask.device)
+
         kl_sum_val = float(kl_sum_t.detach().item())
 
         # Move compact 2D [B, Tq_c] tensors off device before boolean indexing (XPU safety rule)
@@ -88,6 +168,8 @@ class SparseEvalDiagnostics:
             eff_tok = eff_tok.detach().cpu()
             mass_rec = mass_rec.detach().cpu()
             cand_rec = cand_rec.detach().cpu()
+            tok_cand_rec = tok_cand_rec.detach().cpu()
+            scored_cnt = scored_cnt.detach().cpu()
 
         if not valid_queries.any():
             return
@@ -97,6 +179,8 @@ class SparseEvalDiagnostics:
         e_all = eff_tok[vq]
         nv_all = num_valid[vq]
         c_all = cand_rec[vq]
+        tc_all = tok_cand_rec[vq]
+        sc_all = scored_cnt[vq]
 
         stats = self._layers.setdefault(layer_idx, _SparseLayerStats())
         stats.query_count += int(m_all.numel())
@@ -104,6 +188,7 @@ class SparseEvalDiagnostics:
         stats.kl_sum += kl_sum_val
         stats.mass_recall_sum += float(m_all.sum().item())
         stats.effective_tokens_sum += float(e_all.sum().item())
+        stats.scored_candidates_sum += float(sc_all.sum().item())
 
         cur_min = int(e_all.min().item())
         cur_max = int(e_all.max().item())
@@ -118,14 +203,21 @@ class SparseEvalDiagnostics:
         if elig.any():
             m_el = m_all[elig]
             c_el = c_all[elig]
+            tc_el = tc_all[elig]
             e_el = e_all[elig]
+            sc_el = sc_all[elig]
+            nv_el = nv_all[elig]
             stats.eligible_count += int(m_el.numel())
             stats.mass_recall_eligible_sum += float(m_el.sum().item())
             stats.candidate_recall_eligible_sum += float(c_el.sum().item())
+            stats.token_oracle_recall_eligible_sum += float(tc_el.sum().item())
             stats.effective_tokens_eligible_sum += float(e_el.sum().item())
+            stats.scored_candidates_eligible_sum += float(sc_el.sum().item())
+            stats.valid_tokens_eligible_sum += float(nv_el.sum().item())
             if self.collect_quantiles:
                 stats.elig_mass_chunks.append(m_el.numpy().astype(np.float32, copy=False))
                 stats.elig_cand_chunks.append(c_el.numpy().astype(np.float32, copy=False))
+                stats.elig_tok_cand_chunks.append(tc_el.numpy().astype(np.float32, copy=False))
 
     def summary(self) -> dict[str, Any]:
         per_layer: dict[str, Any] = {}
@@ -136,12 +228,17 @@ class SparseEvalDiagnostics:
         tot_mr = 0.0
         tot_mr_el = 0.0
         tot_cr_el = 0.0
+        tot_tcr_el = 0.0
+        tot_sc = 0.0
+        tot_sc_el = 0.0
+        tot_nv_el = 0.0
         tot_eff = 0.0
         tot_eff_el = 0.0
         g_min: int | None = None
         g_max: int | None = None
         all_mass_el: list[np.ndarray] = []
         all_cand_el: list[np.ndarray] = []
+        all_tok_cand_el: list[np.ndarray] = []
 
         for l_idx in sorted(self._layers):
             s = self._layers[l_idx]
@@ -154,6 +251,10 @@ class SparseEvalDiagnostics:
             tot_mr += s.mass_recall_sum
             tot_mr_el += s.mass_recall_eligible_sum
             tot_cr_el += s.candidate_recall_eligible_sum
+            tot_tcr_el += s.token_oracle_recall_eligible_sum
+            tot_sc += s.scored_candidates_sum
+            tot_sc_el += s.scored_candidates_eligible_sum
+            tot_nv_el += s.valid_tokens_eligible_sum
             tot_eff += s.effective_tokens_sum
             tot_eff_el += s.effective_tokens_eligible_sum
             if s.effective_tokens_min is not None:
@@ -163,14 +264,20 @@ class SparseEvalDiagnostics:
 
             m_p05: float | None = None
             c_p05: float | None = None
+            tc_p05: float | None = None
             if self.collect_quantiles and s.elig_mass_chunks:
                 m_vec = np.concatenate(s.elig_mass_chunks)
                 c_vec = np.concatenate(s.elig_cand_chunks)
+                tc_vec = np.concatenate(s.elig_tok_cand_chunks)
                 m_p05 = float(np.percentile(m_vec, 5))
                 c_p05 = float(np.percentile(c_vec, 5))
+                tc_p05 = float(np.percentile(tc_vec, 5))
                 all_mass_el.append(m_vec)
                 all_cand_el.append(c_vec)
+                all_tok_cand_el.append(tc_vec)
 
+            sc_el_mean = s.scored_candidates_eligible_sum / s.eligible_count if s.eligible_count > 0 else None
+            nv_el_mean = s.valid_tokens_eligible_sum / s.eligible_count if s.eligible_count > 0 else None
             per_layer[str(l_idx)] = {
                 "query_count": s.query_count,
                 "eligible_count": s.eligible_count,
@@ -185,6 +292,17 @@ class SparseEvalDiagnostics:
                     s.candidate_recall_eligible_sum / s.eligible_count if s.eligible_count > 0 else None
                 ),
                 "candidate_recall_eligible_p05": c_p05,
+                "token_oracle_recall_eligible_mean": (
+                    s.token_oracle_recall_eligible_sum / s.eligible_count if s.eligible_count > 0 else None
+                ),
+                "token_oracle_recall_eligible_p05": tc_p05,
+                "scored_candidates_mean": s.scored_candidates_sum / s.query_count,
+                "scored_candidates_eligible_mean": sc_el_mean,
+                "token_level_candidates_eligible_mean": nv_el_mean,
+                "score_target_reduction_ratio": (
+                    (nv_el_mean / sc_el_mean) if (nv_el_mean and sc_el_mean and sc_el_mean > 0) else None
+                ),
+                "total_scored_candidates": int(round(s.scored_candidates_sum)),
                 "effective_tokens_mean": s.effective_tokens_sum / s.query_count,
                 "effective_tokens_eligible_mean": (
                     s.effective_tokens_eligible_sum / s.eligible_count if s.eligible_count > 0 else None
@@ -205,6 +323,13 @@ class SparseEvalDiagnostics:
                 if self.collect_quantiles and all_cand_el
                 else None
             )
+            gtc_p05 = (
+                float(np.percentile(np.concatenate(all_tok_cand_el), 5))
+                if self.collect_quantiles and all_tok_cand_el
+                else None
+            )
+            g_sc_el = (tot_sc_el / tot_el) if tot_el > 0 else None
+            g_nv_el = (tot_nv_el / tot_el) if tot_el > 0 else None
             global_dict = {
                 "query_count": tot_q,
                 "eligible_count": tot_el,
@@ -215,16 +340,31 @@ class SparseEvalDiagnostics:
                 "mass_recall_eligible_p05": gm_p05,
                 "candidate_recall_eligible_mean": (tot_cr_el / tot_el) if tot_el > 0 else None,
                 "candidate_recall_eligible_p05": gc_p05,
+                "token_oracle_recall_eligible_mean": (tot_tcr_el / tot_el) if tot_el > 0 else None,
+                "token_oracle_recall_eligible_p05": gtc_p05,
+                "scored_candidates_mean": tot_sc / tot_q,
+                "scored_candidates_eligible_mean": g_sc_el,
+                "token_level_candidates_eligible_mean": g_nv_el,
+                "score_target_reduction_ratio": (
+                    (g_nv_el / g_sc_el) if (g_nv_el and g_sc_el and g_sc_el > 0) else None
+                ),
+                "total_scored_candidates": int(round(tot_sc)),
                 "effective_tokens_mean": tot_eff / tot_q,
                 "effective_tokens_eligible_mean": (tot_eff_el / tot_el) if tot_el > 0 else None,
                 "effective_tokens_min": g_min,
                 "effective_tokens_max": g_max,
             }
-        return {"token_budget": self.token_budget, "global": global_dict, "layers": per_layer}
+        return {
+            "token_budget": self.token_budget,
+            "block_size": self.block_size,
+            "teacher_pool": self.teacher_pool,
+            "global": global_dict,
+            "layers": per_layer,
+        }
 
 
 class IndexedSparseAttentionBackend:
-    """Adapter backend executing causal r=1 Top-K attention using trained TokenIndexers.
+    """Adapter backend executing causal Top-K attention (r=1 token or r>1 micro-block Indexers).
 
     Uses PyTorch dense-mask sparse attention math (AGENTS.md Section 3.3 reference correctness;
     does NOT omit compute).
@@ -264,6 +404,7 @@ class IndexedSparseAttentionBackend:
 
         layer_idx = int(inputs.layer_idx)
         layer_indexer = self.indexer_bank.get_layer(layer_idx)
+        r = int(self.indexer_bank.config.block_size)
         b, hq, tq, _d = inputs.query.shape
         _bk, hkv, tk, _dk = inputs.key.shape
         dv = inputs.value.shape[-1]
@@ -276,21 +417,115 @@ class IndexedSparseAttentionBackend:
         )
         effective_mask = inputs.valid_mask & logical_causal
 
-        # Project new Indexer keys and resolve full [B, Hk, Tk, d_idx] sequence
-        if inputs.indexer_state is not None:
-            if not isinstance(inputs.indexer_state, IndexerKVCache):
-                raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
-            if tq == tk:
-                k_new = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
+        blk_keys: torch.Tensor
+        blk_pos: torch.LongTensor | None = None
+        blk_elig_full: torch.BoolTensor | None = None
+        token_to_block: torch.LongTensor | None = None
+        is_contig = True
+        n_blk = tk
+
+        if r == 1:
+            if inputs.indexer_state is not None:
+                if not isinstance(inputs.indexer_state, IndexerKVCache):
+                    raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
+                if tq == tk:
+                    k_new = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
+                else:
+                    k_new = layer_indexer.project_k(inputs.hidden_states, inputs.query_positions)
+                blk_keys = inputs.indexer_state.update(layer_idx, k_new, expected_tk=tk)
             else:
-                k_new = layer_indexer.project_k(inputs.hidden_states, inputs.query_positions)
-            k_idx_all = inputs.indexer_state.update(layer_idx, k_new, expected_tk=tk)
+                if inputs.hidden_states.shape[1] != tk:
+                    raise ValueError(
+                        f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
+                    )
+                blk_keys = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
         else:
-            if inputs.hidden_states.shape[1] != tk:
-                raise ValueError(
-                    f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
+            raw_k = layer_indexer.project_k_raw(inputs.hidden_states)
+            if inputs.indexer_state is not None:
+                if not isinstance(inputs.indexer_state, IndexerKVCache):
+                    raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
+                if tq == tk:
+                    new_pos = inputs.key_positions
+                    new_valid_k = effective_mask.any(dim=1)
+                else:
+                    new_pos = inputs.query_positions
+                    new_valid_k = (inputs.query_positions >= 0) & effective_mask.any(dim=-1)
+                blk_keys, blk_pos, blk_valid = inputs.indexer_state.update_blocks(
+                    layer_idx,
+                    raw_k,
+                    new_pos,
+                    new_valid_k,
+                    block_size=r,
+                    k_norm=layer_indexer.k_norm,
+                    rope_theta=layer_indexer.config.rope_theta,
+                    expected_tk=tk,
                 )
-            k_idx_all = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
+                n_blk = blk_keys.shape[2]
+                q_blk = torch.div(inputs.query_positions, r, rounding_mode="floor")
+                k_blk = torch.div(inputs.key_positions, r, rounding_mode="floor")
+                key_ever_valid = effective_mask.any(dim=1)
+                comp_valid_full = effective_mask & (k_blk[:, None, :] < q_blk[:, :, None])
+                is_contig = is_contiguous_arange(inputs.key_positions)
+                if is_contig and n_blk > 0:
+                    expected_bpos = torch.arange(n_blk, device=inputs.query.device, dtype=torch.long) * r
+                    is_contig = bool(blk_valid.all().item()) and bool(
+                        (blk_pos == expected_bpos.unsqueeze(0)).all().item()
+                    )
+
+                if n_blk == 0:
+                    token_to_block = torch.full_like(k_blk, -1)
+                    blk_elig_full = torch.zeros((b, tq, 0), dtype=torch.bool, device=inputs.query.device)
+                elif is_contig:
+                    in_range = (
+                        key_ever_valid
+                        & (inputs.key_positions >= 0)
+                        & (k_blk >= 0)
+                        & (k_blk < n_blk)
+                    )
+                    token_to_block = torch.where(in_range, k_blk, torch.full_like(k_blk, -1))
+                    used = n_blk * r
+                    blk_elig_full = (
+                        comp_valid_full[:, :, :used].view(b, tq, n_blk, r).any(dim=-1)
+                        & blk_valid[:, None, :]
+                    )
+                else:
+                    blk_id_slot = torch.div(blk_pos, r, rounding_mode="floor")
+                    valid_slot = blk_valid & (blk_pos >= 0)
+                    matches = (
+                        (k_blk[:, :, None] == blk_id_slot[:, None, :])
+                        & valid_slot[:, None, :]
+                        & key_ever_valid[:, :, None]
+                        & (inputs.key_positions[:, :, None] >= 0)
+                    )
+                    has_match = matches.any(dim=-1)
+                    token_to_block = torch.where(
+                        has_match, matches.to(torch.int32).argmax(dim=-1), torch.full_like(k_blk, -1)
+                    )
+                    comp_mapped = comp_valid_full & has_match[:, None, :]
+                    idx_q = token_to_block.clamp_min(0)[:, None, :].expand(b, tq, tk).contiguous()
+                    elig_cnt = torch.zeros((b, tq, n_blk), dtype=torch.int32, device=inputs.query.device)
+                    elig_cnt.scatter_add_(dim=2, index=idx_q, src=comp_mapped.to(torch.int32))
+                    blk_elig_full = (elig_cnt > 0) & blk_valid[:, None, :]
+            else:
+                if inputs.hidden_states.shape[1] != tk:
+                    raise ValueError(
+                        f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
+                    )
+                comp = compress_keys_to_blocks(
+                    raw_k,
+                    inputs.query_positions,
+                    inputs.key_positions,
+                    effective_mask,
+                    r,
+                    k_norm=layer_indexer.k_norm,
+                    rope_theta=layer_indexer.config.rope_theta,
+                )
+                blk_keys = comp.block_keys
+                blk_pos = comp.block_positions
+                blk_elig_full = comp.block_eligible_mask
+                token_to_block = comp.token_to_block
+                is_contig = comp.is_contiguous_blocks
+                n_blk = comp.num_blocks
 
         k_rep = repeat_kv(inputs.key, n_rep)
         v_rep = repeat_kv(inputs.value, n_rep)
@@ -315,14 +550,39 @@ class IndexedSparseAttentionBackend:
             q_pos_chunk = inputs.query_positions[:, start:end]
             mask_chunk = effective_mask[:, start:end, :]
 
-            idx_scores = layer_indexer.score_chunk(h_chunk, q_pos_chunk, k_idx_all)
-            sel_mask, sel_pos = select_topk_tokens_from_scores(
-                idx_scores,
-                inputs.key_positions,
-                mask_chunk,
-                self.token_budget,
-                return_positions=self.return_selected_positions,
-            )
+            if r == 1:
+                idx_scores = layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
+                sel_mask, sel_pos = select_topk_tokens_from_scores(
+                    idx_scores,
+                    inputs.key_positions,
+                    mask_chunk,
+                    self.token_budget,
+                    return_positions=self.return_selected_positions,
+                )
+                blk_elig_chunk = None
+                sel_blocks_chunk = None
+            else:
+                assert blk_pos is not None and blk_elig_full is not None and token_to_block is not None
+                blk_elig_chunk = blk_elig_full[:, start:end, :]
+                if n_blk > 0:
+                    idx_scores = layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
+                else:
+                    idx_scores = torch.empty(
+                        (b, end - start, 0), dtype=torch.float32, device=inputs.query.device
+                    )
+                sel_mask, sel_blocks_chunk, sel_pos = select_topk_blocks_from_scores(
+                    idx_scores,
+                    blk_pos,
+                    blk_elig_chunk,
+                    q_pos_chunk,
+                    inputs.key_positions,
+                    mask_chunk,
+                    token_to_block,
+                    self.token_budget,
+                    r,
+                    is_contiguous_blocks=is_contig,
+                    return_positions=self.return_selected_positions,
+                )
 
             scores = torch.matmul(q_chunk, k_rep_t) * inputs.scaling
             sparse_scores_fp32 = scores.to(torch.float32).masked_fill(
@@ -348,7 +608,17 @@ class IndexedSparseAttentionBackend:
                 )
                 teacher_a = dense_probs_fp32.mean(dim=1)
                 self.diagnostics.record_chunk(
-                    layer_idx, idx_scores, teacher_a, mask_chunk, sel_mask
+                    layer_idx,
+                    idx_scores,
+                    teacher_a,
+                    mask_chunk,
+                    sel_mask,
+                    block_eligible_mask=blk_elig_chunk,
+                    selected_blocks_mask=sel_blocks_chunk,
+                    token_to_block=token_to_block,
+                    is_contiguous_blocks=is_contig,
+                    query_positions=q_pos_chunk,
+                    key_positions=inputs.key_positions,
                 )
 
             if score_chunks is not None:

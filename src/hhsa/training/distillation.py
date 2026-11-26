@@ -1,4 +1,4 @@
-"""Stage A Dense KL distillation trainer for Phase 2 r=1 Token Indexers."""
+"""Stage A Dense KL distillation trainer for Phase 2 (r=1) & Phase 3 (r>1) Indexers."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ import yaml
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from hhsa.adapters.qwen3 import Qwen3Adapter
+from hhsa.core.compressor import aggregate_teacher_to_blocks, compress_keys_to_blocks
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
 from hhsa.core.indexer import IndexerBank, IndexerConfig, compute_indexer_kl_loss
 from hhsa.core.observer import AttentionObserver
@@ -46,10 +47,12 @@ class DenseDistillationBackend:
         *,
         grad_accum_steps: int = 1,
         backward_enabled: bool = True,
+        teacher_pool: str | None = None,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.grad_accum_steps = max(1, int(grad_accum_steps))
         self.backward_enabled = backward_enabled
+        self.teacher_pool = str(teacher_pool or indexer_bank.config.teacher_pool)
         self.last_layer_kl: dict[int, float] = {}
         self.last_layer_active_counts: dict[int, int] = {}
 
@@ -77,6 +80,7 @@ class DenseDistillationBackend:
 
         layer_idx = int(inputs.layer_idx)
         layer_indexer = self.indexer_bank.get_layer(layer_idx)
+        r = int(self.indexer_bank.config.block_size)
         b, hq, tq, _d = inputs.query.shape
         _bk, hkv, _tk, _dk = inputs.key.shape
         dv = inputs.value.shape[-1]
@@ -88,8 +92,6 @@ class DenseDistillationBackend:
             & (inputs.key_positions[:, None, :] <= inputs.query_positions[:, :, None])
         )
         effective_mask = inputs.valid_mask & logical_causal
-        total_active = int((effective_mask.sum(dim=-1) >= 2).sum().item())
-        loss_scale = 1.0 / (max(1, total_active) * self.grad_accum_steps)
 
         with torch.no_grad():
             k_rep = repeat_kv(inputs.key, n_rep)
@@ -109,11 +111,34 @@ class DenseDistillationBackend:
 
         with torch.enable_grad():
             hidden = inputs.hidden_states.detach()
-            k_full = layer_indexer.project_k(hidden, inputs.key_positions)
-            if self.backward_enabled and k_full.requires_grad:
-                k_leaf = k_full.detach().requires_grad_(True)
+            if r == 1:
+                k_full = layer_indexer.project_k(hidden, inputs.key_positions)
+                total_active = int((effective_mask.sum(dim=-1) >= 2).sum().item())
+                loss_scale = 1.0 / (max(1, total_active) * self.grad_accum_steps)
+                if self.backward_enabled and k_full.requires_grad:
+                    k_leaf = k_full.detach().requires_grad_(True)
+                else:
+                    k_leaf = k_full
+                comp = None
             else:
-                k_leaf = k_full
+                raw_k = layer_indexer.project_k_raw(hidden)
+                comp = compress_keys_to_blocks(
+                    raw_k,
+                    inputs.query_positions,
+                    inputs.key_positions,
+                    effective_mask,
+                    r,
+                    k_norm=layer_indexer.k_norm,
+                    rope_theta=layer_indexer.config.rope_theta,
+                )
+                total_active = int((comp.block_eligible_mask.sum(dim=-1) >= 2).sum().item())
+                loss_scale = 1.0 / (max(1, total_active) * self.grad_accum_steps)
+                k_full = comp.block_keys
+                if comp.num_blocks > 0 and self.backward_enabled and k_full.requires_grad:
+                    k_leaf = k_full.detach().requires_grad_(True)
+                else:
+                    k_leaf = k_full
+                k_blk_all = torch.div(inputs.key_positions, r, rounding_mode="floor")
 
             layer_kl_sum = 0.0
             layer_active_cnt = 0
@@ -144,14 +169,35 @@ class DenseDistillationBackend:
                     if attn_chunks is not None:
                         attn_chunks.append(probs)
 
-                idx_scores = layer_indexer.score_chunk(hidden[:, start:end, :], q_pos_chunk, k_leaf)
-                kl_sum, active_cnt = compute_indexer_kl_loss(idx_scores, teacher_a, mask_chunk)
+                if r == 1:
+                    idx_scores = layer_indexer.score_chunk(hidden[:, start:end, :], q_pos_chunk, k_leaf)
+                    kl_sum, active_cnt = compute_indexer_kl_loss(idx_scores, teacher_a, mask_chunk)
+                else:
+                    assert comp is not None
+                    if comp.num_blocks == 0:
+                        continue
+                    q_blk_c = torch.div(q_pos_chunk, r, rounding_mode="floor")
+                    comp_valid_c = mask_chunk & (k_blk_all[:, None, :] < q_blk_c[:, :, None])
+                    blk_elig_c = comp.block_eligible_mask[:, start:end, :]
+                    teacher_blk = aggregate_teacher_to_blocks(
+                        teacher_a,
+                        comp_valid_c,
+                        comp.token_to_block,
+                        comp.num_blocks,
+                        blk_elig_c,
+                        block_size=r,
+                        is_contiguous=comp.is_contiguous_blocks,
+                        mode=self.teacher_pool,
+                    )
+                    idx_scores = layer_indexer.score_chunk(hidden[:, start:end, :], q_pos_chunk, k_leaf)
+                    kl_sum, active_cnt = compute_indexer_kl_loss(idx_scores, teacher_blk, blk_elig_c)
+
                 layer_kl_sum += float(kl_sum.detach().item())
                 layer_active_cnt += active_cnt
                 if self.backward_enabled and active_cnt > 0:
                     (kl_sum * loss_scale).backward()
 
-            if self.backward_enabled and k_full.requires_grad and k_leaf.grad is not None:
+            if self.backward_enabled and k_full.requires_grad and k_leaf.grad is not None and (r == 1 or (comp is not None and comp.num_blocks > 0)):
                 k_full.backward(k_leaf.grad)
 
         self.last_layer_kl[layer_idx] = (
@@ -245,6 +291,8 @@ def _evaluate_validation_screen(
     val_docs: list[dict[str, Any]],
     seq_len: int,
     token_budget: int,
+    block_size: int = 1,
+    teacher_pool: str = "sum",
     lm_head_chunk_size: int,
     query_chunk_size: int,
     cooldown_s: float,
@@ -253,7 +301,12 @@ def _evaluate_validation_screen(
     prev_backend = adapter.attention_backend
     was_training = indexer_bank.training
     indexer_bank.eval()
-    diag = SparseEvalDiagnostics(token_budget=token_budget, collect_quantiles=True)
+    diag = SparseEvalDiagnostics(
+        token_budget=token_budget,
+        block_size=block_size,
+        teacher_pool=teacher_pool,
+        collect_quantiles=True,
+    )
     eval_backend = IndexedSparseAttentionBackend(
         indexer_bank=indexer_bank, token_budget=token_budget, diagnostics=diag
     )
@@ -289,6 +342,9 @@ def _evaluate_validation_screen(
         "val_mass_recall_p05": g.get("mass_recall_eligible_p05"),
         "val_candidate_recall_eligible": g.get("candidate_recall_eligible_mean"),
         "val_candidate_recall_p05": g.get("candidate_recall_eligible_p05"),
+        "val_token_oracle_recall_eligible": g.get("token_oracle_recall_eligible_mean"),
+        "val_scored_candidates_eligible": g.get("scored_candidates_eligible_mean"),
+        "val_score_target_reduction_ratio": g.get("score_target_reduction_ratio"),
     }
 
 
@@ -309,6 +365,8 @@ def run_distillation(
     grad_accum_steps: int | None = None,
     eval_every_tokens: int | None = None,
     max_step_seconds: float | None = None,
+    block_size: int | None = None,
+    teacher_pool: str | None = None,
     out_dir: Path | None = None,
     resume_checkpoint: Path | None = None,
     no_val_during_train: bool = False,
@@ -317,10 +375,12 @@ def run_distillation(
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
+    phase = int(cfg.get("phase", 2))
     set_seed(seed)
     device = get_device(prefer_device)
     env_info = get_environment_info(device)
-    run_dir = out_dir if out_dir is not None else Path("runs/phase2_indexer") / run_id
+    default_root = "runs/phase3_qsa" if phase == 3 else "runs/phase2_indexer"
+    run_dir = out_dir if out_dir is not None else Path(default_root) / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     curve_path = run_dir / "train_curve.jsonl"
     if curve_path.exists():
@@ -334,6 +394,10 @@ def run_distillation(
     eff_seq_len = int(seq_len) if seq_len is not None else int(t_cfg["seq_len"])
     grad_accum = int(grad_accum_steps) if grad_accum_steps is not None else int(t_cfg["grad_accum_steps"])
     eff_lr = float(lr) if lr is not None else float(t_cfg["lr"])
+    eff_block_size = int(block_size) if block_size is not None else int(i_cfg.get("block_size", 1))
+    eff_teacher_pool = str(teacher_pool) if teacher_pool is not None else str(i_cfg.get("teacher_pool", "sum"))
+    block_rope_position = str(i_cfg.get("block_rope_position", "start"))
+
     seq_len = eff_seq_len
     lr = eff_lr
     min_lr_ratio = float(t_cfg["min_lr_ratio"])
@@ -374,6 +438,15 @@ def run_distillation(
     if resume_checkpoint is not None:
         indexer_bank, _meta = IndexerBank.load_checkpoint(resume_checkpoint, map_location=device)
         indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
+        if indexer_bank.config.block_size != eff_block_size:
+            raise ValueError(
+                f"Checkpoint block_size={indexer_bank.config.block_size} != requested {eff_block_size}"
+            )
+        if teacher_pool is not None and indexer_bank.config.teacher_pool != eff_teacher_pool:
+            raise ValueError(
+                f"Checkpoint teacher_pool={indexer_bank.config.teacher_pool} != requested {eff_teacher_pool}"
+            )
+        eff_teacher_pool = indexer_bank.config.teacher_pool
         prev_tokens_seen = int(_meta.get("tokens_seen", 0))
     else:
         idx_cfg = IndexerConfig(
@@ -384,7 +457,9 @@ def run_distillation(
             positive_head_weights=bool(i_cfg.get("positive_head_weights", True)),
             use_qk_norm=bool(i_cfg["use_qk_norm"]),
             rms_norm_eps=float(i_cfg.get("rms_norm_eps", 1e-6)),
-            block_size=1,
+            block_size=eff_block_size,
+            teacher_pool=eff_teacher_pool,
+            block_rope_position=block_rope_position,
         )
         indexer_bank = IndexerBank.from_model_spec(spec, idx_cfg).to(
             device=device, dtype=torch.float32
@@ -392,7 +467,10 @@ def run_distillation(
 
     indexer_bank.train()
     distill_backend = DenseDistillationBackend(
-        indexer_bank, grad_accum_steps=grad_accum, backward_enabled=True
+        indexer_bank,
+        grad_accum_steps=grad_accum,
+        backward_enabled=True,
+        teacher_pool=eff_teacher_pool,
     )
     adapter.set_attention_backend(distill_backend)
     adapter.install(model)
@@ -401,7 +479,6 @@ def run_distillation(
     windows = build_train_token_windows(train_jsonl, tokenizer, seq_len=seq_len, seed=seed)
     need_seqs = max(1, math.ceil(max_tokens / seq_len))
     if len(windows) < need_seqs:
-        # Repeat deterministically only if target exceeds corpus size (e.g. 20M over 7.5M corpus)
         mult = math.ceil(need_seqs / len(windows))
         expanded: list[list[int]] = []
         for ep in range(mult):
@@ -538,6 +615,8 @@ def run_distillation(
                     val_docs=val_docs,
                     seq_len=seq_len,
                     token_budget=token_budget,
+                    block_size=eff_block_size,
+                    teacher_pool=eff_teacher_pool,
                     lm_head_chunk_size=lm_chunk,
                     query_chunk_size=qc,
                     cooldown_s=doc_cooldown_s,
@@ -554,15 +633,22 @@ def run_distillation(
                         **val_res,
                     },
                 )
+                tok_rec_str = (
+                    f" tok_rec={val_res['val_token_oracle_recall_eligible']:.4f}"
+                    if eff_block_size > 1 and val_res.get("val_token_oracle_recall_eligible") is not None
+                    else ""
+                )
                 print(
                     f"[{run_id} VAL @ {tokens_seen:,}] nll={val_res['val_nll']:.4f} "
-                    f"kl={val_res['val_kl']:.4f} cand_rec={val_res['val_candidate_recall_eligible']:.4f} "
-                    f"mass_rec={val_res['val_mass_recall_eligible']:.4f}",
+                    f"kl={val_res['val_kl']:.4f} cand_rec={val_res['val_candidate_recall_eligible']:.4f}"
+                    f"{tok_rec_str} mass_rec={val_res['val_mass_recall_eligible']:.4f}",
                     flush=True,
                 )
                 val_ckpt_meta = {
                     "run_id": run_id,
                     "seed": seed,
+                    "block_size": eff_block_size,
+                    "teacher_pool": eff_teacher_pool,
                     "tokens_seen": tokens_seen,
                     "stage_tokens_seen": stage_tokens_seen,
                     "opt_steps": opt_step,
@@ -594,6 +680,8 @@ def run_distillation(
     ckpt_meta = {
         "run_id": run_id,
         "seed": seed,
+        "block_size": eff_block_size,
+        "teacher_pool": eff_teacher_pool,
         "tokens_seen": tokens_seen,
         "stage_tokens_seen": stage_tokens_seen,
         "prev_tokens_seen": prev_tokens_seen,
@@ -605,10 +693,13 @@ def run_distillation(
 
     summary = {
         "run_id": run_id,
+        "phase": phase,
         "status": status,
         "failure_reason": abort_reason,
         "seed": seed,
         "seq_len": seq_len,
+        "block_size": eff_block_size,
+        "teacher_pool": eff_teacher_pool,
         "target_tokens": max_tokens,
         "prev_tokens_seen": prev_tokens_seen,
         "stage_tokens_seen": stage_tokens_seen,
@@ -629,10 +720,15 @@ def run_distillation(
     }
     save_json(run_dir / "train_summary.json", summary)
 
+    parent_run = (
+        "p2_r1_5m_v2_s42"
+        if phase == 3
+        else "phase1_oracle_all_block_oracle_sum_r4_K512_n4096"
+    )
     manifest = make_run_record(
         run_id=run_id,
-        phase=2,
-        parent_run="phase1_oracle_all_block_oracle_sum_r4_K512_n4096",
+        phase=phase,
+        parent_run=parent_run,
         status="passed" if status == "ok" and backbone_preserved else status,
         seed=seed,
         environment=env_info,
@@ -642,7 +738,7 @@ def run_distillation(
         config={
             "dtype": "bf16_backbone_fp32_indexer" if device.type in ("xpu", "cuda") else "fp32",
             "sequence_length": seq_len,
-            "block_size": 1,
+            "block_size": eff_block_size,
             "token_budget": token_budget,
             "candidate_budget": None,
             "group_size": None,
@@ -666,7 +762,11 @@ def run_distillation(
             str(curve_path.as_posix()),
             str((run_dir / "train_summary.json").as_posix()),
         ],
-        command=f"uv run python -m hhsa.training.distillation --max-tokens {max_tokens} --seq-len {seq_len} --seed {seed} --run-id {run_id}",
+        command=(
+            f"uv run python -m hhsa.training.distillation --config {config_path.as_posix()} "
+            f"--block-size {eff_block_size} --teacher-pool {eff_teacher_pool} "
+            f"--max-tokens {max_tokens} --seq-len {seq_len} --seed {seed} --run-id {run_id}"
+        ),
     )
     save_run_manifest(run_dir, manifest, "train_manifest.yaml")
 
@@ -676,7 +776,7 @@ def run_distillation(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Train Phase 2 r=1 Token Indexer via Dense KL distillation.")
+    parser = argparse.ArgumentParser(description="Train Phase 2/3 Indexer via Dense KL distillation.")
     parser.add_argument("--config", type=Path, default=Path("configs/phase2.yaml"))
     parser.add_argument("--run-id", type=str, required=True)
     parser.add_argument("--max-tokens", type=int, required=True)
@@ -686,6 +786,8 @@ def main() -> None:
     parser.add_argument("--grad-accum-steps", type=int, default=None)
     parser.add_argument("--eval-every-tokens", type=int, default=None)
     parser.add_argument("--max-step-seconds", type=float, default=None)
+    parser.add_argument("--block-size", type=int, default=None)
+    parser.add_argument("--teacher-pool", choices=["sum", "max"], default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--resume-checkpoint", type=Path, default=None)
     parser.add_argument("--no-val-during-train", action="store_true")
@@ -702,6 +804,8 @@ def main() -> None:
         grad_accum_steps=args.grad_accum_steps,
         eval_every_tokens=args.eval_every_tokens,
         max_step_seconds=args.max_step_seconds,
+        block_size=args.block_size,
+        teacher_pool=args.teacher_pool,
         out_dir=args.out_dir,
         resume_checkpoint=args.resume_checkpoint,
         no_val_during_train=args.no_val_during_train,

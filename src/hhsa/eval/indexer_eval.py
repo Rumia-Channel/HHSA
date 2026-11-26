@@ -1,4 +1,4 @@
-"""Phase 2 evaluation comparing Dense, Oracle r=1, Learned Indexer r=1, Recent, and Random."""
+"""Phase 2 (r=1) & Phase 3 (r>1) evaluation comparing Dense, Block/Token Oracle, Learned Indexer, Recent, and Random."""
 
 from __future__ import annotations
 
@@ -74,13 +74,21 @@ def evaluate_learned_indexer_nll(
     bootstrap_resamples: int,
     bootstrap_seed: int,
     dense_adapter_doc_nlls: dict[str, float] | None = None,
+    oracle_primary_doc_nlls: dict[str, float] | None = None,
     oracle_r1_doc_nlls: dict[str, float] | None = None,
     recent_doc_nlls: dict[str, float] | None = None,
-    random_r1_doc_nlls: dict[str, float] | None = None,
+    random_doc_nlls: dict[str, float] | None = None,
     sdpa_doc_nlls: dict[str, float] | None = None,
 ) -> dict[str, Any]:
+    r = int(indexer_bank.config.block_size)
+    pool = str(indexer_bank.config.teacher_pool)
+    if oracle_primary_doc_nlls is None:
+        oracle_primary_doc_nlls = oracle_r1_doc_nlls
+
     indexer_bank.eval()
-    diag = SparseEvalDiagnostics(token_budget=token_budget, collect_quantiles=True)
+    diag = SparseEvalDiagnostics(
+        token_budget=token_budget, block_size=r, teacher_pool=pool, collect_quantiles=True
+    )
     backend = IndexedSparseAttentionBackend(
         indexer_bank=indexer_bank,
         token_budget=token_budget,
@@ -130,13 +138,14 @@ def evaluate_learned_indexer_nll(
     ci_kwargs = {"n_resamples": bootstrap_resamples, "seed": bootstrap_seed}
     d_total_adapt = _paired_ci_if_aligned(nll_list, docs, dense_adapter_doc_nlls, **ci_kwargs)
     d_total_sdpa = _paired_ci_if_aligned(nll_list, docs, sdpa_doc_nlls, **ci_kwargs)
-    d_idx_add = _paired_ci_if_aligned(nll_list, docs, oracle_r1_doc_nlls, **ci_kwargs)
+    d_idx_add = _paired_ci_if_aligned(nll_list, docs, oracle_primary_doc_nlls, **ci_kwargs)
+    d_vs_oracle_r1 = _paired_ci_if_aligned(nll_list, docs, oracle_r1_doc_nlls, **ci_kwargs)
     d_vs_recent = _paired_ci_if_aligned(nll_list, docs, recent_doc_nlls, **ci_kwargs)
-    d_vs_random = _paired_ci_if_aligned(nll_list, docs, random_r1_doc_nlls, **ci_kwargs)
+    d_vs_random = _paired_ci_if_aligned(nll_list, docs, random_doc_nlls, **ci_kwargs)
 
     d_sparsity: dict[str, Any] | None = None
-    if dense_adapter_doc_nlls and oracle_r1_doc_nlls:
-        o_vals = [oracle_r1_doc_nlls[d["doc_id"]] for d in docs if d["doc_id"] in oracle_r1_doc_nlls]
+    if dense_adapter_doc_nlls and oracle_primary_doc_nlls:
+        o_vals = [oracle_primary_doc_nlls[d["doc_id"]] for d in docs if d["doc_id"] in oracle_primary_doc_nlls]
         d_vals = [dense_adapter_doc_nlls[d["doc_id"]] for d in docs if d["doc_id"] in dense_adapter_doc_nlls]
         if len(o_vals) == len(docs) and len(d_vals) == len(docs):
             sm, slo, shi = paired_bootstrap_ci(o_vals, d_vals, **ci_kwargs)
@@ -158,12 +167,14 @@ def evaluate_learned_indexer_nll(
     di_s = f"{d_idx_add['mean']:+.4f}" if d_idx_add else "n/a"
     cr_v = diag_global.get("candidate_recall_eligible_mean")
     mr_v = diag_global.get("mass_recall_eligible_mean")
+    red_v = diag_global.get("score_target_reduction_ratio")
     cr_s = f"{cr_v:.4f}" if cr_v is not None else "n/a"
     mr_s = f"{mr_v:.4f}" if mr_v is not None else "n/a"
+    red_s = f" red={red_v:.2f}x" if red_v is not None and r > 1 else ""
     print(
         f"[{label} N={seq_len} n={len(docs)}] nll={tw_nll:.4f} ppl={math.exp(tw_nll):.3f} "
         f"Δtotal={dt_s} (Δsparsity={ds_s}, Δidx={di_s}) "
-        f"cand_rec={cr_s} mass_rec={mr_s} ({sum(doc_times):.1f}s)",
+        f"cand_rec={cr_s} mass_rec={mr_s}{red_s} ({sum(doc_times):.1f}s)",
         flush=True,
     )
 
@@ -174,7 +185,8 @@ def evaluate_learned_indexer_nll(
         "num_docs": len(docs),
         "total_eval_tokens": total_tokens,
         "token_budget": token_budget,
-        "block_size": 1,
+        "block_size": r,
+        "teacher_pool": pool,
         "token_weighted_nll": tw_nll,
         "ppl": math.exp(tw_nll),
         "doc_mean_nll": doc_mean,
@@ -183,6 +195,7 @@ def evaluate_learned_indexer_nll(
         "delta_total_vs_phase0_sdpa": d_total_sdpa,
         "delta_sparsity_oracle_vs_dense": d_sparsity,
         "delta_indexer_additional_vs_oracle": d_idx_add,
+        "delta_vs_token_oracle_r1": d_vs_oracle_r1,
         "delta_vs_recent": d_vs_recent,
         "delta_vs_random": d_vs_random,
         "diagnostics_global": diag_global,
@@ -203,6 +216,7 @@ def _load_or_compute_frozen_baselines(
     scope: str,
     seq_len: int,
     token_budget: int,
+    block_size: int,
     seed: int,
     docs: list[dict[str, Any]],
     model: torch.nn.Module,
@@ -220,7 +234,11 @@ def _load_or_compute_frozen_baselines(
         with cache_path.open("r", encoding="utf-8") as f:
             cache = json.load(f)
 
-    cache_key = f"{model_sha}:{dataset_sha}:{scope}:N{seq_len}:K{token_budget}:s{seed}"
+    cache_key = (
+        f"{model_sha}:{dataset_sha}:{scope}:N{seq_len}:K{token_budget}:s{seed}"
+        if block_size == 1
+        else f"{model_sha}:{dataset_sha}:{scope}:N{seq_len}:K{token_budget}:r{block_size}:s{seed}"
+    )
     if cache_key in cache:
         cached = cache[cache_key]
         expected_ids = {d["doc_id"] for d in docs}
@@ -228,78 +246,163 @@ def _load_or_compute_frozen_baselines(
             print(f"[Baselines] loaded cached frozen baselines for {cache_key}", flush=True)
             return cached
 
-    dense_res = evaluate_oracle_config_nll(
-        label=f"baseline_{scope}_dense_adapter",
-        model=model,
-        tokenizer=tokenizer,
-        docs=docs,
-        seq_len=seq_len,
-        oracle_cfg=OracleConfig("dense", token_budget=seq_len, block_size=1),
-        device=device,
-        lm_head_chunk_size=lm_chunk,
-        query_chunk_size=query_chunk,
-        cooldown_s=cooldown_s,
-        bootstrap_resamples=n_boot,
-        bootstrap_seed=boot_seed,
-        sdpa_doc_nlls=sdpa_doc_nlls,
-    )
+    # Reuse identical Phase 2 Dense Adapter / Token Oracle / Recent baselines if available locally
+    shared_p2: dict[str, Any] | None = None
+    p2_cache_path = Path("runs/phase2_indexer/baselines_dev_cache.json")
+    p2_key = f"{model_sha}:{dataset_sha}:{scope}:N{seq_len}:K{token_budget}:s{seed}"
+    if block_size > 1 and p2_cache_path.exists():
+        with p2_cache_path.open("r", encoding="utf-8") as f:
+            p2_cache = json.load(f)
+        cand = p2_cache.get(p2_key)
+        if cand is not None:
+            expected_ids = {d["doc_id"] for d in docs}
+            if expected_ids.issubset(set(cand["dense_adapter"]["per_doc_nll"].keys())):
+                print(f"[Baselines] reusing dense/oracle_r1/recent from Phase 2 cache ({p2_key})", flush=True)
+                shared_p2 = cand
+
+    if shared_p2 is not None:
+        dense_res = shared_p2["dense_adapter"]
+        oracle_r1_res = shared_p2["oracle_r1"]
+        recent_res = shared_p2["recent"]
+    else:
+        dense_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_dense_adapter",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig("dense", token_budget=seq_len, block_size=1),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
     dense_map = dense_res["per_doc_nll"]
 
-    oracle_res = evaluate_oracle_config_nll(
-        label=f"baseline_{scope}_oracle_r1_K{token_budget}",
-        model=model,
-        tokenizer=tokenizer,
-        docs=docs,
-        seq_len=seq_len,
-        oracle_cfg=OracleConfig("token_oracle", token_budget=token_budget, block_size=1, seed=seed),
-        device=device,
-        lm_head_chunk_size=lm_chunk,
-        query_chunk_size=query_chunk,
-        cooldown_s=cooldown_s,
-        bootstrap_resamples=n_boot,
-        bootstrap_seed=boot_seed,
-        dense_adapter_doc_nlls=dense_map,
-        sdpa_doc_nlls=sdpa_doc_nlls,
-    )
-    recent_res = evaluate_oracle_config_nll(
-        label=f"baseline_{scope}_recent_K{token_budget}",
-        model=model,
-        tokenizer=tokenizer,
-        docs=docs,
-        seq_len=seq_len,
-        oracle_cfg=OracleConfig("recent", token_budget=token_budget, block_size=1, seed=seed),
-        device=device,
-        lm_head_chunk_size=lm_chunk,
-        query_chunk_size=query_chunk,
-        cooldown_s=cooldown_s,
-        bootstrap_resamples=n_boot,
-        bootstrap_seed=boot_seed,
-        dense_adapter_doc_nlls=dense_map,
-        sdpa_doc_nlls=sdpa_doc_nlls,
-    )
-    random_res = evaluate_oracle_config_nll(
-        label=f"baseline_{scope}_random_r1_K{token_budget}",
-        model=model,
-        tokenizer=tokenizer,
-        docs=docs,
-        seq_len=seq_len,
-        oracle_cfg=OracleConfig("random", token_budget=token_budget, block_size=1, seed=seed),
-        device=device,
-        lm_head_chunk_size=lm_chunk,
-        query_chunk_size=query_chunk,
-        cooldown_s=cooldown_s,
-        bootstrap_resamples=n_boot,
-        bootstrap_seed=boot_seed,
-        dense_adapter_doc_nlls=dense_map,
-        sdpa_doc_nlls=sdpa_doc_nlls,
-    )
+    if shared_p2 is None:
+        oracle_r1_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_oracle_r1_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig("token_oracle", token_budget=token_budget, block_size=1, seed=seed),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
+        recent_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_recent_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig("recent", token_budget=token_budget, block_size=1, seed=seed),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
 
-    bundle = {
-        "dense_adapter": dense_res,
-        "oracle_r1": oracle_res,
-        "recent": recent_res,
-        "random_r1": random_res,
-    }
+    if block_size == 1:
+        random_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_random_r1_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig("random", token_budget=token_budget, block_size=1, seed=seed),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
+        bundle = {
+            "dense_adapter": dense_res,
+            "oracle_r1": oracle_r1_res,
+            "recent": recent_res,
+            "random_r1": random_res,
+        }
+    else:
+        oracle_sum_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_oracle_r{block_size}_sum_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig(
+                "block_oracle_sum", token_budget=token_budget, block_size=block_size, seed=seed
+            ),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
+        oracle_max_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_oracle_r{block_size}_max_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig(
+                "block_oracle_max", token_budget=token_budget, block_size=block_size, seed=seed
+            ),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
+        random_blk_res = evaluate_oracle_config_nll(
+            label=f"baseline_{scope}_random_r{block_size}_K{token_budget}",
+            model=model,
+            tokenizer=tokenizer,
+            docs=docs,
+            seq_len=seq_len,
+            oracle_cfg=OracleConfig(
+                "random", token_budget=token_budget, block_size=block_size, seed=seed
+            ),
+            device=device,
+            lm_head_chunk_size=lm_chunk,
+            query_chunk_size=query_chunk,
+            cooldown_s=cooldown_s,
+            bootstrap_resamples=n_boot,
+            bootstrap_seed=boot_seed,
+            dense_adapter_doc_nlls=dense_map,
+            sdpa_doc_nlls=sdpa_doc_nlls,
+        )
+        bundle = {
+            "dense_adapter": dense_res,
+            "oracle_r1": oracle_r1_res,
+            "oracle_block_sum": oracle_sum_res,
+            "oracle_block_max": oracle_max_res,
+            "recent": recent_res,
+            f"random_r{block_size}": random_blk_res,
+        }
+
     cache[cache_key] = bundle
     save_json(cache_path, cache)
     return bundle
@@ -318,6 +421,7 @@ def run_indexer_eval(
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
+    phase = int(cfg.get("phase", 2))
     seed = int(cfg["training"]["seeds"][0])
     set_seed(seed)
     device = get_device(prefer_device)
@@ -348,13 +452,22 @@ def run_indexer_eval(
     indexer_bank, ckpt_meta = IndexerBank.load_checkpoint(checkpoint_path, map_location=device)
     indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
     indexer_bank.eval()
+    r = int(indexer_bank.config.block_size)
+    pool = str(indexer_bank.config.teacher_pool)
 
     seq_lens = [2048, 4096]
     if include_8k:
         seq_lens.append(8192)
 
-    cache_path = Path("runs/phase2_indexer/baselines_dev_cache.json")
+    cache_path = (
+        Path("runs/phase2_indexer/baselines_dev_cache.json")
+        if r == 1
+        else Path("runs/phase3_qsa/baselines_dev_cache.json")
+    )
     nll_by_len: dict[str, Any] = {}
+    learned_key = f"learned_r{r}"
+    random_key = f"random_r{r}"
+    primary_oracle_key = "oracle_r1" if r == 1 else f"oracle_block_{pool}"
 
     for seq_len in seq_lens:
         qc = chunk_map.get(seq_len, 128)
@@ -373,6 +486,7 @@ def run_indexer_eval(
             scope="balanced12" if seq_len == 8192 else scope,
             seq_len=seq_len,
             token_budget=token_budget,
+            block_size=r,
             seed=seed,
             docs=docs_eval,
             model=model,
@@ -387,7 +501,7 @@ def run_indexer_eval(
         )
 
         learned_res = evaluate_learned_indexer_nll(
-            label=f"learned_r1_{scope}",
+            label=f"learned_r{r}_{scope}",
             model=model,
             tokenizer=tokenizer,
             indexer_bank=indexer_bank,
@@ -401,23 +515,28 @@ def run_indexer_eval(
             bootstrap_resamples=n_boot,
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=baselines["dense_adapter"]["per_doc_nll"],
+            oracle_primary_doc_nlls=baselines[primary_oracle_key]["per_doc_nll"],
             oracle_r1_doc_nlls=baselines["oracle_r1"]["per_doc_nll"],
             recent_doc_nlls=baselines["recent"]["per_doc_nll"],
-            random_r1_doc_nlls=baselines["random_r1"]["per_doc_nll"],
+            random_doc_nlls=baselines[random_key]["per_doc_nll"],
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
         )
 
-        nll_by_len[str(seq_len)] = {
+        len_entry: dict[str, Any] = {
             "seq_len": seq_len,
             "num_docs": len(docs_eval),
             "dense_adapter": _strip_per_doc(baselines["dense_adapter"]),
             "oracle_r1": _strip_per_doc(baselines["oracle_r1"]),
-            "learned_r1": _strip_per_doc(learned_res),
+            learned_key: _strip_per_doc(learned_res),
             "recent": _strip_per_doc(baselines["recent"]),
-            "random_r1": _strip_per_doc(baselines["random_r1"]),
+            random_key: _strip_per_doc(baselines[random_key]),
         }
+        if r > 1:
+            len_entry["oracle_block_sum"] = _strip_per_doc(baselines["oracle_block_sum"])
+            len_entry["oracle_block_max"] = _strip_per_doc(baselines["oracle_block_max"])
+        nll_by_len[str(seq_len)] = len_entry
 
-    # Passkey retrieval on Learned Indexer (fast clean decode with diagnostics=None)
+    # Passkey retrieval on Learned Indexer (clean greedy decode with diagnostics=None)
     ret_cfg = cfg["eval"]["retrieval"]
     ret_by_len: dict[str, Any] = {}
     for seq_len in seq_lens:
@@ -444,6 +563,8 @@ def run_indexer_eval(
         "scope": scope,
         "checkpoint": str(checkpoint_path.as_posix()),
         "checkpoint_metadata": ckpt_meta,
+        "block_size": r,
+        "teacher_pool": pool,
         "indexer_kv_bytes_per_token_bf16": indexer_bank.kv_bytes_per_token(torch.bfloat16),
         "by_length": nll_by_len,
     }
@@ -452,22 +573,31 @@ def run_indexer_eval(
     save_json(eval_path, eval_payload)
     save_json(ret_path, {"checkpoint_metadata": ckpt_meta, "by_length": ret_by_len})
 
-    # Write Section 15 manifest keyed at primary reference length 4096
-    max_dnll = float(cfg["gate2_criteria"]["max_delta_nll"])
-    max_ret_drop = float(cfg["gate2_criteria"]["max_retrieval_em_drop_pp"])
-    e2k = nll_by_len["2048"]["learned_r1"]
-    e4k = nll_by_len["4096"]["learned_r1"]
+    gate_key = "gate3_criteria" if phase == 3 else "gate2_criteria"
+    gate_cfg = cfg.get(gate_key, cfg.get("gate2_criteria", {}))
+    max_dnll = float(gate_cfg.get("max_delta_nll", 0.03))
+    max_ret_drop = float(gate_cfg.get("max_retrieval_em_drop_pp", 2.0))
+    min_red = float(gate_cfg.get("min_score_target_reduction_ratio", 1.0))
+
+    e2k = nll_by_len["2048"][learned_key]
+    e4k = nll_by_len["4096"][learned_key]
+    e4k_diag = e4k.get("diagnostics_global") or {}
     pass_2k = (e2k.get("delta_total_vs_dense_adapter") or {}).get("mean", 999.0) <= max_dnll
     pass_4k = (e4k.get("delta_total_vs_dense_adapter") or {}).get("mean", 999.0) <= max_dnll
     pass_ret2k = (1.0 - float(ret_by_len["2048"].get("retrieval_em") or 0.0)) * 100.0 <= max_ret_drop
     pass_ret4k = (1.0 - float(ret_by_len["4096"].get("retrieval_em") or 0.0)) * 100.0 <= max_ret_drop
-    e4k_diag = e4k.get("diagnostics_global") or {}
+    pass_red = True if r == 1 else float(e4k_diag.get("score_target_reduction_ratio") or 0.0) >= min_red
 
+    parent_run = (
+        "p2_r1_5m_v2_s42"
+        if phase == 3
+        else "phase1_oracle_all_block_oracle_sum_r4_K512_n4096"
+    )
     manifest = make_run_record(
         run_id=str(ckpt_meta.get("run_id") or run_dir.name),
-        phase=2,
-        parent_run="phase1_oracle_all_block_oracle_sum_r4_K512_n4096",
-        status="passed" if (pass_2k and pass_4k and pass_ret2k and pass_ret4k) else "failed",
+        phase=phase,
+        parent_run=parent_run,
+        status="passed" if (pass_2k and pass_4k and pass_ret2k and pass_ret4k and pass_red) else "failed",
         seed=int(ckpt_meta.get("seed", seed)),
         environment=env_info,
         model_sha=model_rev,
@@ -476,7 +606,7 @@ def run_indexer_eval(
         config={
             "dtype": "bf16_backbone_fp32_indexer" if device.type in ("xpu", "cuda") else "fp32",
             "sequence_length": 4096,
-            "block_size": 1,
+            "block_size": r,
             "token_budget": token_budget,
             "candidate_budget": None,
             "group_size": None,
@@ -496,15 +626,16 @@ def run_indexer_eval(
             "kv_bytes_per_token": None,
         },
         artifact_paths=[str(eval_path.as_posix()), str(ret_path.as_posix())],
-        command=f"uv run python -m hhsa.eval.indexer_eval --scope {scope}",
+        command=f"uv run python -m hhsa.eval.indexer_eval --config {config_path.as_posix()} --scope {scope}",
         notes=(
-            f"Learned r=1 Indexer ({scope}): "
+            f"Learned r={r} ({pool}) Indexer ({scope}): "
             f"N=2048 Δtotal={(e2k.get('delta_total_vs_dense_adapter') or {}).get('mean')}, "
             f"Δidx={(e2k.get('delta_indexer_additional_vs_oracle') or {}).get('mean')}, "
             f"Ret@2K={ret_by_len['2048'].get('retrieval_em')}; "
             f"N=4096 Δtotal={(e4k.get('delta_total_vs_dense_adapter') or {}).get('mean')}, "
             f"Δidx={(e4k.get('delta_indexer_additional_vs_oracle') or {}).get('mean')}, "
-            f"Ret@4K={ret_by_len['4096'].get('retrieval_em')}."
+            f"Ret@4K={ret_by_len['4096'].get('retrieval_em')}, "
+            f"score_target_reduction={e4k_diag.get('score_target_reduction_ratio')}."
         ),
     )
     save_run_manifest(run_dir, manifest, f"manifest_{scope}.yaml" if scope != "full" else "manifest.yaml")
@@ -515,7 +646,7 @@ def run_indexer_eval(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate trained Phase 2 r=1 Token Indexer.")
+    parser = argparse.ArgumentParser(description="Evaluate trained Phase 2/3 Indexer.")
     parser.add_argument("--config", type=Path, default=Path("configs/phase2.yaml"))
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--run-dir", type=Path, required=True)

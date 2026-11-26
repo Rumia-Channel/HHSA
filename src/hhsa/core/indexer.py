@@ -17,7 +17,7 @@ from hhsa.core.contracts import ModelSpec
 
 @dataclass(frozen=True)
 class IndexerConfig:
-    """Model-agnostic hyperparameters for r=1 TokenIndexer modules."""
+    """Model-agnostic hyperparameters for r=1 or micro-block (r>1) Indexer modules."""
 
     num_q_heads: int = 4
     num_k_heads: int = 1
@@ -28,10 +28,18 @@ class IndexerConfig:
     rope_theta: float = 1_000_000.0
     rms_norm_eps: float = 1e-6
     block_size: int = 1
+    teacher_pool: str = "sum"
+    block_rope_position: str = "start"
 
     def validate(self) -> None:
-        if self.block_size != 1:
-            raise ValueError(f"Phase 2 TokenIndexer requires block_size=1, got {self.block_size}")
+        if self.block_size < 1:
+            raise ValueError(f"Indexer block_size must be >= 1, got {self.block_size}")
+        if self.teacher_pool not in ("sum", "max"):
+            raise ValueError(f"Indexer teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
+        if self.block_rope_position not in ("start",):
+            raise ValueError(
+                f"Indexer block_rope_position must be 'start', got {self.block_rope_position!r}"
+            )
         if self.head_dim <= 0 or self.head_dim % 2 != 0:
             raise ValueError(f"Indexer head_dim must be a positive even integer, got {self.head_dim}")
         if self.num_q_heads <= 0 or self.num_k_heads <= 0:
@@ -86,10 +94,18 @@ def apply_rope_from_positions(
 
 
 class IndexerKVCache:
-    """Per-request cache holding projected Indexer keys [B, Hk, Tk, d_idx] across decode steps."""
+    """Per-request cache holding projected Indexer keys `[B, Hk, Tk, d_idx]` (r=1)
+    or compressed micro-block keys `[B, Hk, N_blk, d_idx]` plus O(r) pending buffer (r>1)."""
 
     def __init__(self) -> None:
         self._keys: dict[int, torch.Tensor] = {}
+        self._block_keys: dict[int, torch.Tensor] = {}
+        self._block_positions: dict[int, torch.LongTensor] = {}
+        self._block_valid: dict[int, torch.BoolTensor] = {}
+        self._pending_raw: dict[int, torch.Tensor] = {}
+        self._pending_pos: dict[int, torch.LongTensor] = {}
+        self._ragged: dict[int, dict[str, Any]] = {}
+        self._tokens_seen: dict[int, int] = {}
 
     def set_precomputed(self, layer_idx: int, keys: torch.Tensor) -> None:
         self._keys[layer_idx] = keys.detach()
@@ -105,7 +121,7 @@ class IndexerKVCache:
         return k
 
     def update(self, layer_idx: int, new_keys: torch.Tensor, expected_tk: int) -> torch.Tensor:
-        """Append `new_keys` [B, Hk, Tq, d_idx] and validate total cached length == expected_tk."""
+        """Append `new_keys` `[B, Hk, Tq, d_idx]` and validate total cached length == `expected_tk`."""
         prev = self._keys.get(layer_idx)
         tq = new_keys.shape[2]
         if prev is None:
@@ -127,11 +143,192 @@ class IndexerKVCache:
         self._keys[layer_idx] = full
         return full
 
+    def update_blocks(
+        self,
+        layer_idx: int,
+        new_raw_keys: torch.Tensor,
+        new_positions: torch.LongTensor,
+        new_valid_mask: torch.BoolTensor,
+        *,
+        block_size: int,
+        k_norm: IndexerRMSNorm | None,
+        rope_theta: float,
+        expected_tk: int,
+    ) -> tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor]:
+        """Buffer pre-RoPE `new_raw_keys` `[B, Hk, Tq, d_idx]` into completed micro-blocks.
+
+        Returns `(block_keys [B, Hk, N_blk, d_idx], block_positions [B, N_blk], block_valid [B, N_blk])`.
+        """
+        r = int(block_size)
+        b, hk, tq, d = new_raw_keys.shape
+        device = new_raw_keys.device
+        dtype = new_raw_keys.dtype
+
+        prev_seen = self._tokens_seen.get(layer_idx)
+        is_overwrite = prev_seen is not None and prev_seen == expected_tk and tq == expected_tk
+        if prev_seen is None or is_overwrite:
+            if tq != expected_tk:
+                raise ValueError(
+                    f"Initial IndexerKVCache update_blocks len {tq} != expected Tk {expected_tk}"
+                )
+            self._block_keys.pop(layer_idx, None)
+            self._block_positions.pop(layer_idx, None)
+            self._block_valid.pop(layer_idx, None)
+            self._pending_raw.pop(layer_idx, None)
+            self._pending_pos.pop(layer_idx, None)
+            self._ragged.pop(layer_idx, None)
+        elif prev_seen + tq != expected_tk:
+            raise ValueError(
+                f"IndexerKVCache block length mismatch on layer {layer_idx}: "
+                f"prev={prev_seen}, new={tq}, expected_tk={expected_tk}"
+            )
+        self._tokens_seen[layer_idx] = expected_tk
+
+        all_valid = bool(new_valid_mask.all().item())
+        uniform_pos = bool((new_positions == new_positions[:1, :]).all().item()) if b > 1 else True
+
+        if all_valid and uniform_pos and layer_idx not in self._ragged:
+            raw_det = new_raw_keys.detach()
+            pos_det = new_positions.detach()
+            if layer_idx in self._pending_raw:
+                buf_raw = torch.cat([self._pending_raw[layer_idx], raw_det], dim=2)
+                buf_pos = torch.cat([self._pending_pos[layer_idx], pos_det], dim=1)
+            else:
+                buf_raw = raw_det
+                buf_pos = pos_det
+
+            t_buf = buf_raw.shape[2]
+            n_new_blks = t_buf // r
+            used = n_new_blks * r
+            if n_new_blks > 0:
+                pooled = (
+                    buf_raw[:, :, :used, :]
+                    .view(b, hk, n_new_blks, r, d)
+                    .to(torch.float32)
+                    .mean(dim=3)
+                    .to(dtype)
+                )
+                normed = k_norm(pooled) if k_norm is not None else pooled
+                blk_start_pos = buf_pos[:, 0:used:r].clone()
+                roped = apply_rope_from_positions(normed, blk_start_pos, rope_theta).detach()
+                blk_val = torch.ones((b, n_new_blks), dtype=torch.bool, device=device)
+                if layer_idx in self._block_keys:
+                    self._block_keys[layer_idx] = torch.cat([self._block_keys[layer_idx], roped], dim=2)
+                    self._block_positions[layer_idx] = torch.cat(
+                        [self._block_positions[layer_idx], blk_start_pos], dim=1
+                    )
+                    self._block_valid[layer_idx] = torch.cat([self._block_valid[layer_idx], blk_val], dim=1)
+                else:
+                    self._block_keys[layer_idx] = roped
+                    self._block_positions[layer_idx] = blk_start_pos
+                    self._block_valid[layer_idx] = blk_val
+
+            if used < t_buf:
+                self._pending_raw[layer_idx] = buf_raw[:, :, used:, :]
+                self._pending_pos[layer_idx] = buf_pos[:, used:]
+            else:
+                self._pending_raw.pop(layer_idx, None)
+                self._pending_pos.pop(layer_idx, None)
+
+            if layer_idx in self._block_keys:
+                return (
+                    self._block_keys[layer_idx],
+                    self._block_positions[layer_idx],
+                    self._block_valid[layer_idx],
+                )
+            return (
+                new_raw_keys.new_empty((b, hk, 0, d)),
+                torch.empty((b, 0), dtype=torch.long, device=device),
+                torch.empty((b, 0), dtype=torch.bool, device=device),
+            )
+
+        # Ragged fallback (e.g., mixed left/right padding across batch rows)
+        if layer_idx not in self._ragged:
+            row_blks: list[list[torch.Tensor]] = [[] for _ in range(b)]
+            row_bpos: list[list[int]] = [[] for _ in range(b)]
+            row_pend_r: list[list[torch.Tensor]] = [[] for _ in range(b)]
+            row_pend_p: list[list[int]] = [[] for _ in range(b)]
+            # Migrate prior uniform completed blocks/pending tokens if transitioning mid-stream
+            if layer_idx in self._block_keys:
+                prev_bk = self._block_keys.pop(layer_idx)
+                prev_bp = self._block_positions.pop(layer_idx)
+                self._block_valid.pop(layer_idx, None)
+                for bi in range(b):
+                    for ui in range(prev_bk.shape[2]):
+                        row_blks[bi].append(prev_bk[bi, :, ui, :])
+                        row_bpos[bi].append(int(prev_bp[bi, ui].item()))
+            if layer_idx in self._pending_raw:
+                pr = self._pending_raw.pop(layer_idx)
+                pp = self._pending_pos.pop(layer_idx)
+                for bi in range(b):
+                    for ti in range(pr.shape[2]):
+                        row_pend_r[bi].append(pr[bi, :, ti, :])
+                        row_pend_p[bi].append(int(pp[bi, ti].item()))
+            self._ragged[layer_idx] = {
+                "blks": row_blks,
+                "bpos": row_bpos,
+                "pend_r": row_pend_r,
+                "pend_p": row_pend_p,
+            }
+
+        st = self._ragged[layer_idx]
+        raw_det = new_raw_keys.detach()
+        for bi in range(b):
+            for ti in range(tq):
+                if not bool(new_valid_mask[bi, ti].item()):
+                    continue
+                pos_v = int(new_positions[bi, ti].item())
+                if pos_v < 0:
+                    continue
+                st["pend_r"][bi].append(raw_det[bi, :, ti, :])
+                st["pend_p"][bi].append(pos_v)
+                if len(st["pend_r"][bi]) == r:
+                    stacked = torch.stack(st["pend_r"][bi], dim=1).unsqueeze(0)  # [1, Hk, r, D]
+                    pooled = stacked.to(torch.float32).mean(dim=2, keepdim=True).to(dtype)
+                    normed = k_norm(pooled) if k_norm is not None else pooled
+                    bpos_t = torch.tensor([[st["pend_p"][bi][0]]], dtype=torch.long, device=device)
+                    roped = apply_rope_from_positions(normed, bpos_t, rope_theta).squeeze(0).squeeze(1)
+                    st["blks"][bi].append(roped.detach())
+                    st["bpos"][bi].append(st["pend_p"][bi][0])
+                    st["pend_r"][bi].clear()
+                    st["pend_p"][bi].clear()
+
+        max_blks = max((len(x) for x in st["blks"]), default=0)
+        if max_blks == 0:
+            return (
+                new_raw_keys.new_empty((b, hk, 0, d)),
+                torch.empty((b, 0), dtype=torch.long, device=device),
+                torch.empty((b, 0), dtype=torch.bool, device=device),
+            )
+        out_k = new_raw_keys.new_zeros((b, hk, max_blks, d))
+        out_pos = torch.full((b, max_blks), -1, dtype=torch.long, device=device)
+        out_val = torch.zeros((b, max_blks), dtype=torch.bool, device=device)
+        for bi in range(b):
+            nb = len(st["blks"][bi])
+            if nb > 0:
+                out_k[bi, :, :nb, :] = torch.stack(st["blks"][bi], dim=1)
+                out_pos[bi, :nb] = torch.tensor(st["bpos"][bi], dtype=torch.long, device=device)
+                out_val[bi, :nb] = True
+        self._block_keys[layer_idx] = out_k
+        self._block_positions[layer_idx] = out_pos
+        self._block_valid[layer_idx] = out_val
+        return out_k, out_pos, out_val
+
     def clear(self) -> None:
         self._keys.clear()
+        self._block_keys.clear()
+        self._block_positions.clear()
+        self._block_valid.clear()
+        self._pending_raw.clear()
+        self._pending_pos.clear()
+        self._ragged.clear()
+        self._tokens_seen.clear()
 
     def memory_bytes(self) -> int:
-        return sum(int(t.numel() * t.element_size()) for t in self._keys.values())
+        total = sum(int(t.numel() * t.element_size()) for t in self._keys.values())
+        total += sum(int(t.numel() * t.element_size()) for t in self._block_keys.values())
+        total += sum(int(t.numel() * t.element_size()) for t in self._pending_raw.values())
+        return total
 
 
 class TokenIndexer(nn.Module):
@@ -189,15 +386,23 @@ class TokenIndexer(nn.Module):
             q = self.q_norm(q)
         return apply_rope_from_positions(q, positions, self.config.rope_theta)
 
+    def project_k_raw(self, hidden_states: torch.Tensor) -> torch.Tensor:
+        """Project hidden states `[B, Tk, hidden]` -> pre-norm, pre-RoPE `[B, Hk, Tk, D]`."""
+        b, tk, _ = hidden_states.shape
+        x = self._cast_input(hidden_states)
+        return self.k_proj(x).view(b, tk, self.num_k_heads, self.head_dim).transpose(1, 2)
+
+    def finalize_k(
+        self, raw_k: torch.Tensor, positions: torch.LongTensor
+    ) -> torch.Tensor:
+        """Apply optional RMSNorm and RoPE at logical `positions` `[B, Tk]`."""
+        k = self.k_norm(raw_k) if self.k_norm is not None else raw_k
+        return apply_rope_from_positions(k, positions, self.config.rope_theta)
+
     def project_k(
         self, hidden_states: torch.Tensor, positions: torch.LongTensor
     ) -> torch.Tensor:
-        b, tk, _ = hidden_states.shape
-        x = self._cast_input(hidden_states)
-        k = self.k_proj(x).view(b, tk, self.num_k_heads, self.head_dim).transpose(1, 2)
-        if self.k_norm is not None:
-            k = self.k_norm(k)
-        return apply_rope_from_positions(k, positions, self.config.rope_theta)
+        return self.finalize_k(self.project_k_raw(hidden_states), positions)
 
     def project_w(self, hidden_states: torch.Tensor) -> torch.Tensor | None:
         if self.w_proj is None:
@@ -288,6 +493,8 @@ class IndexerBank(nn.Module):
             rope_theta=float(spec.rope_theta) if spec.rope_theta is not None else config.rope_theta,
             rms_norm_eps=config.rms_norm_eps,
             block_size=config.block_size,
+            teacher_pool=config.teacher_pool,
+            block_rope_position=config.block_rope_position,
         )
         return cls(
             hidden_size=spec.hidden_size,
@@ -309,9 +516,13 @@ class IndexerBank(nn.Module):
     def parameter_count(self) -> int:
         return sum(p.numel() for p in self.parameters())
 
-    def kv_bytes_per_token(self, dtype: torch.dtype = torch.bfloat16) -> int:
+    def kv_bytes_per_token(self, dtype: torch.dtype = torch.bfloat16) -> int | float:
         elem_size = torch.tensor([], dtype=dtype).element_size()
-        return len(self._sparse_layers) * self.config.num_k_heads * self.config.head_dim * elem_size
+        raw_bytes = len(self._sparse_layers) * self.config.num_k_heads * self.config.head_dim * elem_size
+        r = max(1, int(self.config.block_size))
+        if raw_bytes % r == 0:
+            return raw_bytes // r
+        return raw_bytes / r
 
     def save_checkpoint(self, path: Path, metadata: dict[str, Any] | None = None) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -332,6 +543,8 @@ class IndexerBank(nn.Module):
         payload = torch.load(path, map_location=map_location, weights_only=True)
         cfg_dict = dict(payload["config"])
         cfg_dict.setdefault("positive_head_weights", False)
+        cfg_dict.setdefault("teacher_pool", "sum")
+        cfg_dict.setdefault("block_rope_position", "start")
         cfg = IndexerConfig(**cfg_dict)
         bank = cls(
             hidden_size=int(payload["hidden_size"]),
