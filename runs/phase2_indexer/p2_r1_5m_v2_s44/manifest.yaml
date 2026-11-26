@@ -1,0 +1,77 @@
+run_id: p2_r1_5m_v2_s44
+phase: 2
+parent_run: phase1_oracle_all_block_oracle_sum_r4_K512_n4096
+status: passed
+git_sha: 77e174b0ea190dc8ed83281053861949b81c0520
+git_dirty: true
+model_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+tokenizer_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 44
+environment:
+  gpu: Intel(R) Arc(TM) A770 Graphics
+  device_type: xpu
+  vram_total_bytes: 16706793472
+  torch: 2.15.0+xpu
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  python: 3.14.7
+  os: Windows-11-10.0.26300-SP0
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 4096
+  block_size: 1
+  token_budget: 512
+  candidate_budget: null
+  group_size: null
+  sparse_layers:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 19
+  - 20
+  - 21
+  - 22
+  - 23
+  - 24
+  - 25
+  - 26
+  - 27
+  kv_mode: independent
+  train_tokens: 5003264
+metrics:
+  nll: 2.1671876862226678
+  ppl: 8.73368760053243
+  retrieval_em: 1.0
+  mass_recall: 0.9436457006783102
+  candidate_recall: 0.7684145085102392
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 2015651328
+  kv_bytes_per_token: null
+failure_reason: null
+artifact_paths:
+- runs/phase2_indexer/p2_r1_5m_v2_s44/eval_full.json
+- runs/phase2_indexer/p2_r1_5m_v2_s44/retrieval.json
+command: uv run python -m hhsa.eval.indexer_eval --scope full
+notes: 'Learned r=1 Indexer (full): N=2048 Δtotal=0.0016647187779458984, Δidx=0.0006994408354505337,
+  Ret@2K=1.0; N=4096 Δtotal=0.005540221267276331, Δidx=0.002177939441177881, Ret@4K=1.0.'
