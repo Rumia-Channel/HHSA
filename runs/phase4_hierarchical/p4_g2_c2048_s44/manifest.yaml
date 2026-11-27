@@ -1,0 +1,78 @@
+run_id: p4_g2_c2048_s44
+phase: 4
+parent_run: p3_r4_qsa_5m_s44
+status: passed
+git_sha: 208a25d873413f0b741b4f481c38a3436c792aa8
+git_dirty: true
+model_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+tokenizer_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 44
+environment:
+  gpu: Intel(R) Arc(TM) A770 Graphics
+  device_type: xpu
+  vram_total_bytes: 16706793472
+  torch: 2.15.0+xpu
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  python: 3.14.7
+  os: Windows-11-10.0.26300-SP0
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 4096
+  block_size: 4
+  token_budget: 512
+  candidate_budget: 2048
+  group_size: 2
+  sparse_layers:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 4
+  - 5
+  - 6
+  - 7
+  - 8
+  - 9
+  - 10
+  - 11
+  - 12
+  - 13
+  - 14
+  - 15
+  - 16
+  - 17
+  - 18
+  - 19
+  - 20
+  - 21
+  - 22
+  - 23
+  - 24
+  - 25
+  - 26
+  - 27
+  kv_mode: independent
+  train_tokens: 5003264
+metrics:
+  nll: 2.171035278876914
+  ppl: 8.767356002401085
+  retrieval_em: 1.0
+  mass_recall: 0.9218411319492402
+  candidate_recall: 0.9805164164341549
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 2052351488
+  kv_bytes_per_token: null
+failure_reason: null
+artifact_paths:
+- runs/phase4_hierarchical/p4_g2_c2048_s44/eval_full.json
+- runs/phase4_hierarchical/p4_g2_c2048_s44/retrieval.json
+command: uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml
+  --mode full --group-size 2 --candidate-budget 2048 --seed 44 --include-8k
+notes: 'Zero-shot CSA2 hierarchical g=2, C=2048: N=4096 Δdense=+0.0094, Δp3=+0.0004,
+  PoolCR=0.9805, PoolMR=0.9869, red_vs_qsa=1.146x, Ret@4K=1.0000.'
