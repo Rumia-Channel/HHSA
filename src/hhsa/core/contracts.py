@@ -50,6 +50,7 @@ class AttentionInputs:
     doc_ids: torch.LongTensor | None = None
     indexer_state: Any | None = None
     candidate_state: Any | None = None
+    request_id: str | None = None
     dropout_p: float = 0.0
     training: bool = False
     return_attn_probs: bool = False

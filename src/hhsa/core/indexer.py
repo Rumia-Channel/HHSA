@@ -489,6 +489,41 @@ class TokenIndexer(nn.Module):
         w_idx = self.project_w(hidden_q)
         return self.score_from_qk(q_idx, k_idx_all, w_idx)
 
+    def score_candidates(
+        self,
+        hidden_q: torch.Tensor,
+        q_pos: torch.LongTensor,
+        k_idx_all: torch.Tensor,
+        cand_slot_idx: torch.LongTensor,
+    ) -> torch.Tensor:
+        """Score query chunk [B, Tq_c, hidden] strictly on gathered block slots [B, Tq_c, M]."""
+        b, tq_c, m = cand_slot_idx.shape
+        if m == 0 or k_idx_all.shape[2] == 0:
+            return torch.zeros((b, tq_c, m), dtype=torch.float32, device=hidden_q.device)
+
+        q_idx = self.project_q(hidden_q, q_pos).to(torch.float32)
+        w_idx = self.project_w(hidden_q)
+
+        hk = k_idx_all.shape[1]
+        d = k_idx_all.shape[3]
+        idx_exp = cand_slot_idx.clamp_min(0).view(b, 1, tq_c * m, 1).expand(b, hk, tq_c * m, d)
+        k_cand = (
+            torch.gather(k_idx_all, dim=2, index=idx_exp)
+            .to(torch.float32)
+            .view(b, hk, tq_c, m, d)
+            .permute(0, 2, 1, 3, 4)
+        )  # [B, Tq_c, Hk, M, D]
+
+        q_grp = q_idx.permute(0, 2, 1, 3).reshape(b, tq_c, hk, self.n_rep, d)
+        dots = torch.matmul(q_grp, k_cand.transpose(-1, -2)).reshape(
+            b, tq_c, self.num_q_heads, m
+        )
+        relu_dots = F.relu(dots * self.scaling)
+        if w_idx is not None:
+            w_exp = w_idx.permute(0, 2, 1).to(torch.float32).unsqueeze(-1)
+            return (relu_dots * w_exp).sum(dim=2)
+        return relu_dots.sum(dim=2)
+
 
 class IndexerBank(nn.Module):
     """Per-layer collection of TokenIndexers instantiated dynamically from ModelSpec."""

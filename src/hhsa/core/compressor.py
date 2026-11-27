@@ -75,6 +75,7 @@ class BlockCompressionResult:
     token_to_block: torch.LongTensor
     is_contiguous_blocks: bool
     num_blocks: int
+    block_segment_ids: torch.LongTensor | None = None
 
 
 def compress_keys_to_blocks(
@@ -185,6 +186,7 @@ def compress_keys_to_blocks(
 
     tok2blk_rows: list[list[int]] = []
     blk_pos_rows: list[list[int]] = []
+    blk_seg_rows: list[list[int]] = []
     max_blks = 0
     for bi in range(b):
         segs = _segment_packed_keys_cpu(kv_cpu[bi], kp_cpu[bi], em_cpu[bi])
@@ -200,16 +202,19 @@ def compress_keys_to_blocks(
         sorted_groups = sorted(group_map.keys())
         row_t2b = [-1] * tk
         row_bpos: list[int] = []
+        row_bseg: list[int] = []
         for grp_key in sorted_groups:
             j_list = group_map[grp_key]
             # Only form a block if it has r tokens or can causally precede a query block later
             u_idx = len(row_bpos)
+            row_bseg.append(int(grp_key[0]))
             row_bpos.append(grp_key[1] * r)
             for j in j_list:
                 row_t2b[j] = u_idx
         max_blks = max(max_blks, len(row_bpos))
         tok2blk_rows.append(row_t2b)
         blk_pos_rows.append(row_bpos)
+        blk_seg_rows.append(row_bseg)
 
     if max_blks == 0:
         return BlockCompressionResult(
@@ -219,14 +224,17 @@ def compress_keys_to_blocks(
             token_to_block=torch.full((b, tk), -1, dtype=torch.long, device=device),
             is_contiguous_blocks=False,
             num_blocks=0,
+            block_segment_ids=torch.empty((b, 0), dtype=torch.long, device=device),
         )
 
     for bi in range(b):
         while len(blk_pos_rows[bi]) < max_blks:
             blk_pos_rows[bi].append(-1)
+            blk_seg_rows[bi].append(-1)
 
     tok2blk_t = torch.tensor(tok2blk_rows, dtype=torch.long, device=device)  # [B, Tk]
     blk_pos_t = torch.tensor(blk_pos_rows, dtype=torch.long, device=device)  # [B, U]
+    blk_seg_t = torch.tensor(blk_seg_rows, dtype=torch.long, device=device)  # [B, U]
     valid_mapped = tok2blk_t >= 0
 
     safe_idx_k = tok2blk_t.clamp_min(0).view(b, 1, tk, 1).expand(b, hk, tk, d).contiguous()
@@ -262,6 +270,7 @@ def compress_keys_to_blocks(
         token_to_block=tok2blk_t,
         is_contiguous_blocks=False,
         num_blocks=max_blks,
+        block_segment_ids=blk_seg_t,
     )
 
 

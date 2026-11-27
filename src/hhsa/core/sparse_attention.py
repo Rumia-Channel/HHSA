@@ -15,10 +15,217 @@ from hhsa.core.compressor import (
     is_contiguous_arange,
 )
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
-from hhsa.core.indexer import IndexerBank, IndexerKVCache, compute_indexer_kl_loss
+from hhsa.core.indexer import IndexerBank, IndexerKVCache, TokenIndexer, compute_indexer_kl_loss
 from hhsa.core.observer import AttentionObserver
 from hhsa.core.selector import select_topk_blocks_from_scores, select_topk_tokens_from_scores
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
+
+
+@dataclass(frozen=True)
+class PreparedIndexerState:
+    """Block/token keys, logical positions, and causal eligibility masks for an AttentionInputs call."""
+
+    block_keys: torch.Tensor
+    block_positions: torch.LongTensor
+    block_eligible_mask: torch.BoolTensor | None
+    token_to_block: torch.LongTensor | None
+    block_segment_ids: torch.LongTensor | None
+    is_contiguous_blocks: bool
+    num_blocks: int
+
+
+def prepare_indexer_block_state(
+    inputs: AttentionInputs,
+    layer_indexer: TokenIndexer,
+    effective_mask: torch.BoolTensor,
+    *,
+    block_size: int,
+) -> PreparedIndexerState:
+    """Prepare Indexer keys (r=1 tokens or r>1 micro-blocks) using cache or stateless compression."""
+    assert inputs.hidden_states is not None
+    layer_idx = int(inputs.layer_idx)
+    r = int(block_size)
+    b, _hq, tq, _d = inputs.query.shape
+    tk = inputs.key.shape[2]
+    device = inputs.query.device
+
+    if r == 1:
+        if inputs.indexer_state is not None:
+            if not isinstance(inputs.indexer_state, IndexerKVCache):
+                raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
+            if tq == tk:
+                k_new = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
+            else:
+                k_new = layer_indexer.project_k(inputs.hidden_states, inputs.query_positions)
+            blk_keys = inputs.indexer_state.update(layer_idx, k_new, expected_tk=tk)
+        else:
+            if inputs.hidden_states.shape[1] != tk:
+                raise ValueError(
+                    f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
+                )
+            blk_keys = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
+        return PreparedIndexerState(
+            block_keys=blk_keys,
+            block_positions=inputs.key_positions,
+            block_eligible_mask=None,
+            token_to_block=None,
+            block_segment_ids=None,
+            is_contiguous_blocks=is_contiguous_arange(inputs.key_positions),
+            num_blocks=tk,
+        )
+
+    raw_k = layer_indexer.project_k_raw(inputs.hidden_states)
+    if inputs.indexer_state is None:
+        if inputs.hidden_states.shape[1] != tk:
+            raise ValueError(
+                f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
+            )
+        comp = compress_keys_to_blocks(
+            raw_k,
+            inputs.query_positions,
+            inputs.key_positions,
+            effective_mask,
+            r,
+            k_norm=layer_indexer.k_norm,
+            rope_theta=layer_indexer.config.rope_theta,
+            rotary_dim=layer_indexer.config.rotary_dim,
+            pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+            rms_norm_eps=layer_indexer.config.rms_norm_eps,
+        )
+        return PreparedIndexerState(
+            block_keys=comp.block_keys,
+            block_positions=comp.block_positions,
+            block_eligible_mask=comp.block_eligible_mask,
+            token_to_block=comp.token_to_block,
+            block_segment_ids=comp.block_segment_ids,
+            is_contiguous_blocks=comp.is_contiguous_blocks,
+            num_blocks=comp.num_blocks,
+        )
+
+    if not isinstance(inputs.indexer_state, IndexerKVCache):
+        raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
+    if tq == tk:
+        new_pos = inputs.key_positions
+        new_valid_k = effective_mask.any(dim=1)
+    else:
+        new_pos = inputs.query_positions
+        new_valid_k = (inputs.query_positions >= 0) & effective_mask.any(dim=-1)
+    blk_keys, blk_pos, blk_valid = inputs.indexer_state.update_blocks(
+        layer_idx,
+        raw_k,
+        new_pos,
+        new_valid_k,
+        block_size=r,
+        k_norm=layer_indexer.k_norm,
+        rope_theta=layer_indexer.config.rope_theta,
+        rotary_dim=layer_indexer.config.rotary_dim,
+        pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+        rms_norm_eps=layer_indexer.config.rms_norm_eps,
+        expected_tk=tk,
+    )
+    n_blk = blk_keys.shape[2]
+    q_blk = torch.div(inputs.query_positions, r, rounding_mode="floor")
+    k_blk = torch.div(inputs.key_positions, r, rounding_mode="floor")
+    key_ever_valid = effective_mask.any(dim=1)
+    comp_valid_full = effective_mask & (k_blk[:, None, :] < q_blk[:, :, None])
+    is_contig = is_contiguous_arange(inputs.key_positions)
+    if is_contig and n_blk > 0:
+        expected_bpos = torch.arange(n_blk, device=device, dtype=torch.long) * r
+        is_contig = bool(blk_valid.all().item()) and bool(
+            (blk_pos == expected_bpos.unsqueeze(0)).all().item()
+        )
+
+    if n_blk == 0:
+        token_to_block = torch.full_like(k_blk, -1)
+        blk_elig_full = torch.zeros((b, tq, 0), dtype=torch.bool, device=device)
+    elif is_contig:
+        in_range = (
+            key_ever_valid & (inputs.key_positions >= 0) & (k_blk >= 0) & (k_blk < n_blk)
+        )
+        token_to_block = torch.where(in_range, k_blk, torch.full_like(k_blk, -1))
+        used = n_blk * r
+        blk_elig_full = (
+            comp_valid_full[:, :, :used].view(b, tq, n_blk, r).any(dim=-1)
+            & blk_valid[:, None, :]
+        )
+    else:
+        blk_id_slot = torch.div(blk_pos, r, rounding_mode="floor")
+        valid_slot = blk_valid & (blk_pos >= 0)
+        matches = (
+            (k_blk[:, :, None] == blk_id_slot[:, None, :])
+            & valid_slot[:, None, :]
+            & key_ever_valid[:, :, None]
+            & (inputs.key_positions[:, :, None] >= 0)
+        )
+        has_match = matches.any(dim=-1)
+        token_to_block = torch.where(
+            has_match, matches.to(torch.int32).argmax(dim=-1), torch.full_like(k_blk, -1)
+        )
+        comp_mapped = comp_valid_full & has_match[:, None, :]
+        idx_q = token_to_block.clamp_min(0)[:, None, :].expand(b, tq, tk).contiguous()
+        elig_cnt = torch.zeros((b, tq, n_blk), dtype=torch.int32, device=device)
+        elig_cnt.scatter_add_(dim=2, index=idx_q, src=comp_mapped.to(torch.int32))
+        blk_elig_full = (elig_cnt > 0) & blk_valid[:, None, :]
+
+    return PreparedIndexerState(
+        block_keys=blk_keys,
+        block_positions=blk_pos,
+        block_eligible_mask=blk_elig_full,
+        token_to_block=token_to_block,
+        block_segment_ids=None,
+        is_contiguous_blocks=is_contig,
+        num_blocks=n_blk,
+    )
+
+
+def run_sparse_core_chunk(
+    *,
+    q_chunk: torch.Tensor,
+    k_rep_t: torch.Tensor,
+    v_rep: torch.Tensor,
+    scaling: float,
+    sel_mask: torch.BoolTensor,
+    mask_chunk: torch.BoolTensor,
+    q_pos_chunk: torch.LongTensor,
+    key_positions: torch.LongTensor,
+    layer_idx: int,
+    out_dtype: torch.dtype,
+    dropout_p: float,
+    training: bool,
+    return_attn_probs: bool,
+    observer: AttentionObserver | None,
+    compute_teacher: bool,
+) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
+    """Execute reference dense-mask softmax, observer hooks, optional teacher probs, and V matmul."""
+    scores = torch.matmul(q_chunk, k_rep_t) * scaling
+    sparse_scores_fp32 = scores.to(torch.float32).masked_fill(
+        ~sel_mask[:, None, :, :], float("-inf")
+    )
+    has_sel = sel_mask[:, None, :, :].any(dim=-1, keepdim=True)
+    out_probs_fp32 = torch.softmax(sparse_scores_fp32, dim=-1)
+    out_probs_fp32 = torch.where(has_sel, out_probs_fp32, torch.zeros_like(out_probs_fp32))
+
+    if observer is not None:
+        observer.on_attention_chunk(layer_idx, q_pos_chunk, key_positions, out_probs_fp32, sel_mask)
+
+    teacher_a: torch.Tensor | None = None
+    if compute_teacher:
+        dense_scores_fp32 = scores.to(torch.float32).masked_fill(
+            ~mask_chunk[:, None, :, :], float("-inf")
+        )
+        has_valid = mask_chunk[:, None, :, :].any(dim=-1, keepdim=True)
+        dense_probs_fp32 = torch.softmax(dense_scores_fp32, dim=-1)
+        dense_probs_fp32 = torch.where(
+            has_valid, dense_probs_fp32, torch.zeros_like(dense_probs_fp32)
+        )
+        teacher_a = dense_probs_fp32.mean(dim=1)
+
+    probs = out_probs_fp32.to(out_dtype)
+    if training and dropout_p > 0.0:
+        probs = F.dropout(probs, p=dropout_p, training=True)
+
+    chunk_out = torch.matmul(probs, v_rep)
+    return chunk_out, teacher_a, (probs if return_attn_probs else None)
 
 
 @dataclass
@@ -417,121 +624,15 @@ class IndexedSparseAttentionBackend:
         )
         effective_mask = inputs.valid_mask & logical_causal
 
-        blk_keys: torch.Tensor
-        blk_pos: torch.LongTensor | None = None
-        blk_elig_full: torch.BoolTensor | None = None
-        token_to_block: torch.LongTensor | None = None
-        is_contig = True
-        n_blk = tk
-
-        if r == 1:
-            if inputs.indexer_state is not None:
-                if not isinstance(inputs.indexer_state, IndexerKVCache):
-                    raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
-                if tq == tk:
-                    k_new = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
-                else:
-                    k_new = layer_indexer.project_k(inputs.hidden_states, inputs.query_positions)
-                blk_keys = inputs.indexer_state.update(layer_idx, k_new, expected_tk=tk)
-            else:
-                if inputs.hidden_states.shape[1] != tk:
-                    raise ValueError(
-                        f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
-                    )
-                blk_keys = layer_indexer.project_k(inputs.hidden_states, inputs.key_positions)
-        else:
-            raw_k = layer_indexer.project_k_raw(inputs.hidden_states)
-            if inputs.indexer_state is not None:
-                if not isinstance(inputs.indexer_state, IndexerKVCache):
-                    raise TypeError(f"Expected IndexerKVCache, got {type(inputs.indexer_state)}")
-                if tq == tk:
-                    new_pos = inputs.key_positions
-                    new_valid_k = effective_mask.any(dim=1)
-                else:
-                    new_pos = inputs.query_positions
-                    new_valid_k = (inputs.query_positions >= 0) & effective_mask.any(dim=-1)
-                blk_keys, blk_pos, blk_valid = inputs.indexer_state.update_blocks(
-                    layer_idx,
-                    raw_k,
-                    new_pos,
-                    new_valid_k,
-                    block_size=r,
-                    k_norm=layer_indexer.k_norm,
-                    rope_theta=layer_indexer.config.rope_theta,
-                    rotary_dim=layer_indexer.config.rotary_dim,
-                    pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
-                    rms_norm_eps=layer_indexer.config.rms_norm_eps,
-                    expected_tk=tk,
-                )
-                n_blk = blk_keys.shape[2]
-                q_blk = torch.div(inputs.query_positions, r, rounding_mode="floor")
-                k_blk = torch.div(inputs.key_positions, r, rounding_mode="floor")
-                key_ever_valid = effective_mask.any(dim=1)
-                comp_valid_full = effective_mask & (k_blk[:, None, :] < q_blk[:, :, None])
-                is_contig = is_contiguous_arange(inputs.key_positions)
-                if is_contig and n_blk > 0:
-                    expected_bpos = torch.arange(n_blk, device=inputs.query.device, dtype=torch.long) * r
-                    is_contig = bool(blk_valid.all().item()) and bool(
-                        (blk_pos == expected_bpos.unsqueeze(0)).all().item()
-                    )
-
-                if n_blk == 0:
-                    token_to_block = torch.full_like(k_blk, -1)
-                    blk_elig_full = torch.zeros((b, tq, 0), dtype=torch.bool, device=inputs.query.device)
-                elif is_contig:
-                    in_range = (
-                        key_ever_valid
-                        & (inputs.key_positions >= 0)
-                        & (k_blk >= 0)
-                        & (k_blk < n_blk)
-                    )
-                    token_to_block = torch.where(in_range, k_blk, torch.full_like(k_blk, -1))
-                    used = n_blk * r
-                    blk_elig_full = (
-                        comp_valid_full[:, :, :used].view(b, tq, n_blk, r).any(dim=-1)
-                        & blk_valid[:, None, :]
-                    )
-                else:
-                    blk_id_slot = torch.div(blk_pos, r, rounding_mode="floor")
-                    valid_slot = blk_valid & (blk_pos >= 0)
-                    matches = (
-                        (k_blk[:, :, None] == blk_id_slot[:, None, :])
-                        & valid_slot[:, None, :]
-                        & key_ever_valid[:, :, None]
-                        & (inputs.key_positions[:, :, None] >= 0)
-                    )
-                    has_match = matches.any(dim=-1)
-                    token_to_block = torch.where(
-                        has_match, matches.to(torch.int32).argmax(dim=-1), torch.full_like(k_blk, -1)
-                    )
-                    comp_mapped = comp_valid_full & has_match[:, None, :]
-                    idx_q = token_to_block.clamp_min(0)[:, None, :].expand(b, tq, tk).contiguous()
-                    elig_cnt = torch.zeros((b, tq, n_blk), dtype=torch.int32, device=inputs.query.device)
-                    elig_cnt.scatter_add_(dim=2, index=idx_q, src=comp_mapped.to(torch.int32))
-                    blk_elig_full = (elig_cnt > 0) & blk_valid[:, None, :]
-            else:
-                if inputs.hidden_states.shape[1] != tk:
-                    raise ValueError(
-                        f"hidden_states length {inputs.hidden_states.shape[1]} != Tk {tk} without indexer_state"
-                    )
-                comp = compress_keys_to_blocks(
-                    raw_k,
-                    inputs.query_positions,
-                    inputs.key_positions,
-                    effective_mask,
-                    r,
-                    k_norm=layer_indexer.k_norm,
-                    rope_theta=layer_indexer.config.rope_theta,
-                    rotary_dim=layer_indexer.config.rotary_dim,
-                    pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
-                    rms_norm_eps=layer_indexer.config.rms_norm_eps,
-                )
-                blk_keys = comp.block_keys
-                blk_pos = comp.block_positions
-                blk_elig_full = comp.block_eligible_mask
-                token_to_block = comp.token_to_block
-                is_contig = comp.is_contiguous_blocks
-                n_blk = comp.num_blocks
+        prepared = prepare_indexer_block_state(
+            inputs, layer_indexer, effective_mask, block_size=r
+        )
+        blk_keys = prepared.block_keys
+        blk_pos = prepared.block_positions
+        blk_elig_full = prepared.block_eligible_mask
+        token_to_block = prepared.token_to_block
+        is_contig = prepared.is_contiguous_blocks
+        n_blk = prepared.num_blocks
 
         k_rep = repeat_kv(inputs.key, n_rep)
         v_rep = repeat_kv(inputs.value, n_rep)
@@ -590,29 +691,26 @@ class IndexedSparseAttentionBackend:
                     return_positions=self.return_selected_positions,
                 )
 
-            scores = torch.matmul(q_chunk, k_rep_t) * inputs.scaling
-            sparse_scores_fp32 = scores.to(torch.float32).masked_fill(
-                ~sel_mask[:, None, :, :], float("-inf")
+            chunk_out, teacher_a, probs_out = run_sparse_core_chunk(
+                q_chunk=q_chunk,
+                k_rep_t=k_rep_t,
+                v_rep=v_rep,
+                scaling=inputs.scaling,
+                sel_mask=sel_mask,
+                mask_chunk=mask_chunk,
+                q_pos_chunk=q_pos_chunk,
+                key_positions=inputs.key_positions,
+                layer_idx=layer_idx,
+                out_dtype=inputs.query.dtype,
+                dropout_p=inputs.dropout_p,
+                training=inputs.training,
+                return_attn_probs=inputs.return_attn_probs,
+                observer=observer,
+                compute_teacher=(self.diagnostics is not None),
             )
-            has_sel = sel_mask[:, None, :, :].any(dim=-1, keepdim=True)
-            out_probs_fp32 = torch.softmax(sparse_scores_fp32, dim=-1)
-            out_probs_fp32 = torch.where(has_sel, out_probs_fp32, torch.zeros_like(out_probs_fp32))
-
-            if observer is not None:
-                observer.on_attention_chunk(
-                    layer_idx, q_pos_chunk, inputs.key_positions, out_probs_fp32, sel_mask
-                )
 
             if self.diagnostics is not None:
-                dense_scores_fp32 = scores.to(torch.float32).masked_fill(
-                    ~mask_chunk[:, None, :, :], float("-inf")
-                )
-                has_valid = mask_chunk[:, None, :, :].any(dim=-1, keepdim=True)
-                dense_probs_fp32 = torch.softmax(dense_scores_fp32, dim=-1)
-                dense_probs_fp32 = torch.where(
-                    has_valid, dense_probs_fp32, torch.zeros_like(dense_probs_fp32)
-                )
-                teacher_a = dense_probs_fp32.mean(dim=1)
+                assert teacher_a is not None
                 self.diagnostics.record_chunk(
                     layer_idx,
                     idx_scores,
@@ -632,13 +730,9 @@ class IndexedSparseAttentionBackend:
             if pos_chunks is not None and sel_pos is not None:
                 pos_chunks.append(sel_pos)
 
-            probs = out_probs_fp32.to(inputs.query.dtype)
-            if inputs.training and inputs.dropout_p > 0.0:
-                probs = F.dropout(probs, p=inputs.dropout_p, training=True)
-
-            out_full[:, :, start:end, :] = torch.matmul(probs, v_rep)
-            if attn_chunks is not None:
-                attn_chunks.append(probs)
+            out_full[:, :, start:end, :] = chunk_out
+            if attn_chunks is not None and probs_out is not None:
+                attn_chunks.append(probs_out)
 
         if score_chunks is not None:
             self.last_scores[layer_idx] = torch.cat(score_chunks, dim=1)

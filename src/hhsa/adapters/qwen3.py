@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 import torch
@@ -11,6 +13,7 @@ from transformers.cache_utils import Cache
 from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
+from hhsa.cache.candidate_cache import CandidateCache
 from hhsa.core.contracts import AttentionInputs, ModelSpec
 from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
@@ -181,6 +184,16 @@ class Qwen3AttentionWrapper(nn.Module):
             if cache is not None
             else None
         )
+        if cache is not None:
+            candidate_state = self._adapter._candidate_caches.setdefault(cache, CandidateCache())
+            request_id = self._adapter._active_request_id or f"cache_{id(cache)}"
+        else:
+            if int(self.base_attn.layer_idx) == 0:
+                self._adapter._ephemeral_candidate_cache.clear()
+            candidate_state = self._adapter._ephemeral_candidate_cache
+            request_id = self._adapter._active_request_id or "ephemeral"
+        doc_ids = kwargs.get("doc_ids", self._adapter._active_doc_ids)
+
         attn_inputs = AttentionInputs(
             query=query_states,
             key=key_states,
@@ -191,7 +204,10 @@ class Qwen3AttentionWrapper(nn.Module):
             scaling=float(self.base_attn.scaling),
             layer_idx=int(self.base_attn.layer_idx),
             hidden_states=hidden_states,
+            doc_ids=doc_ids,
             indexer_state=indexer_state,
+            candidate_state=candidate_state,
+            request_id=request_id,
             dropout_p=float(self.base_attn.attention_dropout if self.training else 0.0),
             training=bool(self.training),
             return_attn_probs=output_attentions,
@@ -232,7 +248,36 @@ class Qwen3Adapter(BaseModelAdapter):
         self._indexer_caches: weakref.WeakKeyDictionary[Any, IndexerKVCache] = (
             weakref.WeakKeyDictionary()
         )
+        self._candidate_caches: weakref.WeakKeyDictionary[Any, CandidateCache] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._ephemeral_candidate_cache = CandidateCache()
+        self._active_request_id: str | None = None
+        self._active_doc_ids: torch.LongTensor | None = None
         self._installed_models: weakref.WeakSet[nn.Module] = weakref.WeakSet()
+
+    @contextmanager
+    def request_context(
+        self,
+        request_id: str | None = None,
+        doc_ids: torch.LongTensor | None = None,
+    ) -> Iterator[None]:
+        """Bind temporary per-request tracking IDs across a forward pass."""
+        prev_req = self._active_request_id
+        prev_docs = self._active_doc_ids
+        self._active_request_id = request_id
+        self._active_doc_ids = doc_ids
+        try:
+            yield
+        finally:
+            self._active_request_id = prev_req
+            self._active_doc_ids = prev_docs
+
+    def get_candidate_cache(self, cache: Any | None = None) -> CandidateCache | None:
+        """Return CandidateCache bound to `cache` or the adapter's ephemeral forward cache."""
+        if cache is not None:
+            return self._candidate_caches.get(cache)
+        return self._ephemeral_candidate_cache
 
     def install(self, model: nn.Module) -> nn.Module:
         layers = _resolve_layers(model)
@@ -281,3 +326,7 @@ class Qwen3Adapter(BaseModelAdapter):
     def reset_state(self) -> None:
         self._cache_positions.clear()
         self._indexer_caches.clear()
+        self._candidate_caches.clear()
+        self._ephemeral_candidate_cache.clear()
+        self._active_request_id = None
+        self._active_doc_ids = None
