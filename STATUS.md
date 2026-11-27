@@ -1,7 +1,7 @@
 # HHSA Research Status
 
 ## Current phase
-Phase 3 — QSA 型 `r=4` 学習可能 Micro-block Indexer（Backbone 完全凍結）（**Gate 3 合格（3 seeds: `42, 43, 44`, 累計 5M tokens `2K->4K`）**: 全 28 層 `r=4, K=512, head_dim=128, partial_rotary_factor=0.5 (rotary_dim=64), pre_pool_k_norm=true, teacher_pool=sum` 構成が、`N=2048`（100 文書）および `N=4096`（64 文書）において全 3 seeds で NLL 劣化 `Δtotal <= 0.03`（実測平均 `+0.0026 ± 0.0001` / `+0.0089 ± 0.0002`）、Indexer 追加誤差 `Δidx`（`+0.0009` / `+0.0015`、`N=4096` では Phase 2 `r=1` の `+0.0021` 未満）、Needle Retrieval EM **`1.0000`（`15/15`）**、適格クエリの検索対象数削減 **`4.01x / 4.00x`**（`319.4 / 1280.0`, `575.4 / 2304.0`）、Indexer KV キャッシュ容量 **`1,792` BF16 bytes/token**（Phase 2 `r=1` `3,584 B/tok` 比 `2.00x` 削減、Main KV は非圧縮）、Recent/Random 対照の大幅上回り、および `backbone_preserved=true` を達成。未学習文脈長 `N=8192`（12 均衡文書）でも `Δtotal=+0.0174 <= 0.03`・Retrieval EM **`0.7778 ± 0.0770`**（Phase 2 `r=1` `0.5778 ± 0.2037` を上回り、ただし depth=0.5/0.7 は非単調）。参照実装は PyTorch Dense-mask のため実測速度改善は Phase 7 まで未確定。`N=16384/32768` はディスプレイ共有 GPU 保護のため `blocked`。AGENTS.md に従い Gate 3 完了時点で停止し、Phase 4 移行のユーザー承認待ち）
+Phase 4 — CSA2 型階層検索・層間候補共有と再ランキング（Backbone・Main KV・Indexer 重みすべて固定 / zero-shot）（**Gate 4 合格（3 seeds: `42, 43, 44`, `r=4, K=512`）**: **標準採用 `g=2, C=2048 (4K)`**［`N=2048` 100 文書 `Δdense=+0.0026±0.0001`, `Δp3=+0.0000±0.0000`, `Ret=1.0000` / `N=4096` 64 文書 `Δdense=+0.0094±0.0001 <= 0.03`, `Δp3=+0.0005±0.0001 <= 0.03`, **`PoolCR=0.9803 >= 0.95`**, **`PoolMR=0.9868 >= 0.95`**, 適格クエリ検索対象数削減 `1.146x` vs QSA（`4.59x` vs `r=1`）, **`Ret@4K=1.0000 (15/15)`** / 未学習長 `N=8192` 12 文書 `Δdense=+0.0196 <= 0.03`, `Δp3=+0.0022`, `PoolMR=0.9514 >= 0.95`, 検索削減 `1.394x`, `Ret@8K=0.7556±0.1018`］および **高圧縮通過オプション `g=2, C=1024 (2K)`**［`N=4096` `Δdense=+0.0126±0.0003`, `Δp3=+0.0037±0.0003`, `PoolMR=0.9532 >= 0.95`, **`PoolCR=0.8896`**, 検索削減 **`1.401x` vs QSA（`5.61x` vs `r=1`）**, **`Ret@4K=1.0000 (15/15)`**］の両構成が全 3 seeds で Gate 4 を満たし `CandidateCache` 解放後残留 `0 bytes`。一方 Stage A 探索で固定周期 `g>=4`（例: `g=4, C=2048`）は `L04–L27` の全層で `PoolMR>=0.9836` にもかかわらず `G0: L00->L03` のみ `PoolMR=0.7034` に低下して `Δp3=+0.0356 > 0.03` で不合格。参照実装は Dense-mask のため実測速度向上は Phase 7 まで未確定、`N=16384/32768` は Arc A770 + WDDM 保護のため `blocked`。AGENTS.md に従い Gate 4 完了時点で停止し、Phase 5 移行のユーザー承認待ち）
 
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
@@ -12,33 +12,30 @@ Phase 3 — QSA 型 `r=4` 学習可能 Micro-block Indexer（Backbone 完全凍�
    - 全 28 層 `block_oracle_sum` (`r=4, K=512`) を選定し `O1–O4`・Retrieval EM `1.0` を確認（[runs/phase1_oracle/manifest.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase1_oracle/manifest.yaml)）。Phase 4 用層間候補共有診断を保存（[runs/phase1_oracle/cross_layer_diag.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase1_oracle/cross_layer_diag.json)）。
 3. **Phase 2 DSA 型 `r=1` 学習可能 Indexer 完了（Gate 2 合格, 3 seeds）**（`a9e0e6a`–`c14d89b`）
    - `r=1, K=512, Q=4, K=1, d=64`, パラメータ数 `9,293,424`, Indexer KV BF16 `3,584 bytes/token`。5M tokens (`2K->4K`) 学習を 3 seeds (`42, 43, 44`) で実施し、全 seed Gate 2 合格（[runs/phase2_indexer/summary_3seeds_5m_v2.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase2_indexer/summary_3seeds_5m_v2.json)）。
-4. **Phase 3 QSA 型 `r=4` Micro-block 圧縮・選択・蒸留モジュールの実装と前検証**（`a63e007`, `9ac9201`）
-   - [src/hhsa/core/compressor.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/compressor.py)（RoPE 前平均プーリング・未完了末尾ブロック非漏洩マスク・packed 文書境界分離・`sum`/`max` 教師集約）、[src/hhsa/core/selector.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/selector.py)（末尾トークン数控除後の Top-K ブロック選択・論理位置降順 tie-break）、[src/hhsa/core/indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/indexer.py)（部分 RoPE `partial_rotary_factor`・トークン単位プーリング前 RMS 正規化 `pre_pool_k_norm`・`IndexerKVCache.update_blocks` の均一/ragged 逐次キャッシュ整合）、[src/hhsa/core/sparse_attention.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/sparse_attention.py)、[src/hhsa/training/distillation.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/training/distillation.py)、[src/hhsa/eval/indexer_eval.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/indexer_eval.py)、[configs/phase3.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/phase3.yaml)。
-   - [tests/test_block_indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_block_indexer.py) に Dense 極限一致・未来ブロック非漏洩因果性・パディング/packed/バッチ隔離・論理/物理順列不変性・境界 `K=0..10` と Phase 1 `block_oracle_sum` 完全一致・chunked/unchunked 勾配完全一致（`sum`/`max`）・Backbone 不変性・Prefill/Decode (`DynamicCache`, uniform および左パディング ragged) 一致・検索対象削減率診断・`head_dim=64/128` および `partial_rotary_factor=0.5 / pre_pool_k_norm=True` 契約（100 倍外れ値不変性含む）・Intel Arc A770 XPU スモークの **12 件（全体 71 件）**を実装し全合格。
-5. **統制アブレーション・失敗原因特定・公式 QSA 整合設計の確定（1M → 5M, 3 seeds）**（`7af1ca8`, `dce3d8a`, `95d4023`, `831b0b8`, `b705f23`, `a2da99f`, `3c11eba`）
-   - **統制 1M `sum` vs `max` 比較（`d=64`, `seed=42`）**: 同一 1M @ `2048` 学習条件で `teacher_pool=sum`（`p3_r4_sum_1m_s42`）が `max`（`p3_r4_max_1m_s42`）を `N=2048/4096` の全指標（NLL, KL, CandRec, MassRec, Ret@2K/4K）で一貫して上回ったため、`sum` を採用。
-   - **失敗事例 1（`p3_r4_sum_5m_s42`: `d=64, rotary=1.0`, 5M `seed=42`）**: `N=2048/4096` NLL（`+0.0067 / +0.0218 <= 0.03`）・`Ret@2K=1.0000` は合格したが、`Ret@4K=0.9333`（`14/15`, depth=0.1 で `"72487."` と末尾 1 桁欠落）で **Gate 3 不合格**（[manifest.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/p3_r4_sum_5m_s42/manifest.yaml)）。診断により、(i) 4 トークン平均プーリングに対し `head_dim=64`（`H_k=1`）がランク飽和（`erank=58–60/64`）して L16–L19 のピークスコアが `4–5 nats` 低下し境界ブロック `b105` を落としたこと、(ii) `pre_pool_k_norm` 無しでは同一ブロック内ノルム差により代表方向が不安定になることを特定。
-   - **失敗事例 2（`p3_r4_d128_sum_1m_s42`: `d=128, rotary=1.0, grad_accum=4`, 1M `seed=42`）**: `grad_accum=4`（Stage 1 最適化ステップ `489 -> 123` に 1/4 削減）を同時に適用したため `d=128`（パラメータ 2 倍の `18.47M`）が著しく学習不足（`KL=0.2385`, `Δidx=+0.0285`, `Ret@2K=0.5333`）となり Fast-Screen Gate で停止（[manifest_screen.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/p3_r4_d128_sum_1m_s42/manifest_screen.yaml)）。
-   - **読み取り専用 12 条件要因分解診断（`train_corpus_v1` のみ）**: 一次資料（`Qwen4ExpTextQSAIndexer` の `indexer_head_dim=128`, `rotary_dim=64` 即ち `partial_rotary_factor=0.5`）および `pre_pool_k_norm=true` と `grad_accum=1` を独立比較し、`d=128 + partial_rotary_factor=0.5 + pre_pool_k_norm=true + grad_accum=1` が `2K/4K/8K` の全てで最良（旧 `d=64` 比 KL `-19.4% / -38.8% / -40.1%`）であることを確認。
-   - **修正 1M → 5M 3-seed 検証（`p3_r4_qsa_{1m,5m}_s{42,43,44}`）**: Fast-Screen（`p3_r4_qsa_1m_s42`）で `N=2048 Δidx=+0.0064`, `Ret@2K=1.0000 (15/15)` へ劇的改善したのを確認後、Stage 2（`+4M @ 4096`）を全 3 seeds で完了。全 3 seeds で [s42 manifest](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/p3_r4_qsa_5m_s42/manifest.yaml), [s43 manifest](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/p3_r4_qsa_5m_s43/manifest.yaml), [s44 manifest](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/p3_r4_qsa_5m_s44/manifest.yaml) が `status: passed`、`backbone_preserved=true` を達成。3-seed 集計を [runs/phase3_qsa/summary_3seeds_5m.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/summary_3seeds_5m.json) に保存。
+4. **Phase 3 QSA 型 `r=4` 学習可能 Indexer 完了（Gate 3 合格, 3 seeds）**（`a63e007`–`7720b87`）
+   - `r=4, K=512, Q=4, K=1, head_dim=128, partial_rotary_factor=0.5 (rotary_dim=64), pre_pool_k_norm=true, teacher_pool=sum`, パラメータ数 `18,472,048`, Indexer KV BF16 `1,792 bytes/token`（`2.00x` 削減）、累計 5M tokens (`2K->4K`) を全 3 seeds (`42, 43, 44`) で完了し Gate 3 合格（[runs/phase3_qsa/summary_3seeds_5m.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/summary_3seeds_5m.json)）。
+5. **Phase 4 CSA2 型 `CandidateCache`・階層検索バックエンド・Adapter 配線と 10 件の検証テスト実装**（`bc5d7b1`）
+   - [src/hhsa/cache/candidate_cache.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/cache/candidate_cache.py)（`request_id`, `query_positions`, `query_doc_ids` 厳格隔離・チャンク再結合・グループ終端での即時破棄とバイト数計測）、[src/hhsa/core/hierarchical_indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/hierarchical_indexer.py)（動的 `build_layer_search_schedule`, `extract_candidate_pool_from_mask`, `map_candidate_pool_to_block_slots`（重複候補除去含む）, `select_topk_blocks_from_candidates`, `HierarchicalEvalDiagnostics`, `HierarchicalSparseAttentionBackend`）、[src/hhsa/core/indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/indexer.py)（GQA 対応 `TokenIndexer.score_candidates`）、[src/hhsa/core/compressor.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/compressor.py)（`block_segment_ids` による packed 文書セグメント分離）、[src/hhsa/core/sparse_attention.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/sparse_attention.py)（共通ブロック準備・コア計算ヘルパ抽出）、[src/hhsa/core/contracts.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/contracts.py)（`AttentionInputs.request_id`）、[src/hhsa/adapters/qwen3.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/adapters/qwen3.py)（`CandidateCache` と `request_context` 配線）。
+   - [tests/test_hierarchical_indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_hierarchical_indexer.py) にキャッシュ隔離と破棄・`g=1`/`C>=N` 一致・未来ブロック非漏洩因果性・パディング/packed/バッチ隔離・論理/物理順列不変性・重複/空集合/端数/境界・クエリ分割不変性・Prefill/Decode (`DynamicCache`, ragged 左パディング, 2 リクエスト並列隔離)・Pool Recall と削減率診断・Arc A770 XPU スモークの **10 件（全体 81 件）**を実装し全合格。
+6. **Phase 4 評価ハーネス・Stage A `(g, C)` 探索・Stage B 3-seed 完全検証（ゼロショット階層検索）**（`271d656`, `d7b182d`, `33ed205`, `208a25d`, `6e7da0d`, `c1e1333`, `224cf62`, `70a8135`）
+   - [configs/phase4.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/phase4.yaml) および [src/hhsa/eval/hierarchical_eval.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/hierarchical_eval.py) で Phase 3 チェックポイント（`p3_r4_qsa_5m_s{42,43,44}`）を変更せずそのまま用い、Dense・Oracle・独立 QSA（`g=1`）・Recent・Random と同一データ・同一予算 `K=512` でペア比較。
+   - Stage A（`seed=42`, [screen_grid_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/screen_grid_s42.json)）で `C >= N` 一致（`N=2048/4096` ともに `Δp3=+0.0000`）を確認後、`g in {2,4,7} x C in {1024,2048,4096}` を `2K/4K/8K` で網羅探索。`g=2, C=2048` と `g=2, C=1024` が Gate 4 基準を通過し、`g>=4` の失敗要因が全層均一劣化ではなく `G0: L00->L03`（`PoolMR=0.7034`）の局所ボトルネックであることを層別診断で特定（`L04–L27` はすべて `PoolMR >= 0.9836`）。
+   - Stage B（`seeds=42, 43, 44` Full Dev + 8K + Retrieval）で `p4_g2_c2048_s{42,43,44}` および `p4_g2_c1024_s{42,43,44}` の全 6 本が `status: passed` を達成し、集計結果を [runs/phase4_hierarchical/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/summary_3seeds.json) に保存。
 
 ## Last commands and test results
-- 統制 1M `sum` vs `max`（`d=64, s42`）:
-  - `uv run python -m hhsa.training.distillation --config configs/phase3.yaml --block-size 4 --teacher-pool {sum,max} --max-tokens 1000000 --seed 42 --run-id p3_r4_{sum,max}_1m_s42 --eval-every-tokens 500000` → exit 0
-  - `uv run python -m hhsa.eval.indexer_eval --config configs/phase3.yaml --checkpoint runs/phase3_qsa/p3_r4_{sum,max}_1m_s42/indexer.pt --run-dir runs/phase3_qsa/p3_r4_{sum,max}_1m_s42 --scope screen` → exit 0
-- `d=64` 5M 失敗ラン（`s42`）:
-  - `uv run python -m hhsa.training.distillation --config configs/phase3.yaml --run-id p3_r4_sum_5m_s42 --max-tokens 4000000 --seq-len 4096 --grad-accum-steps 2 --lr 5e-4 --eval-every-tokens 2000000 --max-step-seconds 25.0 --seed 42 --resume-checkpoint runs/phase3_qsa/p3_r4_sum_1m_s42/indexer.pt` → exit 0
-  - `uv run python -m hhsa.eval.indexer_eval --config configs/phase3.yaml --checkpoint runs/phase3_qsa/p3_r4_sum_5m_s42/indexer.pt --run-dir runs/phase3_qsa/p3_r4_sum_5m_s42 --scope full --include-8k` → exit 0（Gate 3 `failed`: `Ret@4K=0.9333`）
-- `d=128, grad_accum=4` 1M 失敗ラン（`s42`）:
-  - `uv run python -m hhsa.training.distillation --config configs/phase3.yaml --run-id p3_r4_d128_sum_1m_s42 --max-tokens 1000000 --seed 42 --eval-every-tokens 500000` → exit 0
-  - `uv run python -m hhsa.eval.indexer_eval --config configs/phase3.yaml --checkpoint runs/phase3_qsa/p3_r4_d128_sum_1m_s42/indexer.pt --run-dir runs/phase3_qsa/p3_r4_d128_sum_1m_s42 --scope screen` → exit 0（Fast-Screen Gate 不通過）
-- 最終 QSA 構成（`d=128, partial_rotary_factor=0.5, pre_pool_k_norm=true`, `seeds=42, 43, 44`）:
-  - Stage 1（`1M @ 2048, grad_accum=1`）: `uv run python -m hhsa.training.distillation --config configs/phase3.yaml --run-id p3_r4_qsa_1m_s{42,43,44} --max-tokens 1000000 --seed {42,43,44} --eval-every-tokens 500000` → exit 0（全 seed `1,001,472 tokens`, `489 steps`, `backbone_preserved=true`, Peak VRAM alloc `2,200,156,160 B`, 時間 `990.02s / 961.73s / 957.86s`）
-  - Stage 1 Fast-Screen（`s42`）: `uv run python -m hhsa.eval.indexer_eval --config configs/phase3.yaml --checkpoint runs/phase3_qsa/p3_r4_qsa_1m_s42/indexer.pt --run-dir runs/phase3_qsa/p3_r4_qsa_1m_s42 --scope screen` → exit 0（Fast-Screen 基準すべて大幅上回り）
-  - Stage 2（`+4M @ 4096, grad_accum=2, lr=5e-4`）: `uv run python -m hhsa.training.distillation --config configs/phase3.yaml --run-id p3_r4_qsa_5m_s{42,43,44} --max-tokens 4000000 --seq-len 4096 --grad-accum-steps 2 --lr 5e-4 --eval-every-tokens 2000000 --max-step-seconds 25.0 --seed {42,43,44} --resume-checkpoint runs/phase3_qsa/p3_r4_qsa_1m_s{42,43,44}/indexer.pt` → exit 0（全 seed 累計 `5,003,264 tokens`, Stage 2 `489 steps`, `backbone_preserved=true`, Peak VRAM alloc `2,282,479,616 B`, 時間 `6379.62s / 6389.96s / 6400.53s`）
-  - Full + 8K 評価（`s42, s43, s44`）: `uv run python -m hhsa.eval.indexer_eval --config configs/phase3.yaml --checkpoint runs/phase3_qsa/p3_r4_qsa_5m_s{42,43,44}/indexer.pt --run-dir runs/phase3_qsa/p3_r4_qsa_5m_s{42,43,44} --scope full --include-8k` → exit 0（全 3 seed で `manifest.yaml status: passed`）
-- 3-seed 集計生成 → [runs/phase3_qsa/summary_3seeds_5m.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/summary_3seeds_5m.json)（exit 0）
-- **最終コード編集後の全テストスイート**: `uv run pytest -v` → **71 passed in 23.60s**（0 failed, 0 skipped; Python テスト本体はコミット `9ac9201` 以降未変更、`data/eval_corpus_v1/test.jsonl` SHA-256 `f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b` 未使用保持を確認済み）
+- **最終コード編集後の全テストスイート（コミット `bc5d7b1` 時点、Python/テスト本体は以降不変）**:
+  - `uv run pytest -v` → **81 passed in 24.93s**（0 failed, 0 skipped; XPU スモーク・評価コーパス整合性テスト含む）
+- **Phase 4 評価コマンドと結果**:
+  - Stage A Screen Grid（`seed=42`, `2K/4K/8K` + `C >= N` 一致確認）:
+    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode screen-grid --seed 42` → exit 0（[screen_grid_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/screen_grid_s42.json), `cc_end=0`）
+  - Stage B Full + 8K（`g=2, C=2048`, `seeds=42, 43, 44`）:
+    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode full --group-size 2 --candidate-budget 2048 --seed {42,43,44}` → exit 0（[s42](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s42/manifest.yaml), [s43](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s43/manifest.yaml), [s44](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s44/manifest.yaml) すべて `status: passed`）
+  - Stage B Full + 8K（`g=2, C=1024`, `seeds=42, 43, 44`）:
+    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode full --group-size 2 --candidate-budget 1024 --seed {42,43,44}` → exit 0（[s42](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s42/manifest.yaml), [s43](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s43/manifest.yaml), [s44](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s44/manifest.yaml) すべて `status: passed`）
+  - 3-seed 集計生成:
+    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode aggregate --configs g2_c2048 g2_c1024` → exit 0（[runs/phase4_hierarchical/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/summary_3seeds.json)）
+  - `test.jsonl` 未使用整合性検証（Python `hashlib`）:
+    [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl) SHA-256 = `f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b`（Phase 0 凍結以降完全不変、`mtime=1795519016.210951`）
 
 ## Accepted baseline / comparison run IDs
 - **Phase 0 / Phase 1 / Phase 2 参照ベースライン**:
@@ -97,16 +94,64 @@ Phase 3 — QSA 型 `r=4` 学習可能 Micro-block Indexer（Backbone 完全凍�
      - `p3_r4_d128_sum_1m_s42`（1M @ 2K, `d=128, rotary=1.0, grad_accum=4, 123 steps`）: Screen `N=2048 Δtotal=+0.0308 (Δidx=+0.0285), KL=0.2385, Ret@2K=0.5333 (8/15)`; `N=4096 Ret@4K=0.1333 (2/15)`（Fast-Screen 未通過、`status: failed`）。
      - `p3_r4_qsa_1m_s42`（1M @ 2K 段階評価, `d=128, rotary=0.5, pre_pool_k_norm=true, grad_accum=1`）: Screen `N=2048 Δtotal=+0.0087 (Δidx=+0.0064), KL=0.1147, MassRec=0.9516, CandRec=0.7835, Ret@2K=1.0000 (15/15)`; 未学習 `N=4096 Δtotal=+0.0159 (Δidx=+0.0090), Ret@4K=0.9333 (14/15)`（`manifest_screen.yaml` は未学習 4K のため `failed` 判定だが 1M Fast-Screen 基準は全通過、その後 5M Stage 2 へ継続）。
 
+- **Phase 4 Gate 4 採用構成（`p4_g2_c2048_s{42,43,44}` および高圧縮通過オプション `p4_g2_c1024_s{42,43,44}`, zero-shot ゼロ追加学習）**
+  1. **同一データ・同一予算（`K=512, r=4`）Full 3-seed 比較表（平均 ± 標本標準偏差）**:
+
+     | 長さ (文書数) | 手法 | NLL | PPL | `Δdense` | `Δp3` vs 独立QSA | `MassRec` (`p05`) | `PoolCR` (`p05`) | `PoolMR` (`p05`) | 検索対象数 (対QSA / 対r=1) | Ret EM (`15試行`) | CandCache Peak/End |
+     |---|---|---|---|---|---|---|---|---|---|---|---|
+     | `N=2048` (`100`) | Dense Adapter | `2.0147` | `7.499` | `0.0000` | `—` | `—` | `—` | `—` | `—` | `—` (`SDPA: 1.0`) | `—` |
+     | | Oracle `r=4 sum` | `2.0164` | `7.512` | `+0.0017` | `—` | `0.9665` | `—` | `—` | `319.4` (`—` / `4.01x`) | `—` | `—` |
+     | | Phase 3 独立 QSA (`g=1`) | `2.0174 ± 0.0001` | `7.519 ± 0.001` | `+0.0026 ± 0.0001` | `0.0000` | `0.9579` (`0.8818`) | `—` | `—` | `319.37` (`1.00x` / `4.01x`) | `1.0000 ± 0.0000` | `—` |
+     | | **Phase 4 `g=2, C=2048`** (`C>=N`) | **`2.0174 ± 0.0001`** | **`7.519 ± 0.001`** | **`+0.0026 ± 0.0001`** | **`+0.0000 ± 0.0000`** | `0.9579` (`0.8818`) | `1.0000` (`1.0000`) | `1.0000` (`1.0000`) | `319.37` (`1.000x` / `4.01x`) | **`1.0000 ± 0.0000`** | `4.72 MB` / `0 B` |
+     | | **Phase 4 `g=2, C=1024`** | **`2.0177 ± 0.0002`** | **`7.521 ± 0.001`** | **`+0.0030 ± 0.0002`** | **`+0.0004 ± 0.0002`** | `0.9575` (`0.8801`) | `0.9594` (`0.8346`) | `0.9864` (`0.9434`) | **`276.57` (`1.155x` / `4.63x`)** | **`1.0000 ± 0.0000`** | `3.41 MB` / `0 B` |
+     | | Recent / Random `r=4` | `3.4241` / `3.5020` | `30.694` / `33.182` | `+1.4093` / `+1.4873` | `—` | `0.3165` / `0.5351` | `—` | `—` | `—` / `319.4` | `—` | `—` |
+     | `N=4096` (`64`) | Dense Adapter | `2.1616` | `8.685` | `0.0000` | `—` | `—` | `—` | `—` | `—` | `—` (`SDPA: 1.0`) | `—` |
+     | | Oracle `r=4 sum` | `2.1691` | `8.750` | `+0.0074` | `—` | `0.9335` | `—` | `—` | `575.4` (`—` / `4.00x`) | `—` | `—` |
+     | | Phase 3 独立 QSA (`g=1`) | `2.1705 ± 0.0002` | `8.763 ± 0.001` | `+0.0089 ± 0.0002` | `0.0000` | `0.9215` (`0.8053`) | `—` | `—` | `575.37` (`1.00x` / `4.00x`) | `1.0000 ± 0.0000` | `—` |
+     | | **Phase 4 `g=2, C=2048`** | **`2.1711 ± 0.0001`** | **`8.768 ± 0.001`** | **`+0.0094 ± 0.0001`** | **`+0.0005 ± 0.0001`** | **`0.9216`** (`0.8054`) | **`0.9803`** (`0.9029`) | **`0.9868`** (`0.9419`) | **`502.11` (`1.146x` / `4.59x`)** | **`1.0000 ± 0.0000`** | `12.85 MB` / `0 B` |
+     | | **Phase 4 `g=2, C=1024`** | **`2.1743 ± 0.0003`** | **`8.796 ± 0.003`** | **`+0.0126 ± 0.0003`** | **`+0.0037 ± 0.0003`** | `0.9204` (`0.8030`) | `0.8896` (`0.6982`) | **`0.9532`** (`0.8587`) | **`410.64` (`1.401x` / `5.61x`)** | **`1.0000 ± 0.0000`** | `7.47 MB` / `0 B` |
+     | | Recent / Random `r=4` | `3.8344` / `4.9910` | `46.268` / `147.084` | `+1.6728` / `+2.8294` | `—` | `0.2960` / `0.3916` | `—` | `—` | `—` / `575.4` | `—` | `—` |
+     | `N=8192` (`12`, 未学習長) | Dense Adapter | `1.9064` | `6.728` | `0.0000` | `—` | `—` | `—` | `—` | `—` | `—` (`SDPA: 1.0`) | `—` |
+     | | Oracle `r=4 sum` | `1.9204` | `6.824` | `+0.0140` | `—` | `0.9002` | `—` | `—` | `1087.4` (`—` / `4.00x`) | `—` | `—` |
+     | | Phase 3 独立 QSA (`g=1`) | `1.9238 ± 0.0003` | `6.847 ± 0.002` | `+0.0174 ± 0.0003` | `0.0000` | `0.8794` (`0.7210`) | `—` | `—` | `1087.37` (`1.00x` / `4.00x`) | `0.7778 ± 0.0770` | `—` |
+     | | **Phase 4 `g=2, C=2048`** | **`1.9260 ± 0.0004`** | **`6.862 ± 0.003`** | **`+0.0196 ± 0.0004`** | **`+0.0022 ± 0.0003`** | `0.8795` (`0.7212`) | `0.9199` (`0.7087`) | **`0.9514`** (`0.8411`) | **`780.01` (`1.394x` / `5.58x`)** | `0.7556 ± 0.1018` | `29.62 MB` / `0 B` |
+     | | **Phase 4 `g=2, C=1024`** | **`1.9312 ± 0.0021`** | **`6.897 ± 0.014`** | **`+0.0248 ± 0.0021`** | **`+0.0074 ± 0.0022`** | `0.8776` (`0.7161`) | `0.7951` (`0.5092`) | `0.9094` (`0.7563`) | **`669.06` (`1.625x` / `6.50x`)** | `0.7556 ± 0.1018` | `15.86 MB` / `0 B` |
+     | | Recent / Random `r=4` | `3.6474` / `6.0471` | `38.375` / `422.904` | `+1.7410` / `+4.1408` | `—` | `0.2902` / `0.2905` | `—` | `—` | `—` / `1087.4` | `—` | `—` |
+
+     - 注記: Phase 1 [cross_layer_diag.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase1_oracle/cross_layer_diag.json) の `N=4096, d=1` 予測値は `C=2048`: `CandRec=0.9717 (p05=0.8711), MassRec=0.9877`、`C=1024`: `CandRec=0.8433 (p05=0.6387), MassRec=0.9549` であり、Phase 4 学習済み Indexer 実測値（`PoolCR=0.9803 / PoolMR=0.9868` および `PoolCR=0.8896 / PoolMR=0.9532`）と極めて整合。
+
+  2. **Seed 別ペア 95% 信頼区間と Peak VRAM（Full Dev + 8K）**:
+     - `p4_g2_c2048`（Peak VRAM `2,048,140,800 B` [2K], `2,052,351,488 B` [4K], `2,315,069,440 B` [8K]）:
+       - `seed=42`: `4K: Δdense=+0.0093 [+0.0080,+0.0108], Δp3=+0.0006 [+0.0003,+0.0009], Ret=1.0`; `8K: Δdense=+0.0200 [+0.0143,+0.0261], Δp3=+0.0022 [+0.0011,+0.0034], Ret=0.7333 (11/15)`
+       - `seed=43`: `4K: Δdense=+0.0096 [+0.0082,+0.0111], Δp3=+0.0006 [+0.0003,+0.0009], Ret=1.0`; `8K: Δdense=+0.0196 [+0.0140,+0.0255], Δp3=+0.0024 [+0.0008,+0.0041], Ret=0.8667 (13/15)`
+       - `seed=44`: `4K: Δdense=+0.0094 [+0.0080,+0.0110], Δp3=+0.0004 [+0.0001,+0.0007], Ret=1.0`; `8K: Δdense=+0.0193 [+0.0136,+0.0248], Δp3=+0.0019 [+0.0007,+0.0034], Ret=0.6667 (10/15)`
+     - `p4_g2_c1024`（Peak VRAM `2,048,140,800 B` [2K], `2,052,351,488 B` [4K], `2,301,306,880 B` [8K]）:
+       - `seed=42`: `4K: Δdense=+0.0126 [+0.0108,+0.0146], Δp3=+0.0039 [+0.0029,+0.0052], Ret=1.0`; `8K: Δdense=+0.0243 [+0.0173,+0.0315], Δp3=+0.0065 [+0.0038,+0.0092], Ret=0.7333 (11/15)`
+       - `seed=43`: `4K: Δdense=+0.0123 [+0.0105,+0.0144], Δp3=+0.0033 [+0.0023,+0.0045], Ret=1.0`; `8K: Δdense=+0.0271 [+0.0191,+0.0359], Δp3=+0.0099 [+0.0055,+0.0151], Ret=0.8667 (13/15)`
+       - `seed=44`: `4K: Δdense=+0.0129 [+0.0110,+0.0151], Δp3=+0.0039 [+0.0028,+0.0052], Ret=1.0`; `8K: Δdense=+0.0230 [+0.0160,+0.0302], Δp3=+0.0057 [+0.0033,+0.0082], Ret=0.6667 (10/15)`
+
+  3. **Stage A `(g, C)` 網羅スクリーン・失敗条件・局所ボトルネック診断（`seed=42`, [screen_grid_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/screen_grid_s42.json)）**:
+     - `g=4, C=1024`: `2K Δp3=+0.0250 (Ret=1.0)`; `4K Δdense=+0.0677, Δp3=+0.0608 (Ret=0.9333)`（不合格）; `8K Δp3=+0.0591 (Ret=0.3333)`
+     - `g=4, C=2048`: `4K Δdense=+0.0425, Δp3=+0.0356 (PoolCR=0.9785, PoolMR=0.9735, Ret=1.0000)`（不合格）; `8K Δp3=+0.0311 (Ret=0.5333)`
+       - **原因特定**: `L04–L27`（グループ `G1..G6`）の全後続層では `PoolMR = 0.9836–0.9966` とほぼ損失ゼロであった一方、`G0` 末尾の **`L00 -> L03` のみ `PoolMR = 0.7034`（`mass_rec = 0.6426`）**へ急落したことが全劣化の原因（浅層固有のパターン遷移、`cross_layer_diag` の予測通り）。
+     - `g=4, C=4096`: `8K Δdense=+0.0204, Δp3=+0.0027, PoolMR=0.9826, red=1.23x, Ret=0.7333`（`4K` 以下では非活性）
+     - `g=7`: `C=1024`（`2K Δp3=+0.0548, Ret=0.9333`; `4K Δp3=+0.1327, Ret=0.6667`）、`C=2048`（`4K Δp3=+0.0761, Ret=0.8000`）、`C=4096`（`8K Δp3=+0.0062, Ret=0.4000`）と長間隔固定共有では品質・検索ともに不合格。
+
+  4. **理論計算量外挿（AGENTS.md §9 式に基づく理論値・実測速度改善ではない）**:
+     - 単一 Query あたりスコア対象数（`L=28, r=4`、`G*N/r + (L-G)*min(C/r, N/r)` vs 独立 QSA `L*N/r` / `r=1` `L*N`）:
+       - `g=2, C=2048`: `N=16384` で `64,512 vs 114,688`（**`1.778x`** vs QSA / **`7.11x`** vs `r=1`）、`N=32768` で `121,856 vs 229,376`（**`1.882x`** vs QSA / **`7.53x`** vs `r=1`）
+       - `g=2, C=1024`: `N=16384` で `60,928 vs 114,688`（**`1.882x`** vs QSA / **`7.53x`** vs `r=1`）、`N=32768` で `118,272 vs 229,376`（**`1.939x`** vs QSA / **`7.76x`** vs `r=1`）
+
 ## Open issues and blockers
-1. **実測速度改善の未確定とパラメータ・KV キャッシュのトレードオフ**
-   - 現在の実装はアルゴリズム検証用の PyTorch Dense-mask 参照実装であり（AGENTS.md §3.3）、実測スループット向上は Phase 7 の Sparse Gather / Kernel 最適化後に検証予定。
-   - 実測・計算上の指標分離: 適格クエリあたりスコア計算対象数は **`4.01x / 4.00x`** 削減（`1280.0 -> 319.37` / `2304.0 -> 575.37`）、Indexer KV キャッシュは **`2.00x`** 削減（`3,584 -> 1,792 BF16 bytes/token`）、理論上の Indexer 内積 MAC 数は `256*N -> 128*N`（`2.00x` 削減）。一方、公式 QSA に合わせた `head_dim=128` 採用により Indexer 射影パラメータ数は `9,293,424 -> 18,472,048`（約 2 倍）へ増加しており、Phase 2 との比較時は計算量・KV 容量・パラメータ数の差を明記する。Main Attention の Q/K/V/O 射影および KV キャッシュは非圧縮で完全保持。
+1. **実測速度改善の未確定と計算・メモリ内訳の分離**
+   - 参照実装は PyTorch Dense-mask（AGENTS.md §3.3）であるため、検索スコア対象数削減（`1.146x / 1.394x` for `C=2048`、`1.401x / 1.625x` for `C=1024` vs Phase 3 QSA）および理論長文外挿（`16K/32K`）を実測ウォールクロック高速化として主張しない。実測速度・KV 転送・CandidateCache コストを含めた評価は Phase 7 で検証する。
+   - グループサイズ `g=2` 採用時、解放設定により評価終了後 `CandidateCache` 残存は全ラン `0 bytes`、ピークは 1 グループ分のみ（`C=2048` で `12.85 MB` @ 4K / `29.62 MB` @ 8K、`C=1024` で `7.47 MB` @ 4K / `15.86 MB` @ 8K）。
 2. **ディスプレイ共有 GPU（Intel Arc A770 + Windows WDDM）と未計測領域**
-   - ローカル GPU 保護制約により、`N=16384 / 32768` の評価および 20M tokens 拡張は未実施（`blocked` / `null`）。
-3. **未学習文脈長（`N=8192`）の検索改善と残存非単調性**
-   - `r=4` QSA により `N=8192` Retrieval EM は Phase 2 `r=1`（`0.5778 ± 0.2037`）から `0.7778 ± 0.0770`（`0.7333 / 0.7333 / 0.8667`）へ改善し、距離 `>4096` の `depth=0.1`（`0.8889`）・`0.3`（`1.0000`）が大きく向上したが、`depth=0.5`（`0.3333`）および `depth=0.7`（`0.6667`）に一部取りこぼしが残存。8K 以上の完全保証には `seq_len=8192` での蒸留またはさらなる学習・Phase 4/7 以降の検証が必要。
-4. **未使用分割・未導入機能**
-   - [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl)（100 文書）は引き続き完全に未使用で保持。CSA2 型階層検索・候補共有（Phase 4）、最終 Top-K 再利用（Phase 5）、KV 共有/圧縮/量子化（Phase 6）、カーネル最適化（Phase 7）は未導入。
+   - ローカル GPU 保護制約により、`N=16384 / 32768` の実測評価は未実施（`blocked` / `null`）。
+3. **固定間隔 `g>=4` における浅層（`L00`）の非類似性と適応／非均一設計の余地**
+   - `g=4, C=2048` が `L04–L27` では `PoolMR >= 0.9836` を維持しつつ `L00->L03` のみで失敗した事実は、浅層を共有から外す、あるいは適応判定／最終 Top-K 再利用の適用層を選別する **Phase 5** の直接的な根拠となっている。
+4. **未学習 `N=8192` 検索と未使用分割**
+   - `N=8192` Retrieval EM は `0.7556 ± 0.1018`（Phase 3 独立 QSA `0.7778 ± 0.0770` と同水準、`depth=0.1/0.5` の一部不安定さが残存）。[data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl)（100 文書）は引き続き完全に未使用で保持。Phase 5–7 は未導入。
 
 ## Next smallest task
-Phase 3（Gate 3 合格）で作業を停止し、上記結果・失敗事例・未解決事項をユーザーへ報告して承認を待つ。承認後の次の最小タスクは **Phase 4（CSA2 型階層検索・層間候補共有）**: Phase 1 の [runs/phase1_oracle/cross_layer_diag.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase1_oracle/cross_layer_diag.json) を踏まえ、`g` 層グループ先頭の全体ブロック検索で生成した候補プール `C`（論理位置）を同一リクエスト・文書・Query 位置限定でグループ内後続層へ受け渡し再ランキングする `CandidateCache` および階層検索ロジックを最小モジュールとして実装し、候補キャッシュ隔離・因果性・破棄および独立 QSA（Phase 3）・Dense 対照との品質/候補 Recall/計算量比較を行うこと。
+Phase 4（Gate 4 合格）で作業を停止し、上記結果・アブレーション・診断知見をユーザーへ報告して承認を待つ。承認後の次の最小タスクは **Phase 5（最終 Top-K の直接再利用と適応共有）**: Phase 1/4 の層別診断（特に `L04–L27` の高い層間 Pool Mass Recall と `L00` 付近の独自性）を踏まえ、まず隣接する 1 組の層で `Full Search / Reindex / Reuse（前層最終 Top-K 直接再利用）` を同一データ・同一予算下で比較し、Oracle 教師分布を推論時に使わない適応共有条件・判定コスト・再検索率・品質差を検証して、合格した層だけで再利用を有効化すること。
