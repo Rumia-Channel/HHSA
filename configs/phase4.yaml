@@ -1,0 +1,60 @@
+phase: 4
+description: Phase 4 CSA2-style hierarchical search, cross-layer candidate sharing, and reranking
+
+model:
+  repo_id: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+eval_corpus:
+  dir: data/eval_corpus_v1
+  dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+  split: dev
+  screen_docs_per_domain: 4
+
+phase3_checkpoints:
+  dir: runs/phase3_qsa
+  template: p3_r4_qsa_5m_s{seed}/indexer.pt
+  summary_path: runs/phase3_qsa/summary_3seeds_5m.json
+  baselines_cache_path: runs/phase3_qsa/baselines_dev_cache.json
+  seeds: [42, 43, 44]
+
+indexer:
+  block_size: 4
+  teacher_pool: sum
+  block_rope_position: start
+  token_budget: 512
+
+hierarchical:
+  seeds: [42, 43, 44]
+  default_group_size: 2
+  default_candidate_budget: 2048
+  release_after_group: true
+  screen_grid:
+    group_sizes: [2, 4, 7]
+    candidate_budgets: [1024, 2048, 4096]
+  analytical_lengths: [2048, 4096, 8192, 16384, 32768]
+
+eval:
+  lm_head_chunk_size: 512
+  bootstrap_resamples: 1000
+  bootstrap_seed: 42
+  retrieval:
+    depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+    seeds: [42, 43, 44]
+    max_new_tokens: 16
+
+gate4_criteria:
+  max_delta_nll_vs_dense: 0.03
+  max_delta_nll_vs_phase3: 0.03
+  max_retrieval_em_drop_pp: 2.0
+  min_score_reduction_vs_qsa_at_4k: 1.05
+  target_mass_recall: 0.95
+  target_pool_candidate_recall: 0.95
+
+gpu_safety:
+  inter_doc_cooldown_ms: 100
+  max_vram_fraction: 0.75
+  chunk_sizes:
+    "2048": 256
+    "4096": 128
+    "8192": 128
