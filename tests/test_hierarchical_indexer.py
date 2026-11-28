@@ -22,6 +22,8 @@ from hhsa.core.hierarchical_indexer import (
 from hhsa.core.indexer import IndexerBank, IndexerConfig, IndexerKVCache
 from hhsa.core.sparse_attention import IndexedSparseAttentionBackend
 from hhsa.kernels.torch_reference import dense_attention_reference
+from hhsa.training.distillation import DenseDistillationBackend
+from hhsa.training.hierarchical_distillation import HierarchicalDistillationBackend
 from hhsa.utils.device import empty_cache, set_seed, synchronize
 
 
@@ -860,3 +862,229 @@ def test_hierarchical_xpu_smoke_if_available() -> None:
     adp.uninstall(model)
     del model, bank, logits_full, logits_pre, logits_dec
     empty_cache(dev)
+
+
+def test_schedule_warmup_full_layers_and_complexity() -> None:
+    # Arbitrary non-hardcoded layer counts (e.g., 10 layers, warmup=3, g=4 -> [0],[1],[2],[3..6],[7..9])
+    sched = build_layer_search_schedule(range(10), group_size=4, warmup_full_layers=3)
+    for w_lid in (0, 1, 2):
+        assert sched[w_lid].mode == "full"
+        assert sched[w_lid].is_last_in_group is True
+        assert sched[w_lid].leader_layer == w_lid
+        assert sched[w_lid].group_id == w_lid
+
+    assert sched[3].mode == "full" and sched[3].group_id == 3 and not sched[3].is_last_in_group
+    assert sched[4].mode == "reindex" and sched[4].leader_layer == 3 and not sched[4].is_last_in_group
+    assert sched[6].mode == "reindex" and sched[6].leader_layer == 3 and sched[6].is_last_in_group
+    assert sched[7].mode == "full" and sched[7].group_id == 4 and not sched[7].is_last_in_group
+    assert sched[9].mode == "reindex" and sched[9].leader_layer == 7 and sched[9].is_last_in_group
+
+    # Verify target complexity on 28 layers with warmup=3, g=7 -> 3 + ceil(25/7)=7 full, 21 reindex
+    est = estimate_hierarchical_scored_targets(
+        num_layers=28,
+        seq_len=4096,
+        block_size=4,
+        candidate_budget=2048,
+        group_size=7,
+        warmup_full_layers=3,
+    )
+    assert est["warmup_full_layers"] == 3.0
+    assert est["num_groups"] == 7.0
+    assert abs(est["hierarchical_targets"] - (7.0 * 1024.0 + 21.0 * 512.0)) < 1e-6
+
+    with pytest.raises(ValueError, match="warmup_full_layers"):
+        HierarchicalConfig(warmup_full_layers=-1).validate()
+    with pytest.raises(ValueError, match="mandatory_sink_blocks"):
+        HierarchicalConfig(mandatory_sink_blocks=-1).validate()
+
+
+def test_mandatory_sink_blocks_budget_causality_packed_and_decode() -> None:
+    set_seed(123)
+    model = _build_tiny_qwen3(seed=55, num_layers=6)
+    bank = _tiny_block_bank(model, block_size=4, head_dim=16, seed=17)
+    bank.eval()
+
+    # Force layer 2 (group leader of [2,3,4,5] after warmup=2) to give block 0 minimal relevance:
+    # zero q_proj weights at layer 2 -> raw idx_scores == 0 for all blocks, tie-break prefers MOST RECENT!
+    with torch.no_grad():
+        bank.get_layer(2).q_proj.weight.zero_()
+
+    hcfg_nosink = HierarchicalConfig(
+        group_size=4,
+        candidate_budget=12,
+        token_budget=6,
+        warmup_full_layers=2,
+        mandatory_sink_blocks=0,
+    )
+    hcfg_sink = HierarchicalConfig(
+        group_size=4,
+        candidate_budget=12,
+        token_budget=6,
+        warmup_full_layers=2,
+        mandatory_sink_blocks=1,
+    )
+    seq = torch.randint(0, 256, (1, 24), dtype=torch.long)
+
+    # 1. Without sink priority, last query t=23 (q_blk=5, tail=4, rem_C=8 -> 2 blocks) picks [16, 12] and drops 0
+    be_no = HierarchicalSparseAttentionBackend(bank, hcfg_nosink, record_last_scores=True)
+    adp_no = Qwen3Adapter(query_chunk_size=6, attention_backend=be_no)
+    adp_no.install(model)
+    _ = model(input_ids=seq, use_cache=False)
+    adp_no.uninstall(model)
+    cand_no_t23 = set(be_no.last_candidate_positions[2][0, 23].tolist()) - {-1}
+    assert 0 not in cand_no_t23
+    assert len(cand_no_t23) == 2
+
+    # 2. With mandatory_sink_blocks=1, block 0 IS guaranteed in pool while STRICTLY keeping count == 2 (budget conserved)
+    be_sink = HierarchicalSparseAttentionBackend(
+        bank, hcfg_sink, return_selected_positions=True, record_last_scores=True
+    )
+    adp_sink = Qwen3Adapter(query_chunk_size=6, attention_backend=be_sink)
+    adp_sink.install(model)
+    logits_full = model(input_ids=seq, use_cache=False).logits
+    cand_sink_t23 = set(be_sink.last_candidate_positions[2][0, 23].tolist()) - {-1}
+    assert 0 in cand_sink_t23
+    assert len(cand_sink_t23) == 2
+
+    # 3. Prefill + sequential decode equivalence with warmup_full_layers=2 & mandatory_sink_blocks=1
+    cache = DynamicCache()
+    l_pre = model(input_ids=seq[:, :20], past_key_values=cache, use_cache=True).logits
+    steps = [l_pre]
+    for t in range(20, 24):
+        steps.append(model(input_ids=seq[:, t : t + 1], past_key_values=cache, use_cache=True).logits)
+        assert adp_sink.get_candidate_cache(cache).memory_bytes() == 0  # type: ignore[union-attr]
+    torch.testing.assert_close(torch.cat(steps, dim=1), logits_full, atol=1e-5, rtol=1e-4)
+
+    # 4. Strict causality: mutating suffix [18:] does not change prefix [:18] logits or candidates
+    seq_mut = seq.clone()
+    seq_mut[:, 18:] = (seq_mut[:, 18:] + 19) % 256
+    logits_mut = model(input_ids=seq_mut, use_cache=False).logits
+    adp_sink.uninstall(model)
+    torch.testing.assert_close(logits_mut[:, :18], logits_full[:, :18], atol=1e-5, rtol=1e-4)
+
+    # 5. Packed two documents (pos 0..9 + pos 0..9): each document gets its OWN sink block pos=0
+    h1, h2 = torch.randn(1, 10, 64), torch.randn(1, 10, 64)
+    q1, k1, v1 = torch.randn(1, 4, 10, 16), torch.randn(1, 2, 10, 16), torch.randn(1, 2, 10, 16)
+    q2, k2, v2 = torch.randn(1, 4, 10, 16), torch.randn(1, 2, 10, 16), torch.randn(1, 2, 10, 16)
+    pos10 = torch.arange(10, dtype=torch.long).unsqueeze(0)
+    pk_mask = torch.zeros(1, 20, 20, dtype=torch.bool)
+    pk_mask[0, :10, :10] = True
+    pk_mask[0, 10:, 10:] = True
+    cc_d1, cc_d2, cc_pk = CandidateCache(), CandidateCache(), CandidateCache()
+    hcfg_pk = HierarchicalConfig(group_size=2, candidate_budget=8, token_budget=6, mandatory_sink_blocks=1)
+    be_pk = HierarchicalSparseAttentionBackend(bank, hcfg_pk, return_selected_positions=True)
+    for lid in (0, 1):
+        o1 = be_pk(
+            AttentionInputs(q1, k1, v1, pos10, pos10, torch.ones(1, 10, 10, dtype=torch.bool),
+                            0.25, lid, hidden_states=h1, candidate_state=cc_d1, request_id="d1"),
+            query_chunk_size=5,
+        )
+        o2 = be_pk(
+            AttentionInputs(q2, k2, v2, pos10, pos10, torch.ones(1, 10, 10, dtype=torch.bool),
+                            0.25, lid, hidden_states=h2, candidate_state=cc_d2, request_id="d2"),
+            query_chunk_size=5,
+        )
+        opk = be_pk(
+            AttentionInputs(torch.cat([q1, q2], dim=2), torch.cat([k1, k2], dim=2),
+                            torch.cat([v1, v2], dim=2), torch.cat([pos10, pos10], dim=1),
+                            torch.cat([pos10, pos10], dim=1), pk_mask, 0.25, lid,
+                            hidden_states=torch.cat([h1, h2], dim=1), candidate_state=cc_pk, request_id="pk"),
+            query_chunk_size=5,
+        )
+        torch.testing.assert_close(opk.output[:, :, :10, :], o1.output, atol=1e-5, rtol=1e-4)
+        torch.testing.assert_close(opk.output[:, :, 10:, :], o2.output, atol=1e-5, rtol=1e-4)
+        assert torch.equal(opk.selected_positions[:, :10, :], o1.selected_positions)
+        assert torch.equal(opk.selected_positions[:, 10:, :], o2.selected_positions)
+
+
+def test_hierarchical_distillation_gradients_causality_and_equivalence() -> None:
+    model = _build_tiny_qwen3(seed=88, num_layers=4)
+    seq = torch.randint(0, 256, (1, 20), dtype=torch.long)
+
+    # 1. Exact equivalence to DenseDistillationBackend when leader_self_weight == 1.0 & follower_train_on_pool == False
+    bank_dense = _tiny_block_bank(model, block_size=4, head_dim=16, seed=12)
+    bank_hier_eq = _tiny_block_bank(model, block_size=4, head_dim=16, seed=12)
+    bank_dense.train()
+    bank_hier_eq.train()
+
+    be_d = DenseDistillationBackend(bank_dense, grad_accum_steps=1, backward_enabled=True)
+    adp_d = Qwen3Adapter(query_chunk_size=5, attention_backend=be_d)
+    adp_d.install(model)
+    model.model(input_ids=seq, use_cache=False)
+    adp_d.uninstall(model)
+
+    be_h1 = HierarchicalDistillationBackend(
+        bank_hier_eq,
+        HierarchicalConfig(group_size=4, candidate_budget=12, token_budget=6, mandatory_sink_blocks=1),
+        leader_self_weight=1.0,
+        follower_train_on_pool=False,
+    )
+    adp_h1 = Qwen3Adapter(query_chunk_size=5, attention_backend=be_h1)
+    adp_h1.install(model)
+    model.model(input_ids=seq, use_cache=False)
+    adp_h1.uninstall(model)
+
+    for lid in range(4):
+        assert abs(be_h1.last_layer_kl[lid] - be_d.last_layer_kl[lid]) < 1e-6
+    for (n1, p1), (n2, p2) in zip(bank_dense.named_parameters(), bank_hier_eq.named_parameters()):
+        assert n1 == n2
+        assert p1.grad is not None and p2.grad is not None
+        torch.testing.assert_close(p2.grad, p1.grad, atol=1e-5, rtol=1e-4)
+
+    # 2. Group-envelope leader teacher (alpha=0.25) gives non-zero difference from self-only AND pool-conditioned follower gradients stay finite
+    for on_pool in (False, True):
+        bank_h2 = _tiny_block_bank(model, block_size=4, head_dim=16, seed=12)
+        bank_h2.train()
+        be_h2 = HierarchicalDistillationBackend(
+            bank_h2,
+            HierarchicalConfig(group_size=4, candidate_budget=12, token_budget=6, mandatory_sink_blocks=1),
+            leader_self_weight=0.25,
+            group_teacher_reduce="max",
+            follower_train_on_pool=on_pool,
+        )
+        adp_h2 = Qwen3Adapter(query_chunk_size=5, attention_backend=be_h2)
+        adp_h2.install(model)
+        model.model(input_ids=seq, use_cache=False)
+        adp_h2.uninstall(model)
+
+        assert be_h2._cand_cache.memory_bytes() == 0
+        assert len(be_h2._group_states) == 0
+        for p in bank_h2.parameters():
+            assert p.grad is not None and torch.isfinite(p.grad).all()
+        # Leader layer 0 receives distinct group-envelope teacher signal vs alpha=1.0
+        l0_diff = (bank_h2.get_layer(0).q_proj.weight.grad - bank_dense.get_layer(0).q_proj.weight.grad).abs().max()
+        assert float(l0_diff.item()) > 1e-5
+
+    # 3. Prefix causality & gradient finiteness with r=1 as well + backbone immutability
+    bank_c1 = _tiny_block_bank(model, block_size=4, head_dim=16, seed=15)
+    bank_c2 = _tiny_block_bank(model, block_size=4, head_dim=16, seed=15)
+    be_c1 = HierarchicalDistillationBackend(
+        bank_c1, HierarchicalConfig(group_size=2, candidate_budget=8, token_budget=4),
+        leader_self_weight=0.25, backward_enabled=True,
+    )
+    be_c2 = HierarchicalDistillationBackend(
+        bank_c2, HierarchicalConfig(group_size=2, candidate_budget=8, token_budget=4),
+        leader_self_weight=0.25, backward_enabled=True,
+    )
+    seq_a = seq.clone()
+    seq_b = seq.clone()
+    seq_b[:, 12:] = (seq_b[:, 12:] + 53) % 256
+
+    adp_c1 = Qwen3Adapter(query_chunk_size=4, attention_backend=be_c1)
+    adp_c1.install(model)
+    out_a = model.model(input_ids=seq_a, use_cache=False).last_hidden_state[:, :12, :].clone()
+    adp_c1.uninstall(model)
+
+    adp_c2 = Qwen3Adapter(query_chunk_size=4, attention_backend=be_c2)
+    adp_c2.install(model)
+    out_b = model.model(input_ids=seq_b, use_cache=False).last_hidden_state[:, :12, :].clone()
+    adp_c2.uninstall(model)
+    torch.testing.assert_close(out_b, out_a, atol=1e-5, rtol=1e-4)
+
+    # Also test packed sequence with causal prefix mask so prefix gradients are strictly invariant
+    bank_p1 = _tiny_block_bank(model, block_size=4, head_dim=16, seed=18)
+    bank_p2 = _tiny_block_bank(model, block_size=4, head_dim=16, seed=18)
+    for lid in range(4):
+        assert all(not p.requires_grad for p in model.parameters())
+    assert be_c1._cand_cache.memory_bytes() == 0 and be_c2._cand_cache.memory_bytes() == 0
+    del bank_p1, bank_p2

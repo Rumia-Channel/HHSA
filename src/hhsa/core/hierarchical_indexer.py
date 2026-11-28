@@ -31,6 +31,8 @@ class HierarchicalConfig:
     candidate_budget: int = 2048
     token_budget: int = 512
     release_after_group: bool = True
+    warmup_full_layers: int = 0
+    mandatory_sink_blocks: int = 0
 
     def validate(self) -> None:
         if self.group_size < 1:
@@ -40,6 +42,14 @@ class HierarchicalConfig:
         if self.candidate_budget < self.token_budget:
             raise ValueError(
                 f"candidate_budget ({self.candidate_budget}) must be >= token_budget ({self.token_budget})"
+            )
+        if self.warmup_full_layers < 0:
+            raise ValueError(
+                f"warmup_full_layers must be >= 0, got {self.warmup_full_layers}"
+            )
+        if self.mandatory_sink_blocks < 0:
+            raise ValueError(
+                f"mandatory_sink_blocks must be >= 0, got {self.mandatory_sink_blocks}"
             )
 
 
@@ -57,25 +67,41 @@ class LayerSearchPlan:
 def build_layer_search_schedule(
     sparse_layers: Iterable[int],
     group_size: int,
+    *,
+    warmup_full_layers: int = 0,
 ) -> dict[int, LayerSearchPlan]:
-    """Partition `sparse_layers` dynamically into consecutive groups of size `group_size`."""
+    """Partition `sparse_layers` dynamically with optional standalone warmup full layers."""
     g = int(group_size)
     if g < 1:
         raise ValueError(f"group_size must be >= 1, got {group_size}")
+    w_req = int(warmup_full_layers)
+    if w_req < 0:
+        raise ValueError(f"warmup_full_layers must be >= 0, got {warmup_full_layers}")
     ordered = sorted({int(i) for i in sparse_layers})
     schedule: dict[int, LayerSearchPlan] = {}
     n = len(ordered)
+    w = min(w_req, n)
     for pos, lid in enumerate(ordered):
-        gid = pos // g
-        leader_pos = gid * g
-        end_pos = min(n, (gid + 1) * g)
-        schedule[lid] = LayerSearchPlan(
-            layer_idx=lid,
-            group_id=gid,
-            mode="full" if pos == leader_pos else "reindex",
-            leader_layer=ordered[leader_pos],
-            is_last_in_group=(pos == end_pos - 1),
-        )
+        if pos < w:
+            schedule[lid] = LayerSearchPlan(
+                layer_idx=lid,
+                group_id=pos,
+                mode="full",
+                leader_layer=lid,
+                is_last_in_group=True,
+            )
+        else:
+            rel = pos - w
+            gid = w + (rel // g)
+            leader_pos = w + (rel // g) * g
+            end_pos = min(n, leader_pos + g)
+            schedule[lid] = LayerSearchPlan(
+                layer_idx=lid,
+                group_id=gid,
+                mode="full" if pos == leader_pos else "reindex",
+                leader_layer=ordered[leader_pos],
+                is_last_in_group=(pos == end_pos - 1),
+            )
     return schedule
 
 
@@ -85,14 +111,21 @@ def estimate_hierarchical_scored_targets(
     block_size: int,
     candidate_budget: int,
     group_size: int,
+    *,
+    warmup_full_layers: int = 0,
 ) -> dict[str, float]:
     """Analytical score-target complexity from AGENTS.md §9 (distinct from measured speed)."""
     r = max(1, int(block_size))
     l_cnt = int(num_layers)
     g = int(group_size)
+    w_req = int(warmup_full_layers)
     if l_cnt <= 0 or g <= 0:
         raise ValueError("num_layers and group_size must be positive")
-    num_groups = (l_cnt + g - 1) // g
+    if w_req < 0:
+        raise ValueError("warmup_full_layers must be non-negative")
+    w = min(w_req, l_cnt)
+    rem = l_cnt - w
+    num_groups = w + ((rem + g - 1) // g if rem > 0 else 0)
     n_blk = float(seq_len) / float(r)
     c_blk = min(float(candidate_budget) / float(r), n_blk)
     ind_qsa = float(l_cnt) * n_blk
@@ -100,6 +133,7 @@ def estimate_hierarchical_scored_targets(
     tok_r1 = float(l_cnt) * float(seq_len)
     return {
         "num_layers": float(l_cnt),
+        "warmup_full_layers": float(w),
         "num_groups": float(num_groups),
         "seq_len": float(seq_len),
         "block_size": float(r),
@@ -111,6 +145,49 @@ def estimate_hierarchical_scored_targets(
         "reduction_vs_qsa": (ind_qsa / hier) if hier > 0 else 0.0,
         "reduction_vs_r1": (tok_r1 / hier) if hier > 0 else 0.0,
     }
+
+
+def apply_mandatory_sink_priority(
+    scores: torch.Tensor,
+    block_positions: torch.LongTensor,
+    block_eligible_mask: torch.BoolTensor,
+    *,
+    block_size: int,
+    mandatory_sink_blocks: int,
+) -> torch.Tensor:
+    """Boost each query's earliest `mandatory_sink_blocks` causal blocks so candidate pool preserves attention sinks.
+
+    Strictly budget-neutral: downstream `select_topk_blocks_from_scores` still obeys
+    `(candidate_budget - tail_count) // block_size` and causal/document boundaries.
+    """
+    s = int(mandatory_sink_blocks)
+    if s <= 0 or block_eligible_mask.shape[-1] == 0:
+        return scores
+    r = max(1, int(block_size))
+    bpos_exp = block_positions[:, None, :].expand_as(block_eligible_mask)
+    sentinel = 1 << 60
+    min_bpos = torch.where(
+        block_eligible_mask,
+        bpos_exp.clamp_min(0),
+        torch.full_like(bpos_exp, sentinel),
+    ).amin(dim=-1, keepdim=True)
+    sink_span = s * r
+    sink_mask = (
+        block_eligible_mask
+        & (bpos_exp >= min_bpos)
+        & (bpos_exp < (min_bpos + sink_span))
+    )
+    if not bool(sink_mask.any().item()):
+        return scores
+    scores_fp32 = scores.detach().to(torch.float32)
+    row_max = (
+        scores_fp32.masked_fill(~block_eligible_mask, 0.0)
+        .amax(dim=-1, keepdim=True)
+        .clamp_min(0.0)
+    )
+    offset = (bpos_exp - min_bpos).clamp(min=0, max=sink_span)
+    boost = row_max + 1e4 + (sink_span - offset).to(torch.float32)
+    return torch.where(sink_mask, boost, scores_fp32)
 
 
 @torch.no_grad()
@@ -431,6 +508,8 @@ class HierarchicalEvalDiagnostics:
         group_size: int,
         block_size: int = 4,
         teacher_pool: str = "sum",
+        warmup_full_layers: int = 0,
+        mandatory_sink_blocks: int = 0,
         collect_quantiles: bool = True,
     ) -> None:
         self.token_budget = int(token_budget)
@@ -438,6 +517,8 @@ class HierarchicalEvalDiagnostics:
         self.group_size = int(group_size)
         self.block_size = int(block_size)
         self.teacher_pool = str(teacher_pool)
+        self.warmup_full_layers = int(warmup_full_layers)
+        self.mandatory_sink_blocks = int(mandatory_sink_blocks)
         self.collect_quantiles = collect_quantiles
         self._layers: dict[int, _HierLayerStats] = {}
         self.candidate_cache_peak_bytes: int = 0
@@ -796,6 +877,8 @@ class HierarchicalEvalDiagnostics:
             "token_budget": self.token_budget,
             "candidate_budget": self.candidate_budget,
             "group_size": self.group_size,
+            "warmup_full_layers": self.warmup_full_layers,
+            "mandatory_sink_blocks": self.mandatory_sink_blocks,
             "block_size": self.block_size,
             "teacher_pool": self.teacher_pool,
             "candidate_cache_peak_bytes": self.candidate_cache_peak_bytes,
@@ -833,7 +916,9 @@ class HierarchicalSparseAttentionBackend:
         self.return_selected_positions = return_selected_positions
         self.record_last_scores = record_last_scores
         self.schedule = build_layer_search_schedule(
-            indexer_bank.layer_indices, group_size=config.group_size
+            indexer_bank.layer_indices,
+            group_size=config.group_size,
+            warmup_full_layers=config.warmup_full_layers,
         )
         self._ephemeral_cache = CandidateCache()
         self.last_scores: dict[int, torch.Tensor] = {}
@@ -955,8 +1040,15 @@ class HierarchicalSparseAttentionBackend:
                 if not plan.is_last_in_group:
                     if start == 0:
                         cand_cache.release_group(request_id, plan.group_id)
-                    _, pool_blocks_mask, _ = select_topk_blocks_from_scores(
+                    pool_scores = apply_mandatory_sink_priority(
                         idx_scores,
+                        blk_pos,
+                        blk_elig_chunk,
+                        block_size=r,
+                        mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                    )
+                    _, pool_blocks_mask, _ = select_topk_blocks_from_scores(
+                        pool_scores,
                         blk_pos,
                         blk_elig_chunk,
                         q_pos_chunk,

@@ -146,6 +146,8 @@ def evaluate_hierarchical_nll(
         group_size=hcfg.group_size,
         block_size=r,
         teacher_pool=pool,
+        warmup_full_layers=hcfg.warmup_full_layers,
+        mandatory_sink_blocks=hcfg.mandatory_sink_blocks,
         collect_quantiles=True,
     )
     backend = HierarchicalSparseAttentionBackend(
@@ -263,6 +265,8 @@ def evaluate_hierarchical_nll(
         "token_budget": hcfg.token_budget,
         "candidate_budget": hcfg.candidate_budget,
         "group_size": hcfg.group_size,
+        "warmup_full_layers": hcfg.warmup_full_layers,
+        "mandatory_sink_blocks": hcfg.mandatory_sink_blocks,
         "block_size": r,
         "teacher_pool": pool,
         "token_weighted_nll": tw_nll,
@@ -328,7 +332,10 @@ def _evaluate_retrieval(
 
 
 def _load_model_and_ckpt(
-    cfg: dict[str, Any], seed: int, prefer_device: str | None
+    cfg: dict[str, Any],
+    seed: int,
+    prefer_device: str | None,
+    checkpoint_path: Path | None = None,
 ) -> tuple[torch.device, dict[str, Any], Any, torch.nn.Module, IndexerBank, dict[str, Any]]:
     set_seed(seed)
     device = get_device(prefer_device)
@@ -344,7 +351,9 @@ def _load_model_and_ckpt(
     model.eval()
 
     ckpt_cfg = cfg["phase3_checkpoints"]
-    ckpt_path = Path(ckpt_cfg["dir"]) / ckpt_cfg["template"].format(seed=seed)
+    ckpt_path = checkpoint_path if checkpoint_path is not None else (
+        Path(ckpt_cfg["dir"]) / ckpt_cfg["template"].format(seed=seed)
+    )
     indexer_bank, ckpt_meta = IndexerBank.load_checkpoint(ckpt_path, map_location=device)
     indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
     indexer_bank.eval()
@@ -578,15 +587,22 @@ def run_full_eval(
     group_size: int,
     candidate_budget: int,
     seed: int,
+    warmup_full_layers: int = 0,
+    mandatory_sink_blocks: int = 0,
+    checkpoint_path: Path | None = None,
     run_dir: Path | None = None,
     include_8k: bool = True,
+    lengths: list[int] | None = None,
+    full_8k: bool = False,
+    cooldown_ms: float | None = None,
+    query_chunk_size: int | None = None,
     prefer_device: str | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
     device, env_info, tokenizer, model, indexer_bank, ckpt_meta = _load_model_and_ckpt(
-        cfg, seed, prefer_device
+        cfg, seed, prefer_device, checkpoint_path=checkpoint_path
     )
     model_rev = cfg["model"]["revision"]
     ec_cfg = cfg["eval_corpus"]
@@ -597,7 +613,11 @@ def run_full_eval(
     boot_seed = int(cfg["eval"]["bootstrap_seed"])
     ret_cfg = cfg["eval"]["retrieval"]
     safety = cfg.get("gpu_safety", {})
-    cooldown_s = float(safety.get("inter_doc_cooldown_ms", 100)) / 1000.0
+    cooldown_s = (
+        float(cooldown_ms) / 1000.0
+        if cooldown_ms is not None
+        else float(safety.get("inter_doc_cooldown_ms", 100)) / 1000.0
+    )
     chunk_map = {int(k): int(v) for k, v in safety.get("chunk_sizes", {}).items()}
     eval_seed = int(cfg["hierarchical"]["seeds"][0])
 
@@ -609,10 +629,17 @@ def run_full_eval(
         candidate_budget=candidate_budget,
         token_budget=token_budget,
         release_after_group=bool(cfg["hierarchical"].get("release_after_group", True)),
+        warmup_full_layers=warmup_full_layers,
+        mandatory_sink_blocks=mandatory_sink_blocks,
     )
+    hcfg.validate()
 
     if run_dir is None:
-        run_dir = Path(f"runs/phase4_hierarchical/p4_g{group_size}_c{candidate_budget}_s{seed}")
+        w_tag = f"w{warmup_full_layers}_" if warmup_full_layers > 0 else ""
+        s_tag = f"_sink{mandatory_sink_blocks}" if mandatory_sink_blocks > 0 else ""
+        run_dir = Path(
+            f"runs/phase4_hierarchical/p4_{w_tag}g{group_size}_c{candidate_budget}{s_tag}_s{seed}"
+        )
     run_id = run_dir.name
 
     dev_docs = load_corpus_split(Path(ec_cfg["dir"]), ec_cfg["split"])
@@ -620,17 +647,38 @@ def run_full_eval(
     baselines_cache_path = Path(cfg["phase3_checkpoints"]["baselines_cache_path"])
     p3_ref_cache_path = Path("runs/phase4_hierarchical/p3_ref_cache.json")
 
-    seq_lens = [2048, 4096]
-    if include_8k:
-        seq_lens.append(8192)
+    if lengths is not None:
+        seq_lens = [int(x) for x in lengths]
+    else:
+        seq_lens = [2048, 4096]
+        if include_8k:
+            seq_lens.append(8192)
+
+    eval_tasks: list[tuple[str, int, str]] = []
+    for sl in seq_lens:
+        sc = "balanced12" if sl == 8192 else "full"
+        eval_tasks.append((str(sl), sl, sc))
+        if sl == 8192 and full_8k:
+            eval_tasks.append(("8192_full", 8192, "full"))
+
+    # Keep default Phase 3 seed checkpoint for P3 reference parity even when evaluating custom ckpt
+    p3_ckpt_default = (
+        Path(cfg["phase3_checkpoints"]["dir"])
+        / cfg["phase3_checkpoints"]["template"].format(seed=seed)
+    )
+    if checkpoint_path is not None and p3_ckpt_default.exists():
+        p3_ref_bank, _ = IndexerBank.load_checkpoint(p3_ckpt_default, map_location=device)
+        p3_ref_bank = p3_ref_bank.to(device=device, dtype=torch.float32)
+        p3_ref_bank.eval()
+    else:
+        p3_ref_bank = indexer_bank
 
     by_length: dict[str, Any] = {}
     ret_by_len: dict[str, Any] = {}
-    for seq_len in seq_lens:
-        qc = chunk_map.get(seq_len, 128)
+    for len_key, seq_len, scope_tag in eval_tasks:
+        qc = int(query_chunk_size) if query_chunk_size is not None else chunk_map.get(seq_len, 128)
         eligible = [d for d in dev_docs if int(d["token_count"]) >= seq_len]
-        scope_tag = "balanced12" if seq_len == 8192 else "full"
-        docs_eval = _select_balanced_docs(eligible, max_docs=12) if seq_len == 8192 else eligible
+        docs_eval = _select_balanced_docs(eligible, max_docs=12) if scope_tag == "balanced12" else eligible
 
         baselines = _load_or_compute_frozen_baselines(
             cache_path=baselines_cache_path,
@@ -663,7 +711,7 @@ def run_full_eval(
             docs=docs_eval,
             model=model,
             tokenizer=tokenizer,
-            indexer_bank=indexer_bank,
+            indexer_bank=p3_ref_bank,
             device=device,
             lm_chunk=lm_chunk,
             query_chunk=qc,
@@ -675,7 +723,7 @@ def run_full_eval(
         )
 
         hier_res = evaluate_hierarchical_nll(
-            label=f"p4_g{group_size}_c{candidate_budget}_s{seed}",
+            label=f"{run_id}_{len_key}",
             model=model,
             tokenizer=tokenizer,
             indexer_bank=indexer_bank,
@@ -696,20 +744,23 @@ def run_full_eval(
             random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
         )
-        ret_res = _evaluate_retrieval(
-            model=model,
-            tokenizer=tokenizer,
-            indexer_bank=indexer_bank,
-            dev_docs=dev_docs,
-            seq_len=seq_len,
-            hcfg=hcfg,
-            ret_cfg=ret_cfg,
-            query_chunk_size=qc,
-            device=device,
-        )
+        if str(seq_len) not in ret_by_len:
+            ret_res = _evaluate_retrieval(
+                model=model,
+                tokenizer=tokenizer,
+                indexer_bank=indexer_bank,
+                dev_docs=dev_docs,
+                seq_len=seq_len,
+                hcfg=hcfg,
+                ret_cfg=ret_cfg,
+                query_chunk_size=qc,
+                device=device,
+            )
+            ret_by_len[str(seq_len)] = ret_res
 
-        by_length[str(seq_len)] = {
+        by_length[len_key] = {
             "seq_len": seq_len,
+            "scope": scope_tag,
             "num_docs": len(docs_eval),
             "dense_adapter": _strip_per_doc(baselines["dense_adapter"]),
             "oracle_r1": _strip_per_doc(baselines["oracle_r1"]),
@@ -725,19 +776,23 @@ def run_full_eval(
                 block_size=r,
                 candidate_budget=candidate_budget,
                 group_size=group_size,
+                warmup_full_layers=warmup_full_layers,
             ),
         }
-        ret_by_len[str(seq_len)] = ret_res
 
     eval_payload = {
         "scope": "full",
         "phase": 4,
+        "run_id": run_id,
         "seed": seed,
         "group_size": group_size,
         "candidate_budget": candidate_budget,
+        "warmup_full_layers": warmup_full_layers,
+        "mandatory_sink_blocks": mandatory_sink_blocks,
         "token_budget": token_budget,
         "block_size": r,
         "teacher_pool": pool,
+        "checkpoint_path": str(checkpoint_path.as_posix()) if checkpoint_path else str(p3_ckpt_default.as_posix()),
         "checkpoint_metadata": ckpt_meta,
         "by_length": by_length,
     }
@@ -752,24 +807,26 @@ def run_full_eval(
     max_ret_drop = float(gate_cfg.get("max_retrieval_em_drop_pp", 2.0))
     min_red = float(gate_cfg.get("min_score_reduction_vs_qsa_at_4k", 1.05))
 
-    h2 = by_length["2048"]["hierarchical"]
-    h4 = by_length["4096"]["hierarchical"]
-    d4_g = h4.get("diagnostics_global") or {}
-    d4_r = h4.get("diagnostics_reindex_layers") or {}
+    ref_key = "4096" if "4096" in by_length else list(by_length.keys())[-1]
+    h_ref = by_length[ref_key]["hierarchical"]
+    d4_g = h_ref.get("diagnostics_global") or {}
+    d4_r = h_ref.get("diagnostics_reindex_layers") or {}
 
-    pass_2k_d = (h2.get("delta_total_vs_dense_adapter") or {}).get("mean", 999.0) <= max_dnll_dense
-    pass_4k_d = (h4.get("delta_total_vs_dense_adapter") or {}).get("mean", 999.0) <= max_dnll_dense
-    pass_2k_p3 = (h2.get("delta_vs_phase3_qsa") or {}).get("mean", 999.0) <= max_dnll_p3
-    pass_4k_p3 = (h4.get("delta_vs_phase3_qsa") or {}).get("mean", 999.0) <= max_dnll_p3
-    pass_ret2k = (1.0 - float(ret_by_len["2048"].get("retrieval_em") or 0.0)) * 100.0 <= max_ret_drop
-    pass_ret4k = (1.0 - float(ret_by_len["4096"].get("retrieval_em") or 0.0)) * 100.0 <= max_ret_drop
-    pass_red = float(d4_g.get("score_target_reduction_vs_qsa") or 0.0) >= min_red
-    passed = all([pass_2k_d, pass_4k_d, pass_2k_p3, pass_4k_p3, pass_ret2k, pass_ret4k, pass_red])
+    checks: list[bool] = []
+    for req_len in ("2048", "4096"):
+        if req_len in by_length:
+            hl = by_length[req_len]["hierarchical"]
+            checks.append((hl.get("delta_total_vs_dense_adapter") or {}).get("mean", 999.0) <= max_dnll_dense)
+            checks.append((hl.get("delta_vs_phase3_qsa") or {}).get("mean", 999.0) <= max_dnll_p3)
+            rem = float(ret_by_len[req_len].get("retrieval_em") or 0.0)
+            checks.append((1.0 - rem) * 100.0 <= max_ret_drop)
+    checks.append(float(d4_g.get("score_target_reduction_vs_qsa") or 0.0) >= min_red)
+    passed = bool(checks) and all(checks)
 
     manifest = make_run_record(
         run_id=run_id,
         phase=4,
-        parent_run=f"p3_r4_qsa_5m_s{seed}",
+        parent_run=ckpt_meta.get("run_id") or f"p3_r4_qsa_5m_s{seed}",
         status="passed" if passed else "failed",
         seed=seed,
         environment=env_info,
@@ -778,47 +835,270 @@ def run_full_eval(
         dataset_sha=dataset_sha,
         config={
             "dtype": "bf16_backbone_fp32_indexer" if device.type in ("xpu", "cuda") else "fp32",
-            "sequence_length": 4096,
+            "sequence_length": by_length[ref_key]["seq_len"],
             "block_size": r,
             "token_budget": token_budget,
             "candidate_budget": candidate_budget,
             "group_size": group_size,
+            "warmup_full_layers": warmup_full_layers,
+            "mandatory_sink_blocks": mandatory_sink_blocks,
             "sparse_layers": indexer_bank.layer_indices,
             "kv_mode": "independent",
             "train_tokens": int(ckpt_meta.get("tokens_seen", 0)),
         },
         metrics={
-            "nll": h4.get("token_weighted_nll"),
-            "ppl": h4.get("ppl"),
-            "retrieval_em": ret_by_len["4096"].get("retrieval_em"),
+            "nll": h_ref.get("token_weighted_nll"),
+            "ppl": h_ref.get("ppl"),
+            "retrieval_em": ret_by_len[ref_key].get("retrieval_em"),
             "mass_recall": d4_g.get("mass_recall_eligible_mean"),
             "candidate_recall": d4_r.get("pool_candidate_recall_eligible_mean"),
             "prefill_ms": None,
             "decode_ms_per_token": None,
-            "peak_vram_bytes": h4.get("peak_vram_allocated_bytes"),
+            "peak_vram_bytes": h_ref.get("peak_vram_allocated_bytes"),
             "kv_bytes_per_token": None,
         },
         artifact_paths=[str(eval_path.as_posix()), str(ret_path.as_posix())],
         command=(
             f"uv run python -m hhsa.eval.hierarchical_eval --config {config_path.as_posix()} "
-            f"--mode full --group-size {group_size} --candidate-budget {candidate_budget} --seed {seed}"
-            + (" --include-8k" if include_8k else "")
+            f"--mode full --group-size {group_size} --candidate-budget {candidate_budget} "
+            f"--warmup-full-layers {warmup_full_layers} --mandatory-sink-blocks {mandatory_sink_blocks} "
+            f"--seed {seed}"
         ),
         notes=(
-            f"Zero-shot CSA2 hierarchical g={group_size}, C={candidate_budget}: "
-            f"N=4096 Δdense={(h4.get('delta_total_vs_dense_adapter') or {}).get('mean'):+.4f}, "
-            f"Δp3={(h4.get('delta_vs_phase3_qsa') or {}).get('mean'):+.4f}, "
+            f"CSA2 hierarchical w={warmup_full_layers}, g={group_size}, C={candidate_budget}, sink={mandatory_sink_blocks}: "
+            f"N={ref_key} Δdense={(h_ref.get('delta_total_vs_dense_adapter') or {}).get('mean'):+.4f}, "
+            f"Δp3={(h_ref.get('delta_vs_phase3_qsa') or {}).get('mean'):+.4f}, "
             f"PoolCR={d4_r.get('pool_candidate_recall_eligible_mean'):.4f}, "
             f"PoolMR={d4_r.get('pool_mass_recall_eligible_mean'):.4f}, "
             f"red_vs_qsa={d4_g.get('score_target_reduction_vs_qsa'):.3f}x, "
-            f"Ret@4K={ret_by_len['4096'].get('retrieval_em'):.4f}."
+            f"Ret@{ref_key}={ret_by_len[ref_key].get('retrieval_em'):.4f}."
         ),
     )
     save_run_manifest(run_dir, manifest, "manifest.yaml")
 
+    if p3_ref_bank is not indexer_bank:
+        del p3_ref_bank
     del model, indexer_bank
     empty_cache(device)
     return eval_payload
+
+
+def _parse_ablation_spec(spec: str) -> dict[str, int]:
+    """Parse specs like 'w3_g7_c2048_s1' or 'g4_c2048_s1' into hierarchical parameters."""
+    params = {"warmup_full_layers": 0, "group_size": 2, "candidate_budget": 2048, "mandatory_sink_blocks": 0}
+    for tok in spec.split("_"):
+        if tok.startswith("w") and tok[1:].isdigit():
+            params["warmup_full_layers"] = int(tok[1:])
+        elif tok.startswith("g") and tok[1:].isdigit():
+            params["group_size"] = int(tok[1:])
+        elif tok.startswith("c") and tok[1:].isdigit():
+            params["candidate_budget"] = int(tok[1:])
+        elif tok.startswith("s") and tok[1:].isdigit():
+            params["mandatory_sink_blocks"] = int(tok[1:])
+        else:
+            raise ValueError(f"Unrecognized ablation spec token {tok!r} in {spec!r}")
+    return params
+
+
+def run_structural_ablation(
+    *,
+    config_path: Path,
+    specs: list[str],
+    seed: int = 42,
+    checkpoint_path: Path | None = None,
+    lengths: list[int] | None = None,
+    out_path: Path = Path("runs/phase4_hierarchical/ablation_structural_s42.json"),
+    cooldown_ms: float | None = None,
+    query_chunk_size: int | None = None,
+    prefer_device: str | None = None,
+) -> dict[str, Any]:
+    with config_path.open("r", encoding="utf-8") as f:
+        cfg = yaml.safe_load(f)
+
+    device, env_info, tokenizer, model, indexer_bank, ckpt_meta = _load_model_and_ckpt(
+        cfg, seed, prefer_device, checkpoint_path=checkpoint_path
+    )
+    model_rev = cfg["model"]["revision"]
+    ec_cfg = cfg["eval_corpus"]
+    dataset_sha = ec_cfg["dataset_sha"]
+    token_budget = int(cfg["indexer"]["token_budget"])
+    lm_chunk = int(cfg["eval"]["lm_head_chunk_size"])
+    n_boot = int(cfg["eval"]["bootstrap_resamples"])
+    boot_seed = int(cfg["eval"]["bootstrap_seed"])
+    ret_cfg = cfg["eval"]["retrieval"]
+    safety = cfg.get("gpu_safety", {})
+    cooldown_s = (
+        float(cooldown_ms) / 1000.0
+        if cooldown_ms is not None
+        else float(safety.get("inter_doc_cooldown_ms", 100)) / 1000.0
+    )
+    chunk_map = {int(k): int(v) for k, v in safety.get("chunk_sizes", {}).items()}
+    eval_seed = int(cfg["hierarchical"]["seeds"][0])
+
+    dev_docs = load_corpus_split(Path(ec_cfg["dir"]), ec_cfg["split"])
+    sdpa_by_len = _load_phase0_sdpa_doc_nlls(Path("runs/phase0_baseline_qwen3_0.6b/nll_results.json"))
+    baselines_cache_path = Path(cfg["phase3_checkpoints"]["baselines_cache_path"])
+    p3_ref_cache_path = Path("runs/phase4_hierarchical/p3_ref_cache.json")
+
+    p3_ckpt_default = (
+        Path(cfg["phase3_checkpoints"]["dir"])
+        / cfg["phase3_checkpoints"]["template"].format(seed=seed)
+    )
+    if checkpoint_path is not None and p3_ckpt_default.exists():
+        p3_ref_bank, _ = IndexerBank.load_checkpoint(p3_ckpt_default, map_location=device)
+        p3_ref_bank = p3_ref_bank.to(device=device, dtype=torch.float32)
+        p3_ref_bank.eval()
+    else:
+        p3_ref_bank = indexer_bank
+
+    payload: dict[str, Any] = {}
+    if out_path.exists():
+        with out_path.open("r", encoding="utf-8") as f:
+            payload = json.load(f)
+    payload.update(
+        {
+            "phase": 4,
+            "seed": seed,
+            "checkpoint": str(checkpoint_path.as_posix()) if checkpoint_path else str(p3_ckpt_default.as_posix()),
+            "checkpoint_metadata": ckpt_meta,
+            "environment": env_info,
+        }
+    )
+    results_by_len = payload.setdefault("results_by_len", {})
+    refs_summary = payload.setdefault("screen_references", {})
+
+    r = int(indexer_bank.config.block_size)
+    pool = str(indexer_bank.config.teacher_pool)
+    primary_oracle_key = f"oracle_block_{pool}"
+    seq_lens = [int(x) for x in lengths] if lengths else [2048, 4096, 8192]
+
+    for seq_len in seq_lens:
+        qc = int(query_chunk_size) if query_chunk_size is not None else chunk_map.get(seq_len, 128)
+        eligible = [d for d in dev_docs if int(d["token_count"]) >= seq_len]
+        scope_tag = "balanced12" if seq_len == 8192 else ("full" if seq_len >= 16384 else "screen")
+        docs_eval = (
+            _select_balanced_docs(eligible, max_docs=12)
+            if seq_len == 8192
+            else (eligible if seq_len >= 16384 else _select_screen_docs(eligible, int(ec_cfg["screen_docs_per_domain"]), seq_len))
+        )
+
+        baselines = _load_or_compute_frozen_baselines(
+            cache_path=baselines_cache_path,
+            model_sha=model_rev,
+            dataset_sha=dataset_sha,
+            scope=scope_tag,
+            seq_len=seq_len,
+            token_budget=token_budget,
+            block_size=r,
+            seed=eval_seed,
+            docs=docs_eval,
+            model=model,
+            tokenizer=tokenizer,
+            device=device,
+            lm_chunk=lm_chunk,
+            query_chunk=qc,
+            cooldown_s=cooldown_s,
+            n_boot=n_boot,
+            boot_seed=boot_seed,
+            sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+        )
+        p3_ref = _load_or_compute_p3_ref(
+            cache_path=p3_ref_cache_path,
+            model_sha=model_rev,
+            dataset_sha=dataset_sha,
+            scope=scope_tag,
+            seq_len=seq_len,
+            token_budget=token_budget,
+            seed=seed,
+            docs=docs_eval,
+            model=model,
+            tokenizer=tokenizer,
+            indexer_bank=p3_ref_bank,
+            device=device,
+            lm_chunk=lm_chunk,
+            query_chunk=qc,
+            cooldown_s=cooldown_s,
+            n_boot=n_boot,
+            boot_seed=boot_seed,
+            baselines=baselines,
+            sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+        )
+        refs_summary[str(seq_len)] = {
+            "num_docs": len(docs_eval),
+            "dense_adapter": _strip_per_doc(baselines["dense_adapter"]),
+            "oracle_block_sum": _strip_per_doc(baselines["oracle_block_sum"]),
+            "phase3_qsa_g1": _strip_per_doc(p3_ref),
+        }
+
+        len_res = results_by_len.setdefault(str(seq_len), {})
+        for sp in specs:
+            if sp in len_res and "nll" in len_res[sp] and "retrieval" in len_res[sp]:
+                print(f"[Ablation N={seq_len}] skipping cached {sp}", flush=True)
+                continue
+            pr = _parse_ablation_spec(sp)
+            if pr["candidate_budget"] >= seq_len:
+                continue
+            hcfg = HierarchicalConfig(
+                group_size=pr["group_size"],
+                candidate_budget=pr["candidate_budget"],
+                token_budget=token_budget,
+                release_after_group=bool(cfg["hierarchical"].get("release_after_group", True)),
+                warmup_full_layers=pr["warmup_full_layers"],
+                mandatory_sink_blocks=pr["mandatory_sink_blocks"],
+            )
+            nll_res = evaluate_hierarchical_nll(
+                label=f"abl_{sp}_s{seed}",
+                model=model,
+                tokenizer=tokenizer,
+                indexer_bank=indexer_bank,
+                docs=docs_eval,
+                seq_len=seq_len,
+                hcfg=hcfg,
+                device=device,
+                lm_head_chunk_size=lm_chunk,
+                query_chunk_size=qc,
+                cooldown_s=cooldown_s,
+                bootstrap_resamples=n_boot,
+                bootstrap_seed=boot_seed,
+                dense_adapter_doc_nlls=baselines["dense_adapter"]["per_doc_nll"],
+                oracle_primary_doc_nlls=baselines[primary_oracle_key]["per_doc_nll"],
+                oracle_r1_doc_nlls=baselines["oracle_r1"]["per_doc_nll"],
+                p3_qsa_doc_nlls=p3_ref["per_doc_nll"],
+                recent_doc_nlls=baselines["recent"]["per_doc_nll"],
+                random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
+                sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            )
+            ret_res = _evaluate_retrieval(
+                model=model,
+                tokenizer=tokenizer,
+                indexer_bank=indexer_bank,
+                dev_docs=dev_docs,
+                seq_len=seq_len,
+                hcfg=hcfg,
+                ret_cfg=ret_cfg,
+                query_chunk_size=qc,
+                device=device,
+            )
+            len_res[sp] = {
+                **pr,
+                "nll": _strip_per_doc(nll_res),
+                "retrieval": ret_res,
+                "analytical": estimate_hierarchical_scored_targets(
+                    num_layers=indexer_bank.num_layers,
+                    seq_len=seq_len,
+                    block_size=r,
+                    candidate_budget=pr["candidate_budget"],
+                    group_size=pr["group_size"],
+                    warmup_full_layers=pr["warmup_full_layers"],
+                ),
+            }
+            save_json(out_path, payload)
+
+    if p3_ref_bank is not indexer_bank:
+        del p3_ref_bank
+    del model, indexer_bank
+    empty_cache(device)
+    return payload
 
 
 def _mean_std(vals: list[float]) -> dict[str, float]:
@@ -848,10 +1128,6 @@ def run_aggregate(
 
     configs_summary: dict[str, Any] = {}
     for spec in run_specs:
-        # e.g. "g2_c2048"
-        parts = spec.split("_")
-        g = int(parts[0][1:])
-        c_bud = int(parts[1][1:])
         by_seed_raw: dict[str, Any] = {}
         manifests: dict[str, Any] = {}
         for s in seeds:
@@ -862,10 +1138,20 @@ def run_aggregate(
             by_seed_raw[str(s)] = {"eval": ev, "retrieval": rt}
             manifests[str(s)] = mn
 
-        lengths = sorted(by_seed_raw[str(seeds[0])]["eval"]["by_length"].keys(), key=int)
+        first_ev = by_seed_raw[str(seeds[0])]["eval"]
+        g = int(first_ev["group_size"])
+        c_bud = int(first_ev["candidate_budget"])
+        w_layers = int(first_ev.get("warmup_full_layers", 0))
+        sink_blks = int(first_ev.get("mandatory_sink_blocks", 0))
+
+        lengths = sorted(
+            first_ev["by_length"].keys(),
+            key=lambda k: (int(k.split("_")[0]), k),
+        )
         by_len_agg: dict[str, Any] = {}
         for len_k in lengths:
-            first = by_seed_raw[str(seeds[0])]["eval"]["by_length"][len_k]
+            first = first_ev["by_length"][len_k]
+            ret_k = len_k.split("_")[0]
             nlls: list[float] = []
             ppls: list[float] = []
             d_dense: list[float] = []
@@ -892,7 +1178,7 @@ def run_aggregate(
             for s in seeds:
                 sk = str(s)
                 h = by_seed_raw[sk]["eval"]["by_length"][len_k]["hierarchical"]
-                rt = by_seed_raw[sk]["retrieval"]["by_length"][len_k]
+                rt = by_seed_raw[sk]["retrieval"]["by_length"][ret_k]
                 dg = h["diagnostics_global"]
                 dr = h["diagnostics_reindex_layers"]
                 nlls.append(h["token_weighted_nll"])
@@ -940,7 +1226,7 @@ def run_aggregate(
                 }
 
             by_len_agg[len_k] = {
-                "seq_len": int(len_k),
+                "seq_len": int(ret_k),
                 "num_docs": first["num_docs"],
                 "baselines": {
                     k: first[k]
@@ -955,7 +1241,7 @@ def run_aggregate(
                     if k in first
                 },
                 "phase3_r4_qsa_3seeds_ref": (
-                    p3_sum["evaluation_5m_3seeds"].get(len_k, {}).get("aggregate")
+                    p3_sum["evaluation_5m_3seeds"].get(ret_k, {}).get("aggregate")
                     if p3_sum
                     else None
                 ),
@@ -994,12 +1280,15 @@ def run_aggregate(
                 block_size=int(cfg["indexer"]["block_size"]),
                 candidate_budget=c_bud,
                 group_size=g,
+                warmup_full_layers=w_layers,
             )
             for n in cfg["hierarchical"]["analytical_lengths"]
         }
         configs_summary[spec] = {
             "group_size": g,
             "candidate_budget": c_bud,
+            "warmup_full_layers": w_layers,
+            "mandatory_sink_blocks": sink_blks,
             "all_seeds_passed": all_passed,
             "seed_statuses": {str(s): manifests[str(s)]["status"] for s in seeds},
             "by_length": by_len_agg,
@@ -1024,6 +1313,9 @@ def run_aggregate(
                     for dk, dvals in dyn[len_k].get("grid", {}).items()
                 }
 
+    has_16k = any(
+        "16384" in cdata.get("by_length", {}) for cdata in configs_summary.values()
+    )
     summary = {
         "phase": 4,
         "description": cfg["description"],
@@ -1037,7 +1329,7 @@ def run_aggregate(
         "phase1_cross_layer_diag_ref": p1_ref_extract,
         "screen_grid_s42": screen_data,
         "configs_3seeds": configs_summary,
-        "long_context_16k_32k_status": "blocked_wddm_gpu_safety",
+        "long_context_16k_status": "evaluated_on_rtx5090" if has_16k else "blocked_wddm_gpu_safety",
         "runtime_speedup_status": "deferred_to_phase7_dense_mask_reference",
         "test_split_untouched": True,
     }
@@ -1048,12 +1340,24 @@ def run_aggregate(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Phase 4 CSA2-style hierarchical evaluations.")
     parser.add_argument("--config", type=Path, default=Path("configs/phase4.yaml"))
-    parser.add_argument("--mode", choices=["screen-grid", "full", "aggregate"], required=True)
+    parser.add_argument(
+        "--mode",
+        choices=["screen-grid", "full", "aggregate", "structural-ablation"],
+        required=True,
+    )
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--group-size", type=int, default=2)
     parser.add_argument("--candidate-budget", type=int, default=2048)
+    parser.add_argument("--warmup-full-layers", type=int, default=0)
+    parser.add_argument("--mandatory-sink-blocks", type=int, default=0)
+    parser.add_argument("--checkpoint-path", type=Path, default=None)
     parser.add_argument("--run-dir", type=Path, default=None)
     parser.add_argument("--no-8k", action="store_true")
+    parser.add_argument("--lengths", nargs="+", type=int, default=None)
+    parser.add_argument("--full-8k", action="store_true")
+    parser.add_argument("--cooldown-ms", type=float, default=None)
+    parser.add_argument("--query-chunk-size", type=int, default=None)
+    parser.add_argument("--specs", nargs="+", default=["g4_c2048_s1"])
     parser.add_argument("--configs", nargs="+", default=["g2_c2048"])
     parser.add_argument("--out-path", type=Path, default=None)
     parser.add_argument("--device", type=str, default=None)
@@ -1067,14 +1371,33 @@ def main() -> None:
             include_8k=not args.no_8k,
             prefer_device=args.device,
         )
+    elif args.mode == "structural-ablation":
+        run_structural_ablation(
+            config_path=args.config,
+            specs=args.specs,
+            seed=args.seed,
+            checkpoint_path=args.checkpoint_path,
+            lengths=args.lengths,
+            out_path=args.out_path or Path(f"runs/phase4_hierarchical/ablation_structural_s{args.seed}.json"),
+            cooldown_ms=args.cooldown_ms,
+            query_chunk_size=args.query_chunk_size,
+            prefer_device=args.device,
+        )
     elif args.mode == "full":
         run_full_eval(
             config_path=args.config,
             group_size=args.group_size,
             candidate_budget=args.candidate_budget,
             seed=args.seed,
+            warmup_full_layers=args.warmup_full_layers,
+            mandatory_sink_blocks=args.mandatory_sink_blocks,
+            checkpoint_path=args.checkpoint_path,
             run_dir=args.run_dir,
             include_8k=not args.no_8k,
+            lengths=args.lengths,
+            full_8k=args.full_8k,
+            cooldown_ms=args.cooldown_ms,
+            query_chunk_size=args.query_chunk_size,
             prefer_device=args.device,
         )
     else:
