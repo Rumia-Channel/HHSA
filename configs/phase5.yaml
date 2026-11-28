@@ -9,7 +9,7 @@ model:
 eval_corpus:
   dir: "data/eval_corpus_v1"
   split: "dev"
-  dataset_sha: "sha256:66335fb7991e14ec19a21f45c72e71170a835a147b47c8e0f18c7d41c69c5d3a"
+  dataset_sha: "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812"
   lengths: [2048, 4096, 8192, 16384]
   bootstrap_resamples: 1000
   bootstrap_seed: 42
@@ -21,8 +21,8 @@ indexer:
 
 phase3_checkpoints:
   dir: "runs/phase3_qsa"
-  template: "p3_r4_sum_5m_s{seed}/indexer.pt"
-  baselines_cache_path: "runs/phase3_qsa/baselines_cache.json"
+  template: "p3_r4_qsa_5m_s{seed}/indexer.pt"
+  baselines_cache_path: "runs/phase3_qsa/baselines_dev_cache.json"
   p3_ref_cache_path: "runs/phase4_hierarchical/p3_ref_cache.json"
 
 phase4_checkpoints:
@@ -49,11 +49,9 @@ phase4_checkpoints:
 seeds: [42, 43, 44]
 
 retrieval:
-  seed: 42
-  num_samples: 15
-  depth_fractions: [0.1, 0.25, 0.5, 0.75, 0.9]
+  depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+  seeds: [42, 43, 44]
   max_new_tokens: 16
-  passkey_digits: 6
 
 stage5a:
   pairs: ["25:26", "2:3", "26:27"]
@@ -77,7 +75,7 @@ gate5_criteria:
   min_net_reduction_vs_qsa: 1.10
 
 gpu_safety:
-  lm_head_chunk_size: 256
+  lm_head_chunk_size: 512
   inter_step_cooldown_seconds: 0.0
   chunk_sizes:
     2048: 256

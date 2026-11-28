@@ -403,3 +403,110 @@ def test_phase5_decision_cost_accounting_adaptive() -> None:
     assert pytest.approx(f["decision_block_equiv_eligible_mean"], rel=1e-5) == 3.0
     assert f["net_scored_targets_eligible_mean"] >= f["raw_scored_candidates_eligible_mean"] + 2.99
     assert summ["candidate_cache_end_bytes"] == 0
+
+
+def test_phase5_eval_nll_retrieval_and_gate5_p4_reduction_check() -> None:
+    from hhsa.eval.phase5_eval import (
+        _evaluate_phase5_retrieval,
+        evaluate_gate5_checks,
+        evaluate_phase5_nll,
+    )
+
+    class _CharTok:
+        eos_token_id = 0
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [((ord(ch) % 200) + 1) for ch in text]
+
+        def decode(self, ids: list[int], skip_special_tokens: bool = True) -> str:
+            return "".join(chr(((i - 1) % 90) + 32) for i in ids)
+
+    model = _tiny_qwen3(num_layers=4)
+    bank = _tiny_bank(model, block_size=4)
+    p5cfg = Phase5Config(
+        group_size=4,
+        candidate_budget=16,
+        token_budget=8,
+        mandatory_sink_blocks=1,
+        default_follower_mode="reuse",
+    )
+    tok = _CharTok()
+    docs = [
+        {"doc_id": f"d{i}", "text": ("hello world passkey test " * 20), "domain": "en", "token_count": 100}
+        for i in range(4)
+    ]
+    nll_res = evaluate_phase5_nll(
+        label="unit_p5",
+        model=model,
+        tokenizer=tok,
+        indexer_bank=bank,
+        docs=docs,
+        seq_len=32,
+        p5cfg=p5cfg,
+        device=torch.device("cpu"),
+        lm_head_chunk_size=16,
+        query_chunk_size=8,
+        cooldown_s=0.0,
+        bootstrap_resamples=20,
+        bootstrap_seed=42,
+        batch_size=2,
+    )
+    assert nll_res["candidate_cache_end_bytes"] == 0
+    assert nll_res["token_weighted_nll"] == pytest.approx(nll_res["mean_nll"])
+
+    ret_res = _evaluate_phase5_retrieval(
+        model=model,
+        tokenizer=tok,
+        indexer_bank=bank,
+        dev_docs=docs,
+        seq_len=240,
+        p5cfg=p5cfg,
+        ret_cfg={"depths": [0.5], "seeds": [42], "max_new_tokens": 4},
+        query_chunk_size=32,
+        device=torch.device("cpu"),
+        batch_size=2,
+    )
+    assert "retrieval_em" in ret_res
+    assert ret_res["candidate_cache_end_bytes"] == 0
+
+    g5_cfg = {
+        "max_delta_nll_vs_dense": 0.03,
+        "max_delta_nll_vs_phase4": 0.01,
+        "max_retrieval_em_drop_pp": 2.0,
+        "min_net_reduction_vs_phase4": 1.05,
+        "min_net_reduction_vs_qsa": 1.10,
+    }
+    def _mk_len(red_p4_g4: float, red_qsa: float = 1.60) -> dict[str, dict]:
+        return {
+            "2048": {
+                "phase5": {
+                    "delta_total_vs_dense_adapter": {"mean": 0.005},
+                    "delta_vs_phase4_parent": {"mean": 0.001},
+                    "delta_vs_phase4_g4_baseline": {"mean": 0.001},
+                    "red_vs_p4_g4_net": red_p4_g4,
+                    "diagnostics_global": {"score_target_reduction_vs_qsa": red_qsa},
+                }
+            },
+            "4096": {
+                "phase5": {
+                    "delta_total_vs_dense_adapter": {"mean": 0.010},
+                    "delta_vs_phase4_parent": {"mean": 0.002},
+                    "delta_vs_phase4_g4_baseline": {"mean": 0.002},
+                    "red_vs_p4_g4_net": red_p4_g4,
+                    "diagnostics_global": {"score_target_reduction_vs_qsa": red_qsa},
+                }
+            },
+        }
+    rets = {"2048": {"retrieval_em": 1.0}, "4096": {"retrieval_em": 1.0}}
+
+    # Must FAIL Gate 5 when red_vs_p4_g4_net < 1.05 even if red_vs_qsa >= 1.10
+    ok_fail, chk_fail = evaluate_gate5_checks(_mk_len(1.01, 1.60), rets, g5_cfg)
+    assert ok_fail is False
+    assert chk_fail["red_vs_p4_4096"] is False
+    assert chk_fail["red_vs_qsa_4096"] is True
+
+    # Must PASS Gate 5 when red_vs_p4_g4_net >= 1.05
+    ok_pass, chk_pass = evaluate_gate5_checks(_mk_len(1.12, 1.95), rets, g5_cfg)
+    assert ok_pass is True
+    assert all(chk_pass.values())
+

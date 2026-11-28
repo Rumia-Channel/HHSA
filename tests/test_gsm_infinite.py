@@ -226,3 +226,89 @@ def test_batched_gsm_cell_matches_b1_with_hierarchical_backend() -> None:
     assert [e["generated_tail"] for e in res_b1["examples"]] == [
         e["generated_tail"] for e in res_b3["examples"]
     ]
+
+
+def test_paired_dense_matching_and_recompute_without_inference(tmp_path) -> None:
+    import json
+    from hhsa.eval.gsm_infinite import recompute_paired_gsm_file
+
+    # Dense has 15 examples (idx 0..14): 12 first items have EM=10/12=0.8333, items 12..14 wrong -> full EM=10/15=0.6667
+    dense_examples = [
+        {"idx": i, "exact_match": (i < 10), "f1": 1.0 if i < 10 else 0.0}
+        for i in range(15)
+    ]
+    p0_file = tmp_path / "dense.json"
+    p0_file.write_text(
+        json.dumps(
+            {
+                "unsolvable_em_threshold": 0.20,
+                "by_subset": {
+                    "medium": {
+                        "4096": {
+                            "3": {
+                                "em": 10.0 / 15.0,
+                                "f1": 10.0 / 15.0,
+                                "num_examples": 15,
+                                "examples": dense_examples,
+                            }
+                        }
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    # Sparse evaluated only first 12 items (idx 0..11), matching 9/12=0.75 vs matched Dense 10/12=0.8333
+    sparse_examples = [
+        {"idx": i, "exact_match": (i < 9), "f1": 1.0 if i < 9 else 0.0}
+        for i in range(12)
+    ]
+    sp_file = tmp_path / "sparse.json"
+    sp_file.write_text(
+        json.dumps(
+            {
+                "unsolvable_em_threshold": 0.20,
+                "specs": {
+                    "gad_g4": {
+                        "seeds": [42],
+                        "per_seed": {
+                            "42": {
+                                "by_subset": {
+                                    "medium": {
+                                        "4096": {
+                                            "3": {
+                                                "em": 9.0 / 12.0,
+                                                "f1": 9.0 / 12.0,
+                                                "num_examples": 12,
+                                                "examples": sparse_examples,
+                                            }
+                                        }
+                                    }
+                                },
+                                "summary_by_length": {},
+                            }
+                        },
+                        "aggregate_by_length": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out = recompute_paired_gsm_file(sp_file, p0_file)
+    cell = out["specs"]["gad_g4"]["per_seed"]["42"]["by_subset"]["medium"]["4096"]["3"]
+    assert cell["num_matched_examples"] == 12
+    assert abs(cell["dense_full_em"] - (10.0 / 15.0)) < 1e-6
+    assert abs(cell["dense_matched_em"] - (10.0 / 12.0)) < 1e-6
+    assert abs(cell["delta_em_vs_dense_matched"] - (-1.0 / 12.0)) < 1e-6
+    assert cell["paired_counts"] == {
+        "both_correct": 9,
+        "sparse_only": 0,
+        "dense_only": 1,
+        "both_wrong": 2,
+    }
+    agg = out["specs"]["gad_g4"]["aggregate_by_length"]["4096"]
+    assert abs(agg["dense_matched_solvable_cells_em"]["mean"] - (10.0 / 12.0)) < 1e-6
+    assert abs(agg["delta_solvable_em_vs_dense_matched"]["mean"] - (-1.0 / 12.0)) < 1e-6
+

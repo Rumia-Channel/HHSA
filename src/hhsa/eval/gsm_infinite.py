@@ -689,18 +689,22 @@ def evaluate_gsm_cell(
     }
 
 
-def _load_solvable_map(
+def _load_dense_reference(
     solvable_from: Path, threshold: float
-) -> tuple[dict[str, set[int]], dict[tuple[str, int, int], float]]:
-    """Return solvable ops per subset (where Dense EM >= threshold at 0 or 2048) and cell EM map."""
+) -> tuple[
+    set[tuple[str, int, int]],
+    dict[tuple[str, int, int], float],
+    dict[tuple[str, int, int], dict[int, dict[str, Any]]],
+]:
+    """Return solvable `(subset, context_len, op)` cells, Dense EM map, and per-example Dense outcomes."""
     raw = json.loads(solvable_from.read_text(encoding="utf-8"))
     by_spec = raw.get("specs", raw)
-    # Grab the first dense spec present (sdpa / dense_adapter)
     dense_payload = next(iter(by_spec.values())) if "by_subset" not in raw else raw
     by_subset = dense_payload["by_subset"]
 
-    solvable_ops: dict[str, set[int]] = defaultdict(set)
+    solvable_cells: set[tuple[str, int, int]] = set()
     cell_dense_em: dict[tuple[str, int, int], float] = {}
+    cell_dense_examples: dict[tuple[str, int, int], dict[int, dict[str, Any]]] = {}
     for subset, len_map in by_subset.items():
         for len_k, op_map in len_map.items():
             clen = int(len_k)
@@ -710,10 +714,205 @@ def _load_solvable_map(
                 if em is None:
                     continue
                 em_f = float(em)
-                cell_dense_em[(subset, clen, op_i)] = em_f
+                key = (subset, clen, op_i)
+                cell_dense_em[key] = em_f
                 if em_f >= threshold:
-                    solvable_ops[subset].add(op_i)
-    return dict(solvable_ops), cell_dense_em
+                    solvable_cells.add(key)
+                ex_map: dict[int, dict[str, Any]] = {}
+                for ex in cell.get("examples", []):
+                    if "idx" in ex:
+                        ex_map[int(ex["idx"])] = {
+                            "exact_match": bool(ex.get("exact_match", False)),
+                            "f1": float(ex.get("f1", 0.0)),
+                        }
+                if ex_map:
+                    cell_dense_examples[key] = ex_map
+    return solvable_cells, cell_dense_em, cell_dense_examples
+
+
+def attach_paired_dense_metrics(
+    cell: dict[str, Any],
+    *,
+    dense_em: float | None,
+    dense_ex_map: dict[int, dict[str, Any]] | None,
+    threshold: float,
+) -> dict[str, Any]:
+    """Attach exact example-ID paired Dense comparison onto a sparse GSM-Infinite cell."""
+    updated = dict(cell)
+    if dense_em is not None:
+        updated["dense_em"] = float(dense_em)
+        updated["dense_full_em"] = float(dense_em)
+        updated["dense_solvable_at_length"] = bool(dense_em >= threshold)
+        updated["classification"] = "識別可能" if dense_em >= threshold else "識別不能"
+    elif updated.get("em") is not None:
+        updated["classification"] = "識別可能" if float(updated["em"]) >= threshold else "識別不能"
+
+    examples = updated.get("examples") or []
+    if dense_ex_map and examples and updated.get("em") is not None:
+        matched = [ex for ex in examples if "idx" in ex and int(ex["idx"]) in dense_ex_map]
+        if matched:
+            d_em_vals = [1.0 if dense_ex_map[int(ex["idx"])]["exact_match"] else 0.0 for ex in matched]
+            d_f1_vals = [float(dense_ex_map[int(ex["idx"])]["f1"]) for ex in matched]
+            s_em_vals = [1.0 if ex.get("exact_match") else 0.0 for ex in matched]
+            s_f1_vals = [float(ex.get("f1", 0.0)) for ex in matched]
+            both_c = sum(1 for sv, dv in zip(s_em_vals, d_em_vals) if sv > 0.5 and dv > 0.5)
+            sp_only = sum(1 for sv, dv in zip(s_em_vals, d_em_vals) if sv > 0.5 and dv < 0.5)
+            dn_only = sum(1 for sv, dv in zip(s_em_vals, d_em_vals) if sv < 0.5 and dv > 0.5)
+            both_w = len(matched) - both_c - sp_only - dn_only
+            d_matched_em = float(np.mean(d_em_vals))
+            d_matched_f1 = float(np.mean(d_f1_vals))
+            s_matched_em = float(np.mean(s_em_vals))
+            s_matched_f1 = float(np.mean(s_f1_vals))
+            updated["num_matched_examples"] = len(matched)
+            updated["dense_matched_em"] = d_matched_em
+            updated["dense_matched_f1"] = d_matched_f1
+            updated["delta_em_vs_dense_matched"] = float(s_matched_em - d_matched_em)
+            updated["delta_f1_vs_dense_matched"] = float(s_matched_f1 - d_matched_f1)
+            updated["paired_counts"] = {
+                "both_correct": both_c,
+                "sparse_only": sp_only,
+                "dense_only": dn_only,
+                "both_wrong": both_w,
+            }
+    return updated
+
+
+def _compute_seed_summary_by_length(
+    by_subset: dict[str, Any],
+    lengths: list[int],
+    subsets: list[str],
+) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for clen in lengths:
+        ck = str(clen)
+        all_ems: list[float] = []
+        solv_ems: list[float] = []
+        d_matched_solv_ems: list[float] = []
+        delta_matched_solv: list[float] = []
+        for sub_name in subsets:
+            for _op_k, c in by_subset.get(sub_name, {}).get(ck, {}).items():
+                if c.get("em") is None:
+                    continue
+                em_v = float(c["em"])
+                all_ems.append(em_v)
+                is_solv = c.get("dense_solvable_at_length")
+                if is_solv is True or (is_solv is None and c.get("classification") == "識別可能"):
+                    solv_ems.append(em_v)
+                    if c.get("dense_matched_em") is not None:
+                        d_matched_solv_ems.append(float(c["dense_matched_em"]))
+                    if c.get("delta_em_vs_dense_matched") is not None:
+                        delta_matched_solv.append(float(c["delta_em_vs_dense_matched"]))
+        out[ck] = {
+            "all_cells_em_mean": float(np.mean(all_ems)) if all_ems else None,
+            "solvable_cells_em_mean": float(np.mean(solv_ems)) if solv_ems else None,
+            "dense_matched_solvable_cells_em_mean": (
+                float(np.mean(d_matched_solv_ems)) if d_matched_solv_ems else None
+            ),
+            "delta_solvable_em_vs_dense_matched_mean": (
+                float(np.mean(delta_matched_solv)) if delta_matched_solv else None
+            ),
+            "num_cells": len(all_ems),
+            "num_solvable_cells": len(solv_ems),
+        }
+    return out
+
+
+def _compute_spec_aggregate_by_length(
+    per_seed: dict[str, Any],
+    run_seeds: list[int],
+    lengths: list[int],
+) -> dict[str, Any]:
+    agg: dict[str, Any] = {}
+    for clen in lengths:
+        ck = str(clen)
+        s_means = [
+            per_seed[str(s)]["summary_by_length"][ck]["solvable_cells_em_mean"]
+            for s in run_seeds
+            if per_seed[str(s)]["summary_by_length"][ck]["solvable_cells_em_mean"] is not None
+        ]
+        a_means = [
+            per_seed[str(s)]["summary_by_length"][ck]["all_cells_em_mean"]
+            for s in run_seeds
+            if per_seed[str(s)]["summary_by_length"][ck]["all_cells_em_mean"] is not None
+        ]
+        dm_means = [
+            per_seed[str(s)]["summary_by_length"][ck].get("dense_matched_solvable_cells_em_mean")
+            for s in run_seeds
+            if per_seed[str(s)]["summary_by_length"][ck].get("dense_matched_solvable_cells_em_mean")
+            is not None
+        ]
+        del_means = [
+            per_seed[str(s)]["summary_by_length"][ck].get("delta_solvable_em_vs_dense_matched_mean")
+            for s in run_seeds
+            if per_seed[str(s)]["summary_by_length"][ck].get("delta_solvable_em_vs_dense_matched_mean")
+            is not None
+        ]
+        agg[ck] = {
+            "solvable_cells_em": (
+                {
+                    "mean": float(np.mean(s_means)),
+                    "std": float(np.std(s_means, ddof=1)) if len(s_means) > 1 else 0.0,
+                }
+                if s_means
+                else None
+            ),
+            "dense_matched_solvable_cells_em": (
+                {"mean": float(np.mean(dm_means)), "std": 0.0} if dm_means else None
+            ),
+            "delta_solvable_em_vs_dense_matched": (
+                {
+                    "mean": float(np.mean(del_means)),
+                    "std": float(np.std(del_means, ddof=1)) if len(del_means) > 1 else 0.0,
+                }
+                if del_means
+                else None
+            ),
+            "all_cells_em": (
+                {
+                    "mean": float(np.mean(a_means)),
+                    "std": float(np.std(a_means, ddof=1)) if len(a_means) > 1 else 0.0,
+                }
+                if a_means
+                else None
+            ),
+        }
+    return agg
+
+
+def recompute_paired_gsm_file(target_path: Path, solvable_from: Path) -> dict[str, Any]:
+    """Attach paired Dense example metrics to an existing GSM-Infinite JSON file without inference."""
+    payload = json.loads(target_path.read_text(encoding="utf-8"))
+    thresh = float(payload.get("unsolvable_em_threshold", 0.20))
+    _solv_cells, dense_cell_em, dense_cell_examples = _load_dense_reference(solvable_from, thresh)
+
+    for _sp_name, sp_data in payload.get("specs", {}).items():
+        run_seeds = [int(s) for s in sp_data["seeds"]]
+        lengths_seen: set[int] = set()
+        subsets_seen: set[str] = set()
+        for s_k, s_data in sp_data["per_seed"].items():
+            by_sub = s_data["by_subset"]
+            for sub_name, lmap in by_sub.items():
+                subsets_seen.add(sub_name)
+                for len_k, op_map in lmap.items():
+                    clen = int(len_k)
+                    lengths_seen.add(clen)
+                    for op_k, cell in list(op_map.items()):
+                        key = (sub_name, clen, int(op_k))
+                        op_map[op_k] = attach_paired_dense_metrics(
+                            cell,
+                            dense_em=dense_cell_em.get(key),
+                            dense_ex_map=dense_cell_examples.get(key),
+                            threshold=thresh,
+                        )
+            s_data["summary_by_length"] = _compute_seed_summary_by_length(
+                by_sub, sorted(lengths_seen), sorted(subsets_seen)
+            )
+        sp_data["aggregate_by_length"] = _compute_spec_aggregate_by_length(
+            sp_data["per_seed"], run_seeds, sorted(lengths_seen)
+        )
+    payload["solvable_from"] = str(solvable_from.as_posix())
+    save_json(target_path, payload)
+    return payload
 
 
 def _build_backend_from_spec(
@@ -814,6 +1013,7 @@ def run_gsm_infinite_eval(
     subsets: list[str] | None = None,
     num_examples: int | None = None,
     solvable_from: Path | None = None,
+    include_unsolvable: bool = False,
     group_size: int = 4,
     candidate_budget: int = 2048,
     warmup_full_layers: int = 0,
@@ -844,10 +1044,13 @@ def run_gsm_infinite_eval(
         else (ev_cfg["num_examples_phase0"] if backend_kind in ("sdpa", "dense_adapter") else ev_cfg["num_examples_sparse"])
     )
 
-    solvable_ops: dict[str, set[int]] = {}
+    solvable_cells: set[tuple[str, int, int]] | None = None
     dense_cell_em: dict[tuple[str, int, int], float] = {}
+    dense_cell_examples: dict[tuple[str, int, int], dict[int, dict[str, Any]]] = {}
     if solvable_from is not None:
-        solvable_ops, dense_cell_em = _load_solvable_map(solvable_from, thresh)
+        solvable_cells, dense_cell_em, dense_cell_examples = _load_dense_reference(
+            solvable_from, thresh
+        )
 
     model_repo = cfg["model"]["repo_id"]
     model_rev = cfg["model"]["revision"]
@@ -913,11 +1116,6 @@ def run_gsm_infinite_eval(
                 for sub_name in use_subsets:
                     sub_cfg = cfg["datasets"][sub_name]
                     ops_all = [int(o) for o in sub_cfg["ops"]]
-                    ops_run = (
-                        [o for o in ops_all if o in solvable_ops.get(sub_name, set())]
-                        if solvable_from is not None
-                        else ops_all
-                    )
                     max_new = int(sub_cfg.get("max_new_tokens", 224))
                     zero_meta = sub_cfg["splits_by_length"]["0"]
 
@@ -927,7 +1125,35 @@ def run_gsm_infinite_eval(
                         eval_meta = sub_cfg["splits_by_length"][sp_key]
                         qc = int(query_chunk_size) if query_chunk_size is not None else chunk_map.get(clen, 256)
                         op_out: dict[str, Any] = {}
-                        for op in ops_run:
+                        for op in ops_all:
+                            cell_key = (sub_name, clen, op)
+                            d_em = dense_cell_em.get(cell_key)
+                            if (
+                                solvable_cells is not None
+                                and not include_unsolvable
+                                and cell_key not in solvable_cells
+                            ):
+                                cell = {
+                                    "subset": sub_name,
+                                    "op": op,
+                                    "context_len": clen,
+                                    "status": "skipped_dense_unsolvable",
+                                    "num_examples": 0,
+                                    "em": None,
+                                    "f1": None,
+                                    "dense_em": d_em,
+                                    "dense_full_em": d_em,
+                                    "dense_solvable_at_length": False,
+                                    "classification": "識別不能",
+                                }
+                                print(
+                                    f"[GSM-Inf {sp_name} s={s} {sub_name} op={op} N={clen}] "
+                                    f"skipped (Dense={d_em} < {thresh}, 識別不能)",
+                                    flush=True,
+                                )
+                                op_out[str(op)] = cell
+                                continue
+
                             zero_rows = _load_split_rows(
                                 ds_cache, zero_meta["repo_id"], zero_meta["revision"], op
                             )
@@ -952,18 +1178,16 @@ def run_gsm_infinite_eval(
                                 adapter=adapter,
                                 query_chunk_size=qc,
                             )
-                            d_em = dense_cell_em.get((sub_name, clen, op))
-                            if d_em is not None:
-                                cell["dense_em"] = d_em
-                                cell["dense_solvable_at_length"] = bool(d_em >= thresh)
-                                cell["classification"] = "識別可能" if d_em >= thresh else "識別不能"
-                            elif cell.get("em") is not None:
-                                cell["classification"] = (
-                                    "識別可能" if float(cell["em"]) >= thresh else "識別不能"
-                                )
+                            cell = attach_paired_dense_metrics(
+                                cell,
+                                dense_em=d_em,
+                                dense_ex_map=dense_cell_examples.get(cell_key),
+                                threshold=thresh,
+                            )
                             print(
                                 f"[GSM-Inf {sp_name} s={s} {sub_name} op={op} N={clen}] "
-                                f"EM={cell.get('em')} F1={cell.get('f1')} class={cell.get('classification')}",
+                                f"EM={cell.get('em')} dense_matched={cell.get('dense_matched_em')} "
+                                f"Δ={cell.get('delta_em_vs_dense_matched')} class={cell.get('classification')}",
                                 flush=True,
                             )
                             op_out[str(op)] = cell
@@ -982,26 +1206,9 @@ def run_gsm_infinite_eval(
                     del bank
 
             # Compute per-length solvable summary for this seed
-            seed_summary_by_len: dict[str, Any] = {}
-            for clen in use_lengths:
-                ck = str(clen)
-                all_ems: list[float] = []
-                solv_ems: list[float] = []
-                for sub_name in use_subsets:
-                    for _op_k, c in by_subset.get(sub_name, {}).get(ck, {}).items():
-                        if c.get("em") is None:
-                            continue
-                        em_v = float(c["em"])
-                        all_ems.append(em_v)
-                        is_solv = c.get("dense_solvable_at_length")
-                        if is_solv is True or (is_solv is None and c.get("classification") == "識別可能"):
-                            solv_ems.append(em_v)
-                seed_summary_by_len[ck] = {
-                    "all_cells_em_mean": float(np.mean(all_ems)) if all_ems else None,
-                    "solvable_cells_em_mean": float(np.mean(solv_ems)) if solv_ems else None,
-                    "num_cells": len(all_ems),
-                    "num_solvable_cells": len(solv_ems),
-                }
+            seed_summary_by_len = _compute_seed_summary_by_length(
+                by_subset, use_lengths, use_subsets
+            )
 
             per_seed[str(s)] = {
                 "meta": b_meta,
@@ -1009,38 +1216,8 @@ def run_gsm_infinite_eval(
                 "summary_by_length": seed_summary_by_len,
             }
 
-        # Aggregate across seeds per (subset, length, op) and summary_by_length
-        agg_by_len: dict[str, Any] = {}
-        for clen in use_lengths:
-            ck = str(clen)
-            s_means = [
-                per_seed[str(s)]["summary_by_length"][ck]["solvable_cells_em_mean"]
-                for s in run_seeds
-                if per_seed[str(s)]["summary_by_length"][ck]["solvable_cells_em_mean"] is not None
-            ]
-            a_means = [
-                per_seed[str(s)]["summary_by_length"][ck]["all_cells_em_mean"]
-                for s in run_seeds
-                if per_seed[str(s)]["summary_by_length"][ck]["all_cells_em_mean"] is not None
-            ]
-            agg_by_len[ck] = {
-                "solvable_cells_em": (
-                    {
-                        "mean": float(np.mean(s_means)),
-                        "std": float(np.std(s_means, ddof=1)) if len(s_means) > 1 else 0.0,
-                    }
-                    if s_means
-                    else None
-                ),
-                "all_cells_em": (
-                    {
-                        "mean": float(np.mean(a_means)),
-                        "std": float(np.std(a_means, ddof=1)) if len(a_means) > 1 else 0.0,
-                    }
-                    if a_means
-                    else None
-                ),
-            }
+        # Aggregate across seeds per summary_by_length
+        agg_by_len = _compute_spec_aggregate_by_length(per_seed, run_seeds, use_lengths)
 
         specs_out[sp_name] = {
             "seeds": run_seeds,
@@ -1082,8 +1259,9 @@ def main() -> None:
     parser.add_argument(
         "--backend",
         choices=["sdpa", "dense_adapter", "phase3_qsa", "hierarchical", "phase5"],
-        required=True,
+        required=False,
     )
+    parser.add_argument("--recompute-paired", nargs="+", type=Path, default=None)
     parser.add_argument("--specs", nargs="+", default=None)
     parser.add_argument("--checkpoint-template", type=str, default=None)
     parser.add_argument("--seeds", nargs="+", type=int, default=None)
@@ -1091,15 +1269,27 @@ def main() -> None:
     parser.add_argument("--subsets", nargs="+", default=None)
     parser.add_argument("--num-examples", type=int, default=None)
     parser.add_argument("--solvable-from", type=Path, default=None)
+    parser.add_argument("--include-unsolvable", action="store_true")
     parser.add_argument("--group-size", type=int, default=4)
     parser.add_argument("--candidate-budget", type=int, default=2048)
     parser.add_argument("--warmup-full-layers", type=int, default=0)
     parser.add_argument("--mandatory-sink-blocks", type=int, default=1)
     parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--query-chunk-size", type=int, default=None)
-    parser.add_argument("--out-path", type=Path, required=True)
+    parser.add_argument("--out-path", type=Path, required=False)
     parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
+
+    if args.recompute_paired:
+        if args.solvable_from is None:
+            raise ValueError("--solvable-from is required with --recompute-paired")
+        for target_p in args.recompute_paired:
+            recompute_paired_gsm_file(target_p, args.solvable_from)
+            print(f"[GSM-Inf recompute-paired] updated {target_p}", flush=True)
+        return
+
+    if args.backend is None or args.out_path is None:
+        raise ValueError("--backend and --out-path are required unless --recompute-paired is used")
 
     run_gsm_infinite_eval(
         config_path=args.config,
@@ -1111,6 +1301,7 @@ def main() -> None:
         subsets=args.subsets,
         num_examples=args.num_examples,
         solvable_from=args.solvable_from,
+        include_unsolvable=bool(args.include_unsolvable),
         group_size=args.group_size,
         candidate_budget=args.candidate_budget,
         warmup_full_layers=args.warmup_full_layers,
