@@ -18,8 +18,9 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 from hhsa.adapters.qwen3 import Qwen3Adapter
 from hhsa.core.oracle import OracleAttentionBackend, OracleConfig, OracleDiagnostics
 from hhsa.eval.dataset_builder import load_corpus_split
-from hhsa.eval.nll import compute_document_nll, paired_bootstrap_ci
+from hhsa.eval.nll import compute_batch_nll, compute_document_nll, paired_bootstrap_ci, prepare_nll_batch
 from hhsa.eval.retrieval import evaluate_retrieval_length
+from hhsa.utils.batch_tuner import probe_optimal_batch_size
 from hhsa.utils.device import empty_cache, get_device, get_environment_info, set_seed, synchronize
 from hhsa.utils.run_log import make_run_record, save_json, save_run_manifest
 
@@ -212,11 +213,44 @@ def evaluate_oracle_config_nll(
     dense_adapter_doc_nlls: dict[str, float] | None = None,
     sdpa_doc_nlls: dict[str, float] | None = None,
     max_safe_doc_seconds: float | None = None,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     diag = OracleDiagnostics(token_budget=oracle_cfg.token_budget)
     backend = OracleAttentionBackend(oracle_cfg, diagnostics=diag)
     adapter = Qwen3Adapter(query_chunk_size=query_chunk_size, attention_backend=backend)
     adapter.install(model)
+
+    pad_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    if docs:
+        sample_ids = tokenizer.encode(docs[0]["text"], add_special_tokens=False)[:seq_len]
+
+        def _probe_oracle(cand_b: int, qc_probe: int) -> None:
+            adapter.set_query_chunk_size(qc_probe)
+            ids_t, mask_t = prepare_nll_batch([sample_ids] * cand_b, device, pad_token_id=pad_id)
+            _ = compute_batch_nll(
+                model, ids_t, attention_mask=mask_t, lm_head_chunk_size=lm_head_chunk_size
+            )
+
+        probe = probe_optimal_batch_size(
+            device=device,
+            mode=f"oracle_{oracle_cfg.mode}",
+            seq_len=seq_len,
+            probe_fn=_probe_oracle,
+            requested_batch_size=batch_size,
+            configured_query_chunk_size=query_chunk_size,
+            configured_cooldown_s=cooldown_s,
+            max_items=len(docs),
+            profile_key=f"oracle_{oracle_cfg.mode}_{type(model).__name__}",
+            cleanup_fn=lambda: (adapter.reset_state(), diag.reset()),
+        )
+        eff_b = max(1, probe.batch_size)
+        eff_qc = probe.query_chunk_size
+        eff_cooldown = probe.cooldown_s
+        adapter.set_query_chunk_size(eff_qc)
+        diag.reset()
+    else:
+        eff_b = 1
+        eff_cooldown = cooldown_s
 
     per_doc: dict[str, float] = {}
     nll_list: list[float] = []
@@ -226,24 +260,37 @@ def evaluate_oracle_config_nll(
     doc_times: list[float] = []
 
     try:
-        for idx, doc in enumerate(docs):
+        for b_start in range(0, len(docs), eff_b):
+            b_docs = docs[b_start : b_start + eff_b]
             t0 = time.perf_counter()
-            ids = tokenizer.encode(doc["text"], add_special_tokens=False)[:seq_len]
-            input_ids = torch.tensor([ids], dtype=torch.long, device=device)
-            nll, n_tok = compute_document_nll(
-                model, input_ids, lm_head_chunk_size=lm_head_chunk_size
+            toks_list = [
+                tokenizer.encode(d["text"], add_special_tokens=False)[:seq_len] for d in b_docs
+            ]
+            input_ids, attn_mask = prepare_nll_batch(toks_list, device, pad_token_id=pad_id)
+            batch_res = compute_batch_nll(
+                model,
+                input_ids,
+                attention_mask=attn_mask,
+                lm_head_chunk_size=lm_head_chunk_size,
             )
             synchronize(device)
             dt = time.perf_counter() - t0
             doc_times.append(dt)
 
-            per_doc[doc["doc_id"]] = nll
-            nll_list.append(nll)
-            domain_nlls.setdefault(doc["domain"], []).append(nll)
-            total_loss_sum += nll * n_tok
-            total_tokens += n_tok
+            for doc, (nll, n_tok) in zip(b_docs, batch_res):
+                per_doc[doc["doc_id"]] = nll
+                nll_list.append(nll)
+                domain_nlls.setdefault(doc["domain"], []).append(nll)
+                total_loss_sum += nll * n_tok
+                total_tokens += n_tok
 
-            if max_safe_doc_seconds is not None and dt > max_safe_doc_seconds and idx == 0 and len(docs) > 1:
+            if (
+                max_safe_doc_seconds is not None
+                and eff_b == 1
+                and dt > max_safe_doc_seconds
+                and b_start == 0
+                and len(docs) > 1
+            ):
                 print(
                     f"[{label}] single doc took {dt:.1f}s > {max_safe_doc_seconds:.1f}s guard; aborting rest safely.",
                     flush=True,
@@ -258,8 +305,8 @@ def evaluate_oracle_config_nll(
                     "ppl": None,
                 }
 
-            if cooldown_s > 0.0:
-                time.sleep(cooldown_s)
+            if eff_cooldown > 0.0:
+                time.sleep(eff_cooldown)
     except (torch.OutOfMemoryError, RuntimeError) as exc:
         msg = str(exc).lower()
         if isinstance(exc, torch.OutOfMemoryError) or "out of memory" in msg or "out_of_device_memory" in msg:

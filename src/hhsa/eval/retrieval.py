@@ -12,7 +12,8 @@ import yaml
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
 from hhsa.eval.dataset_builder import load_corpus_split
-from hhsa.utils.device import empty_cache, get_device, set_seed, synchronize
+from hhsa.utils.batch_tuner import probe_optimal_batch_size
+from hhsa.utils.device import empty_cache, get_device, parse_batch_size_arg, set_seed, synchronize
 from hhsa.utils.run_log import save_json
 
 
@@ -80,43 +81,102 @@ def evaluate_retrieval_length(
     seeds: list[int],
     max_new_tokens: int,
     device: torch.device,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     """Run deterministic greedy passkey retrieval across depths x seeds for one context length."""
     en_docs = [d["text"] for d in dev_docs if d["domain"] == "en"]
     if not en_docs:
         en_docs = [d["text"] for d in dev_docs]
 
+    prompt_specs: list[tuple[int, float, list[int], str]] = []
+    for seed in seeds:
+        rng = random.Random(seed + context_len)
+        shuffled = list(en_docs)
+        rng.shuffle(shuffled)
+        for d_idx, depth in enumerate(depths):
+            key_id = f"K{seed}_{d_idx}"
+            magic_num = f"{rng.randint(100000, 999999)}"
+            rotated = shuffled[d_idx:] + shuffled[:d_idx]
+            prompt_ids, expected = build_passkey_prompt_tokens(
+                tokenizer,
+                rotated,
+                target_tokens=context_len,
+                depth=depth,
+                key_id=key_id,
+                magic_number=magic_num,
+                reserve_answer_tokens=max_new_tokens + 16,
+            )
+            prompt_specs.append((seed, depth, prompt_ids, expected))
+
+    if not prompt_specs:
+        return {
+            "context_len": context_len,
+            "status": "ok",
+            "num_trials": 0,
+            "retrieval_em": None,
+            "by_depth": {f"{d:.1f}": None for d in depths},
+            "trials": [],
+        }
+
+    pad_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    max_plen = max(len(spec[2]) for spec in prompt_specs)
+
+    def _run_probe_gen(cand_b: int, _qc: int) -> None:
+        sample_ids = prompt_specs[0][2]
+        p_t = torch.tensor([sample_ids], dtype=torch.long, device=device).expand(cand_b, -1).contiguous()
+        m_t = torch.ones_like(p_t, dtype=torch.long)
+        _ = model.generate(
+            input_ids=p_t,
+            attention_mask=m_t,
+            max_new_tokens=1,
+            do_sample=False,
+            pad_token_id=pad_id,
+            use_cache=True,
+        )
+
+    probe = probe_optimal_batch_size(
+        device=device,
+        mode="retrieval",
+        seq_len=max_plen,
+        probe_fn=_run_probe_gen,
+        requested_batch_size=batch_size,
+        max_items=len(prompt_specs),
+        max_batch_cap=len(prompt_specs),
+        profile_key=f"ret_{type(model).__name__}",
+    )
+    eff_b = max(1, probe.batch_size)
+
     trials: list[dict[str, Any]] = []
     by_depth: dict[str, list[bool]] = {f"{d:.1f}": [] for d in depths}
 
     try:
-        for seed in seeds:
-            rng = random.Random(seed + context_len)
-            shuffled = list(en_docs)
-            rng.shuffle(shuffled)
-            for d_idx, depth in enumerate(depths):
-                key_id = f"K{seed}_{d_idx}"
-                magic_num = f"{rng.randint(100000, 999999)}"
-                # Rotate haystack start per trial so depth trials use distinct context windows
-                rotated = shuffled[d_idx:] + shuffled[:d_idx]
-                prompt_ids, expected = build_passkey_prompt_tokens(
-                    tokenizer,
-                    rotated,
-                    target_tokens=context_len,
-                    depth=depth,
-                    key_id=key_id,
-                    magic_number=magic_num,
-                    reserve_answer_tokens=max_new_tokens + 16,
-                )
-                input_tensor = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-                gen_out = model.generate(
-                    input_ids=input_tensor,
-                    max_new_tokens=max_new_tokens,
-                    do_sample=False,
-                    pad_token_id=tokenizer.eos_token_id,
-                    use_cache=True,
-                )
-                new_tokens = gen_out[0, input_tensor.shape[1] :].tolist()
+        for bs in range(0, len(prompt_specs), eff_b):
+            chunk = prompt_specs[bs : bs + eff_b]
+            cur_b = len(chunk)
+            c_lens = [len(item[2]) for item in chunk]
+            c_max = max(c_lens)
+            if cur_b == 1 or all(ln == c_max for ln in c_lens):
+                input_tensor = torch.tensor([item[2] for item in chunk], dtype=torch.long, device=device)
+                attn_mask = torch.ones_like(input_tensor, dtype=torch.long)
+            else:
+                # Left-pad unequal prompts so generation starts cleanly at column c_max for every row
+                input_tensor = torch.full((cur_b, c_max), int(pad_id), dtype=torch.long, device=device)
+                attn_mask = torch.zeros((cur_b, c_max), dtype=torch.long, device=device)
+                for row_i, item in enumerate(chunk):
+                    ln = len(item[2])
+                    input_tensor[row_i, c_max - ln :] = torch.tensor(item[2], dtype=torch.long, device=device)
+                    attn_mask[row_i, c_max - ln :] = 1
+
+            gen_out = model.generate(
+                input_ids=input_tensor,
+                attention_mask=attn_mask,
+                max_new_tokens=max_new_tokens,
+                do_sample=False,
+                pad_token_id=pad_id,
+                use_cache=True,
+            )
+            for row_i, (seed, depth, p_ids, expected) in enumerate(chunk):
+                new_tokens = gen_out[row_i, c_max:].tolist()
                 pred_text = tokenizer.decode(new_tokens, skip_special_tokens=True)
                 em = score_retrieval_exact_match(pred_text, expected)
                 by_depth[f"{depth:.1f}"].append(em)
@@ -124,7 +184,7 @@ def evaluate_retrieval_length(
                     {
                         "seed": seed,
                         "depth": depth,
-                        "prompt_tokens": len(prompt_ids),
+                        "prompt_tokens": len(p_ids),
                         "expected": expected,
                         "predicted_text": pred_text,
                         "exact_match": em,
@@ -150,12 +210,13 @@ def evaluate_retrieval_length(
         for k, vals in by_depth.items()
     }
     print(
-        f"[Retrieval N={context_len}] EM={overall_em:.4f} ({total_correct}/{len(trials)}) "
+        f"[Retrieval N={context_len} B={eff_b}] EM={overall_em:.4f} ({total_correct}/{len(trials)}) "
         f"by_depth={depth_summary}",
         flush=True,
     )
     return {
         "context_len": context_len,
+        "batch_size": eff_b,
         "status": "ok",
         "num_trials": len(trials),
         "retrieval_em": overall_em,
@@ -165,7 +226,11 @@ def evaluate_retrieval_length(
 
 
 def run_phase0_retrieval(
-    config_path: Path, corpus_dir: Path, out_dir: Path, prefer_device: str | None = None
+    config_path: Path,
+    corpus_dir: Path,
+    out_dir: Path,
+    prefer_device: str | None = None,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
@@ -200,6 +265,7 @@ def run_phase0_retrieval(
             seeds=[int(s) for s in ret_cfg["seeds"]],
             max_new_tokens=int(ret_cfg["max_new_tokens"]),
             device=device,
+            batch_size=batch_size,
         )
         em = res.get("retrieval_em")
         res["solvable"] = None if em is None else bool(em >= unsolvable_thresh)
@@ -232,9 +298,12 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/phase0.yaml"))
     parser.add_argument("--corpus-dir", type=Path, default=Path("data/eval_corpus_v1"))
     parser.add_argument("--out-dir", type=Path, default=Path("runs/phase0_baseline_qwen3_0.6b"))
+    parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
-    run_phase0_retrieval(args.config, args.corpus_dir, args.out_dir, args.device)
+    run_phase0_retrieval(
+        args.config, args.corpus_dir, args.out_dir, args.device, parse_batch_size_arg(args.batch_size)
+    )
 
 
 if __name__ == "__main__":

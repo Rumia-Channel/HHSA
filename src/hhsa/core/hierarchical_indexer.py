@@ -286,10 +286,13 @@ def map_candidate_pool_to_block_slots(
         cand_slot_idx = torch.cat(slot_chunks, dim=-1)
         cand_elig = torch.cat(elig_chunks, dim=-1)
 
-    pool_blocks_mask = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+    pool_buf = torch.zeros(
+        (*block_eligible_mask.shape[:-1], n_blk + 1), dtype=torch.bool, device=device
+    )
     safe_slots = cand_slot_idx.clamp_min(0)
-    pool_blocks_mask.scatter_(dim=-1, index=safe_slots, src=cand_elig)
-    pool_blocks_mask = pool_blocks_mask & block_eligible_mask
+    pool_idx = torch.where(cand_elig, safe_slots, n_blk)
+    pool_buf.scatter_(dim=-1, index=pool_idx, src=cand_elig)
+    pool_blocks_mask = pool_buf[..., :n_blk] & block_eligible_mask
 
     # Deduplicate only when duplicate valid block slots were injected into the candidate list.
     if bool((cand_elig.sum(dim=-1) > pool_blocks_mask.sum(dim=-1)).any().item()):
@@ -405,9 +408,12 @@ def select_topk_blocks_from_candidates(
         sel_cands.scatter_(dim=-1, index=top_cidx, src=take_cand)
         sel_cands = sel_cands & cand_elig
 
-    selected_blocks = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
-    selected_blocks.scatter_(dim=-1, index=cand_slot_idx.clamp_min(0), src=sel_cands)
-    selected_blocks = selected_blocks & block_eligible_mask
+    sel_buf = torch.zeros(
+        (*block_eligible_mask.shape[:-1], num_blks + 1), dtype=torch.bool, device=device
+    )
+    sel_idx = torch.where(sel_cands, cand_slot_idx.clamp_min(0), num_blks)
+    sel_buf.scatter_(dim=-1, index=sel_idx, src=sel_cands)
+    selected_blocks = sel_buf[..., :num_blks] & block_eligible_mask
 
     if r == 1:
         comp_sel = selected_blocks & comp_valid

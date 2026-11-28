@@ -40,12 +40,15 @@ from hhsa.training.distillation import (
     build_train_token_windows,
     compute_backbone_fingerprint,
 )
+from hhsa.utils.batch_tuner import probe_optimal_batch_size
 from hhsa.utils.device import (
     empty_cache,
     get_device,
     get_environment_info,
+    is_wddm_display_gpu,
     max_memory_allocated,
     max_memory_reserved,
+    parse_batch_size_arg,
     reset_peak_memory_stats,
     set_seed,
     synchronize,
@@ -647,6 +650,7 @@ def _evaluate_hierarchical_val_screen(
     query_chunk_size: int,
     cooldown_s: float,
     device: torch.device,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     prev_backend = adapter.attention_backend
     was_training = indexer_bank.training
@@ -669,26 +673,68 @@ def _evaluate_hierarchical_val_screen(
     adapter.set_attention_backend(eval_backend)
     adapter.set_query_chunk_size(query_chunk_size)
 
+    from hhsa.eval.nll import compute_batch_nll, prepare_nll_batch
+
+    pad_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    if val_docs:
+        sample_ids = tokenizer.encode(val_docs[0]["text"], add_special_tokens=False)[:seq_len]
+
+        def _probe_val(cand_b: int, qc_probe: int) -> None:
+            adapter.set_query_chunk_size(qc_probe)
+            ids_t, mask_t = prepare_nll_batch([sample_ids] * cand_b, device, pad_token_id=pad_id)
+            with adapter.request_context(request_id=f"val:probe_b{cand_b}"):
+                _ = compute_batch_nll(
+                    model, ids_t, attention_mask=mask_t, lm_head_chunk_size=lm_head_chunk_size
+                )
+
+        probe = probe_optimal_batch_size(
+            device=device,
+            mode=f"hier_val_g{hcfg.group_size}",
+            seq_len=seq_len,
+            probe_fn=_probe_val,
+            requested_batch_size=batch_size,
+            configured_query_chunk_size=query_chunk_size,
+            configured_cooldown_s=cooldown_s,
+            max_items=len(val_docs),
+            profile_key=f"hval_g{hcfg.group_size}_c{hcfg.candidate_budget}_{type(model).__name__}",
+            cleanup_fn=lambda: (adapter.reset_state(), diag.reset()),
+        )
+        eff_b = max(1, probe.batch_size)
+        eff_cooldown = probe.cooldown_s
+        adapter.set_query_chunk_size(probe.query_chunk_size)
+        diag.reset()
+    else:
+        eff_b = 1
+        eff_cooldown = cooldown_s
+
     total_loss_sum = 0.0
     total_tokens = 0
     try:
-        for doc in val_docs:
-            ids = tokenizer.encode(doc["text"], add_special_tokens=False)[:seq_len]
-            input_ids = torch.tensor([ids], dtype=torch.long, device=device)
-            with adapter.request_context(request_id=f"val:{doc['doc_id']}"):
-                nll, n_tok = compute_document_nll(
-                    model, input_ids, lm_head_chunk_size=lm_head_chunk_size
+        for b_start in range(0, len(val_docs), eff_b):
+            b_docs = val_docs[b_start : b_start + eff_b]
+            toks_list = [
+                tokenizer.encode(d["text"], add_special_tokens=False)[:seq_len] for d in b_docs
+            ]
+            input_ids, attn_mask = prepare_nll_batch(toks_list, device, pad_token_id=pad_id)
+            with adapter.request_context(request_id=f"val:b{b_start}"):
+                batch_res = compute_batch_nll(
+                    model,
+                    input_ids,
+                    attention_mask=attn_mask,
+                    lm_head_chunk_size=lm_head_chunk_size,
                 )
             synchronize(device)
-            total_loss_sum += nll * n_tok
-            total_tokens += n_tok
+            for nll, n_tok in batch_res:
+                total_loss_sum += nll * n_tok
+                total_tokens += n_tok
             cc = adapter.get_candidate_cache()
             if cc is not None:
                 assert cc.memory_bytes() == 0, f"CandidateCache leaked {cc.memory_bytes()} bytes"
-            if cooldown_s > 0.0:
-                time.sleep(cooldown_s)
+            if eff_cooldown > 0.0:
+                time.sleep(eff_cooldown)
     finally:
         adapter.set_attention_backend(prev_backend)
+        adapter.set_query_chunk_size(query_chunk_size)
         if was_training:
             indexer_bank.train()
 
@@ -736,6 +782,8 @@ def run_hierarchical_distillation(
     max_vram_fraction: float | None = None,
     max_step_seconds: float | None = None,
     query_chunk_size: int | None = None,
+    batch_size: int | str = "auto",
+    lr_scale: bool = True,
     prefer_device: str | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
@@ -769,12 +817,20 @@ def run_hierarchical_distillation(
     max_vram_frac = (
         float(max_vram_fraction)
         if max_vram_fraction is not None
-        else float(safety.get("max_vram_fraction", 0.92))
+        else (
+            float(safety.get("max_vram_fraction", 0.75))
+            if is_wddm_display_gpu(device)
+            else 0.90
+        )
     )
     max_step_s = (
         float(max_step_seconds)
         if max_step_seconds is not None
-        else float(safety.get("max_safe_step_seconds", 120.0))
+        else (
+            float(safety.get("max_safe_step_seconds", 15.0))
+            if is_wddm_display_gpu(device)
+            else 120.0
+        )
     )
     chunk_map = {str(k): int(v) for k, v in safety.get("chunk_sizes", {}).items()}
     qc = int(query_chunk_size) if query_chunk_size is not None else chunk_map.get(str(seq_len), 128)
@@ -840,14 +896,57 @@ def run_hierarchical_distillation(
         dev_docs = load_corpus_split(Path(eval_cfg["dir"]), eval_cfg["split"])
         val_docs = _select_screen_docs(dev_docs, int(eval_cfg["screen_docs_per_domain"]), seq_len)
 
-    total_opt_steps = math.ceil(len(train_seqs) / grad_accum_steps)
-    warmup_steps = max(1, int(round(total_opt_steps * 0.05)))
     optimizer = torch.optim.AdamW(
         indexer_bank.parameters(), lr=lr, betas=(0.9, 0.95), weight_decay=0.01
     )
     optimizer.zero_grad(set_to_none=True)
-
     backbone_mod = model.model if hasattr(model, "model") else model
+
+    max_train_batch = max(1, min(8, len(train_seqs) // max(1, 120 * grad_accum_steps)))
+    sample_train_seq = train_seqs[0]
+
+    def _probe_train(cand_b: int, qc_probe: int) -> None:
+        adapter.set_query_chunk_size(qc_probe)
+        distill_backend.reset_step_stats()
+        p_ids = torch.tensor([sample_train_seq], dtype=torch.long, device=device).expand(
+            cand_b, -1
+        ).contiguous()
+        with torch.no_grad():
+            _ = backbone_mod(input_ids=p_ids, use_cache=False)
+        optimizer.zero_grad(set_to_none=True)
+        distill_backend.reset_step_stats()
+
+    probe = probe_optimal_batch_size(
+        device=device,
+        mode=f"hier_train_g{group_size}",
+        seq_len=seq_len,
+        probe_fn=_probe_train,
+        requested_batch_size=batch_size,
+        requested_query_chunk_size=query_chunk_size,
+        configured_query_chunk_size=qc,
+        requested_cooldown_ms=cooldown_ms,
+        configured_cooldown_s=step_cooldown_s,
+        max_items=max_train_batch,
+        max_batch_cap=max_train_batch,
+        target_vram_fraction=min(0.80, max(0.55, max_vram_frac - 0.08)),
+        max_step_seconds=max_step_s,
+        profile_key=f"htrain_g{group_size}_{type(model).__name__}",
+        cleanup_fn=lambda: (optimizer.zero_grad(set_to_none=True), distill_backend.reset_step_stats()),
+    )
+    eff_b = max(1, probe.batch_size)
+    qc = probe.query_chunk_size
+    step_cooldown_s = probe.cooldown_s
+    if cooldown_ms is None and not is_wddm_display_gpu(device):
+        doc_cooldown_s = 0.0
+    adapter.set_query_chunk_size(qc)
+
+    eff_lr = lr * min(2.0, math.sqrt(float(eff_b))) if (lr_scale and eff_b > 1) else lr
+    train_batches = [
+        train_seqs[i : i + eff_b] for i in range(0, len(train_seqs), eff_b)
+    ]
+    total_opt_steps = math.ceil(len(train_batches) / grad_accum_steps)
+    warmup_steps = max(1, int(round(total_opt_steps * 0.05)))
+
     reset_peak_memory_stats(device)
     stage_tokens_seen = 0
     tokens_seen = prev_tokens_seen
@@ -868,9 +967,9 @@ def run_hierarchical_distillation(
 
     try:
         t_run_start = time.perf_counter()
-        for seq_idx, seq_ids in enumerate(train_seqs):
+        for batch_idx, batch_seqs in enumerate(train_batches):
             t_seq0 = time.perf_counter()
-            input_ids = torch.tensor([seq_ids], dtype=torch.long, device=device)
+            input_ids = torch.tensor(batch_seqs, dtype=torch.long, device=device)
             distill_backend.reset_step_stats()
 
             with torch.no_grad():
@@ -879,7 +978,7 @@ def run_hierarchical_distillation(
             synchronize(device)
             dt_seq = time.perf_counter() - t_seq0
             step_times.append(dt_seq)
-            stage_tokens_seen += len(seq_ids)
+            stage_tokens_seen += sum(len(s) for s in batch_seqs)
             tokens_seen = prev_tokens_seen + stage_tokens_seen
 
             layer_kls = list(distill_backend.last_layer_kl.values())
@@ -891,16 +990,16 @@ def run_hierarchical_distillation(
             if vram_total is not None and cur_alloc is not None and (cur_alloc / vram_total) > max_vram_frac:
                 status = "blocked"
                 abort_reason = (
-                    f"VRAM guard triggered at seq {seq_idx}: {cur_alloc}/{vram_total} "
+                    f"VRAM guard triggered at batch {batch_idx}: {cur_alloc}/{vram_total} "
                     f"({cur_alloc / vram_total:.3f} > {max_vram_frac:.2f})"
                 )
                 break
             if dt_seq > max_step_s:
                 status = "blocked"
-                abort_reason = f"Step time guard triggered at seq {seq_idx}: {dt_seq:.2f}s > {max_step_s:.2f}s"
+                abort_reason = f"Step time guard triggered at batch {batch_idx}: {dt_seq:.2f}s > {max_step_s:.2f}s"
                 break
 
-            is_step_boundary = ((seq_idx + 1) % grad_accum_steps == 0) or (seq_idx + 1 == len(train_seqs))
+            is_step_boundary = ((batch_idx + 1) % grad_accum_steps == 0) or (batch_idx + 1 == len(train_batches))
             if is_step_boundary:
                 grad_norms: list[float] = []
                 for l_idx in indexer_bank.layer_indices:
@@ -910,7 +1009,7 @@ def run_hierarchical_distillation(
                     grad_norms.append(float(gn.detach().item()))
 
                 lr_mult = _cosine_warmup_lr_multiplier(opt_step, total_opt_steps, warmup_steps, 0.1)
-                cur_lr = lr * lr_mult
+                cur_lr = eff_lr * lr_mult
                 for pg in optimizer.param_groups:
                     pg["lr"] = cur_lr
 
@@ -918,11 +1017,12 @@ def run_hierarchical_distillation(
                 optimizer.zero_grad(set_to_none=True)
                 opt_step += 1
 
-                if opt_step % 10 == 0 or opt_step == 1 or seq_idx + 1 == len(train_seqs):
+                if opt_step % 10 == 0 or opt_step == 1 or batch_idx + 1 == len(train_batches):
                     log_row = {
                         "type": "train",
                         "step": opt_step,
-                        "seqs_seen": seq_idx + 1,
+                        "seqs_seen": min(len(train_seqs), (batch_idx + 1) * eff_b),
+                        "batch_size": eff_b,
                         "stage_tokens_seen": stage_tokens_seen,
                         "tokens_seen": tokens_seen,
                         "train_kl_mean": float(sum(accum_kl_vals) / max(1, len(accum_kl_vals))),
@@ -934,9 +1034,9 @@ def run_hierarchical_distillation(
                     }
                     _append_jsonl(curve_path, log_row)
                     print(
-                        f"[{run_id}] step={opt_step}/{total_opt_steps} tok={tokens_seen:,} "
+                        f"[{run_id} B={eff_b}] step={opt_step}/{total_opt_steps} tok={tokens_seen:,} "
                         f"(stage={stage_tokens_seen:,}) kl={log_row['train_kl_mean']:.4f} "
-                        f"gn={log_row['grad_norm_mean']:.3f} lr={cur_lr:.2e} ({dt_seq:.2f}s/seq)",
+                        f"gn={log_row['grad_norm_mean']:.3f} lr={cur_lr:.2e} ({dt_seq:.2f}s/batch)",
                         flush=True,
                     )
                 accum_kl_vals.clear()
@@ -944,7 +1044,7 @@ def run_hierarchical_distillation(
             if step_cooldown_s > 0.0:
                 time.sleep(step_cooldown_s)
 
-            if val_docs and (stage_tokens_seen >= next_val_tokens or seq_idx + 1 == len(train_seqs)):
+            if val_docs and (stage_tokens_seen >= next_val_tokens or batch_idx + 1 == len(train_batches)):
                 val_res = _evaluate_hierarchical_val_screen(
                     model=model,
                     adapter=adapter,
@@ -957,6 +1057,7 @@ def run_hierarchical_distillation(
                     query_chunk_size=qc,
                     cooldown_s=doc_cooldown_s,
                     device=device,
+                    batch_size=batch_size,
                 )
                 last_val_metrics = val_res
                 _append_jsonl(
@@ -1053,6 +1154,9 @@ def run_hierarchical_distillation(
         "group_teacher_reduce": group_teacher_reduce,
         "follower_train_on_pool": follower_train_on_pool,
         "lr": lr,
+        "effective_lr": eff_lr,
+        "batch_size": eff_b,
+        "query_chunk_size": qc,
         "target_tokens": max_tokens,
         "prev_tokens_seen": prev_tokens_seen,
         "stage_tokens_seen": stage_tokens_seen,
@@ -1145,6 +1249,8 @@ def main() -> None:
     parser.add_argument("--max-vram-fraction", type=float, default=None)
     parser.add_argument("--max-step-seconds", type=float, default=None)
     parser.add_argument("--query-chunk-size", type=int, default=None)
+    parser.add_argument("--batch-size", type=str, default="auto")
+    parser.add_argument("--no-lr-scale", action="store_true")
     parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
 
@@ -1171,6 +1277,8 @@ def main() -> None:
         max_vram_fraction=args.max_vram_fraction,
         max_step_seconds=args.max_step_seconds,
         query_chunk_size=args.query_chunk_size,
+        batch_size=parse_batch_size_arg(args.batch_size),
+        lr_scale=not args.no_lr_scale,
         prefer_device=args.device,
     )
 

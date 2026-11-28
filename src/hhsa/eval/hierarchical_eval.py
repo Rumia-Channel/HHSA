@@ -28,7 +28,7 @@ from hhsa.eval.indexer_eval import (
     _paired_ci_if_aligned,
     evaluate_learned_indexer_nll,
 )
-from hhsa.eval.nll import compute_document_nll, paired_bootstrap_ci
+from hhsa.eval.nll import compute_batch_nll, paired_bootstrap_ci, prepare_nll_batch
 from hhsa.eval.oracle_eval import (
     _load_phase0_sdpa_doc_nlls,
     _select_balanced_docs,
@@ -36,12 +36,14 @@ from hhsa.eval.oracle_eval import (
     _strip_per_doc,
 )
 from hhsa.eval.retrieval import evaluate_retrieval_length
+from hhsa.utils.batch_tuner import probe_optimal_batch_size
 from hhsa.utils.device import (
     empty_cache,
     get_device,
     get_environment_info,
     max_memory_allocated,
     max_memory_reserved,
+    parse_batch_size_arg,
     reset_peak_memory_stats,
     set_seed,
     synchronize,
@@ -70,6 +72,7 @@ def _load_or_compute_p3_ref(
     boot_seed: int,
     baselines: dict[str, dict[str, Any]],
     sdpa_doc_nlls: dict[str, float],
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     cache: dict[str, Any] = {}
     if cache_path.exists():
@@ -107,6 +110,7 @@ def _load_or_compute_p3_ref(
         recent_doc_nlls=baselines["recent"]["per_doc_nll"],
         random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
         sdpa_doc_nlls=sdpa_doc_nlls,
+        batch_size=batch_size,
     )
     cache[key] = p3_res
     save_json(cache_path, cache)
@@ -136,6 +140,7 @@ def evaluate_hierarchical_nll(
     recent_doc_nlls: dict[str, float] | None = None,
     random_doc_nlls: dict[str, float] | None = None,
     sdpa_doc_nlls: dict[str, float] | None = None,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     r = int(indexer_bank.config.block_size)
     pool = str(indexer_bank.config.teacher_pool)
@@ -158,6 +163,40 @@ def evaluate_hierarchical_nll(
     adapter = Qwen3Adapter(query_chunk_size=query_chunk_size, attention_backend=backend)
     adapter.install(model)
 
+    pad_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    if docs:
+        sample_ids = tokenizer.encode(docs[0]["text"], add_special_tokens=False)[:seq_len]
+
+        def _probe_hier(cand_b: int, qc_probe: int) -> None:
+            adapter.set_query_chunk_size(qc_probe)
+            ids_t, mask_t = prepare_nll_batch([sample_ids] * cand_b, device, pad_token_id=pad_id)
+            with adapter.request_context(request_id=f"{label}:probe_b{cand_b}"):
+                _ = compute_batch_nll(
+                    model, ids_t, attention_mask=mask_t, lm_head_chunk_size=lm_head_chunk_size
+                )
+
+        probe = probe_optimal_batch_size(
+            device=device,
+            mode=f"hier_g{hcfg.group_size}_c{hcfg.candidate_budget}",
+            seq_len=seq_len,
+            probe_fn=_probe_hier,
+            requested_batch_size=batch_size,
+            configured_query_chunk_size=query_chunk_size,
+            configured_cooldown_s=cooldown_s,
+            max_items=len(docs),
+            profile_key=f"hier_g{hcfg.group_size}_c{hcfg.candidate_budget}_{type(model).__name__}",
+            cleanup_fn=lambda: (adapter.reset_state(), diag.reset()),
+        )
+        eff_b = max(1, probe.batch_size)
+        eff_qc = probe.query_chunk_size
+        eff_cooldown = probe.cooldown_s
+        adapter.set_query_chunk_size(eff_qc)
+        diag.reset()
+    else:
+        eff_b = 1
+        eff_qc = query_chunk_size
+        eff_cooldown = cooldown_s
+
     per_doc: dict[str, float] = {}
     nll_list: list[float] = []
     domain_nlls: dict[str, list[float]] = {}
@@ -167,28 +206,35 @@ def evaluate_hierarchical_nll(
 
     reset_peak_memory_stats(device)
     try:
-        for doc in docs:
+        for b_start in range(0, len(docs), eff_b):
+            b_docs = docs[b_start : b_start + eff_b]
             t0 = time.perf_counter()
-            ids = tokenizer.encode(doc["text"], add_special_tokens=False)[:seq_len]
-            input_ids = torch.tensor([ids], dtype=torch.long, device=device)
-            with adapter.request_context(request_id=f"{label}:{doc['doc_id']}"):
-                nll, n_tok = compute_document_nll(
-                    model, input_ids, lm_head_chunk_size=lm_head_chunk_size
+            toks_list = [
+                tokenizer.encode(d["text"], add_special_tokens=False)[:seq_len] for d in b_docs
+            ]
+            input_ids, attn_mask = prepare_nll_batch(toks_list, device, pad_token_id=pad_id)
+            with adapter.request_context(request_id=f"{label}:b{b_start}"):
+                batch_res = compute_batch_nll(
+                    model,
+                    input_ids,
+                    attention_mask=attn_mask,
+                    lm_head_chunk_size=lm_head_chunk_size,
                 )
             synchronize(device)
             dt = time.perf_counter() - t0
             doc_times.append(dt)
 
-            per_doc[doc["doc_id"]] = nll
-            nll_list.append(nll)
-            domain_nlls.setdefault(doc["domain"], []).append(nll)
-            total_loss_sum += nll * n_tok
-            total_tokens += n_tok
+            for doc, (nll, n_tok) in zip(b_docs, batch_res):
+                per_doc[doc["doc_id"]] = nll
+                nll_list.append(nll)
+                domain_nlls.setdefault(doc["domain"], []).append(nll)
+                total_loss_sum += nll * n_tok
+                total_tokens += n_tok
             cc = adapter.get_candidate_cache()
             if cc is not None:
                 assert cc.memory_bytes() == 0, f"CandidateCache leaked {cc.memory_bytes()} bytes"
-            if cooldown_s > 0.0:
-                time.sleep(cooldown_s)
+            if eff_cooldown > 0.0:
+                time.sleep(eff_cooldown)
     finally:
         adapter.uninstall(model)
 
@@ -267,6 +313,8 @@ def evaluate_hierarchical_nll(
         "group_size": hcfg.group_size,
         "warmup_full_layers": hcfg.warmup_full_layers,
         "mandatory_sink_blocks": hcfg.mandatory_sink_blocks,
+        "batch_size": eff_b,
+        "query_chunk_size": eff_qc,
         "block_size": r,
         "teacher_pool": pool,
         "token_weighted_nll": tw_nll,
@@ -308,6 +356,7 @@ def _evaluate_retrieval(
     ret_cfg: dict[str, Any],
     query_chunk_size: int,
     device: torch.device,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     backend = HierarchicalSparseAttentionBackend(indexer_bank=indexer_bank, config=hcfg)
     adapter = Qwen3Adapter(query_chunk_size=query_chunk_size, attention_backend=backend)
@@ -322,6 +371,7 @@ def _evaluate_retrieval(
             seeds=[int(s) for s in ret_cfg["seeds"]],
             max_new_tokens=int(ret_cfg["max_new_tokens"]),
             device=device,
+            batch_size=batch_size,
         )
         cc_ephem = adapter.get_candidate_cache()
         if cc_ephem is not None:
@@ -366,6 +416,7 @@ def run_screen_grid(
     seed: int = 42,
     out_path: Path = Path("runs/phase4_hierarchical/screen_grid_s42.json"),
     include_8k: bool = True,
+    batch_size: int | str = "auto",
     prefer_device: str | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
@@ -452,6 +503,7 @@ def run_screen_grid(
             n_boot=n_boot,
             boot_seed=boot_seed,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         p3_ref = _load_or_compute_p3_ref(
             cache_path=p3_ref_cache_path,
@@ -473,6 +525,7 @@ def run_screen_grid(
             boot_seed=boot_seed,
             baselines=baselines,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         refs_summary[str(seq_len)] = {
             "num_docs": len(docs_eval),
@@ -510,6 +563,7 @@ def run_screen_grid(
                 recent_doc_nlls=baselines["recent"]["per_doc_nll"],
                 random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
                 sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+                batch_size=batch_size,
             )
             sanity[str(seq_len)] = _strip_per_doc(eq_res)
             save_json(out_path, payload)
@@ -549,6 +603,7 @@ def run_screen_grid(
                     recent_doc_nlls=baselines["recent"]["per_doc_nll"],
                     random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
                     sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+                    batch_size=batch_size,
                 )
                 ret_res = _evaluate_retrieval(
                     model=model,
@@ -560,6 +615,7 @@ def run_screen_grid(
                     ret_cfg=ret_cfg,
                     query_chunk_size=qc,
                     device=device,
+                    batch_size=batch_size,
                 )
                 len_grid[pair_key] = {
                     "group_size": g,
@@ -596,6 +652,7 @@ def run_full_eval(
     full_8k: bool = False,
     cooldown_ms: float | None = None,
     query_chunk_size: int | None = None,
+    batch_size: int | str = "auto",
     prefer_device: str | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
@@ -699,6 +756,7 @@ def run_full_eval(
             n_boot=n_boot,
             boot_seed=boot_seed,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         p3_ref = _load_or_compute_p3_ref(
             cache_path=p3_ref_cache_path,
@@ -720,6 +778,7 @@ def run_full_eval(
             boot_seed=boot_seed,
             baselines=baselines,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
 
         hier_res = evaluate_hierarchical_nll(
@@ -743,6 +802,7 @@ def run_full_eval(
             recent_doc_nlls=baselines["recent"]["per_doc_nll"],
             random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         if str(seq_len) not in ret_by_len:
             ret_res = _evaluate_retrieval(
@@ -755,6 +815,7 @@ def run_full_eval(
                 ret_cfg=ret_cfg,
                 query_chunk_size=qc,
                 device=device,
+                batch_size=batch_size,
             )
             ret_by_len[str(seq_len)] = ret_res
 
@@ -910,6 +971,7 @@ def run_structural_ablation(
     out_path: Path = Path("runs/phase4_hierarchical/ablation_structural_s42.json"),
     cooldown_ms: float | None = None,
     query_chunk_size: int | None = None,
+    batch_size: int | str = "auto",
     prefer_device: str | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
@@ -1001,6 +1063,7 @@ def run_structural_ablation(
             n_boot=n_boot,
             boot_seed=boot_seed,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         p3_ref = _load_or_compute_p3_ref(
             cache_path=p3_ref_cache_path,
@@ -1022,6 +1085,7 @@ def run_structural_ablation(
             boot_seed=boot_seed,
             baselines=baselines,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
         refs_summary[str(seq_len)] = {
             "num_docs": len(docs_eval),
@@ -1067,6 +1131,7 @@ def run_structural_ablation(
                 recent_doc_nlls=baselines["recent"]["per_doc_nll"],
                 random_doc_nlls=baselines[f"random_r{r}"]["per_doc_nll"],
                 sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+                batch_size=batch_size,
             )
             ret_res = _evaluate_retrieval(
                 model=model,
@@ -1078,6 +1143,7 @@ def run_structural_ablation(
                 ret_cfg=ret_cfg,
                 query_chunk_size=qc,
                 device=device,
+                batch_size=batch_size,
             )
             len_res[sp] = {
                 **pr,
@@ -1357,11 +1423,13 @@ def main() -> None:
     parser.add_argument("--full-8k", action="store_true")
     parser.add_argument("--cooldown-ms", type=float, default=None)
     parser.add_argument("--query-chunk-size", type=int, default=None)
+    parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--specs", nargs="+", default=["g4_c2048_s1"])
     parser.add_argument("--configs", nargs="+", default=["g2_c2048"])
     parser.add_argument("--out-path", type=Path, default=None)
     parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
+    req_bs = parse_batch_size_arg(args.batch_size)
 
     if args.mode == "screen-grid":
         run_screen_grid(
@@ -1369,6 +1437,7 @@ def main() -> None:
             seed=args.seed,
             out_path=args.out_path or Path(f"runs/phase4_hierarchical/screen_grid_s{args.seed}.json"),
             include_8k=not args.no_8k,
+            batch_size=req_bs,
             prefer_device=args.device,
         )
     elif args.mode == "structural-ablation":
@@ -1381,6 +1450,7 @@ def main() -> None:
             out_path=args.out_path or Path(f"runs/phase4_hierarchical/ablation_structural_s{args.seed}.json"),
             cooldown_ms=args.cooldown_ms,
             query_chunk_size=args.query_chunk_size,
+            batch_size=req_bs,
             prefer_device=args.device,
         )
     elif args.mode == "full":
@@ -1398,6 +1468,7 @@ def main() -> None:
             full_8k=args.full_8k,
             cooldown_ms=args.cooldown_ms,
             query_chunk_size=args.query_chunk_size,
+            batch_size=req_bs,
             prefer_device=args.device,
         )
     else:

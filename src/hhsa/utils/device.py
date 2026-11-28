@@ -90,6 +90,64 @@ def max_memory_reserved(device: torch.device | str | None = None) -> int | None:
     return None
 
 
+def current_memory_allocated(device: torch.device | str | None = None) -> int | None:
+    """Return current live allocated bytes on accelerator devices, or None on CPU."""
+    if device is None:
+        return None
+    dev = torch.device(device)
+    if dev.type == "xpu" and _has_xpu():
+        return int(torch.xpu.memory_allocated(dev))
+    if dev.type == "cuda" and torch.cuda.is_available():
+        return int(torch.cuda.memory_allocated(dev))
+    return None
+
+
+def get_free_total_memory(device: torch.device | str | None = None) -> tuple[int | None, int | None]:
+    """Return `(free_bytes, total_bytes)` on CUDA/XPU, or `(None, None)` on CPU."""
+    if device is None:
+        return None, None
+    dev = torch.device(device)
+    idx = dev.index if dev.index is not None else 0
+    if dev.type == "cuda" and torch.cuda.is_available():
+        free_b, total_b = torch.cuda.mem_get_info(idx)
+        return int(free_b), int(total_b)
+    if dev.type == "xpu" and _has_xpu():
+        if hasattr(torch.xpu, "mem_get_info"):
+            free_b, total_b = torch.xpu.mem_get_info(idx)
+            return int(free_b), int(total_b)
+        props = torch.xpu.get_device_properties(idx)
+        total_b = int(props.total_memory)
+        resv_b = int(torch.xpu.memory_reserved(dev))
+        return max(0, total_b - resv_b), total_b
+    return None, None
+
+
+def is_wddm_display_gpu(device: torch.device | str | None = None) -> bool:
+    """Return True for Windows XPU display-attached GPUs requiring conservative WDDM safety."""
+    if device is None:
+        return False
+    dev = torch.device(device)
+    return platform.system().lower() == "windows" and dev.type == "xpu"
+
+
+def parse_batch_size_arg(value: str | int | None) -> int | str:
+    """Parse CLI/config batch size ('auto' or positive integer)."""
+    if value is None:
+        return "auto"
+    if isinstance(value, str):
+        stripped = value.strip().lower()
+        if stripped in ("auto", ""):
+            return "auto"
+        parsed = int(stripped)
+        if parsed < 1:
+            raise ValueError(f"batch_size must be >= 1 or 'auto', got {value!r}")
+        return parsed
+    parsed = int(value)
+    if parsed < 1:
+        raise ValueError(f"batch_size must be >= 1 or 'auto', got {value!r}")
+    return parsed
+
+
 def set_seed(seed: int) -> None:
     """Seed Python, NumPy, and PyTorch CPU/accelerator RNGs."""
     random.seed(seed)

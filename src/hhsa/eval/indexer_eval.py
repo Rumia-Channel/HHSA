@@ -18,7 +18,7 @@ from hhsa.core.indexer import IndexerBank
 from hhsa.core.oracle import OracleConfig
 from hhsa.core.sparse_attention import IndexedSparseAttentionBackend, SparseEvalDiagnostics
 from hhsa.eval.dataset_builder import load_corpus_split
-from hhsa.eval.nll import compute_document_nll, paired_bootstrap_ci
+from hhsa.eval.nll import compute_batch_nll, paired_bootstrap_ci, prepare_nll_batch
 from hhsa.eval.oracle_eval import (
     _load_phase0_sdpa_doc_nlls,
     _select_balanced_docs,
@@ -27,12 +27,14 @@ from hhsa.eval.oracle_eval import (
     evaluate_oracle_config_nll,
 )
 from hhsa.eval.retrieval import evaluate_retrieval_length
+from hhsa.utils.batch_tuner import probe_optimal_batch_size
 from hhsa.utils.device import (
     empty_cache,
     get_device,
     get_environment_info,
     max_memory_allocated,
     max_memory_reserved,
+    parse_batch_size_arg,
     reset_peak_memory_stats,
     set_seed,
     synchronize,
@@ -79,6 +81,7 @@ def evaluate_learned_indexer_nll(
     recent_doc_nlls: dict[str, float] | None = None,
     random_doc_nlls: dict[str, float] | None = None,
     sdpa_doc_nlls: dict[str, float] | None = None,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     r = int(indexer_bank.config.block_size)
     pool = str(indexer_bank.config.teacher_pool)
@@ -97,6 +100,37 @@ def evaluate_learned_indexer_nll(
     adapter = Qwen3Adapter(query_chunk_size=query_chunk_size, attention_backend=backend)
     adapter.install(model)
 
+    pad_id = tokenizer.eos_token_id if tokenizer.eos_token_id is not None else 0
+    if docs:
+        sample_ids = tokenizer.encode(docs[0]["text"], add_special_tokens=False)[:seq_len]
+
+        def _probe_idx(cand_b: int, qc_probe: int) -> None:
+            adapter.set_query_chunk_size(qc_probe)
+            ids_t, mask_t = prepare_nll_batch([sample_ids] * cand_b, device, pad_token_id=pad_id)
+            _ = compute_batch_nll(
+                model, ids_t, attention_mask=mask_t, lm_head_chunk_size=lm_head_chunk_size
+            )
+
+        probe = probe_optimal_batch_size(
+            device=device,
+            mode=f"indexer_r{r}",
+            seq_len=seq_len,
+            probe_fn=_probe_idx,
+            requested_batch_size=batch_size,
+            configured_query_chunk_size=query_chunk_size,
+            configured_cooldown_s=cooldown_s,
+            max_items=len(docs),
+            profile_key=f"idx_r{r}_{type(model).__name__}",
+            cleanup_fn=lambda: (adapter.reset_state(), diag.reset()),
+        )
+        eff_b = max(1, probe.batch_size)
+        eff_cooldown = probe.cooldown_s
+        adapter.set_query_chunk_size(probe.query_chunk_size)
+        diag.reset()
+    else:
+        eff_b = 1
+        eff_cooldown = cooldown_s
+
     per_doc: dict[str, float] = {}
     nll_list: list[float] = []
     domain_nlls: dict[str, list[float]] = {}
@@ -106,24 +140,31 @@ def evaluate_learned_indexer_nll(
 
     reset_peak_memory_stats(device)
     try:
-        for doc in docs:
+        for b_start in range(0, len(docs), eff_b):
+            b_docs = docs[b_start : b_start + eff_b]
             t0 = time.perf_counter()
-            ids = tokenizer.encode(doc["text"], add_special_tokens=False)[:seq_len]
-            input_ids = torch.tensor([ids], dtype=torch.long, device=device)
-            nll, n_tok = compute_document_nll(
-                model, input_ids, lm_head_chunk_size=lm_head_chunk_size
+            toks_list = [
+                tokenizer.encode(d["text"], add_special_tokens=False)[:seq_len] for d in b_docs
+            ]
+            input_ids, attn_mask = prepare_nll_batch(toks_list, device, pad_token_id=pad_id)
+            batch_res = compute_batch_nll(
+                model,
+                input_ids,
+                attention_mask=attn_mask,
+                lm_head_chunk_size=lm_head_chunk_size,
             )
             synchronize(device)
             dt = time.perf_counter() - t0
             doc_times.append(dt)
 
-            per_doc[doc["doc_id"]] = nll
-            nll_list.append(nll)
-            domain_nlls.setdefault(doc["domain"], []).append(nll)
-            total_loss_sum += nll * n_tok
-            total_tokens += n_tok
-            if cooldown_s > 0.0:
-                time.sleep(cooldown_s)
+            for doc, (nll, n_tok) in zip(b_docs, batch_res):
+                per_doc[doc["doc_id"]] = nll
+                nll_list.append(nll)
+                domain_nlls.setdefault(doc["domain"], []).append(nll)
+                total_loss_sum += nll * n_tok
+                total_tokens += n_tok
+            if eff_cooldown > 0.0:
+                time.sleep(eff_cooldown)
     finally:
         adapter.uninstall(model)
 
@@ -228,6 +269,7 @@ def _load_or_compute_frozen_baselines(
     n_boot: int,
     boot_seed: int,
     sdpa_doc_nlls: dict[str, float],
+    batch_size: int | str = "auto",
 ) -> dict[str, dict[str, Any]]:
     cache: dict[str, Any] = {}
     if cache_path.exists():
@@ -279,6 +321,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_resamples=n_boot,
             bootstrap_seed=boot_seed,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
     dense_map = dense_res["per_doc_nll"]
 
@@ -298,6 +341,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
         recent_res = evaluate_oracle_config_nll(
             label=f"baseline_{scope}_recent_K{token_budget}",
@@ -314,6 +358,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
 
     if block_size == 1:
@@ -332,6 +377,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
         bundle = {
             "dense_adapter": dense_res,
@@ -357,6 +403,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
         oracle_max_res = evaluate_oracle_config_nll(
             label=f"baseline_{scope}_oracle_r{block_size}_max_K{token_budget}",
@@ -375,6 +422,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
         random_blk_res = evaluate_oracle_config_nll(
             label=f"baseline_{scope}_random_r{block_size}_K{token_budget}",
@@ -393,6 +441,7 @@ def _load_or_compute_frozen_baselines(
             bootstrap_seed=boot_seed,
             dense_adapter_doc_nlls=dense_map,
             sdpa_doc_nlls=sdpa_doc_nlls,
+            batch_size=batch_size,
         )
         bundle = {
             "dense_adapter": dense_res,
@@ -417,6 +466,7 @@ def run_indexer_eval(
     scope: str = "screen",
     include_8k: bool = False,
     prefer_device: str | None = None,
+    batch_size: int | str = "auto",
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
@@ -498,6 +548,7 @@ def run_indexer_eval(
             n_boot=n_boot,
             boot_seed=boot_seed,
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
 
         learned_res = evaluate_learned_indexer_nll(
@@ -520,6 +571,7 @@ def run_indexer_eval(
             recent_doc_nlls=baselines["recent"]["per_doc_nll"],
             random_doc_nlls=baselines[random_key]["per_doc_nll"],
             sdpa_doc_nlls=sdpa_by_len.get(seq_len, {}),
+            batch_size=batch_size,
         )
 
         len_entry: dict[str, Any] = {
@@ -652,6 +704,7 @@ def main() -> None:
     parser.add_argument("--run-dir", type=Path, required=True)
     parser.add_argument("--scope", choices=["screen", "full"], default="screen")
     parser.add_argument("--include-8k", action="store_true")
+    parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--device", type=str, default=None)
     args = parser.parse_args()
 
@@ -662,6 +715,7 @@ def main() -> None:
         scope=args.scope,
         include_8k=args.include_8k,
         prefer_device=args.device,
+        batch_size=parse_batch_size_arg(args.batch_size),
     )
 
 
