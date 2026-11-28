@@ -510,3 +510,30 @@ def test_phase5_eval_nll_retrieval_and_gate5_p4_reduction_check() -> None:
     assert ok_pass is True
     assert all(chk_pass.values())
 
+
+def test_phase5_full_override_last_in_group_releases_cache() -> None:
+    model = _tiny_qwen3(num_layers=4)
+    bank = _tiny_bank(model, block_size=4)
+    p5cfg = Phase5Config(
+        group_size=4,
+        candidate_budget=16,
+        token_budget=8,
+        mandatory_sink_blocks=1,
+        layer_mode_overrides={3: "full"},
+    )
+    diag = Phase5EvalDiagnostics(token_budget=8, candidate_budget=16, group_size=4, block_size=4)
+    backend = Phase5ReuseBackend(bank, p5cfg, diagnostics=diag)
+    adapter = Qwen3Adapter(query_chunk_size=8, attention_backend=backend)
+    ids = torch.randint(0, 256, (1, 20))
+    adapter.install(model)
+    try:
+        with torch.no_grad():
+            with adapter.request_context("override_full_last"):
+                _ = model(input_ids=ids, attention_mask=torch.ones_like(ids))
+        end_b = adapter.get_candidate_cache().memory_bytes()
+    finally:
+        adapter.uninstall(model)
+    assert end_b == 0
+    assert diag.summary()["candidate_cache_end_bytes"] == 0
+
+

@@ -295,6 +295,7 @@ def evaluate_phase5_nll(
         elapsed_s = time.perf_counter() - t0
     finally:
         adapter.uninstall(model)
+        empty_cache(device)
 
     summary = diag.summary()
     if int(summary.get("candidate_cache_end_bytes", 0)) != 0:

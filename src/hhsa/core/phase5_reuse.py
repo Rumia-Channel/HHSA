@@ -1003,6 +1003,8 @@ class Phase5ReuseBackend:
                             leader_q_repr=q_norm_cur,
                         )
                     )
+                elif self.config.release_after_group and not plan.is_leader and end == tq:
+                    cand_cache.release_group(request_id, plan.group_id)
             else:
                 release_now = bool(self.config.release_after_group and plan.is_last_in_group)
                 entry = cand_cache.get_chunk(
