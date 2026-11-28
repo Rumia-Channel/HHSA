@@ -276,82 +276,124 @@ class IndexerKVCache:
                 torch.empty((b, 0), dtype=torch.bool, device=device),
             )
 
-        # Ragged fallback (e.g., mixed left/right padding across batch rows)
+        # Vectorized ragged fallback (e.g., mixed left/right padding across batch rows)
         if layer_idx not in self._ragged:
-            row_blks: list[list[torch.Tensor]] = [[] for _ in range(b)]
-            row_bpos: list[list[int]] = [[] for _ in range(b)]
-            row_pend_r: list[list[torch.Tensor]] = [[] for _ in range(b)]
-            row_pend_p: list[list[int]] = [[] for _ in range(b)]
-            # Migrate prior uniform completed blocks/pending tokens if transitioning mid-stream
+            row_blks: list[torch.Tensor] = [
+                new_raw_keys.new_empty((hk, 0, d)) for _ in range(b)
+            ]
+            row_bpos: list[torch.LongTensor] = [
+                torch.empty((0,), dtype=torch.long, device=device) for _ in range(b)
+            ]
+            row_pend_r: list[torch.Tensor] = [
+                new_raw_keys.new_empty((hk, 0, d)) for _ in range(b)
+            ]
+            row_pend_p: list[torch.LongTensor] = [
+                torch.empty((0,), dtype=torch.long, device=device) for _ in range(b)
+            ]
+            # Migrate prior uniform completed blocks/pending tokens without unpacking
             if layer_idx in self._block_keys:
                 prev_bk = self._block_keys.pop(layer_idx)
                 prev_bp = self._block_positions.pop(layer_idx)
                 self._block_valid.pop(layer_idx, None)
                 for bi in range(b):
-                    for ui in range(prev_bk.shape[2]):
-                        row_blks[bi].append(prev_bk[bi, :, ui, :])
-                        row_bpos[bi].append(int(prev_bp[bi, ui].item()))
+                    row_blks[bi] = prev_bk[bi]
+                    row_bpos[bi] = prev_bp[bi]
             if layer_idx in self._pending_raw:
                 pr = self._pending_raw.pop(layer_idx)
                 pp = self._pending_pos.pop(layer_idx)
                 for bi in range(b):
-                    for ti in range(pr.shape[2]):
-                        row_pend_r[bi].append(pr[bi, :, ti, :])
-                        row_pend_p[bi].append(int(pp[bi, ti].item()))
+                    row_pend_r[bi] = pr[bi]
+                    row_pend_p[bi] = pp[bi]
             self._ragged[layer_idx] = {
-                "blks": row_blks,
-                "bpos": row_bpos,
+                "blk_k": row_blks,
+                "blk_p": row_bpos,
                 "pend_r": row_pend_r,
                 "pend_p": row_pend_p,
+                "dirty": True,
             }
 
         st = self._ragged[layer_idx]
+        valid_row = new_valid_mask & (new_positions >= 0)
+        valid_counts = valid_row.sum(dim=1).tolist()
         raw_det = new_raw_keys.detach()
+        pos_det = new_positions.detach()
         for bi in range(b):
-            for ti in range(tq):
-                if not bool(new_valid_mask[bi, ti].item()):
-                    continue
-                pos_v = int(new_positions[bi, ti].item())
-                if pos_v < 0:
-                    continue
-                st["pend_r"][bi].append(raw_det[bi, :, ti, :])
-                st["pend_p"][bi].append(pos_v)
-                if len(st["pend_r"][bi]) == r:
-                    stacked = torch.stack(st["pend_r"][bi], dim=1).unsqueeze(0).to(torch.float32)  # [1, Hk, r, D]
-                    if pre_pool_k_norm:
-                        stacked = rms_normalize_no_weight(stacked, eps=rms_norm_eps)
-                    pooled = stacked.mean(dim=2, keepdim=True).to(dtype)
-                    normed = k_norm(pooled) if k_norm is not None else pooled
-                    bpos_t = torch.tensor([[st["pend_p"][bi][0]]], dtype=torch.long, device=device)
-                    roped = (
-                        apply_rope_from_positions(normed, bpos_t, rope_theta, rotary_dim=rotary_dim)
-                        .squeeze(0)
-                        .squeeze(1)
-                    )
-                    st["blks"][bi].append(roped.detach())
-                    st["bpos"][bi].append(st["pend_p"][bi][0])
-                    st["pend_r"][bi].clear()
-                    st["pend_p"][bi].clear()
-
-        max_blks = max((len(x) for x in st["blks"]), default=0)
-        if max_blks == 0:
-            return (
-                new_raw_keys.new_empty((b, hk, 0, d)),
-                torch.empty((b, 0), dtype=torch.long, device=device),
-                torch.empty((b, 0), dtype=torch.bool, device=device),
+            vcnt = int(valid_counts[bi])
+            if vcnt == 0:
+                continue
+            if vcnt == tq:
+                r_new = raw_det[bi]
+                p_new = pos_det[bi]
+            else:
+                v_idx = torch.nonzero(valid_row[bi], as_tuple=False).squeeze(-1)
+                r_new = raw_det[bi, :, v_idx, :]
+                p_new = pos_det[bi, v_idx]
+            buf_r = (
+                torch.cat([st["pend_r"][bi], r_new], dim=1)
+                if st["pend_r"][bi].shape[1] > 0
+                else r_new
             )
-        out_k = new_raw_keys.new_zeros((b, hk, max_blks, d))
-        out_pos = torch.full((b, max_blks), -1, dtype=torch.long, device=device)
-        out_val = torch.zeros((b, max_blks), dtype=torch.bool, device=device)
-        for bi in range(b):
-            nb = len(st["blks"][bi])
-            if nb > 0:
-                out_k[bi, :, :nb, :] = torch.stack(st["blks"][bi], dim=1)
-                out_pos[bi, :nb] = torch.tensor(st["bpos"][bi], dtype=torch.long, device=device)
-                out_val[bi, :nb] = True
+            buf_p = (
+                torch.cat([st["pend_p"][bi], p_new], dim=0)
+                if st["pend_p"][bi].shape[0] > 0
+                else p_new
+            )
+            n_new = buf_r.shape[1] // r
+            used = n_new * r
+            if n_new > 0:
+                blk_slice = buf_r[:, :used, :].view(1, hk, n_new, r, d).to(torch.float32)
+                if pre_pool_k_norm:
+                    blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
+                pooled = blk_slice.mean(dim=3).to(dtype)
+                normed = k_norm(pooled) if k_norm is not None else pooled
+                bpos_new = buf_p[0:used:r].unsqueeze(0)
+                roped = (
+                    apply_rope_from_positions(
+                        normed, bpos_new, rope_theta, rotary_dim=rotary_dim
+                    )
+                    .squeeze(0)
+                    .detach()
+                )
+                st["blk_k"][bi] = (
+                    torch.cat([st["blk_k"][bi], roped], dim=1)
+                    if st["blk_k"][bi].shape[1] > 0
+                    else roped
+                )
+                st["blk_p"][bi] = (
+                    torch.cat([st["blk_p"][bi], bpos_new.squeeze(0)], dim=0)
+                    if st["blk_p"][bi].shape[0] > 0
+                    else bpos_new.squeeze(0)
+                )
+                st["dirty"] = True
+            st["pend_r"][bi] = buf_r[:, used:, :]
+            st["pend_p"][bi] = buf_p[used:]
+
+        if not st["dirty"] and layer_idx in self._block_keys:
+            return (
+                self._block_keys[layer_idx],
+                self._block_positions[layer_idx],
+                self._block_valid[layer_idx],
+            )
+
+        max_blks = max((int(x.shape[1]) for x in st["blk_k"]), default=0)
+        if max_blks == 0:
+            out_k = new_raw_keys.new_empty((b, hk, 0, d))
+            out_pos = torch.empty((b, 0), dtype=torch.long, device=device)
+            out_val = torch.empty((b, 0), dtype=torch.bool, device=device)
+        else:
+            out_k = new_raw_keys.new_zeros((b, hk, max_blks, d))
+            out_pos = torch.full((b, max_blks), -1, dtype=torch.long, device=device)
+            out_val = torch.zeros((b, max_blks), dtype=torch.bool, device=device)
+            for bi in range(b):
+                nb = int(st["blk_k"][bi].shape[1])
+                if nb > 0:
+                    out_k[bi, :, :nb, :] = st["blk_k"][bi]
+                    out_pos[bi, :nb] = st["blk_p"][bi]
+                    out_val[bi, :nb] = True
         self._block_keys[layer_idx] = out_k
         self._block_positions[layer_idx] = out_pos
         self._block_valid[layer_idx] = out_val
+        st["dirty"] = False
         return out_k, out_pos, out_val
 
     def clear(self) -> None:

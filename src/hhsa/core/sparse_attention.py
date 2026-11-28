@@ -151,16 +151,39 @@ def prepare_indexer_block_state(
     else:
         blk_id_slot = torch.div(blk_pos, r, rounding_mode="floor")
         valid_slot = blk_valid & (blk_pos >= 0)
-        matches = (
-            (k_blk[:, :, None] == blk_id_slot[:, None, :])
-            & valid_slot[:, None, :]
-            & key_ever_valid[:, :, None]
-            & (inputs.key_positions[:, :, None] >= 0)
-        )
-        has_match = matches.any(dim=-1)
-        token_to_block = torch.where(
-            has_match, matches.to(torch.int32).argmax(dim=-1), torch.full_like(k_blk, -1)
-        )
+        max_bid = int(blk_id_slot.masked_fill(~valid_slot, 0).max().item()) if n_blk > 0 else 0
+        if max_bid <= 131072:
+            lut_buf = torch.full((b, max_bid + 2), -1, dtype=torch.long, device=device)
+            rev_slots = (
+                torch.arange(n_blk - 1, -1, -1, device=device, dtype=torch.long)
+                .unsqueeze(0)
+                .expand(b, n_blk)
+            )
+            rev_bids = torch.flip(blk_id_slot, dims=[1]).clamp(0, max_bid)
+            rev_valid = torch.flip(valid_slot, dims=[1])
+            rev_idx = torch.where(rev_valid, rev_bids, max_bid + 1)
+            lut_buf.scatter_(dim=1, index=rev_idx, src=rev_slots)
+            lut = lut_buf[:, : max_bid + 1]
+            in_lut = (
+                key_ever_valid
+                & (inputs.key_positions >= 0)
+                & (k_blk >= 0)
+                & (k_blk <= max_bid)
+            )
+            gathered_slot = torch.gather(lut, dim=1, index=k_blk.clamp(0, max_bid))
+            has_match = in_lut & (gathered_slot >= 0)
+            token_to_block = torch.where(has_match, gathered_slot, torch.full_like(k_blk, -1))
+        else:
+            matches = (
+                (k_blk[:, :, None] == blk_id_slot[:, None, :])
+                & valid_slot[:, None, :]
+                & key_ever_valid[:, :, None]
+                & (inputs.key_positions[:, :, None] >= 0)
+            )
+            has_match = matches.any(dim=-1)
+            token_to_block = torch.where(
+                has_match, matches.to(torch.int32).argmax(dim=-1), torch.full_like(k_blk, -1)
+            )
         comp_mapped = comp_valid_full & has_match[:, None, :]
         idx_q = token_to_block.clamp_min(0)[:, None, :].expand(b, tq, tk).contiguous()
         elig_cnt = torch.zeros((b, tq, n_blk), dtype=torch.int32, device=device)
