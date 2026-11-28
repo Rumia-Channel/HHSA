@@ -1,0 +1,59 @@
+description: GSM-Infinite (arXiv:2502.05252) long-context multi-hop mathematical reasoning evaluation
+
+model:
+  repo_id: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+datasets:
+  symbolic:
+    ops: [1, 2, 3, 4]
+    max_new_tokens: 224
+    splits_by_length:
+      "0":
+        repo_id: InfiniAILab/gsm_infinite_symbolic_0
+        revision: dbc779773fad973e4ebe60ce06493761429e83f9
+      "8192":
+        repo_id: InfiniAILab/gsm_infinite_symbolic_8k
+        revision: 7fa9a1d0dd36d2399ed3d2697be6fc851bd0bc5e
+      "16384":
+        repo_id: InfiniAILab/gsm_infinite_symbolic_16k
+        revision: 69302eb9429ca4568188516e4e0e7f0675ea9870
+  medium:
+    ops: [2, 3, 4]
+    max_new_tokens: 224
+    splits_by_length:
+      "0":
+        repo_id: InfiniAILab/gsm_infinite_medium_0
+        revision: c6c5ab433565ddfe3e38e22be165b5c40e6bd576
+      "8192":
+        repo_id: InfiniAILab/gsm_infinite_medium_8k
+        revision: ddf7c9b49a8ac2e0f024ee67f51b5da5b48d8a91
+      "16384":
+        repo_id: InfiniAILab/gsm_infinite_medium_16k
+        revision: 8cb9273adcd16c648ce38de6e98dbe89b9c3cc55
+
+eval:
+  context_lengths: [0, 2048, 4096, 8192, 16384]
+  shot_indices: [98, 99]
+  num_examples_phase0: 15
+  num_examples_sparse: 12
+  seed: 42
+  unsolvable_em_threshold: 0.20
+  reserve_answer_extra_tokens: 16
+
+indexer:
+  token_budget: 512
+  block_size: 4
+  teacher_pool: sum
+
+phase3_checkpoints:
+  dir: runs/phase3_qsa
+  template: p3_r4_qsa_5m_s{seed}/indexer.pt
+
+gpu_safety:
+  chunk_sizes:
+    "0": 256
+    "2048": 1024
+    "4096": 1024
+    "8192": 512
+    "16384": 256
