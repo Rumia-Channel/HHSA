@@ -541,8 +541,10 @@ def evaluate_gsm_cell(
     if adapter is not None and query_chunk_size is not None:
         adapter.set_query_chunk_size(query_chunk_size)
 
+    empty_cache(device)
+
     def _run_probe(cand_b: int, _qc: int) -> None:
-        sample = prompt_items[0][1]
+        sample = max((x[1] for x in prompt_items), key=len)
         p_t = torch.tensor([sample], dtype=torch.long, device=device).expand(cand_b, -1).contiguous()
         m_t = torch.ones_like(p_t, dtype=torch.long)
         if adapter is not None:
@@ -550,7 +552,7 @@ def evaluate_gsm_cell(
                 _ = model.generate(
                     input_ids=p_t,
                     attention_mask=m_t,
-                    max_new_tokens=1,
+                    max_new_tokens=8,
                     do_sample=False,
                     pad_token_id=pad_id,
                     use_cache=True,
@@ -559,7 +561,7 @@ def evaluate_gsm_cell(
             _ = model.generate(
                 input_ids=p_t,
                 attention_mask=m_t,
-                max_new_tokens=1,
+                max_new_tokens=8,
                 do_sample=False,
                 pad_token_id=pad_id,
                 use_cache=True,
@@ -580,85 +582,96 @@ def evaluate_gsm_cell(
     eff_b = max(1, probe.batch_size)
 
     examples_out: list[dict[str, Any]] = []
-    try:
-        for bs in range(0, len(prompt_items), eff_b):
-            chunk = prompt_items[bs : bs + eff_b]
-            cur_b = len(chunk)
-            c_lens = [len(it[1]) for it in chunk]
-            c_max = max(c_lens)
-            if cur_b == 1 or all(ln == c_max for ln in c_lens):
-                input_tensor = torch.tensor([it[1] for it in chunk], dtype=torch.long, device=device)
-                attn_mask = torch.ones_like(input_tensor, dtype=torch.long)
-            else:
-                # Left-pad unequal prompts so decode aligns at column c_max
-                input_tensor = torch.full((cur_b, c_max), int(pad_id), dtype=torch.long, device=device)
-                attn_mask = torch.zeros((cur_b, c_max), dtype=torch.long, device=device)
-                for row_i, (_, p_ids, _) in enumerate(chunk):
-                    ln = len(p_ids)
-                    input_tensor[row_i, c_max - ln :] = torch.tensor(p_ids, dtype=torch.long, device=device)
-                    attn_mask[row_i, c_max - ln :] = 1
-
-            stop = StoppingCriteriaList(
-                [_AnswerStoppingCriteria(tokenizer=tokenizer, prompt_width=c_max, subset=subset)]
-            )
-            gen_kwargs = {
-                "input_ids": input_tensor,
-                "attention_mask": attn_mask,
-                "max_new_tokens": max_new_tokens,
-                "do_sample": False,
-                "pad_token_id": pad_id,
-                "use_cache": True,
-                "stopping_criteria": stop,
-            }
-            if adapter is not None:
-                with adapter.request_context(f"gsm_{subset}_op{op}_N{context_len}_b{bs}"):
-                    gen_out = model.generate(**gen_kwargs)
-            else:
-                gen_out = model.generate(**gen_kwargs)
-
-            for row_i, (ex_idx, _p_ids, meta) in enumerate(chunk):
-                new_tokens = gen_out[row_i, c_max:].tolist()
-                pred_text = tokenizer.decode(new_tokens, skip_special_tokens=True)
-                if subset == "symbolic":
-                    em, f1, pred_vars = score_symbolic_output(pred_text, meta["answer_list"])
-                    examples_out.append(
-                        {
-                            "idx": ex_idx,
-                            **meta,
-                            "pred_vars": pred_vars,
-                            "exact_match": em,
-                            "f1": f1,
-                            "generated_tail": pred_text[-200:],
-                        }
-                    )
+    while True:
+        examples_out = []
+        try:
+            for bs in range(0, len(prompt_items), eff_b):
+                chunk = prompt_items[bs : bs + eff_b]
+                cur_b = len(chunk)
+                c_lens = [len(it[1]) for it in chunk]
+                c_max = max(c_lens)
+                if cur_b == 1 or all(ln == c_max for ln in c_lens):
+                    input_tensor = torch.tensor([it[1] for it in chunk], dtype=torch.long, device=device)
+                    attn_mask = torch.ones_like(input_tensor, dtype=torch.long)
                 else:
-                    em, pred_int = score_medium_output(pred_text, meta["expected_int"])
-                    examples_out.append(
-                        {
-                            "idx": ex_idx,
-                            **meta,
-                            "pred_int": pred_int,
-                            "exact_match": em,
-                            "f1": 1.0 if em else 0.0,
-                            "generated_tail": pred_text[-200:],
-                        }
+                    # Left-pad unequal prompts so decode aligns at column c_max
+                    input_tensor = torch.full((cur_b, c_max), int(pad_id), dtype=torch.long, device=device)
+                    attn_mask = torch.zeros((cur_b, c_max), dtype=torch.long, device=device)
+                    for row_i, (_, p_ids, _) in enumerate(chunk):
+                        ln = len(p_ids)
+                        input_tensor[row_i, c_max - ln :] = torch.tensor(p_ids, dtype=torch.long, device=device)
+                        attn_mask[row_i, c_max - ln :] = 1
+
+                stop = StoppingCriteriaList(
+                    [_AnswerStoppingCriteria(tokenizer=tokenizer, prompt_width=c_max, subset=subset)]
+                )
+                gen_kwargs = {
+                    "input_ids": input_tensor,
+                    "attention_mask": attn_mask,
+                    "max_new_tokens": max_new_tokens,
+                    "do_sample": False,
+                    "pad_token_id": pad_id,
+                    "use_cache": True,
+                    "stopping_criteria": stop,
+                }
+                if adapter is not None:
+                    with adapter.request_context(f"gsm_{subset}_op{op}_N{context_len}_b{bs}"):
+                        gen_out = model.generate(**gen_kwargs)
+                else:
+                    gen_out = model.generate(**gen_kwargs)
+
+                for row_i, (ex_idx, _p_ids, meta) in enumerate(chunk):
+                    new_tokens = gen_out[row_i, c_max:].tolist()
+                    pred_text = tokenizer.decode(new_tokens, skip_special_tokens=True)
+                    if subset == "symbolic":
+                        em, f1, pred_vars = score_symbolic_output(pred_text, meta["answer_list"])
+                        examples_out.append(
+                            {
+                                "idx": ex_idx,
+                                **meta,
+                                "pred_vars": pred_vars,
+                                "exact_match": em,
+                                "f1": f1,
+                                "generated_tail": pred_text[-200:],
+                            }
+                        )
+                    else:
+                        em, pred_int = score_medium_output(pred_text, meta["expected_int"])
+                        examples_out.append(
+                            {
+                                "idx": ex_idx,
+                                **meta,
+                                "pred_int": pred_int,
+                                "exact_match": em,
+                                "f1": 1.0 if em else 0.0,
+                                "generated_tail": pred_text[-200:],
+                            }
+                        )
+            break
+        except RuntimeError as exc:
+            if "out of memory" in str(exc).lower():
+                empty_cache(device)
+                if eff_b > 1:
+                    eff_b = max(1, eff_b // 2)
+                    print(
+                        f"[GSM-Inf OOM backoff {subset} op={op} N={context_len}] retrying with batch_size={eff_b}",
+                        flush=True,
                     )
-    except RuntimeError as exc:
-        if "out of memory" in str(exc).lower():
-            empty_cache(device)
-            return {
-                "subset": subset,
-                "op": op,
-                "context_len": context_len,
-                "status": "oom",
-                "num_examples": len(examples_out),
-                "em": None,
-                "f1": None,
-                "error": str(exc),
-            }
-        raise
+                    continue
+                return {
+                    "subset": subset,
+                    "op": op,
+                    "context_len": context_len,
+                    "status": "oom",
+                    "num_examples": len(examples_out),
+                    "em": None,
+                    "f1": None,
+                    "error": str(exc),
+                }
+            raise
 
     synchronize(device)
+    empty_cache(device)
     correct = sum(1 for ex in examples_out if ex["exact_match"])
     em_score = correct / len(examples_out)
     f1_score = float(np.mean([ex["f1"] for ex in examples_out]))
