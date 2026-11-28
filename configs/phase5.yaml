@@ -1,0 +1,86 @@
+phase: 5
+description: "Phase 5: Final Top-K direct reuse and teacher-free adaptive sharing (Gate 5)"
+
+model:
+  repo_id: "Qwen/Qwen3-0.6B-Base"
+  revision: "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
+  dtype: "bfloat16"
+
+eval_corpus:
+  dir: "data/eval_corpus_v1"
+  split: "dev"
+  dataset_sha: "sha256:66335fb7991e14ec19a21f45c72e71170a835a147b47c8e0f18c7d41c69c5d3a"
+  lengths: [2048, 4096, 8192, 16384]
+  bootstrap_resamples: 1000
+  bootstrap_seed: 42
+
+indexer:
+  block_size: 4
+  token_budget: 512
+  teacher_pool: "sum"
+
+phase3_checkpoints:
+  dir: "runs/phase3_qsa"
+  template: "p3_r4_sum_5m_s{seed}/indexer.pt"
+  baselines_cache_path: "runs/phase3_qsa/baselines_cache.json"
+  p3_ref_cache_path: "runs/phase4_hierarchical/p3_ref_cache.json"
+
+phase4_checkpoints:
+  g4_c2048_sink1:
+    group_size: 4
+    candidate_budget: 2048
+    warmup_full_layers: 0
+    mandatory_sink_blocks: 1
+    template: "runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s{seed}/indexer.pt"
+  g4_c1024_sink1:
+    group_size: 4
+    candidate_budget: 1024
+    warmup_full_layers: 0
+    mandatory_sink_blocks: 1
+    template: "runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s{seed}/indexer.pt"
+  w3_g7_c2048_sink1:
+    group_size: 7
+    candidate_budget: 2048
+    warmup_full_layers: 3
+    mandatory_sink_blocks: 1
+    template: "runs/phase4_hierarchical/p4b_c1_w3g7_s1_8k_s{seed}/indexer.pt"
+  p4_ref_cache_path: "runs/phase5_reuse/p4_ref_cache.json"
+
+seeds: [42, 43, 44]
+
+retrieval:
+  seed: 42
+  num_samples: 15
+  depth_fractions: [0.1, 0.25, 0.5, 0.75, 0.9]
+  max_new_tokens: 16
+  passkey_digits: 6
+
+stage5a:
+  pairs: ["25:26", "2:3", "26:27"]
+  top_m_values: [2, 4, 7, 10, 14, 21]
+  single_layer_gate:
+    max_delta_nll_vs_phase4_at_4k: 0.002
+    min_mass_recall_at_4k: 0.95
+  out_path: "runs/phase5_reuse/stage5a_fixed_reuse_s42.json"
+
+stage5b:
+  query_drift_reuse_thresholds: [0.04, 0.08, 0.12, 0.18]
+  query_drift_refresh_thresholds: [0.12, 0.20, 0.30]
+  cand_score_margin_refresh_thresholds: [0.10, 0.25, 0.45]
+  out_path: "runs/phase5_reuse/stage5b_adaptive_s42.json"
+
+gate5_criteria:
+  max_delta_nll_vs_dense: 0.03
+  max_delta_nll_vs_phase4: 0.01
+  max_retrieval_em_drop_pp: 2.0
+  min_net_reduction_vs_phase4: 1.05
+  min_net_reduction_vs_qsa: 1.10
+
+gpu_safety:
+  lm_head_chunk_size: 256
+  inter_step_cooldown_seconds: 0.0
+  chunk_sizes:
+    2048: 256
+    4096: 256
+    8192: 128
+    16384: 128

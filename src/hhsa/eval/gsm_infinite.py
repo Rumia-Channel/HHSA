@@ -12,8 +12,9 @@ import random
 import re
 from typing import Any, Callable
 
-from datasets import load_dataset
+from huggingface_hub import hf_hub_download
 import numpy as np
+import pyarrow.parquet as pq
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer, StoppingCriteria, StoppingCriteriaList
 import yaml
@@ -457,8 +458,13 @@ def _load_split_rows(
 ) -> list[dict[str, Any]]:
     key = (f"{repo_id}@{revision}", op)
     if key not in cache.splits:
-        ds = load_dataset(repo_id, revision=revision, split=f"ops_{op}")
-        cache.splits[key] = [dict(row) for row in ds]
+        local_path = hf_hub_download(
+            repo_id=repo_id,
+            repo_type="dataset",
+            revision=revision,
+            filename=f"data/ops_{op}-00000-of-00001.parquet",
+        )
+        cache.splits[key] = pq.read_table(local_path).to_pylist()
     return cache.splits[key]
 
 
@@ -708,17 +714,32 @@ def _build_backend_from_spec(
     candidate_budget: int,
     warmup_full_layers: int,
     mandatory_sink_blocks: int,
-    pool_override: str | None = None,
+    seed: int = 42,
+    phase5_config_path: Path = Path("configs/phase5.yaml"),
 ) -> tuple[Any, IndexerBank | None, dict[str, Any]]:
     if backend_kind in ("sdpa", "dense_adapter"):
         return None, None, {"backend": backend_kind}
+
+    if backend_kind == "phase5":
+        from hhsa.core.phase5_reuse import Phase5ReuseBackend
+        from hhsa.eval.phase5_eval import resolve_phase5_spec
+
+        with phase5_config_path.open("r", encoding="utf-8") as f:
+            p5_yaml = yaml.safe_load(f)
+        assert spec_str is not None
+        p5cfg, resolved_ckpt, _ptag, spec_meta = resolve_phase5_spec(spec_str, p5_yaml, seed)
+        use_ckpt = ckpt_path or resolved_ckpt
+        bank, ckpt_meta = IndexerBank.load_checkpoint(use_ckpt, map_location=device)
+        bank = bank.to(device=device, dtype=torch.float32)
+        bank.eval()
+        backend = Phase5ReuseBackend(indexer_bank=bank, config=p5cfg, diagnostics=None)
+        return backend, bank, {"backend": "phase5", "spec_meta": spec_meta, "checkpoint": str(use_ckpt.as_posix()), "ckpt_meta": ckpt_meta}
 
     if ckpt_path is None:
         raise ValueError(f"--checkpoint-path is required for backend={backend_kind!r}")
     bank, ckpt_meta = IndexerBank.load_checkpoint(ckpt_path, map_location=device)
     bank = bank.to(device=device, dtype=torch.float32)
     bank.eval()
-    pool = pool_override or str(bank.config.teacher_pool)
 
     if backend_kind == "phase3_qsa":
         return (
@@ -752,7 +773,6 @@ def _build_backend_from_spec(
     backend = HierarchicalSparseAttentionBackend(
         indexer_bank=bank,
         config=hcfg,
-        teacher_pool=pool,
         diagnostics=None,
     )
     return (
@@ -864,6 +884,7 @@ def run_gsm_infinite_eval(
                 candidate_budget=candidate_budget,
                 warmup_full_layers=warmup_full_layers,
                 mandatory_sink_blocks=mandatory_sink_blocks,
+                seed=s,
             )
 
             adapter: Qwen3Adapter | None = None
@@ -1047,7 +1068,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("configs/gsm_infinite.yaml"))
     parser.add_argument(
         "--backend",
-        choices=["sdpa", "dense_adapter", "phase3_qsa", "hierarchical"],
+        choices=["sdpa", "dense_adapter", "phase3_qsa", "hierarchical", "phase5"],
         required=True,
     )
     parser.add_argument("--specs", nargs="+", default=None)

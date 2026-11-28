@@ -27,6 +27,10 @@ class CandidatePoolEntry:
     block_doc_ids: torch.LongTensor | None
     query_positions: torch.LongTensor
     query_doc_ids: torch.LongTensor | None
+    prev_sel_block_positions: torch.LongTensor | None = None
+    prev_sel_block_doc_ids: torch.LongTensor | None = None
+    prev_q_repr: torch.Tensor | None = None
+    leader_q_repr: torch.Tensor | None = None
 
     def memory_bytes(self) -> int:
         total = int(self.block_positions.numel() * self.block_positions.element_size())
@@ -35,6 +39,20 @@ class CandidatePoolEntry:
             total += int(self.block_doc_ids.numel() * self.block_doc_ids.element_size())
         if self.query_doc_ids is not None:
             total += int(self.query_doc_ids.numel() * self.query_doc_ids.element_size())
+        if self.prev_sel_block_positions is not None:
+            total += int(
+                self.prev_sel_block_positions.numel()
+                * self.prev_sel_block_positions.element_size()
+            )
+        if self.prev_sel_block_doc_ids is not None:
+            total += int(
+                self.prev_sel_block_doc_ids.numel()
+                * self.prev_sel_block_doc_ids.element_size()
+            )
+        if self.prev_q_repr is not None:
+            total += int(self.prev_q_repr.numel() * self.prev_q_repr.element_size())
+        if self.leader_q_repr is not None:
+            total += int(self.leader_q_repr.numel() * self.leader_q_repr.element_size())
         return total
 
 
@@ -122,6 +140,18 @@ class CandidateCache:
             query_doc_ids=(
                 entry.query_doc_ids.detach() if entry.query_doc_ids is not None else None
             ),
+            prev_sel_block_positions=(
+                entry.prev_sel_block_positions.detach()
+                if entry.prev_sel_block_positions is not None
+                else None
+            ),
+            prev_sel_block_doc_ids=(
+                entry.prev_sel_block_doc_ids.detach()
+                if entry.prev_sel_block_doc_ids is not None
+                else None
+            ),
+            prev_q_repr=entry.prev_q_repr.detach() if entry.prev_q_repr is not None else None,
+            leader_q_repr=entry.leader_q_repr.detach() if entry.leader_q_repr is not None else None,
         )
 
         key = (detached.request_id, detached.group_id, detached.chunk_start, detached.chunk_end)
@@ -209,6 +239,10 @@ class CandidateCache:
         bdoc_slices: list[torch.Tensor] = []
         qpos_slices: list[torch.Tensor] = []
         qdoc_slices: list[torch.Tensor] = []
+        psel_slices: list[torch.Tensor] = []
+        psel_doc_slices: list[torch.Tensor] = []
+        pq_slices: list[torch.Tensor] = []
+        lq_slices: list[torch.Tensor] = []
         used_keys: list[tuple[str, int, int, int]] = []
         has_bdoc: bool | None = None
         has_qdoc: bool | None = None
@@ -246,6 +280,15 @@ class CandidateCache:
             if sub.query_doc_ids is not None:
                 qdoc_slices.append(sub.query_doc_ids[:, lo:hi])
 
+            if sub.prev_sel_block_positions is not None:
+                psel_slices.append(sub.prev_sel_block_positions[:, lo:hi, :])
+            if sub.prev_sel_block_doc_ids is not None:
+                psel_doc_slices.append(sub.prev_sel_block_doc_ids[:, lo:hi, :])
+            if sub.prev_q_repr is not None:
+                pq_slices.append(sub.prev_q_repr[:, lo:hi, :])
+            if sub.leader_q_repr is not None:
+                lq_slices.append(sub.leader_q_repr[:, lo:hi, :])
+
             all_full = all_full and sub.is_full_pool
             used_keys.append(gk)
             cur = ov_e
@@ -273,6 +316,22 @@ class CandidateCache:
             ),
             query_positions=torch.cat(qpos_slices, dim=1),
             query_doc_ids=(torch.cat(qdoc_slices, dim=1) if qdoc_slices else None),
+            prev_sel_block_positions=(
+                _pad_or_slice_last_dim(psel_slices, pad_value=-1)
+                if len(psel_slices) == len(used_keys)
+                else None
+            ),
+            prev_sel_block_doc_ids=(
+                _pad_or_slice_last_dim(psel_doc_slices, pad_value=-1)
+                if len(psel_doc_slices) == len(used_keys)
+                else None
+            ),
+            prev_q_repr=(
+                torch.cat(pq_slices, dim=1) if len(pq_slices) == len(used_keys) else None
+            ),
+            leader_q_repr=(
+                torch.cat(lq_slices, dim=1) if len(lq_slices) == len(used_keys) else None
+            ),
         )
         self._validate_entry(
             stitched,
