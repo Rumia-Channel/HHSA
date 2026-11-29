@@ -1,7 +1,9 @@
 # HHSA Research Status
 
 ## Current phase
-Phase 5 — 最終 Top-K 直接再利用と教師なし適応共有（**Gate 5 合格（3 seeds: `42, 43, 44`, `r=4, K=512, g=4, C=2048, sink=1`）**: **主力合格構成 `p5_selective_reuse_g4`**（選択 14 後続層 `[1, 5, 7, 9, 10, 13, 14, 15, 17, 19, 21, 22, 23, 27]` のみ前層 Top-K を直接再利用、残余 7 後続層 `[2, 3, 6, 11, 18, 25, 26]` は Reindex、`reuse_rate=66.7%`）が `N=2048` [`NLL=2.0178±0.0001`, `Δdense=+0.0031±0.0001`, `Δp4g4=+0.0003±0.0001`, `red_p4g4=2.000x` (`red_qsa=2.000x`), `Ret=1.0000`], `N=4096` [`NLL=2.1703±0.0002`, `Δdense=+0.0087±0.0002 <= 0.03`, `Δp4g4=+0.0005±0.0001 <= 0.01`, **`red_p4g4=1.854x >= 1.05`** (`red_qsa=2.292x`, `9.17x` vs `r=1`), **`Ret=1.0000`**], `N=8192_full` (`34` 文書) [`NLL=2.2655±0.0003`, `Δdense=+0.0174±0.0003`, `Δp4g4=+0.0008±0.0002`, **`red_p4g4=1.606x`** (`red_qsa=2.788x`, `11.15x` vs `r=1`), **`Ret=0.9556±0.0770`**], `N=16384` (`11` 文書) [`NLL=2.2685±0.0018`, `Δdense=+0.0371±0.0018`, **`Δp4g4=-0.0066±0.0030`**, **`red_p4g4=1.378x`** (`red_qsa=3.244x`, `12.98x` vs `r=1`), `Ret=0.5111±0.0770`] を達成し、`GSM-Infinite` 同一 12 問ペア EM でも Dense 比 `2K:+0.0185 / 4K:+0.0417 / 8K:+0.0417 / 16K:-0.0093` と品質劣化なし。**第 2 合格構成 `p5_adaptive_reuse_g4`**（教師なし per-query `query_drift_reuse`, `tau=0.08`, 再利用率 `26.4%`）も全 3 seeds で全 Gate 5 条件を通過（`4K red_p4g4=1.209x`, `8K_full red_p4g4=1.168x`, `16K red_p4g4=1.115x`）。一方、全後続層再利用 `p5_blanket_reuse_g4` および `w3_g7` 上の `p5_adaptive_refresh` は基準未達（Phase 4 比計算増加のため不合格・記録保持）。全ラン `CandidateCache` 解放後残留 `0 bytes`、参照実装は Dense-mask のため実測速度評価は Phase 7 へ分離。Phase 6（任意）または Phase 7 移行のユーザー指示待ち）
+Phase 7 — **移植性の初回 Dense / Block Oracle 検証に合格、Gate 7 全体は未判定。** Intel Arc A770/XPU の BF16 で、Qwen3.5-0.8B-Base と LFM3-1.7B-Base の全域 Attention 各 6 層を同じ HHSA Core に接続した。直前の合格構成は Phase 5 の `p5_selective_reuse_g4` と `p5_adaptive_reuse_g4`（[3-seed 集計](runs/phase5_reuse/summary_3seeds.json)）。
+
+H3 の対照は、同じ公式 Base 重み・入力・BF16 で実行する各ホストの無変更 eager。GDN・短畳み込み・スライディング Attention は元の実装を保持した。今回の合格範囲はパディングなしテキストと DynamicCache における Dense 極限、接尾辞因果性、Prefill/Decode、Oracle の予算遵守。短い dev サンプルの NLL 差は診断のみ。
 
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
@@ -32,9 +34,17 @@ Phase 5 — 最終 Top-K 直接再利用と教師なし適応共有（**Gate 5 �
 10. **Phase 5 最終 Top-K 直接再利用 & 教師なし適応共有完了（Gate 5 合格, 3 seeds）**（`179db48`, `deb0838`, `adbbe15` 等）
     - [src/hhsa/core/phase5_reuse.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/phase5_reuse.py)・[src/hhsa/cache/candidate_cache.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/cache/candidate_cache.py)・[configs/phase5.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/phase5.yaml)・[src/hhsa/eval/phase5_eval.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/phase5_eval.py) を実装し、18 件の新規契約テスト [tests/test_phase5_reuse.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_phase5_reuse.py) を追加。
     - Stage 5A 層別スキャン・固定再利用比較（[stage5a_pairs_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5a_pairs_s42.json), [stage5a_fixed_reuse_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5a_fixed_reuse_s42.json)）、Stage 5B 教師なし適応ゲート探索（[stage5b_adaptive_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5b_adaptive_s42.json)）、Stage 5C 3-seed 完全検証（[summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/summary_3seeds.json)）を完走し、Gate 5（`red_vs_p4_g4_net >= 1.05` を含む全 12 条件）に `p5_selective_reuse_g4` と `p5_adaptive_reuse_g4` の 2 構成が合格。
+11. **Phase 7 の初回移植: Arc A770（Windows XPU）、公式 Base 2 モデル**
+    - [Hybrid Adapter](src/hhsa/adapters/hybrid.py) は全域 Attention の計算だけを差し替える。Q/K/V/O、RoPE、出力ゲート、ネイティブ Cache は保持し、HHSA Core は変更していない。
+    - [Qwen3.5-0.8B-Base](runs/phase7_portability/qwen35_arc_a770_uv_s42/manifest.yaml)（`dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68`）: 全域 Attention 6/24 層、残りは GDN。[LFM3-1.7B-Base](runs/phase7_portability/lfm3_arc_a770_uv_s42/manifest.yaml)（`7bca5038823c0d0f14efe06439109354a10e014c`）: 全域 Attention 6/24 層、短畳み込み 13 層とウィンドウ 256 の Attention 5 層は変更なし。
+    - 両ホストとも 32 トークンで、Dense Adapter と無変更 eager の Prefill・キャッシュ付き Decode の logits がそれぞれビット一致。Oracle の全選択でも一致し、実際に絞った `K=16` で接尾辞変更後の prefix が不変。Oracle Prefill/Decode の最大 logit 差は Qwen3.5 `0.2500`、LFM3 `0.1367`（native eager 自身の差は `0.1992` / `0.1636`）。
+    - 同じ dev 原文の日・英・コード各 1 文書を各ホストで再トークン化（各 320 tokens、`r=4, K=128`）。対 native eager の平均 ΔNLL は Qwen3.5 `−0.00142`、LFM3 `+0.00537` nats/token。予算適格クエリの平均 Attention Mass Recall は `0.9506` / `0.9214`。どちらも参照数の上限は 128。サンプル数が少ないため品質合否やモデル間の優劣は判定しない。
 
 ## Last commands and test results
-- **最終コード編集・全同期完了後の全テストスイート（ローカル環境）**:
+- **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
+  - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
+  - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
+- **Phase 5 完了時の全テストスイート（ローカル環境）**:
   - `uv run pytest -v` → **111 passed, 7 warnings in 43.84s**（0 failed, 0 skipped; Core / BlockIndexer / Hierarchical / BatchTuner / GSM-Infinite / Phase 5 Reuse / Qwen3 XPU smoke・評価コーパス整合性検証含む）
 - **Phase 4b / Phase 5 / GSM-Infinite リモート実行 (NVIDIA RTX 5090, CUDA 13.0)**:
   - Phase 5 Stage 5C 3-seed 検証 & Gate 5 集計（`phase5_eval.py --mode full` / `--mode aggregate`）→ exit 0（`passing_specs=['p5_selective_reuse_g4', 'p5_adaptive_reuse_g4']`, 全ラン `candidate_cache_end_bytes=0`, [runs/phase5_reuse/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/summary_3seeds.json)）
@@ -187,10 +197,8 @@ Phase 5 — 最終 Top-K 直接再利用と教師なし適応共有（**Gate 5 �
    - Phase 0–5 のスパース実行はいずれも PyTorch Dense-mask 参照実装（AGENTS.md §3.3）であるため、検索スコア対象数削減（`1.854x / 1.606x / 1.378x` vs Phase 4 `gad_g4_c2048_sink1`、`9.17x–12.98x` vs `r=1`）を実測ウォールクロック高速化として主張しない。実測 Prefill / TTFT / 1-token Decode 速度およびメモリ内訳は Phase 7 の Sparse gather / Triton カーネルで測定する。
 2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
    - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
-3. **未使用評価分割・未実施フェーズ**
-   - [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl)（100 文書）は完全未使用で保持。Phase 6（KV 共有・圧縮・量子化の独立アブレーション）および Phase 7（Sparse カーネル最適化と Llama/Mistral 等別系統モデル移植）は未着手。
+3. **未使用評価分割と Gate 7 の未達条件**
+   - [test 100 文書](data/eval_corpus_v1/test.jsonl) は未使用。Phase 6 は未着手。今回の移植は全域 Attention の Dense / Oracle とパディングなしテキストに限定しており、Indexer 学習・候補共有・長文品質・Sparse kernel と Dense SDPA の実測比較は未実施。Qwen3.5 の画像・動画経路、パディング、packed sequence、StaticCache も対象外。
 
 ## Next smallest task
-Phase 5（Gate 5 合格: 主力 `p5_selective_reuse_g4`、適応構成 `p5_adaptive_reuse_g4`）を完了し、以下の次フェーズ選択肢についてユーザーの承認を待つ:
-1. **（推奨選択肢 A / 任意段階）Phase 6 — Main KV 最適化アブレーション**: `p5_selective_reuse_g4`（および `gad_g4_c2048_sink1`）を共通対照として、6a（層間 Main KV 共有）・6b（Main KV ブロック圧縮）・6c（KV 量子化 INT8/4bit）を単独で検証し、実測 KV `bytes/token` 削減と品質の両立を確認する。
-2. **（選択肢 B）Phase 7 — Sparse Gather / Triton カーネル最適化 & 別系統モデル移植**: Dense-mask を外し、最適化済み Sparse カーネル vs Flash/SDPA Dense の長文（`2K–32K`）実測速度比較、および Llama / Mistral 系統への `Adapter` 移植性検証（H3）に直接進む（AGENTS.md §5 記載の通り Phase 4/5 成立後に直接進める選択肢）。
+両ホストの `N=2048, r=4, K=512` で無変更 eager と Block Oracle の dev ペア評価を行い、長文での品質と予算を確認する。その後、各ホスト固有の Indexer を学習して候補共有へ進む。Sparse kernel の実測と任意の Phase 6 は独立して扱う。

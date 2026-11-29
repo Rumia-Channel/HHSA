@@ -1,0 +1,198 @@
+run_id: lfm3_arc_a770_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: 902276f9c17d08ef7424b83bd2090a5191f83d62
+git_dirty: true
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: Intel(R) Arc(TM) A770 Graphics
+  device_type: xpu
+  vram_total_bytes: 16706793472
+  torch: 2.15.0+xpu
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  python: 3.14.7
+  os: Windows-11-10.0.26300-SP0
+config:
+  dtype: bfloat16
+  sequence_length: 320
+  block_size: 4
+  token_budget: 128
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  repo: LiquidAI/LFM3-1.7B-Base
+  model_path: K:\model\LiquidAI\LFM3-1.7B-Base\7bca5038823c0d0f14efe06439109354a10e014c
+  batch_size: 1
+  eval_split: dev
+  baseline: native eager
+  smoke_length: 32
+  smoke_budget: 16
+  decode_steps: 3
+  oracle_decode_max_margin: 0.5
+  oracle_decode_mean_margin: 0.05
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  loading:
+    missing_keys: []
+    unexpected_keys: []
+    mismatched_keys: []
+    error_msgs: []
+  model_spec:
+    model_family: lfm3
+    num_layers: 24
+    num_q_heads: 16
+    num_kv_heads: 4
+    head_dim: 128
+    hidden_size: 2048
+    max_position_embeddings: 262144
+    rope_theta: 1000000.0
+    vocab_size: 128000
+    sliding_window: 256
+  full_attention_layers:
+  - 2
+  - 6
+  - 10
+  - 14
+  - 18
+  - 22
+  native_prefill_decode:
+    max_abs: 0.16357421875
+    mean_abs: 0.007312068250030279
+  adapter_vs_native_prefill:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_vs_native_cached:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_prefill_decode:
+    max_abs: 0.16357421875
+    mean_abs: 0.007312068250030279
+  dense_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_dense_limit:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefill_decode:
+    max_abs: 0.13671875
+    mean_abs: 0.0016619953094050288
+  oracle_vs_dense_sparse_rows:
+    max_abs: 1.5126953125
+    mean_abs: 0.14080947637557983
+  dev_samples:
+  - doc_id: ja_0047_94e18a66da19
+    domain: ja
+    text_sha256: 94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689
+    dense_nll: 2.263840675354004
+    oracle_nll: 2.275041341781616
+    delta_nll: 0.011200666427612305
+  - doc_id: en_0015_3880c4671336
+    domain: en
+    text_sha256: 3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c
+    dense_nll: 2.095017671585083
+    oracle_nll: 2.0984833240509033
+    delta_nll: 0.0034656524658203125
+  - doc_id: code_0002_d02150aab705
+    domain: code
+    text_sha256: d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178
+    dense_nll: 1.4130523204803467
+    oracle_nll: 1.4144916534423828
+    delta_nll: 0.0014393329620361328
+  delta_nll: 0.005368550618489583
+  oracle_diagnostics:
+    token_budget: 128
+    global:
+      query_count: 5760
+      eligible_count: 3474
+      mass_recall_all_mean: 0.9525849925147163
+      mass_recall_eligible_mean: 0.92138437766348
+      effective_tokens_mean: 101.7
+      effective_tokens_eligible_mean: 126.50777202072538
+      effective_tokens_min: 1
+      effective_tokens_max: 128
+    layers:
+      '2':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9354142824808757
+        mass_recall_eligible_mean: 0.8929147934460682
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '6':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9610349655151367
+        mass_recall_eligible_mean: 0.9353946824147912
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '10':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9581552505493164
+        mass_recall_eligible_mean: 0.9306200254766435
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '14':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9697259902954102
+        mass_recall_eligible_mean: 0.9498047507488666
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '18':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.933398691813151
+        mass_recall_eligible_mean: 0.8895729078118253
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '22':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9577807744344076
+        mass_recall_eligible_mean: 0.9299991060826857
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+  uninstalled_vs_native:
+    max_abs: 0.0
+    mean_abs: 0.0
+failure_reason: null
+artifact_paths:
+- runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml
+command: '''C:\Users\rumia\Desktop\APP\AI\HHSA\.venv\Scripts\python.exe'' -m hhsa.eval.phase7_portability
+  lfm3 --model-root K:/model --run-dir runs/phase7_portability/lfm3_arc_a770_s42'
+notes: Short Dense/Oracle portability check; neither a quality gate nor a performance
+  benchmark.
