@@ -1,0 +1,76 @@
+run_id: p5_adaptive_reuse_g4_s44
+phase: 5
+parent_run: null
+status: passed
+git_sha: e84ba2efb17bb0a97f08deeb5cbe71f65ea3243a
+git_dirty: true
+model_sha: null
+tokenizer_sha: null
+dataset_sha: null
+seed: 44
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33668726784
+  torch: 2.14.1+cu130
+  transformers: 5.24.1
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.5.0
+  cuda: '13.0'
+  python: 3.12.16
+  os: Linux-7.0.0-38-generic-x86_64-with-glibc2.35
+config:
+  dtype: null
+  sequence_length: null
+  block_size: 4
+  token_budget: 512
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  spec: p5_adaptive_reuse_g4
+  parent_tag: g4_c2048_sink1
+  adaptive_mode: query_drift_reuse
+  adaptive_threshold: 0.08
+  default_follower_mode: reindex
+  layer_mode_overrides: null
+  sequence_lengths:
+  - 2048
+  - 4096
+  - 8192
+  - 16384
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  nll_4096: 2.170249488009165
+  delta_dense_4096: 0.008602023053773476
+  delta_p4_g4_4096: 0.00039710701354392364
+  red_vs_p4_g4_4096: 1.2089620869150117
+  retrieval_em_4096: 1.0
+  gate5_checks:
+    nll_vs_dense_2048: true
+    nll_vs_p4_parent_2048: true
+    nll_vs_p4_g4_2048: true
+    nll_vs_dense_4096: true
+    nll_vs_p4_parent_4096: true
+    nll_vs_p4_g4_4096: true
+    retrieval_2048: true
+    retrieval_4096: true
+    red_vs_p4_4096: true
+    red_vs_qsa_4096: true
+    red_vs_p4_8192_full: true
+    red_vs_qsa_8192_full: true
+  candidate_cache_end_bytes: 0
+failure_reason: null
+artifact_paths:
+- runs/phase5_reuse/p5_adaptive_reuse_g4_s44/eval_full.json
+- runs/phase5_reuse/p5_adaptive_reuse_g4_s44/retrieval.json
