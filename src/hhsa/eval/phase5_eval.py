@@ -1652,10 +1652,24 @@ def run_full_phase5_eval(
         failure_reason=None if passed else f"Failed Gate 5 checks: {[k for k, v in gate5_checks.items() if not v]}",
         artifact_paths=[str(eval_path), str(ret_path)],
     )
-    save_run_manifest(use_dir / "manifest.json", manifest)
+    save_run_manifest(use_dir, manifest, "manifest.yaml")
     del model
     empty_cache(device)
     return eval_payload
+
+
+def _load_run_manifest(run_dir: Path) -> dict[str, Any]:
+    """Load run manifest from manifest.yaml, legacy manifest.json/manifest.yaml, or manifest.json."""
+    yaml_path = run_dir / "manifest.yaml"
+    if yaml_path.is_file():
+        return yaml.safe_load(yaml_path.read_text(encoding="utf-8"))
+    legacy_nested = run_dir / "manifest.json" / "manifest.yaml"
+    if legacy_nested.is_file():
+        return yaml.safe_load(legacy_nested.read_text(encoding="utf-8"))
+    json_path = run_dir / "manifest.json"
+    if json_path.is_file():
+        return json.loads(json_path.read_text(encoding="utf-8"))
+    raise FileNotFoundError(f"No manifest.yaml or manifest.json found under {run_dir}")
 
 
 def run_aggregate_phase5(
@@ -1680,8 +1694,7 @@ def run_aggregate_phase5(
                 per_seed_eval[s] = json.load(f)
             with (rdir / "retrieval.json").open("r", encoding="utf-8") as f:
                 per_seed_ret[s] = json.load(f)
-            with (rdir / "manifest.json").open("r", encoding="utf-8") as f:
-                per_seed_man[s] = json.load(f)
+            per_seed_man[s] = _load_run_manifest(rdir)
 
         len_keys = list(per_seed_eval[seeds[0]]["by_length"].keys())
         by_len_agg: dict[str, Any] = {}

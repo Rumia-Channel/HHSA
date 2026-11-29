@@ -537,3 +537,84 @@ def test_phase5_full_override_last_in_group_releases_cache() -> None:
     assert diag.summary()["candidate_cache_end_bytes"] == 0
 
 
+def test_phase5_aggregate_reads_yaml_and_legacy_nested_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    import yaml
+    from hhsa.eval.phase5_eval import run_aggregate_phase5
+    from hhsa.utils.run_log import save_run_manifest
+
+    cfg_path = tmp_path / "phase5.yaml"
+    cfg_path.write_text(
+        yaml.safe_dump(
+            {
+                "description": "test",
+                "model": {"repo_id": "m", "revision": "r"},
+                "eval_corpus": {"dataset_sha": "dsha"},
+                "seeds": [42, 43],
+                "gate5_criteria": {
+                    "max_delta_nll_vs_dense": 0.03,
+                    "max_delta_nll_vs_phase4": 0.01,
+                    "max_retrieval_em_drop_pp": 2.0,
+                    "min_net_reduction_vs_phase4": 1.05,
+                    "min_net_reduction_vs_qsa": 1.10,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
+    for idx, seed in enumerate((42, 43)):
+        rdir = tmp_path / "runs" / "phase5_reuse" / f"p5_test_s{seed}"
+        rdir.mkdir(parents=True, exist_ok=True)
+        eval_payload = {
+            "spec_meta": {"mode": "selective"},
+            "by_length": {
+                "4096": {
+                    "seq_len": 4096,
+                    "scope": "balanced12",
+                    "num_docs": 12,
+                    "phase5": {
+                        "mean_nll": 2.20,
+                        "delta_total_vs_dense_adapter": {"mean": 0.01},
+                        "delta_vs_phase3_qsa": {"mean": -0.002},
+                        "delta_vs_phase4_parent": {"mean": 0.001},
+                        "delta_vs_phase4_g4_baseline": {"mean": 0.001},
+                        "red_vs_p4_net": 1.5,
+                        "red_vs_p4_g4_net": 1.5,
+                        "candidate_cache_peak_bytes": 1024,
+                        "candidate_cache_end_bytes": 0,
+                        "diagnostics_global": {
+                            "mass_recall_eligible_mean": 0.96,
+                            "candidate_recall_eligible_mean": 0.96,
+                            "raw_scored_candidates_eligible_mean": 100.0,
+                            "decision_block_equiv_eligible_mean": 0.0,
+                            "net_scored_targets_eligible_mean": 100.0,
+                            "score_target_reduction_vs_qsa": 2.0,
+                        },
+                        "diagnostics_follower_layers": {"reuse_rate_eligible": 0.5},
+                    },
+                }
+            },
+        }
+        (rdir / "eval_full.json").write_text(json.dumps(eval_payload), encoding="utf-8")
+        (rdir / "retrieval.json").write_text(
+            json.dumps({"by_length": {"4096": {"retrieval_em": 1.0}}}), encoding="utf-8"
+        )
+        if idx == 0:
+            # Legacy bug path: save_run_manifest(rdir / "manifest.json", ...)
+            save_run_manifest(rdir / "manifest.json", {"status": "passed"})
+        else:
+            save_run_manifest(rdir, {"status": "passed"}, "manifest.yaml")
+
+    summary = run_aggregate_phase5(
+        config_path=cfg_path,
+        specs=["p5_test"],
+        out_path=tmp_path / "runs" / "phase5_reuse" / "summary_3seeds.json",
+    )
+    assert summary["passing_specs"] == ["p5_test"]
+    assert summary["configs_3seeds"]["p5_test"]["all_seeds_passed"] is True
+
+
+
