@@ -283,6 +283,10 @@ Phase 4/5の合格構成を共通対照とし、単独実験が終わるまで�
 
 **Gate 7:** 最適化済み実装が参照実装に一致し、長文の実測効率を評価できていること。少なくとも2系統のホストで因果性・キャッシュ一致・品質を確認して初めて移植性を主張する。
 
+### 長文 Indexer 蒸留（Phase 7 の追加研究）
+
+長文検索品質の改善に向けたデータセット拡張、正解根拠・偽レコードのラベル付き合成課題、Answer Mass Loss、Decoy Margin Loss、restricted KL、query row sampling の実装・検証仕様は [docs/long_context_indexer_training.md](docs/long_context_indexer_training.md) を参照すること。長文 Indexer の学習計画を立てる前に必ず読む。先行 27B QSA の固定 revision・実測条件と HHSA 用の未検証提案を区別し、既存 Phase 5 の成果・Gate・Phase 6 延期方針を変更しない。追加学習は既存の承認・予算管理に従う。
+
 ## 13. 共通評価基準
 
 ### データ管理
