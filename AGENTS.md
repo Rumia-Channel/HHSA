@@ -413,6 +413,11 @@ Phase 0でいきなりIndexerの学習、KV共有、量子化、Triton最適化�
 - DeepSeek-V4.1-Flash（CSA2、モデルカード・技術報告書）: <https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash>
 - NVIDIA RULER: <https://github.com/NVIDIA/RULER>
 
+### QSA長文検索特化蒸留の参考実装・追加研究仕様
+
+- [QSA先行実装の調査とHHSA長文検索特化蒸留の実装仕様](docs/qsa_long_context_distillation.md) — 固定revision付き一次資料・公開コード・データ生成器・学習設定、Answer Mass / Decoy Margin / 選択内KL、長文蒸留、移植時の前提条件、独立アブレーション、必須テストを記載。Phase 7のIndexer学習・長文評価を計画または実装する際に参照すること。
+- これは追加研究の設計仕様であり、既存Gateの変更、Phase 6の開始、外部有料GPUの利用や新規学習の自動承認を意味しない。先行報告とHHSA独自提案を区別する。
+
 ## 18. 研究完了の定義
 
 HHSAの有効性は、比較条件を固定したアブレーション、品質評価、実測効率および複数アーキテクチャでの移植試験によって判断する。すべての技術を採用することは完了条件ではない。仮説が否定された場合も、再現可能な否定結果として記録する。
