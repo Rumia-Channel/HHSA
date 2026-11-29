@@ -1,7 +1,7 @@
 # HHSA Research Status
 
 ## Current phase
-Phase 4 — CSA2 型階層検索・層間候補共有と再ランキング（Backbone・Main KV・Indexer 重みすべて固定 / zero-shot）（**Gate 4 合格（3 seeds: `42, 43, 44`, `r=4, K=512`）**: **標準採用 `g=2, C=2048 (4K)`**［`N=2048` 100 文書 `Δdense=+0.0026±0.0001`, `Δp3=+0.0000±0.0000`, `Ret=1.0000` / `N=4096` 64 文書 `Δdense=+0.0094±0.0001 <= 0.03`, `Δp3=+0.0005±0.0001 <= 0.03`, **`PoolCR=0.9803 >= 0.95`**, **`PoolMR=0.9868 >= 0.95`**, 適格クエリ検索対象数削減 `1.146x` vs QSA（`4.59x` vs `r=1`）, **`Ret@4K=1.0000 (15/15)`** / 未学習長 `N=8192` 12 文書 `Δdense=+0.0196 <= 0.03`, `Δp3=+0.0022`, `PoolMR=0.9514 >= 0.95`, 検索削減 `1.394x`, `Ret@8K=0.7556±0.1018`］および **高圧縮通過オプション `g=2, C=1024 (2K)`**［`N=4096` `Δdense=+0.0126±0.0003`, `Δp3=+0.0037±0.0003`, `PoolMR=0.9532 >= 0.95`, **`PoolCR=0.8896`**, 検索削減 **`1.401x` vs QSA（`5.61x` vs `r=1`）**, **`Ret@4K=1.0000 (15/15)`**］の両構成が全 3 seeds で Gate 4 を満たし `CandidateCache` 解放後残留 `0 bytes`。一方 Stage A 探索で固定周期 `g>=4`（例: `g=4, C=2048`）は `L04–L27` の全層で `PoolMR>=0.9836` にもかかわらず `G0: L00->L03` のみ `PoolMR=0.7034` に低下して `Δp3=+0.0356 > 0.03` で不合格。参照実装は Dense-mask のため実測速度向上は Phase 7 まで未確定、`N=16384/32768` は Arc A770 + WDDM 保護のため `blocked`。AGENTS.md に従い Gate 4 完了時点で停止し、Phase 5 移行のユーザー承認待ち）
+Phase 5 — 最終 Top-K 直接再利用と教師なし適応共有（**Gate 5 合格（3 seeds: `42, 43, 44`, `r=4, K=512, g=4, C=2048, sink=1`）**: **主力合格構成 `p5_selective_reuse_g4`**（選択 14 後続層 `[1, 5, 7, 9, 10, 13, 14, 15, 17, 19, 21, 22, 23, 27]` のみ前層 Top-K を直接再利用、残余 7 後続層 `[2, 3, 6, 11, 18, 25, 26]` は Reindex、`reuse_rate=66.7%`）が `N=2048` [`NLL=2.0178±0.0001`, `Δdense=+0.0031±0.0001`, `Δp4g4=+0.0003±0.0001`, `red_p4g4=2.000x` (`red_qsa=2.000x`), `Ret=1.0000`], `N=4096` [`NLL=2.1703±0.0002`, `Δdense=+0.0087±0.0002 <= 0.03`, `Δp4g4=+0.0005±0.0001 <= 0.01`, **`red_p4g4=1.854x >= 1.05`** (`red_qsa=2.292x`, `9.17x` vs `r=1`), **`Ret=1.0000`**], `N=8192_full` (`34` 文書) [`NLL=2.2655±0.0003`, `Δdense=+0.0174±0.0003`, `Δp4g4=+0.0008±0.0002`, **`red_p4g4=1.606x`** (`red_qsa=2.788x`, `11.15x` vs `r=1`), **`Ret=0.9556±0.0770`**], `N=16384` (`11` 文書) [`NLL=2.2685±0.0018`, `Δdense=+0.0371±0.0018`, **`Δp4g4=-0.0066±0.0030`**, **`red_p4g4=1.378x`** (`red_qsa=3.244x`, `12.98x` vs `r=1`), `Ret=0.5111±0.0770`] を達成し、`GSM-Infinite` 同一 12 問ペア EM でも Dense 比 `2K:+0.0185 / 4K:+0.0417 / 8K:+0.0417 / 16K:-0.0093` と品質劣化なし。**第 2 合格構成 `p5_adaptive_reuse_g4`**（教師なし per-query `query_drift_reuse`, `tau=0.08`, 再利用率 `26.4%`）も全 3 seeds で全 Gate 5 条件を通過（`4K red_p4g4=1.209x`, `8K_full red_p4g4=1.168x`, `16K red_p4g4=1.115x`）。一方、全後続層再利用 `p5_blanket_reuse_g4` および `w3_g7` 上の `p5_adaptive_refresh` は基準未達（Phase 4 比計算増加のため不合格・記録保持）。全ラン `CandidateCache` 解放後残留 `0 bytes`、参照実装は Dense-mask のため実測速度評価は Phase 7 へ分離。Phase 6（任意）または Phase 7 移行のユーザー指示待ち）
 
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
@@ -21,21 +21,26 @@ Phase 4 — CSA2 型階層検索・層間候補共有と再ランキング（Bac
    - [configs/phase4.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/phase4.yaml) および [src/hhsa/eval/hierarchical_eval.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/hierarchical_eval.py) で Phase 3 チェックポイント（`p3_r4_qsa_5m_s{42,43,44}`）を変更せずそのまま用い、Dense・Oracle・独立 QSA（`g=1`）・Recent・Random と同一データ・同一予算 `K=512` でペア比較。
    - Stage A（`seed=42`, [screen_grid_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/screen_grid_s42.json)）で `C >= N` 一致（`N=2048/4096` ともに `Δp3=+0.0000`）を確認後、`g in {2,4,7} x C in {1024,2048,4096}` を `2K/4K/8K` で網羅探索。`g=2, C=2048` と `g=2, C=1024` が Gate 4 基準を通過し、`g>=4` の失敗要因が全層均一劣化ではなく `G0: L00->L03`（`PoolMR=0.7034`）の局所ボトルネックであることを層別診断で特定（`L04–L27` はすべて `PoolMR >= 0.9836`）。
    - Stage B（`seeds=42, 43, 44` Full Dev + 8K + Retrieval）で `p4_g2_c2048_s{42,43,44}` および `p4_g2_c1024_s{42,43,44}` の全 6 本が `status: passed` を達成し、集計結果を [runs/phase4_hierarchical/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/summary_3seeds.json) に保存。
+7. **Auto-Batch VRAM プロファイラ・Ragged `IndexerKVCache` ベクトル化 & LUT ブロック写像高速化**（`051f6ed` 等）
+   - [src/hhsa/utils/batch_tuner.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/utils/batch_tuner.py) により VRAM 空き容量ベースのバッチサイズ自動プローブ・OOM バックオフを実装し、バッチ評価の `batch=1` 等価性を [tests/test_batch_tuner.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_batch_tuner.py) で検証。
+   - [src/hhsa/core/indexer.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/indexer.py) の ragged 左パディング `update_blocks` をベクトル化し、かつ [src/hhsa/core/sparse_attention.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/sparse_attention.py) の `prepare_indexer_block_state` を `O(B * (Tk + max_bid))` LUT 写像に置換（bit-exact）。
+8. **Phase 4b 深層階層共有 (`g>=4`, Sink=1, Group-Aware Distillation `4K->8K`)・RTX 5090 (CUDA 13.0) 16K 検証完了**
+   - `RTX 5090 (32 GB, CUDA 13.0)` 環境にて Phase 0 Dense SDPA 長文検索 [runs/phase0_baseline_qwen3_0.6b/retrieval_long_cuda.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase0_baseline_qwen3_0.6b/retrieval_long_cuda.json)（`8K/16K/32K` すべて `EM=1.0000 (15/15)`）を取得。
+   - `g>=4` の構造改善（`mandatory_sink_blocks=1`, Group-Aware Distillation [src/hhsa/training/hierarchical_distillation.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/training/hierarchical_distillation.py)）を 3 seeds で `2K–16K` 評価し、[runs/phase4_hierarchical/summary_3seeds_deep.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/summary_3seeds_deep.json) に保存（`gad_g4_c2048_sink1` が最良: `4K dd=+0.0081, dp3=-0.0008, red=1.236x, Ret=1.0` / `8K_full dd=+0.0166, dp3=-0.0035, PoolMR=0.9520, red=1.736x, Ret=0.9333` / `16K dp3=-0.0015, red=2.353x, Ret=0.5111`）。
+9. **GSM-Infinite (`arXiv:2502.05252`) 長文多段推論ベンチマーク評価完了（Phase 0 / 3 / 4b / 5, 同一 12 問ペア比較）**
+   - [src/hhsa/eval/gsm_infinite.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/gsm_infinite.py)・[configs/gsm_infinite.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/gsm_infinite.yaml)・[tests/test_gsm_infinite.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_gsm_infinite.py) を構築し、`Symbolic` & `Medium` (`0/2K/4K/8K/16K`, 35 セル) について Dense SDPA (`15問`, [gsm_infinite_results.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase0_baseline_qwen3_0.6b/gsm_infinite_results.json)) から `識別可能`（15 セル, `EM >= 0.20`）と `識別不能`（20 セル）を分離。Dense 最初の 12 問 (`idx=0..11`) と Sparse 12 問の厳密ペア比較（`dense_matched_em`, `delta_em_vs_dense_matched`）を Phase 3 / 4b / 5 全結果に付与。
+10. **Phase 5 最終 Top-K 直接再利用 & 教師なし適応共有完了（Gate 5 合格, 3 seeds）**（`179db48`, `deb0838`, `adbbe15` 等）
+    - [src/hhsa/core/phase5_reuse.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/core/phase5_reuse.py)・[src/hhsa/cache/candidate_cache.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/cache/candidate_cache.py)・[configs/phase5.yaml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/configs/phase5.yaml)・[src/hhsa/eval/phase5_eval.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/src/hhsa/eval/phase5_eval.py) を実装し、18 件の新規契約テスト [tests/test_phase5_reuse.py](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/tests/test_phase5_reuse.py) を追加。
+    - Stage 5A 層別スキャン・固定再利用比較（[stage5a_pairs_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5a_pairs_s42.json), [stage5a_fixed_reuse_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5a_fixed_reuse_s42.json)）、Stage 5B 教師なし適応ゲート探索（[stage5b_adaptive_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/stage5b_adaptive_s42.json)）、Stage 5C 3-seed 完全検証（[summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/summary_3seeds.json)）を完走し、Gate 5（`red_vs_p4_g4_net >= 1.05` を含む全 12 条件）に `p5_selective_reuse_g4` と `p5_adaptive_reuse_g4` の 2 構成が合格。
 
 ## Last commands and test results
-- **最終コード編集後の全テストスイート（コミット `bc5d7b1` 時点、Python/テスト本体は以降不変）**:
-  - `uv run pytest -v` → **81 passed in 24.93s**（0 failed, 0 skipped; XPU スモーク・評価コーパス整合性テスト含む）
-- **Phase 4 評価コマンドと結果**:
-  - Stage A Screen Grid（`seed=42`, `2K/4K/8K` + `C >= N` 一致確認）:
-    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode screen-grid --seed 42` → exit 0（[screen_grid_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/screen_grid_s42.json), `cc_end=0`）
-  - Stage B Full + 8K（`g=2, C=2048`, `seeds=42, 43, 44`）:
-    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode full --group-size 2 --candidate-budget 2048 --seed {42,43,44}` → exit 0（[s42](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s42/manifest.yaml), [s43](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s43/manifest.yaml), [s44](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c2048_s44/manifest.yaml) すべて `status: passed`）
-  - Stage B Full + 8K（`g=2, C=1024`, `seeds=42, 43, 44`）:
-    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode full --group-size 2 --candidate-budget 1024 --seed {42,43,44}` → exit 0（[s42](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s42/manifest.yaml), [s43](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s43/manifest.yaml), [s44](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/p4_g2_c1024_s44/manifest.yaml) すべて `status: passed`）
-  - 3-seed 集計生成:
-    `uv run python -m hhsa.eval.hierarchical_eval --config configs/phase4.yaml --mode aggregate --configs g2_c2048 g2_c1024` → exit 0（[runs/phase4_hierarchical/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/summary_3seeds.json)）
-  - `test.jsonl` 未使用整合性検証（Python `hashlib`）:
-    [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl) SHA-256 = `f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b`（Phase 0 凍結以降完全不変、`mtime=1795519016.210951`）
+- **最終コード編集・全同期完了後の全テストスイート（ローカル環境）**:
+  - `uv run pytest -v` → **111 passed, 7 warnings in 43.84s**（0 failed, 0 skipped; Core / BlockIndexer / Hierarchical / BatchTuner / GSM-Infinite / Phase 5 Reuse / Qwen3 XPU smoke・評価コーパス整合性検証含む）
+- **Phase 4b / Phase 5 / GSM-Infinite リモート実行 (NVIDIA RTX 5090, CUDA 13.0)**:
+  - Phase 5 Stage 5C 3-seed 検証 & Gate 5 集計（`phase5_eval.py --mode full` / `--mode aggregate`）→ exit 0（`passing_specs=['p5_selective_reuse_g4', 'p5_adaptive_reuse_g4']`, 全ラン `candidate_cache_end_bytes=0`, [runs/phase5_reuse/summary_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/summary_3seeds.json)）
+  - GSM-Infinite 12 問ペア評価（`gsm_infinite.py --num-examples 12 --batch-size auto --solvable-from runs/phase0_baseline_qwen3_0.6b/gsm_infinite_results.json`）→ exit 0（全ファイル `candidate_cache_end_bytes=0`, 全識別可能セルで `num_matched_examples=12` 確認: Phase 3 [gsm_infinite_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase3_qsa/gsm_infinite_3seeds.json), Phase 4b [gsm_infinite_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/gsm_infinite_3seeds.json) & [gsm_infinite_ablations_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase4_hierarchical/gsm_infinite_ablations_s42.json), Phase 5 [gsm_infinite_3seeds.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/gsm_infinite_3seeds.json) & [gsm_infinite_ablations_s42.json](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/runs/phase5_reuse/gsm_infinite_ablations_s42.json)）
+- **`test.jsonl` 未使用整合性検証（ローカル & RTX 5090 両方で一致確認済み）**:
+  - [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl) SHA-256 = `f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b`（Phase 0 凍結以降完全不変・完全未使用）
 
 ## Accepted baseline / comparison run IDs
 - **Phase 0 / Phase 1 / Phase 2 参照ベースライン**:
@@ -142,16 +147,50 @@ Phase 4 — CSA2 型階層検索・層間候補共有と再ランキング（Bac
        - `g=2, C=2048`: `N=16384` で `64,512 vs 114,688`（**`1.778x`** vs QSA / **`7.11x`** vs `r=1`）、`N=32768` で `121,856 vs 229,376`（**`1.882x`** vs QSA / **`7.53x`** vs `r=1`）
        - `g=2, C=1024`: `N=16384` で `60,928 vs 114,688`（**`1.882x`** vs QSA / **`7.53x`** vs `r=1`）、`N=32768` で `118,272 vs 229,376`（**`1.939x`** vs QSA / **`7.76x`** vs `r=1`）
 
+- **Phase 4b 深層階層共有 (`g>=4`, RTX 5090 `2K–16K`)・Phase 5 Gate 5 比較（3-seed 平均 ± 標本標準偏差, `r=4, K=512`）**:
+  - 主力比較表（`runs/phase4_hierarchical/summary_3seeds_deep.json` & `runs/phase5_reuse/summary_3seeds.json`、検索対象数削減は適格クエリあたり正味評価値、`red_p4g4` は `gad_g4_c2048_sink1` 比、`endB=0`）:
+
+    | 長さ (文書数) | 構成 (Phase) | NLL | `Δdense` | `Δp4_g4` | `MassRec` | `red vs P4_g4` (`vs QSA` / `vs r=1`) | Ret EM (`15試行`) | Gate 判定 |
+    |---|---|---|---|---|---|---|---|---|
+    | `4096` (`64`) | `gad_g4_c2048_sink1` (P4b 採用) | `2.1697 ± 0.0002` | `+0.0081 ± 0.0002` | `0.0000` | `—` (`PoolMR=0.9869`) | `1.000x` (`1.236x` / `4.94x`) | `1.0000 ± 0.0000` | Gate 4b Pass |
+    | | **`p5_selective_reuse_g4` (P5 主力)** | **`2.1703 ± 0.0002`** | **`+0.0087 ± 0.0002`** | **`+0.0005 ± 0.0001`** | `0.9197` | **`1.854x`** (`2.292x` / `9.17x`) | **`1.0000 ± 0.0000`** | **Gate 5 Pass** |
+    | | `p5_adaptive_reuse_g4` (P5 適応) | `2.1701 ± 0.0001` | `+0.0085 ± 0.0001` | `+0.0003 ± 0.0001` | `0.9214` | `1.209x` (`1.494x` / `5.98x`) | `1.0000 ± 0.0000` | **Gate 5 Pass** |
+    | | `p5_blanket_reuse_g4` (全再利用) | `2.2062 ± 0.0037` | `+0.0445 ± 0.0037` | `+0.0364 ± 0.0039` | `0.9124` | `3.236x` (`4.000x`) | `1.0000 ± 0.0000` | Fail (NLL) |
+    | | `p5_adaptive_refresh` (`w3_g7`再検索) | `2.1698 ± 0.0000` | `+0.0081 ± 0.0000` | `-0.0000 ± 0.0002` | `0.9224` | `0.700x` (`0.866x`) | `1.0000 ± 0.0000` | Fail (`red<1.05`) |
+    | `8192_full` (`34`) | `gad_g4_c2048_sink1` (P4b 採用) | `2.2647 ± 0.0001` | `+0.0166 ± 0.0001` | `0.0000` | `—` (`PoolMR=0.9520`) | `1.000x` (`1.736x` / `6.94x`) | `0.9333 ± 0.0000` | Gate 4b Pass |
+    | | **`p5_selective_reuse_g4` (P5 主力)** | **`2.2655 ± 0.0003`** | **`+0.0174 ± 0.0003`** | **`+0.0008 ± 0.0002`** | `0.8794` | **`1.606x`** (`2.788x` / `11.15x`) | **`0.9556 ± 0.0770`** | **Gate 5 Pass** |
+    | | `p5_adaptive_reuse_g4` (P5 適応) | `2.2653 ± 0.0001` | `+0.0172 ± 0.0001` | `+0.0006 ± 0.0000` | `0.8811` | `1.168x` (`2.028x` / `8.11x`) | `0.9111 ± 0.0385` | **Gate 5 Pass** |
+    | | `p5_blanket_reuse_g4` (全再利用) | `2.3026 ± 0.0026` | `+0.0545 ± 0.0026` | `+0.0379 ± 0.0026` | `0.8727` | `2.304x` (`4.000x`) | `0.7556 ± 0.1388` | Fail |
+    | | `p5_adaptive_refresh` (`w3_g7`再検索) | `2.2656 ± 0.0009` | `+0.0175 ± 0.0009` | `+0.0009 ± 0.0009` | `0.8807` | `0.553x` (`0.960x`) | `0.9333 ± 0.0667` | Fail (`red<1.05`) |
+    | `16384` (`11`) | `gad_g4_c2048_sink1` (P4b 採用) | `2.2751 ± 0.0037` | `+0.0437 ± 0.0037` | `0.0000` | `—` (`PoolMR=0.8953`) | `1.000x` (`2.353x` / `9.41x`) | `0.5111 ± 0.0770` | (未学習長) |
+    | | **`p5_selective_reuse_g4` (P5 主力)** | **`2.2685 ± 0.0018`** | **`+0.0371 ± 0.0018`** | **`-0.0066 ± 0.0030`** | `0.8308` | **`1.378x`** (`3.244x` / `12.98x`) | `0.5111 ± 0.0770` | **Gate 5 Pass** |
+    | | `p5_adaptive_reuse_g4` (P5 適応) | `2.2760 ± 0.0037` | `+0.0447 ± 0.0037` | `+0.0009 ± 0.0001` | `0.8313` | `1.115x` (`2.623x` / `10.49x`) | `0.5333 ± 0.0667` | **Gate 5 Pass** |
+    | | `p5_blanket_reuse_g4` (全再利用) | `2.3312 ± 0.0044` | `+0.0998 ± 0.0044` | `+0.0561 ± 0.0081` | `0.8165` | `1.700x` (`4.000x`) | `0.3778 ± 0.0385` | Fail |
+    | | `p5_adaptive_refresh` (`w3_g7`再検索) | `2.2776 ± 0.0065` | `+0.0463 ± 0.0065` | `+0.0025 ± 0.0029` | `0.8298` | `0.470x` (`1.107x`) | `0.6444 ± 0.1018` | Fail (`red<1.05`) |
+
+- **GSM-Infinite (`arXiv:2502.05252`) 同一 12 問 (`idx=0..11`) 識別可能セル平均 EM（Dense 基準比 `Δ`）**:
+  - 対象: `Phase 0 Dense SDPA`（15 問評価, 35 セル中 15 セルが `EM >= 0.20` 識別可能 / 20 セルが識別不能）の最初の 12 問と各手法 12 問（3 seeds 平均 ± 標準偏差、ただし `*_s42` は 1 seed）を比較。全ファイル `candidate_cache_end_bytes = 0`。
+
+    | 手法 / 構成 | `N=0` | `N=2048` | `N=4096` | `N=8192` | `N=16384` |
+    |---|---|---|---|---|---|
+    | Dense SDPA Matched (`idx=0..11`) | `0.5833` | `0.4444` | `0.3333` | `0.2083` | `0.3056` |
+    | Phase 3 独立 QSA (`3 seeds`) | `0.5778±0.0096` (`-0.0056`) | `0.4722±0.0278` (`+0.0278`) | `0.3194±0.0481` (`-0.0139`) | `0.3056±0.0867` (`+0.0972`) | `0.2500±0.0278` (`-0.0556`) |
+    | Phase 4b `gad_g4_c2048_sink1` (`3 seeds`) | `0.5444±0.0347` (`-0.0389`) | `0.4630±0.0321` (`+0.0185`) | `0.3056±0.0481` (`-0.0278`) | `0.2500±0.0722` (`+0.0417`) | `0.2870±0.0160` (`-0.0185`) |
+    | Phase 4b `gad_w3_g7_c2048_sink1` (`3 seeds`) | `0.5944±0.0096` (`+0.0111`) | `0.4352±0.0424` (`-0.0093`) | `0.3194±0.0636` (`-0.0139`) | `0.2361±0.0481` (`+0.0278`) | `0.2315±0.0321` (`-0.0741`) |
+    | **Phase 5 `p5_selective_reuse_g4` (`3 seeds`)** | `0.5667±0.0289` (`-0.0167`) | **`0.4630±0.0578` (`+0.0185`)** | **`0.3750±0.0417` (`+0.0417`)** | **`0.2500±0.0000` (`+0.0417`)** | **`0.2963±0.0849` (`-0.0093`)** |
+    | Phase 5 `p5_adaptive_reuse_g4` (`3 seeds`) | `0.5722±0.0096` (`-0.0111`) | `0.5093±0.0578` (`+0.0648`) | `0.2917±0.0000` (`-0.0417`) | `0.2222±0.0867` (`+0.0139`) | `0.2593±0.0424` (`-0.0463`) |
+    | Phase 5 `p5_blanket_reuse_g4` (`s=42` Fail 対照) | `0.5500` (`-0.0333`) | `0.3889` (`-0.0556`) | `0.3750` (`+0.0417`) | `0.2083` (`+0.0000`) | `0.1667` (`-0.1389`) |
+    | Phase 5 `p5_adaptive_refresh` (`s=42` Fail 対照) | `0.5500` (`-0.0333`) | `0.4167` (`-0.0278`) | `0.2917` (`-0.0417`) | `0.2500` (`+0.0417`) | `0.1944` (`-0.1111`) |
+
 ## Open issues and blockers
-1. **実測速度改善の未確定と計算・メモリ内訳の分離**
-   - 参照実装は PyTorch Dense-mask（AGENTS.md §3.3）であるため、検索スコア対象数削減（`1.146x / 1.394x` for `C=2048`、`1.401x / 1.625x` for `C=1024` vs Phase 3 QSA）および理論長文外挿（`16K/32K`）を実測ウォールクロック高速化として主張しない。実測速度・KV 転送・CandidateCache コストを含めた評価は Phase 7 で検証する。
-   - グループサイズ `g=2` 採用時、解放設定により評価終了後 `CandidateCache` 残存は全ラン `0 bytes`、ピークは 1 グループ分のみ（`C=2048` で `12.85 MB` @ 4K / `29.62 MB` @ 8K、`C=1024` で `7.47 MB` @ 4K / `15.86 MB` @ 8K）。
-2. **ディスプレイ共有 GPU（Intel Arc A770 + Windows WDDM）と未計測領域**
-   - ローカル GPU 保護制約により、`N=16384 / 32768` の実測評価は未実施（`blocked` / `null`）。
-3. **固定間隔 `g>=4` における浅層（`L00`）の非類似性と適応／非均一設計の余地**
-   - `g=4, C=2048` が `L04–L27` では `PoolMR >= 0.9836` を維持しつつ `L00->L03` のみで失敗した事実は、浅層を共有から外す、あるいは適応判定／最終 Top-K 再利用の適用層を選別する **Phase 5** の直接的な根拠となっている。
-4. **未学習 `N=8192` 検索と未使用分割**
-   - `N=8192` Retrieval EM は `0.7556 ± 0.1018`（Phase 3 独立 QSA `0.7778 ± 0.0770` と同水準、`depth=0.1/0.5` の一部不安定さが残存）。[data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl)（100 文書）は引き続き完全に未使用で保持。Phase 5–7 は未導入。
+1. **実測速度・VRAM 改善の未確定（Dense-mask 参照実装）**
+   - Phase 0–5 のスパース実行はいずれも PyTorch Dense-mask 参照実装（AGENTS.md §3.3）であるため、検索スコア対象数削減（`1.854x / 1.606x / 1.378x` vs Phase 4 `gad_g4_c2048_sink1`、`9.17x–12.98x` vs `r=1`）を実測ウォールクロック高速化として主張しない。実測 Prefill / TTFT / 1-token Decode 速度およびメモリ内訳は Phase 7 の Sparse gather / Triton カーネルで測定する。
+2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
+   - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
+3. **未使用評価分割・未実施フェーズ**
+   - [data/eval_corpus_v1/test.jsonl](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/data/eval_corpus_v1/test.jsonl)（100 文書）は完全未使用で保持。Phase 6（KV 共有・圧縮・量子化の独立アブレーション）および Phase 7（Sparse カーネル最適化と Llama/Mistral 等別系統モデル移植）は未着手。
 
 ## Next smallest task
-Phase 4（Gate 4 合格）で作業を停止し、上記結果・アブレーション・診断知見をユーザーへ報告して承認を待つ。承認後の次の最小タスクは **Phase 5（最終 Top-K の直接再利用と適応共有）**: Phase 1/4 の層別診断（特に `L04–L27` の高い層間 Pool Mass Recall と `L00` 付近の独自性）を踏まえ、まず隣接する 1 組の層で `Full Search / Reindex / Reuse（前層最終 Top-K 直接再利用）` を同一データ・同一予算下で比較し、Oracle 教師分布を推論時に使わない適応共有条件・判定コスト・再検索率・品質差を検証して、合格した層だけで再利用を有効化すること。
+Phase 5（Gate 5 合格: 主力 `p5_selective_reuse_g4`、適応構成 `p5_adaptive_reuse_g4`）を完了し、以下の次フェーズ選択肢についてユーザーの承認を待つ:
+1. **（推奨選択肢 A / 任意段階）Phase 6 — Main KV 最適化アブレーション**: `p5_selective_reuse_g4`（および `gad_g4_c2048_sink1`）を共通対照として、6a（層間 Main KV 共有）・6b（Main KV ブロック圧縮）・6c（KV 量子化 INT8/4bit）を単独で検証し、実測 KV `bytes/token` 削減と品質の両立を確認する。
+2. **（選択肢 B）Phase 7 — Sparse Gather / Triton カーネル最適化 & 別系統モデル移植**: Dense-mask を外し、最適化済み Sparse カーネル vs Flash/SDPA Dense の長文（`2K–32K`）実測速度比較、および Llama / Mistral 系統への `Adapter` 移植性検証（H3）に直接進む（AGENTS.md §5 記載の通り Phase 4/5 成立後に直接進める選択肢）。
