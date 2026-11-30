@@ -21,6 +21,10 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
 **両ホストの品質比較 CLI を実装・検証済み。** 凍結 dev と品質評価用のホスト固有 checkpoint は未配置のため、実施済みは合成入力での評価器検証のみ。品質合格や Gate 7 合格ではない。
 
+実データの初回品質調査は、凍結 dev の 3 領域から両 tokenizer で 2,048 token 取れる各 4 文書をファイル順で固定し、同じ入力で native eager / Token Oracle / Block Oracle を `K=512, r=4, BF16` で対照比較する。Passkey は Phase 0 と同じ 5 depths × 3 seeds、Dense の識別可能基準 EM 0.20。復元は pinned tokenizer/資料、最大 2,000 行/出典・96 MiB・120 秒の範囲とし、結果が凍結 SHA と一致する場合だけ frozen dev と呼ぶ。test 推論・新規学習はしない。
+
+凍結復元は受信上限で止まったため、独立の実文書スクリーニングに切り替える。Project Gutenberg の英語 4 作品、青空文庫の夏目漱石 4 作品、CPython `v3.12.10` の 4 ファイル。各ホスト tokenizer で全 12 文書が到達する `N=2K/4K`（該当しない長さは除外）、`K=512, r=4`、既定 Passkey 15 試行を事前固定する。このセットを凍結 dev と合算・置換せず、閾値は既存の `ΔNLL <= 0.03` と `ΔEM >= −2 pp` を参照するだけで Gate 判定しない。
+
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
    - 環境固定: Python `3.14.7`, `torch==2.15.0+xpu`, `triton-xpu==3.9.0`, `transformers==5.24.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `huggingface-hub==2.4.0`, `pytest==9.2.0`（[pyproject.toml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/pyproject.toml), [uv.lock](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/uv.lock), [requirements.lock.txt](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/requirements.lock.txt)）。GPU: Intel Arc A770 Graphics (`16,706,793,472` bytes VRAM, Windows-11)。
