@@ -15,7 +15,6 @@ import pytest
 
 # The torch-free evaluation logic lives in hhsa.recall_grid.eval_logic by design: the capture
 # and aggregation path is duck-typed on plain lists, so CPU tests need neither torch nor a GPU.
-import pytest
 
 import hhsa.recall_grid.eval_logic as hr
 
@@ -33,8 +32,8 @@ def test_observer_filters_rows_below_cutoff():
     )
     assert 3 in obs.rows
     assert 50 not in obs.rows[3], "rows below the question cutoff must not be recorded"
-    assert obs.rows[3][101] == {1, 2}
     assert obs.final_row_positions(3) == {1, 2}
+    assert obs.row_positions(3) == [{1, 2}]
 
 
 def test_observer_batch_dimension_unwrapping():
@@ -46,7 +45,7 @@ def test_observer_batch_dimension_unwrapping():
         probs=None,
         sel_mask=[[[True, False, True]]],  # [B=1, Tqc=1, Tk=3]
     )
-    assert obs.rows[7][5] == {10, 12}
+    assert obs.final_row_positions(7) == {10, 12}
 
 
 def test_observer_final_row_is_highest_query_position():
@@ -54,7 +53,9 @@ def test_observer_final_row_is_highest_query_position():
     obs.on_attention_chunk(0, [10, 20], [0, 1], None, [[True, False], [False, True]])
     obs.on_attention_chunk(0, [15], [0, 1], None, [[True, True]])
     assert obs.final_row_positions(0) == {1}  # row 20 is the final prefill row
-    assert obs.rows[0][15] == {0, 1}
+    rows = sorted(obs.rows[0])
+    assert rows == [10, 15, 20]
+    assert [obs._positions(0, obs.rows[0][q]) for q in rows] == [{0}, {0, 1}, {1}]
 
 
 def test_observer_union_not_exposed():

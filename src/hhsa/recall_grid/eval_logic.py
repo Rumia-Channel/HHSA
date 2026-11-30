@@ -33,6 +33,11 @@ def _positions_int_list(pos) -> list[int]:
     return [int(x) for x in _tolist(flat)]
 
 
+def _mask_positions(mask_row, key_pos):
+    """Positions of truthy entries in one selection row, mapped through key positions."""
+    return {int(key_pos[j]) for j, flag in enumerate(mask_row) if flag}
+
+
 class SelectionObserver:
     """Per-query-row selection capture for Oracle backends (which do not expose positions).
 
@@ -40,33 +45,101 @@ class SelectionObserver:
     document token count, i.e. the question/instruction region, because rows inside the document
     are causally unable to search for the answer: they precede the question. Unrestricted unions
     over all rows saturate (T*K >> N) and carry no information about search quality.
+
+    Row selections are stored as bitmasks over key-position indices (Python bigint, bit j set
+    means key position index j was selected). Chunks are converted once per hook call with a
+    vectorized transfer (numpy when available) instead of per-row GPU syncs, which is essential
+    at 8K+ lengths where per-row .tolist() costs one device synchronization each.
     """
 
     def __init__(self, cutoff: int) -> None:
         self.cutoff = cutoff
-        self.rows: dict[int, dict[int, set[int]]] = defaultdict(lambda: defaultdict(set))
+        self.rows: dict[int, dict[int, int]] = defaultdict(dict)  # layer -> query pos -> key-index bitmask
         self.max_row: dict[int, int] = defaultdict(lambda: -1)
+        self._key_pos: dict[int, list[int]] = {}  # layer -> key positions of the (single) document
 
-    def on_attention_chunk(self, layer_idx, q_pos, key_pos, probs, sel_mask) -> None:
+    def _rows_np(self, sel_mask, q_pos):
+        """Vectorized extraction of (query pos, packed row bytes) for rows at/after cutoff."""
+        import numpy as np
+
+        sel = sel_mask
+        if hasattr(sel, "detach"):
+            sel = sel.detach()
+        arr = np.asarray(sel.cpu().numpy() if hasattr(sel, "cpu") else sel, dtype=bool)
+        if arr.ndim == 3:
+            arr = arr[0]
+        qp = np.asarray(q_pos.detach().cpu().numpy() if hasattr(q_pos, "detach") else q_pos)
+        if qp.ndim == 2:
+            qp = qp[0]
+        keep = qp >= self.cutoff
+        arr, qp = arr[keep], qp[keep]
+        if arr.shape[0] == 0:
+            return []
+        packed = np.packbits(arr, axis=1)
+        return [(int(q), bytes(row)) for q, row in zip(qp.tolist(), packed.tolist())]
+
+    def _rows_py(self, sel_mask, q_pos):
+        """Pure-Python fallback for list inputs (CPU tests)."""
         sel = sel_mask.tolist() if hasattr(sel_mask, "tolist") else sel_mask
         if sel and isinstance(sel[0][0], list):
-            sel = sel[0]  # [B, Tqc, Tk] -> [Tqc, Tk]
+            sel = sel[0]
         qp = _batch0(q_pos)
-        kp = _batch0(key_pos)
-        layer = int(layer_idx)
-        for row, row_sel in enumerate(sel):
-            q = int(qp[row])
-            if q < self.cutoff:
+        out = []
+        for row_sel, q in zip(sel, qp):
+            if int(q) < self.cutoff:
                 continue
-            self.max_row[layer] = max(self.max_row[layer], q)
-            bucket = self.rows[layer][q]
+            bits = 0
             for j, flag in enumerate(row_sel):
                 if flag:
-                    bucket.add(int(kp[j]))
+                    bits |= 1 << j
+            out.append((int(q), bits))
+        return out
+
+    @staticmethod
+    def _bytes_to_int(row_bytes: bytes) -> int:
+        # np.packbits is big-endian bit order per byte; bit j (column j) is bit (7 - j%8) of byte j//8.
+        # We instead interpret consistent bit positions by reversing bit order per byte at write time
+        # would cost more; simpler: unpack bits in the same order numpy packed them.
+        bits = 0
+        for byte_i, byte in enumerate(row_bytes):
+            for bit_i in range(8):
+                if byte & (0x80 >> bit_i):
+                    bits |= 1 << (byte_i * 8 + bit_i)
+        return bits
+
+    def on_attention_chunk(self, layer_idx, q_pos, key_pos, probs, sel_mask) -> None:
+        layer = int(layer_idx)
+        kp = _batch0(key_pos)
+        self._key_pos[layer] = [int(x) for x in kp]
+        try:
+            rows = self._rows_np(sel_mask, q_pos)
+            converted = ((q, self._bytes_to_int(rb)) for q, rb in rows)
+        except Exception:
+            converted = iter(self._rows_py(sel_mask, q_pos))
+        bucket = self.rows[layer]
+        for q, bits in converted:
+            self.max_row[layer] = max(self.max_row[layer], q)
+            bucket[q] = bucket.get(q, 0) | bits
+
+    def _positions(self, layer: int, bits: int) -> set[int]:
+        kp = self._key_pos.get(layer, [])
+        out = set()
+        j = 0
+        while bits:
+            if bits & 1:
+                if j < len(kp):
+                    out.add(kp[j])
+            bits >>= 1
+            j += 1
+        return out
+
+    def row_positions(self, layer: int) -> list[set[int]]:
+        return [self._positions(layer, bits) for bits in self.rows.get(layer, {}).values()]
 
     def final_row_positions(self, layer: int) -> set[int]:
         row = self.max_row.get(layer, -1)
-        return set(self.rows.get(layer, {}).get(row, set()))
+        bits = self.rows.get(layer, {}).get(row, 0)
+        return self._positions(layer, bits)
 
 
 
@@ -91,9 +164,8 @@ def _evidence_recall_from_captures(captures, conv_map, block_size) -> dict:
         rows_by_layer: dict[int, list[set[int]]] = defaultdict(list)
         observer = capture.get("observer")
         if observer is not None:
-            for layer, row_map in observer.rows.items():
-                for positions in row_map.values():
-                    rows_by_layer[layer].append(positions)
+            for layer in observer.rows:
+                rows_by_layer[layer].extend(observer.row_positions(layer))
                 final_by_layer[layer] |= observer.final_row_positions(layer)
         for layer, pos in (capture.get("last_selected") or {}).items():
             positions = set(_positions_int_list(pos))
