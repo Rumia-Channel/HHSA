@@ -53,7 +53,7 @@ from hhsa.utils.device import (
     set_seed,
     synchronize,
 )
-from hhsa.utils.run_log import make_run_record, save_json, save_run_manifest
+from hhsa.utils.run_log import checkpoint_artifacts, make_run_record, save_json, save_run_manifest
 
 
 @dataclass
@@ -1138,9 +1138,11 @@ def run_hierarchical_distillation(
         "backbone_sha": backbone_sha_after,
     }
     indexer_bank.save_checkpoint(run_dir / "indexer.pt", metadata=ckpt_meta)
+    ckpt_artifacts = checkpoint_artifacts(run_dir)
 
     summary = {
         "run_id": run_id,
+        "checkpoint_artifacts": ckpt_artifacts,
         "phase": 4,
         "status": status,
         "failure_reason": abort_reason,
@@ -1216,7 +1218,9 @@ def run_hierarchical_distillation(
         artifact_paths=[
             str(curve_path.as_posix()),
             str((run_dir / "train_summary.json").as_posix()),
+            *[entry["path"] for entry in ckpt_artifacts],
         ],
+        checkpoint_files=ckpt_artifacts,
     )
     save_run_manifest(run_dir, manifest, "train_manifest.yaml")
 
