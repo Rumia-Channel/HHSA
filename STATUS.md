@@ -116,6 +116,19 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
     | 6 | 3,584 | 93.9% / 82.7% | 88.4% / 67.8% |
 
     - Qwen3.5 は `g=2` を第一候補とし、同じ検索件数なら `g=3` を `g=4` より優先。LFM3 は `g=2` でも目標 95% を下回る一方、実層 `10→14` は候補 Recall 99.2%／96.5%、`18→22` は 82.4%／59.9%。後者は独立検索を維持し、前者だけ再ランキングを試す。`g=2` の最終 Top-K 直接再利用で残る Attention Mass は Qwen3.5 81.9%、LFM3 62.8%（平均）。一律の直接再利用を推奨しない。
+20. **Qwen3.5-9B-Base の実重み検証と凍結 dev 初回比較（RTX 5090、BF16）**
+    - [shard 照合](runs/phase7_portability/qwen35_9b_rtx5090_s42/shards.json): 公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` の 4 shard、合計 `19,306,310,872 bytes` を SHA-256 照合して取得。`portability` は [passed](runs/phase7_portability/qwen35_9b_rtx5090_s42/portability/manifest.yaml)。重みの missing/unexpected/mismatch/error は空。Adapter 対 native eager は Prefill/Cache とも最大絶対差 `0.0`、Dense/Oracle の prefix 因果性と Oracle Dense 極限も `0.0`。native eager の Prefill/Decode 差は BF16 数値誤差として最大 `0.1875`、Adapter も同じ最大 `0.1875`。これは 32 token の移植スモークで、品質 Gate や速度評価ではない。
+    - [0.8B/9B の同一文書・同一条件の共有層診断](runs/phase7_portability/qwen35_9b_rtx5090_s42/groups.json): 凍結 dev 6 文書、4K、`r=4, K=512, C=2048`、静的 Dense Oracle。候補 Recall は平均／下位5%。
+
+    | g | 検索ブロック数 | Qwen3.5-0.8B | Qwen3.5-9B |
+    |---:|---:|---:|---:|
+    | 2 | 9B: 6,144 / 0.8B: 4,608 | 98.0% / 91.9% | 98.6% / 93.7% |
+    | 3 | 9B: 5,632 / 0.8B: 4,096 | 96.7% / 87.4% | 96.6% / 85.0% |
+    | 4 | 9B: 5,120 / 0.8B: 4,096 | 95.2% / 84.3% | 95.2% / 80.0% |
+    | 6 | 9B: 5,120 / 0.8B: 3,584 | 93.9% / 82.7% | 92.6% / 75.6% |
+
+    - 9B でも一律なら `g=2` が第一候補だが、下位5%は 95% 未満。隣接ペアでは `15→19` 99.6%/96.9%、`27→31` 99.5%/97.6% と高い一方、先頭リーダーから距離のある `3→11` は 90.0%/72.6%、`3→15` は 89.1%/72.9%。`g=2` の最終 Top-K 直接再利用で残る Attention Mass は平均/下位5%で 82.9%/66.9% のため、一律の直接再利用は採用しない。これらは学習済み Indexer や end-to-end の結果ではない。
+    - [凍結 dev の 2K 初期品質](runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev/quality.json): 先頭 3 件は偶然すべて英語。Block Oracle `r=4, K=512` で ΔNLL `+0.00205`、文書ペア 95% CI `[+0.00039,+0.00373]`、Passkey は Dense/Sparse とも 3/3。小規模かつ英語のみで飽和検索のため、日本語・コードや 4K への一般化はしない。
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
@@ -286,7 +299,7 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 
 ```bash
 PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
-  --model-root /workspace/model --corpus /workspace/eval_corpus_v1 \
+  --model-root /workspace/model --corpus /workspace/hhsa-frozen-rows-s42/frozen \
   --length 2048 --mode block-oracle \
   --run-dir runs/phase7_portability/qwen35_oracle_dev_2k
 ```
@@ -304,4 +317,4 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
    - 凍結 dev/test を復元し canonical SHA を照合済み。test は推論未使用。Qwen3 Phase 2–5 の学習済み checkpoint は手元になく、新ホストも短文スモーク重みのみ。BF16 疎 Oracle の Prefill/Decode、学習済み共有の長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
 
 ## Next smallest task
-`r=4` のまま、LFM3 の `K=512/1024` を凍結 dev の 4K で再検証する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。
+`r=4` のまま、LFM3 の `K=512/1024` を凍結 dev の 4K で再検証する。Qwen3.5-9B は 4K・日本語/コードを含む dev 評価へ拡張する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。
