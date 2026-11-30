@@ -31,6 +31,10 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
 **凍結コーパスの SHA 完全一致を確認。** `r=4` 固定で、Qwen3.5 は `g=2` の候補再ランキングを優先、LFM3 は一律グループ化せず `10→14` を個別の検証候補にする。決定は固定 Dense の候補重なりによる優先順位で、デフォルトは変更しない。
 
+Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` に固定する。同じ Qwen Adapter を使い、BF16・32 token の native eager 対 Dense Adapter（Prefill/Decode）と Oracle の因果性・既存誤差基準を最初に確認する。続けて凍結 dev の同一文書で 4K、`r=4, K=512, C=2048`、`g=2,3,4,6` を 0.8B と比較する。test 推論、新規学習、デフォルト変更は行わない。実重みは大容量取得の承認範囲内でのみ配置する。
+
+公式 config と Transformers の meta device 構築で相互確認: 0.8B の 24 層（全域 6）、Q/KV head `8/2`、hidden `1024` に対し、9B は 32 層（全域 8、0始まり `3,7,11,15,19,23,27,31`）、Q/KV head `16/4`、hidden `4096`。head dim は両方 256。9B は LM head 非共有、残り 24 層は linear attention。公式固定重み 4 shard の合計は `19,306,310,872 bytes`、RTX 5090 ホストへの取得は承認済み。
+
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
    - 環境固定: Python `3.14.7`, `torch==2.15.0+xpu`, `triton-xpu==3.9.0`, `transformers==5.24.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `huggingface-hub==2.4.0`, `pytest==9.2.0`（[pyproject.toml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/pyproject.toml), [uv.lock](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/uv.lock), [requirements.lock.txt](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/requirements.lock.txt)）。GPU: Intel Arc A770 Graphics (`16,706,793,472` bytes VRAM, Windows-11)。
@@ -126,6 +130,7 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
   - 実文書調査: `python -m hhsa.eval.hybrid_quality <qwen35|lfm3> --model-root /workspace/model --corpus /workspace/hhsa-public-quality-screen-s42/dev.jsonl --corpus-sha256 a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73 --length 2048 --length 4096 --mode token-oracle --mode block-oracle --budget 512 --block-size 4 --run-dir <新規run_dir>` → 両方 exit 0。入力と各文書 SHA・Dense 対照共有・ペア集計を独立に照合。既存の Passkey 採点と先頭整数による再採点は全件一致。
   - 層共有診断: `python -m hhsa.eval.hybrid_group_diagnostics --model-root /workspace/model --corpus /workspace/hhsa-frozen-rows-s42/frozen --out runs/phase7_portability/hybrid_group_diagnostics_frozen_dev_s42/groups.json` → RTX 5090 で両ホスト成功。凍結 SHA、実層 ID、3 領域の共通文書、4 スケジュールのサンプル数・範囲を検証。
   - 同実装の最終編集後 `python -m pytest -q tests/test_hybrid_quality.py` → **4 passed in 4.52s**。
+  - 9B 登録の最終編集後: `python -m pytest -q tests/test_hybrid_adapter.py tests/test_hybrid_quality.py` → **6 passed in 4.53s**。4 CLI の `--help`、公式 config の meta device 構築・Adapter 着脱、4候補の層数ベースの検索スケジュールを検証。これは実重みの照合や推論ではない。
 - **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
   - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
   - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
