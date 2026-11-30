@@ -1,4 +1,4 @@
-"""Run the Phase 7 Dense/Oracle portability check on pretrained Base weights and Arc A770."""
+"""Run the Phase 7 Dense/Oracle portability check on pretrained Base weights."""
 
 from __future__ import annotations
 
@@ -103,7 +103,8 @@ def _assert_drift(
 
 @torch.inference_mode()
 def _validate(
-    host: Host, model_dir: Path, samples: list[dict[str, Any]], device: torch.device, metrics: dict[str, Any]
+    host: Host, model_dir: Path, samples: list[dict[str, Any]], device: torch.device,
+    metrics: dict[str, Any],
 ) -> None:
     tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
     model_factory = AutoModelForCausalLM if host.remote_code else AutoModelForImageTextToText
@@ -127,7 +128,15 @@ def _validate(
         assert tokens.shape == (1, DEV_LENGTH), doc["doc_id"]
         tokenized.append(tokens)
 
-    tokens = tokenized[0][:, :SMOKE_LENGTH]
+    if tokenized:
+        tokens = tokenized[0][:, :SMOKE_LENGTH]
+    else:
+        # Use real tokenizer IDs without consuming any evaluation documents.
+        tokens = tokenizer(
+            "A causal language model predicts the next token from preceding context. " * 8,
+            add_special_tokens=False, truncation=True, max_length=SMOKE_LENGTH, return_tensors="pt",
+        ).input_ids.to(device)
+        assert tokens.shape == (1, SMOKE_LENGTH)
     prefix = SMOKE_LENGTH - 2 * BLOCK_SIZE
     changed = tokens.clone()
     changed[:, prefix:] = tokens[:, : SMOKE_LENGTH - prefix]
@@ -167,22 +176,23 @@ def _validate(
         metrics["oracle_vs_dense_sparse_rows"] = _logit_diff(sparse[:, SMOKE_K:], dense[:, SMOKE_K:])
         assert metrics["oracle_vs_dense_sparse_rows"]["max_abs"] > 0.0
 
-        diagnostics = OracleDiagnostics(DEV_K)
-        adapter.set_attention_backend(
-            OracleAttentionBackend(OracleConfig("block_oracle_sum", DEV_K, BLOCK_SIZE), diagnostics=diagnostics)
-        )
-        rows = []
-        for doc, ids, baseline in zip(samples, tokenized, dense_nll, strict=True):
-            candidate = _nll(logits(ids), ids)
-            rows.append({
-                "doc_id": doc["doc_id"], "domain": doc["domain"], "text_sha256": doc["text_sha256"],
-                "dense_nll": baseline, "oracle_nll": candidate, "delta_nll": candidate - baseline,
-            })
-        metrics["dev_samples"] = rows
-        metrics["delta_nll"] = sum(row["delta_nll"] for row in rows) / len(rows)
-        metrics["oracle_diagnostics"] = summary = diagnostics.summary()
-        assert set(summary["layers"]) == set(map(str, layers)), summary
-        assert summary["global"]["effective_tokens_max"] == DEV_K, summary
+        if tokenized:
+            diagnostics = OracleDiagnostics(DEV_K)
+            adapter.set_attention_backend(
+                OracleAttentionBackend(OracleConfig("block_oracle_sum", DEV_K, BLOCK_SIZE), diagnostics=diagnostics)
+            )
+            rows = []
+            for doc, ids, baseline in zip(samples, tokenized, dense_nll, strict=True):
+                candidate = _nll(logits(ids), ids)
+                rows.append({
+                    "doc_id": doc["doc_id"], "domain": doc["domain"], "text_sha256": doc["text_sha256"],
+                    "dense_nll": baseline, "oracle_nll": candidate, "delta_nll": candidate - baseline,
+                })
+            metrics["dev_samples"] = rows
+            metrics["delta_nll"] = sum(row["delta_nll"] for row in rows) / len(rows)
+            metrics["oracle_diagnostics"] = summary = diagnostics.summary()
+            assert set(summary["layers"]) == set(map(str, layers)), summary
+            assert summary["global"]["effective_tokens_max"] == DEV_K, summary
     finally:
         adapter.uninstall(model)
 
@@ -196,18 +206,23 @@ def main() -> None:
     parser.add_argument("--model-root", type=Path, required=True, help="Root of local org/model/revision folders")
     parser.add_argument("--run-dir", type=Path, required=True, help="A new run directory; never overwritten")
     parser.add_argument("--dev-corpus", type=Path, default=Path("data/eval_corpus_v1"))
+    parser.add_argument("--device", choices=("xpu", "cuda"), default="xpu")
+    parser.add_argument("--smoke-only", action="store_true", help="Check model and cache behavior without reading dev data")
     args = parser.parse_args()
     host = HOSTS[args.host]
-    device = torch.device("xpu:0")
+    accelerator = getattr(torch, args.device)
+    if not accelerator.is_available() or not accelerator.is_bf16_supported():
+        parser.error(f"{args.device}:0 must be available and support BF16")
+    device = torch.device(args.device, 0)
     env = get_environment_info(device)
-    if "A770" not in (env["gpu"] or ""):
-        parser.error(f"xpu:0 must be Intel Arc A770, got {env['gpu']!r}")
     args.run_dir.mkdir(parents=True, exist_ok=False)
     model_dir = args.model_root / host.repo / host.revision
     config = {
         "repo": host.repo, "model_path": str(model_dir), "dtype": "bfloat16", "batch_size": 1,
-        "sequence_length": DEV_LENGTH, "eval_split": "dev", "baseline": "native eager",
-        "block_size": BLOCK_SIZE, "token_budget": DEV_K, "smoke_length": SMOKE_LENGTH,
+        "sequence_length": SMOKE_LENGTH if args.smoke_only else DEV_LENGTH,
+        "eval_split": None if args.smoke_only else "dev", "baseline": "native eager",
+        "block_size": BLOCK_SIZE, "token_budget": SMOKE_K if args.smoke_only else DEV_K,
+        "smoke_length": SMOKE_LENGTH,
         "smoke_budget": SMOKE_K, "decode_steps": DECODE_STEPS,
         "oracle_decode_max_margin": 0.5, "oracle_decode_mean_margin": 0.05,
     }
@@ -217,9 +232,12 @@ def main() -> None:
     dataset_sha = None
     try:
         set_seed(SEED)
-        with (args.dev_corpus / "manifest.yaml").open(encoding="utf-8") as stream:
-            dataset_sha = yaml.safe_load(stream)["dataset_sha"]
-        _validate(host, model_dir, _dev_samples(args.dev_corpus / "dev.jsonl"), device, metrics)
+        samples = []
+        if not args.smoke_only:
+            with (args.dev_corpus / "manifest.yaml").open(encoding="utf-8") as stream:
+                dataset_sha = yaml.safe_load(stream)["dataset_sha"]
+            samples = _dev_samples(args.dev_corpus / "dev.jsonl")
+        _validate(host, model_dir, samples, device, metrics)
         status = "passed"
     except Exception as exc:
         failure = f"{type(exc).__name__}: {exc}"

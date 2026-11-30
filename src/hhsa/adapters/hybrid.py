@@ -1,4 +1,4 @@
-"""Text-only Dense/Oracle adapters for hybrid Transformers decoders.
+"""Text-only HHSA adapters for hybrid Transformers decoders.
 
 Keep the native attention forward (including projections, RoPE, KV updates and
 output gates). Redirect only the post-cache attention math of full-attention layers.
@@ -6,8 +6,10 @@ output gates). Redirect only the post-cache attention math of full-attention lay
 
 from __future__ import annotations
 
+from contextvars import ContextVar
 from copy import copy
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import torch
 from torch import nn
@@ -15,11 +17,22 @@ from torch.utils.hooks import RemovableHandle
 from transformers import AttentionInterface, DynamicCache
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
+from hhsa.cache.candidate_cache import CandidateCache
 from hhsa.core.contracts import AttentionInputs, ModelSpec
+from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
 from hhsa.kernels.torch_reference import dense_attention_reference
 
 _BACKEND_NAME = "hhsa_full_attention"
+
+
+def _pass_native_inputs(_module: nn.Module, args: tuple, kwargs: dict) -> tuple[tuple, dict]:
+    # Both pinned native implementations pass their extra kwargs to AttentionInterface.
+    # The hidden states and internally-created cache otherwise go out of scope there.
+    hidden = args[0] if args else kwargs["hidden_states"]
+    cache = args[3] if len(args) > 3 else kwargs.get("cache", kwargs.get("past_key_values"))
+    kwargs["_hhsa_native_inputs"] = (hidden, cache)
+    return args, kwargs
 
 
 def _attention_forward(
@@ -30,6 +43,7 @@ def _attention_forward(
     attention_mask: torch.Tensor | None,
     *,
     scaling: float,
+    _hhsa_native_inputs: tuple[torch.Tensor, DynamicCache | None],
     dropout: float = 0.0,
     **kwargs: Any,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
@@ -47,6 +61,12 @@ def _attention_forward(
         mask = attention_mask[:, 0]
         valid = (mask if mask.dtype == torch.bool else mask == 0).expand(batch, tq, tk)
 
+    hidden, cache = _hhsa_native_inputs
+    indexer_state = None if cache is None else adapter._indexer_state(cache)
+    pools = adapter._forward_pools.get()
+    candidate_state = pools[-1] if pools else None
+    request_id = f"cache_{id(cache)}" if cache is not None else None
+
     inputs = AttentionInputs(
         query=query,
         key=key,
@@ -56,6 +76,10 @@ def _attention_forward(
         valid_mask=valid,
         scaling=scaling,
         layer_idx=module.layer_idx,
+        hidden_states=hidden,
+        indexer_state=indexer_state,
+        candidate_state=candidate_state,
+        request_id=request_id,
         training=module.training,
         dropout_p=dropout,
         return_attn_probs=bool(kwargs.get("output_attentions", False)),
@@ -84,7 +108,28 @@ class _HybridAdapter(BaseModelAdapter):
         self.query_chunk_size: int | None = None
         self._original_configs: dict[nn.Module, Any] = {}
         self._model: nn.Module | None = None
-        self._guard: RemovableHandle | None = None
+        self._handles: list[RemovableHandle] = []
+        self._indexer_caches: WeakKeyDictionary[DynamicCache, IndexerKVCache] = WeakKeyDictionary()
+        self._forward_pools: ContextVar[tuple[CandidateCache, ...]] = ContextVar("hhsa_pools", default=())
+
+    def _indexer_state(self, cache: DynamicCache) -> IndexerKVCache:
+        if not isinstance(cache, DynamicCache):
+            raise ValueError("HHSA hybrid adapter requires an append-only DynamicCache")
+        state = self._indexer_caches.get(cache)
+        if state is None:
+            state = IndexerKVCache()
+            self._indexer_caches[cache] = state
+        return state
+
+    def _begin_forward(self, model: nn.Module, args: tuple, kwargs: dict) -> None:
+        self._forward_pools.set((*self._forward_pools.get(), CandidateCache()))
+        _guard_text_forward(model, args, kwargs)
+
+    def _end_forward(self, _model: nn.Module, _args: tuple, _kwargs: dict, _output: Any) -> None:
+        pools = self._forward_pools.get()
+        if pools:
+            pools[-1].clear()
+            self._forward_pools.set(pools[:-1])
 
     def _decoder(self, model: nn.Module) -> nn.Module:
         raise NotImplementedError
@@ -111,20 +156,23 @@ class _HybridAdapter(BaseModelAdapter):
             self._original_configs[target] = target.config
             target.config = config
             target._hhsa_adapter = self
-        self._guard = model.register_forward_pre_hook(_guard_text_forward, with_kwargs=True)
+            self._handles.append(target.register_forward_pre_hook(_pass_native_inputs, with_kwargs=True))
+        self._handles.append(model.register_forward_pre_hook(self._begin_forward, with_kwargs=True))
+        self._handles.append(model.register_forward_hook(self._end_forward, with_kwargs=True, always_call=True))
         self._model = model
         return model
 
     def uninstall(self, model: nn.Module) -> nn.Module:
         if self._model is not model:
             raise ValueError("This HHSA adapter is not installed on the given model")
-        if self._guard is not None:
-            self._guard.remove()
-            self._guard = None
+        for handle in self._handles:
+            handle.remove()
+        self._handles.clear()
         for target, config in self._original_configs.items():
             target.config = config
             del target._hhsa_adapter
         self._original_configs.clear()
+        self.reset_state()
         self._model = None
         return model
 
@@ -158,6 +206,9 @@ class _HybridAdapter(BaseModelAdapter):
 
     def set_attention_backend(self, backend: AttentionBackendFn) -> None:
         self.attention_backend = backend
+
+    def reset_state(self) -> None:
+        self._indexer_caches.clear()
 
 
 class Qwen35Adapter(_HybridAdapter):
