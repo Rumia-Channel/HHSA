@@ -37,6 +37,15 @@ class BaseModelAdapter(ABC):
     def set_observer(self, observer: AttentionObserver | None) -> None:
         """Attach or clear the streaming AttentionObserver."""
 
+    def full_attention_layers(self, model: nn.Module) -> tuple[int, ...]:
+        """Layers whose attention is replaced by HHSA backends.
+
+        Default: every layer, for dense-attention hosts. Hybrid hosts override
+        this so IndexerBank/training never allocate dead weights on GDN/conv layers.
+        """
+        num_layers = int(getattr(model.config, "num_hidden_layers"))
+        return tuple(range(num_layers))
+
     @abstractmethod
     def set_query_chunk_size(self, chunk_size: int | None) -> None:
         """Configure query chunking size passed to Core/reference kernels."""

@@ -549,9 +549,9 @@ def run_distillation(
             partial_rotary_factor=eff_partial_rotary,
             pre_pool_k_norm=eff_pre_pool_k_norm,
         )
-        indexer_bank = IndexerBank.from_model_spec(spec, idx_cfg).to(
-            device=device, dtype=torch.float32
-        )
+        indexer_bank = IndexerBank.from_model_spec(
+            spec, idx_cfg, sparse_layers=adapter.full_attention_layers(model)
+        ).to(device=device, dtype=torch.float32)
 
     indexer_bank.train()
     distill_backend = DenseDistillationBackend(
