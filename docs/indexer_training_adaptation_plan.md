@@ -85,7 +85,7 @@
 
 ### G2. 合成検索データ生成器 + Answer/Margin 損失【生成器は実装済み、損失は未実装】
 
-**2026-11-30 進展**: 生成器側は recall-grid 移植で実装済み（`src/hhsa/recall_grid/`、コミット `2519d6b`–`1a11c64`）。8 種課題・正解/偽レコードの文字 span ラベル・solver 検証・Train/E/V/F1/F2 決定的分割を備え、42 CPU テスト合格。評価ハーネス `src/hhsa/eval/hybrid_recall.py` が backend ladder（Dense/Oracle/学習済み/階層/reuse）でペア EM・miss 分類・evidence-block recall を測定する。Answer Mass / Decoy Margin 損失と `training/recall_distillation.py` は未実装のまま。既存経路は壊さず opt-in。**
+**2026-11-30 進展**: 生成器側は recall-grid 移植で実装済み（`src/hhsa/recall_grid/`、コミット `2519d6b`–`1a11c64`）。8 種課題・正解/偽レコードの文字 span ラベル・solver 検証・Train/E/V/F1/F2 決定的分割を備え、42 CPU テスト合格。評価ハーネス `src/hhsa/eval/hybrid_recall.py` が backend ladder（Dense/Oracle/学習済み/階層/reuse）でペア EM・miss 分類・evidence-block recall を測定する。Answer Mass / Decoy Margin 損失と `training/recall_distillation.py` は未実装のまま。既存経路は壊さず opt-in。学習側は生成済みデータセットの item ごと evidence/decoy 文字 span をそのまま使える（`hhsa.recall_grid.tokenize` でホスト tokenizer の r=4 ブロックに変換。学習ラベルと評価ラベルは同一形式）。**
 
 
 ### G3. checkpoint 永続化方針の修正【2026-11-30 一部実施済み】

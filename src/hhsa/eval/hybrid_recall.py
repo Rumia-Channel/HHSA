@@ -30,7 +30,6 @@ import torch
 from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
 from hhsa.core.indexer import IndexerBank  # noqa: F401  (used transitively by _build_backends)
-from hhsa.core.oracle import OracleAttentionBackend
 from hhsa.eval.hybrid_quality import _build_backends
 from hhsa.eval.phase7_portability import HOSTS
 from hhsa.recall_grid.eval_logic import (
@@ -103,9 +102,11 @@ def _generate_arm(model, tokenizer, host, triples, args, device, backend=None, a
     for doc, item, prompt_ids in triples:
         observer = None
         if backend is not None and adapter is not None:
-            if isinstance(backend, OracleAttentionBackend):
-                observer = SelectionObserver(cutoffs[(doc["hid"], item["id"])])
-                adapter.set_observer(observer)
+            # All backends route through the shared sparse-core execution path, which passes the
+            # FINAL attention selection mask to the observer (verified at run_sparse_core_chunk):
+            # for hierarchical/reuse modes this is the post-reindex/reuse selection, not the pool.
+            observer = SelectionObserver(cutoffs[(doc["hid"], item["id"])])
+            adapter.set_observer(observer)
             if hasattr(backend, "last_selected_positions"):
                 backend.last_selected_positions = {}
         text, finish = _greedy_answer(model, tokenizer, prompt_ids, host.cache_argument, args.max_new_tokens)

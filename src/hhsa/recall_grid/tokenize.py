@@ -50,8 +50,16 @@ class HFTokenizerAdapter:
     """Exact offsets from a Hugging Face fast tokenizer (transformers or tokenizers object)."""
 
     def __init__(self, tokenizer, desc: str = "hf") -> None:
+        # Capability probe at setup: a slow or exotic tokenizer must fail HERE, loudly, rather
+        # than mid-evaluation. All four HHSA hosts use fast tokenizers with exact offsets.
         self.tk = tokenizer
         self.desc = desc
+        try:
+            probe = self.offsets("probe")
+        except Exception as exc:
+            raise ValueError(f"{desc}: tokenizer cannot produce offset mappings ({type(exc).__name__}: {exc})") from exc
+        if not probe or not all(isinstance(ab, tuple) and len(ab) == 2 for ab in [tuple(x) for x in probe]):
+            raise ValueError(f"{desc}: tokenizer offset probe returned malformed mappings")
 
     def offsets(self, text: str) -> list[tuple[int, int]]:
         if hasattr(self.tk, "__call__") and not hasattr(self.tk, "encode"):
