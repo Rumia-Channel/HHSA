@@ -12,9 +12,9 @@ from typing import Any
 
 import torch
 import yaml
-from transformers import AutoModelForCausalLM, AutoTokenizer
 
-from hhsa.adapters.qwen3 import Qwen3Adapter
+from hhsa.adapters.base import BaseModelAdapter
+from hhsa.training.host_loading import load_host_backbone
 from hhsa.cache.candidate_cache import CandidateCache, CandidatePoolEntry
 from hhsa.core.compressor import aggregate_teacher_to_blocks, compress_keys_to_blocks
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
@@ -640,7 +640,7 @@ class HierarchicalDistillationBackend:
 def _evaluate_hierarchical_val_screen(
     *,
     model: torch.nn.Module,
-    adapter: Qwen3Adapter,
+    adapter: BaseModelAdapter,
     tokenizer: Any,
     indexer_bank: IndexerBank,
     hcfg: HierarchicalConfig,
@@ -785,6 +785,8 @@ def run_hierarchical_distillation(
     batch_size: int | str = "auto",
     lr_scale: bool = True,
     prefer_device: str | None = None,
+    host: str | None = None,
+    model_root: Path | None = None,
 ) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
@@ -846,11 +848,19 @@ def run_hierarchical_distillation(
     )
     hcfg.validate()
 
-    tokenizer = AutoTokenizer.from_pretrained(model_repo, revision=model_rev)
     dtype = torch.bfloat16 if device.type in ("xpu", "cuda") else torch.float32
-    model = AutoModelForCausalLM.from_pretrained(
-        model_repo, revision=model_rev, dtype=dtype, attn_implementation="eager"
-    ).to(device)
+    host_bb = load_host_backbone(
+        host_key=host,
+        model_repo=model_repo,
+        model_rev=model_rev,
+        model_root=model_root,
+        device=device,
+        dtype=dtype,
+        query_chunk_size=qc,
+    )
+    tokenizer = host_bb.tokenizer
+    model = host_bb.model
+    model_sha = host_bb.model_sha
     model.eval()
     for p in model.parameters():
         p.requires_grad_(False)
@@ -861,7 +871,7 @@ def run_hierarchical_distillation(
     prev_tokens_seen = int(prev_meta.get("tokens_seen", 0))
     indexer_bank.train()
 
-    adapter = Qwen3Adapter(query_chunk_size=qc)
+    adapter = host_bb.adapter
     distill_backend = HierarchicalDistillationBackend(
         indexer_bank,
         hcfg,
@@ -1184,8 +1194,8 @@ def run_hierarchical_distillation(
         status="passed" if status == "ok" and backbone_preserved else status,
         seed=seed,
         environment=env_info,
-        model_sha=model_rev,
-        tokenizer_sha=model_rev,
+        model_sha=model_sha,
+        tokenizer_sha=model_sha,
         dataset_sha=train_dataset_sha,
         config={
             "dtype": "bf16_backbone_fp32_indexer" if device.type in ("xpu", "cuda") else "fp32",
@@ -1256,6 +1266,10 @@ def main() -> None:
     parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--no-lr-scale", action="store_true")
     parser.add_argument("--device", type=str, default=None)
+    parser.add_argument("--host", type=str, default=None, choices=["qwen35", "qwen35-9b", "lfm3"],
+                        help="Registered pinned host; requires --model-root. Omit for legacy Qwen3 hub loading")
+    parser.add_argument("--model-root", type=Path, default=None,
+                        help="Root of local org/model/revision folders (required with --host)")
     args = parser.parse_args()
 
     run_hierarchical_distillation(
@@ -1284,6 +1298,8 @@ def main() -> None:
         batch_size=parse_batch_size_arg(args.batch_size),
         lr_scale=not args.no_lr_scale,
         prefer_device=args.device,
+        host=args.host,
+        model_root=args.model_root,
     )
 
 
