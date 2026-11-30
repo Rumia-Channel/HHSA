@@ -1,0 +1,142 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-frozen-rows-s42/frozen/dev.jsonl",
+    "file_sha256": "ee63eac3b39e5a6e065fa7c0f956a85393fade92bc42f582f626b5c6d9ad1693",
+    "frozen_dataset_sha256": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812"
+  },
+  "checkpoint": null,
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31
+  ],
+  "lengths": {
+    "2048": {
+      "nll_documents": 3,
+      "available_documents": 100,
+      "eval_tokens": 6141,
+      "arms": {
+        "block-oracle": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 1.9253798079323718,
+            "sparse_nll": 1.9274282922886072,
+            "dense_ppl": 6.857752800244211,
+            "sparse_ppl": 6.871815197957815,
+            "delta_nll": 0.0020484843562353174,
+            "delta_nll_ci95_by_document": [
+              0.0003874703739465968,
+              0.0037298160584660067
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 3,
+              "dense_nll": 1.9253798079323718,
+              "sparse_nll": 1.9274282922886072,
+              "dense_ppl": 6.857752800244211,
+              "sparse_ppl": 6.871815197957815,
+              "delta_nll": 0.0020484843562353174,
+              "delta_nll_ci95_by_document": [
+                0.0003874703739465968,
+                0.0037298160584660067
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.825897913766478,
+              "sparse_nll": 1.829627729824944
+            },
+            {
+              "doc_id": "en_0049_f65ad4118b05",
+              "domain": "en",
+              "text_sha256": "f65ad4118b05887b0d27c7f7308187c606b76e6b608906c84fb6766bddce65c8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.950966108701377,
+              "sparse_nll": 1.9513535790753236
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9992754013292604,
+              "sparse_nll": 2.0013035679655538
+            }
+          ],
+          "retrieval": {
+            "both_correct": 3,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 3,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": null,
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "951246",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "951246.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "951246.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "956592",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "956592.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "956592.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "484245",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "484245.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "484245.",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,97 @@
+run_id: quality_2k_dev
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33670758400
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: null
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  python: 3.12.16
+  os: Linux-6.8.0-147-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: null
+  block_size: 4
+  token_budget: null
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  host: qwen35-9b
+  model_root: /workspace/model
+  run_dir: runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev
+  corpus: /workspace/hhsa-frozen-rows-s42/frozen
+  corpus_sha256: null
+  split: dev
+  length:
+  - 2048
+  mode:
+  - block-oracle
+  checkpoint: null
+  diagnostic_only: false
+  max_docs: 3
+  budget: 512
+  sink_blocks: 1
+  adaptive_threshold: 0.08
+  depth:
+  - 0.1
+  - 0.5
+  - 0.9
+  retrieval_seed:
+  - 42
+  max_new_tokens: 16
+  bootstrap: 1000
+  query_chunk: 256
+  lm_head_chunk: 128
+  device: cuda
+  corpus_provenance:
+    file: /workspace/hhsa-frozen-rows-s42/frozen/dev.jsonl
+    file_sha256: ee63eac3b39e5a6e065fa7c0f956a85393fade92bc42f582f626b5c6d9ad1693
+    frozen_dataset_sha256: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  quality_gate: not_evaluated
+  diagnostic_only: false
+  full_attention_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  completed_lengths:
+  - 2048
+  comparisons:
+  - block-oracle
+failure_reason: null
+artifact_paths:
+- runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev/manifest.yaml
+- runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev/quality.json
+command: /venv/main/bin/python -m hhsa.eval.hybrid_quality qwen35-9b --model-root
+  /workspace/model --corpus /workspace/hhsa-frozen-rows-s42/frozen --length 2048 --max-docs
+  3 --mode block-oracle --budget 512 --block-size 4 --depth 0.1 --depth 0.5 --depth
+  0.9 --retrieval-seed 42 --run-dir runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev
+notes: Passed means the evaluation executed, not that sparse quality or Gate 7 passed.
