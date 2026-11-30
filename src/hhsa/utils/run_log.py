@@ -10,6 +10,39 @@ from typing import Any
 import yaml
 
 
+def hash_file_sha256(path: Path) -> str:
+    """Streamed SHA256 for large checkpoint files."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def checkpoint_artifacts(run_dir: Path, names: tuple[str, ...] = ("indexer.pt", "indexer_best.pt")) -> list[dict[str, Any]]:
+    """Existing checkpoint files in a run dir with SHA256 and byte size.
+
+    Training manifests must record checkpoint identity: the 2026-11 instance loss
+    proved untracked weights do not survive, and SHA256 is the only way to verify
+    a recovered or transferred checkpoint against its run record.
+    """
+    entries: list[dict[str, Any]] = []
+    for name in names:
+        path = run_dir / name
+        if not path.is_file():
+            continue
+        entries.append(
+            {
+                "path": path.as_posix(),
+                "sha256": hash_file_sha256(path),
+                "bytes": int(path.stat().st_size),
+            }
+        )
+    return entries
+
+
 def get_git_sha(cwd: Path | None = None) -> str | None:
     """Return current git HEAD commit SHA, or None if repo has no commits."""
     try:
@@ -53,6 +86,7 @@ def make_run_record(
     metrics: dict[str, Any] | None = None,
     failure_reason: str | None = None,
     artifact_paths: list[str] | None = None,
+    checkpoint_files: list[dict[str, Any]] | None = None,
     command: str | None = None,
     notes: str | None = None,
 ) -> dict[str, Any]:
@@ -104,6 +138,7 @@ def make_run_record(
         "metrics": default_metrics,
         "failure_reason": failure_reason,
         "artifact_paths": artifact_paths or [],
+        "checkpoint_files": checkpoint_files or [],
     }
     if command is not None:
         record["command"] = command
