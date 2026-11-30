@@ -25,6 +25,12 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
 凍結復元は受信上限で止まったため、独立の実文書スクリーニングに切り替える。Project Gutenberg の英語 4 作品、青空文庫の夏目漱石 4 作品、CPython `v3.12.10` の 4 ファイル。各ホスト tokenizer で全 12 文書が到達する `N=2K/4K`（該当しない長さは除外）、`K=512, r=4`、既定 Passkey 15 試行を事前固定する。このセットを凍結 dev と合算・置換せず、閾値は既存の `ΔNLL <= 0.03` と `ΔEM >= −2 pp` を参照するだけで Gate 判定しない。
 
+調整の対照は実測済み LFM3 の `N=4096, K=512, r=4`。同じ RTX 5090・BF16・12 文書・15 Passkey を使い、`r=2, K=512`（粒度だけ）と `r=4, K=1024`（予算だけ）を比較する。主評価は日本語の文書別ペア ΔNLL と 95% CI。日英コードの全体 NLL と Passkey 正誤も確認する。主評価の平均が改善し全体平均が悪化せず、Dense 正答を落とさない場合に再検証候補とする。両候補が満たせば同予算を優先する。少数の調整用文書のため Gate 判定はしない。別途、rows API で既存の走査行のみを取得し、最大 32 MiB・120 秒の復元を試す。凍結 SHA が一致した場合だけ、新規 GPU 評価に使う。test 推論なし。
+
+粒度はユーザー指示により `r=4` 固定。先行 `r=2` 実行は履歴として保存するが採用対象外。`g` は候補共有する Attention 層の数でありトークン粒度ではない。Qwen3.5/LFM3 は全域 Attention 各 6 層なので、復元済み凍結 dev の英日コード各 2 文書（両 tokenizer で 4K に到達する先頭）で、`K=512, C=2048`、`g=2,3,4,6` の層別 Candidate Recall と Attention Mass Recall を調べる。4K の位置 2048 以降を 64 token 間隔で観測し、候補予算で全位置を参照できる Query は除く。Dense の固定観測であり、品質・実速度・学習済み共有の採用は判定しない。
+
+**凍結コーパスの SHA 完全一致を確認。** `r=4` 固定で、Qwen3.5 は `g=2` の候補再ランキングを優先、LFM3 は一律グループ化せず `10→14` を個別の検証候補にする。決定は固定 Dense の候補重なりによる優先順位で、デフォルトは変更しない。
+
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
    - 環境固定: Python `3.14.7`, `torch==2.15.0+xpu`, `triton-xpu==3.9.0`, `transformers==5.24.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `huggingface-hub==2.4.0`, `pytest==9.2.0`（[pyproject.toml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/pyproject.toml), [uv.lock](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/uv.lock), [requirements.lock.txt](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/requirements.lock.txt)）。GPU: Intel Arc A770 Graphics (`16,706,793,472` bytes VRAM, Windows-11)。
@@ -93,6 +99,19 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
     - 全体平均では両ホスト・両長さで Token が Block より低 NLL。4K の LFM3 Block Oracle はコード `+0.00719`、英語 `+0.01152`、日本語 `+0.03527` nats/token。日本語 4 文書の CI `[+0.01518, +0.04745]` は `+0.03` をまたぐため、同領域を優先再測定するが閾値超過を一般化しない。Passkey は全条件で飽和しており、小幅な検索劣化を除外しない。
     - [凍結コーパス復元ログ](runs/phase7_portability/public_quality_screen_s42/frozen_restore.log): 固定 revision と既存 tokenizer を使用、英語は既存の走査数と同じ 92 行で 67 件を収集。日本語の収集中に受信量が上限に到達（停止時 `102,524,713 bytes`、exit 143）。全体 SHA は未照合。test 推論なし。
+19. **粒度を固定した LFM3 の予算比較と、両ホストの共有層診断**
+    - 同一公開 12 文書の LFM3 4K、`r=4` のまま `K=512→1024` で全体 ΔNLL `+0.01800→+0.00448`、日本語 `+0.03527→+0.00788`（4 文書とも改善、`K=1024` 対 Dense の CI `[+0.00259,+0.01091]`）、Passkey `15/15` を保持。[K=1024](runs/phase7_portability/lfm3_4k_tune_r4_k1024_s42/quality.json)。参照上限を倍にした Oracle であり、同予算の改善や未使用 dev での再現ではない。[方針変更前の r=2](runs/phase7_portability/lfm3_4k_tune_r2_k512_s42/quality.json) は履歴のみ、採用対象外。
+    - [rows API 復元](runs/phase7_portability/hybrid_group_diagnostics_frozen_dev_s42/frozen_rows_restore.log) は合計 `10,150,853 bytes`、英日コード `92 / 97 / 406` 行で [固定 SHA](data/eval_corpus_v1/manifest.yaml) と一致。復元したディレクトリは `/workspace/hhsa-frozen-rows-s42/frozen`。API は revision 非指定のため、取り込む根拠は SHA 一致。test は整合性照合のみ。
+    - [各層ペア・候補共有の固定観測](runs/phase7_portability/hybrid_group_diagnostics_frozen_dev_s42/groups.json)。4K・`r=4, K=512, C=2048`、候補 Recall は後続層自身の Top-K が先頭層の候補に含まれる比率。表は後続層の Query の平均／下位5%。検索件数は長さ4Kの単一 Query の理論値（独立検索は6,144）、実測時間ではない。
+
+    | g | 検索ブロック数 | Qwen3.5 候補 Recall | LFM3 候補 Recall |
+    |---:|---:|---:|---:|
+    | 2 | 4,608 | 98.0% / 91.9% | 91.8% / 70.1% |
+    | 3 | 4,096 | 96.7% / 87.4% | 91.2% / 70.9% |
+    | 4 | 4,096 | 95.2% / 84.3% | 88.8% / 69.4% |
+    | 6 | 3,584 | 93.9% / 82.7% | 88.4% / 67.8% |
+
+    - Qwen3.5 は `g=2` を第一候補とし、同じ検索件数なら `g=3` を `g=4` より優先。LFM3 は `g=2` でも目標 95% を下回る一方、実層 `10→14` は候補 Recall 99.2%／96.5%、`18→22` は 82.4%／59.9%。後者は独立検索を維持し、前者だけ再ランキングを試す。`g=2` の最終 Top-K 直接再利用で残る Attention Mass は Qwen3.5 81.9%、LFM3 62.8%（平均）。一律の直接再利用を推奨しない。
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
@@ -105,6 +124,8 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
   - 実ホスト形状: `python -m hhsa.eval.kernel_benchmark --geometry <Hq> <Hkv> <D> --length 2048 --length 8192 --out <新規JSON>` → 両形状 exit 0。単一 Replay 実験も成功。`datasets==5.2.0` は既存蒸留ハーネスの import 用に導入、外部データの取得・長時間学習は実施していない。
   - 品質評価器: 最終編集後 `python -m pytest -q tests/test_hybrid_quality.py` → **4 passed in 4.61s**。両ホストで 256 / 2048 の診断完走。最終版は [LFM3 の通常完走](runs/phase7_portability/lfm3_quality_final_smoke_s42/manifest.yaml) と [Qwen3.5 の長さ上限エラー](runs/phase7_portability/qwen35_quality_partial_smoke_s42/manifest.yaml) でも確認し、後者では完了済みの 128-token 結果を保存した。
   - 実文書調査: `python -m hhsa.eval.hybrid_quality <qwen35|lfm3> --model-root /workspace/model --corpus /workspace/hhsa-public-quality-screen-s42/dev.jsonl --corpus-sha256 a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73 --length 2048 --length 4096 --mode token-oracle --mode block-oracle --budget 512 --block-size 4 --run-dir <新規run_dir>` → 両方 exit 0。入力と各文書 SHA・Dense 対照共有・ペア集計を独立に照合。既存の Passkey 採点と先頭整数による再採点は全件一致。
+  - 層共有診断: `python -m hhsa.eval.hybrid_group_diagnostics --model-root /workspace/model --corpus /workspace/hhsa-frozen-rows-s42/frozen --out runs/phase7_portability/hybrid_group_diagnostics_frozen_dev_s42/groups.json` → RTX 5090 で両ホスト成功。凍結 SHA、実層 ID、3 領域の共通文書、4 スケジュールのサンプル数・範囲を検証。
+  - 同実装の最終編集後 `python -m pytest -q tests/test_hybrid_quality.py` → **4 passed in 4.52s**。
 - **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
   - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
   - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
@@ -275,7 +296,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
    - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
 3. **未使用評価分割と Gate 7 の未達条件**
-   - 凍結 test は過去ログで未使用。dev/test JSONL と既存 Qwen3 Phase 2–5 の学習済み checkpoint は手元にない。新ホストの短文スモーク重みは品質評価用ではない。BF16 疎 Oracle の Prefill/Decode、長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
+   - 凍結 dev/test を復元し canonical SHA を照合済み。test は推論未使用。Qwen3 Phase 2–5 の学習済み checkpoint は手元になく、新ホストも短文スモーク重みのみ。BF16 疎 Oracle の Prefill/Decode、学習済み共有の長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
 
 ## Next smallest task
-凍結 dev の復元・SHA 照合後、4K の日本語を増やし、LFM3 の Block Oracle `K=512` を `K=1024` と比較する。各ホストの品質評価用 Indexer が用意できたら、同一入力・予算で独立 Indexer → 階層共有 → Top-K 再利用の順に比較する。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップで残るかを別に評価する。
+`r=4` のまま、LFM3 の `K=512/1024` を凍結 dev の 4K で再検証する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。

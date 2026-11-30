@@ -1,0 +1,407 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-public-quality-screen-s42/dev.jsonl",
+    "file_sha256": "a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": null,
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    2,
+    6,
+    10,
+    14,
+    18,
+    22
+  ],
+  "lengths": {
+    "4096": {
+      "nll_documents": 12,
+      "available_documents": 12,
+      "eval_tokens": 49140,
+      "arms": {
+        "block-oracle": {
+          "nll": {
+            "documents": 12,
+            "dense_nll": 2.6498384488128672,
+            "sparse_nll": 2.6651305211478244,
+            "dense_ppl": 14.151752228321586,
+            "sparse_ppl": 14.369824989653244,
+            "delta_nll": 0.015292072334957144,
+            "delta_nll_ci95_by_document": [
+              0.0091993924472019,
+              0.02298537656258507
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 4,
+              "dense_nll": 1.404493282304142,
+              "sparse_nll": 1.410866206615108,
+              "dense_ppl": 4.0734621228812955,
+              "sparse_ppl": 4.099504884807282,
+              "delta_nll": 0.006372924310965922,
+              "delta_nll_ci95_by_document": [
+                0.003661899077586628,
+                0.008783473199976966
+              ]
+            },
+            "en": {
+              "documents": 4,
+              "dense_nll": 2.7585098555382066,
+              "sparse_nll": 2.770068876385252,
+              "dense_ppl": 15.776316433100423,
+              "sparse_ppl": 15.959733220672586,
+              "delta_nll": 0.011559020847045853,
+              "delta_nll_ci95_by_document": [
+                0.009322007846483071,
+                0.014452249342996493
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 3.786512208596254,
+              "sparse_nll": 3.8144564804431136,
+              "dense_ppl": 44.10231205353181,
+              "sparse_ppl": 45.35209992966432,
+              "delta_nll": 0.02794427184685966,
+              "delta_nll_ci95_by_document": [
+                0.011642772781688793,
+                0.037396325936975394
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "pg_1342",
+              "domain": "en",
+              "text_sha256": "b94823c8ded591d07e47bd7324082ee1d541530d5096c100ff7a6d961160fa12",
+              "eval_tokens": 4095,
+              "dense_nll": 3.0679287827786363,
+              "sparse_nll": 3.0835732708047163
+            },
+            {
+              "doc_id": "pg_84",
+              "domain": "en",
+              "text_sha256": "78e5b764a11a35e0d981c26dccfedd265f50f02ac00cb89c19eb6ecac3d0425a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.9166095738300326,
+              "sparse_nll": 2.9275396512396026
+            },
+            {
+              "doc_id": "pg_11",
+              "domain": "en",
+              "text_sha256": "cc3fad77cc2a22c3f1afbe8cc3c5a01b8c83c5793018ec01e7b6a5a3329a9ec8",
+              "eval_tokens": 4095,
+              "dense_nll": 2.332552213750334,
+              "sparse_nll": 2.34342774704408
+            },
+            {
+              "doc_id": "pg_1661",
+              "domain": "en",
+              "text_sha256": "b4a0d70ec392bb55962ebaa1ead8a9fb6a90987770c581b80eea6fc154580fae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.7169488517938225,
+              "sparse_nll": 2.72573483645261
+            },
+            {
+              "doc_id": "aozora_773",
+              "domain": "ja",
+              "text_sha256": "d6ad5344281f6d9cc5d9dee2eda9b4da955085991da4c49489debc8c2c9ba9f7",
+              "eval_tokens": 4095,
+              "dense_nll": 3.4684764223948794,
+              "sparse_nll": 3.472071005573203
+            },
+            {
+              "doc_id": "aozora_752",
+              "domain": "ja",
+              "text_sha256": "18f4b52da2e16ab38a697456d65f79d3e0976385d63d36ac7dedfb30c98b3df5",
+              "eval_tokens": 4095,
+              "dense_nll": 3.850974565256792,
+              "sparse_nll": 3.8867619068485766
+            },
+            {
+              "doc_id": "aozora_789",
+              "domain": "ja",
+              "text_sha256": "c83e32ca9f0b214062beab7d3a6646f8d4d5fc8512dd2f367d407c59fa878c02",
+              "eval_tokens": 4095,
+              "dense_nll": 3.8903815300910027,
+              "sparse_nll": 3.9289766006562883
+            },
+            {
+              "doc_id": "aozora_776",
+              "domain": "ja",
+              "text_sha256": "d93dac16cfa76d26eba23f612864ff452e85e6158577fd6cc78afce9ce183a0e",
+              "eval_tokens": 4095,
+              "dense_nll": 3.936216316642342,
+              "sparse_nll": 3.970016408694387
+            },
+            {
+              "doc_id": "cpython_argparse",
+              "domain": "code",
+              "text_sha256": "4eef5af89c705212f8e41b45fdd011479ed85f268a14cc65b0e73c75b5921a33",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3015922183082218,
+              "sparse_nll": 1.3073765345982142
+            },
+            {
+              "doc_id": "cpython_pathlib",
+              "domain": "code",
+              "text_sha256": "e7b77c8434508883c27732d1269ce44ee740268db9054639d087bf5af4ce81f8",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3347419561775031,
+              "sparse_nll": 1.344525148347475
+            },
+            {
+              "doc_id": "cpython_tokenize",
+              "domain": "code",
+              "text_sha256": "a11f2b3baca649064d882203bc0c13223f89f49495a67991687d56bcaae8188c",
+              "eval_tokens": 4095,
+              "dense_nll": 1.5207313509651157,
+              "sparse_nll": 1.5277011130755638
+            },
+            {
+              "doc_id": "cpython_pickle",
+              "domain": "code",
+              "text_sha256": "1712077f92931e984659d2dbae5d3cfa6f05c4ff39acf2bfd2b89ffa2fb75140",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4609076037657276,
+              "sparse_nll": 1.463862030439179
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "199475",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "199475.\nshe’s never been to the garden, and I’m sure I",
+                "correct": true
+              },
+              "sparse": {
+                "text": "199475.\nI’m sure I’m not the same as any of the other",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "554771",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "554771.\ntess, hum! Aunt of the Countess of Or",
+                "correct": true
+              },
+              "sparse": {
+                "text": "554771.\ntempt to see her again?”\n\n“You are right,”",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "844421",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "844421.\nthan they are now. But the fact is that Miss Austen",
+                "correct": true
+              },
+              "sparse": {
+                "text": "844421.\nthan the average of the other characters. But the fact is that",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "283528",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "283528.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              },
+              "sparse": {
+                "text": "283528.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "464125",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "464125.\nshe’s never been to the country, and I’ve never been",
+                "correct": true
+              },
+              "sparse": {
+                "text": "464125. _\nAlice’s Adventures in Wonderland\n\nAlice’s Adventures in",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "558775",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "558775.\nI’m sure I’m not the same as any of the other",
+                "correct": true
+              },
+              "sparse": {
+                "text": "558775.\nI’m sure I’m not the same as any of the other",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "952726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "952726.\ner Adler, hum! A friend of the Countess of Or",
+                "correct": true
+              },
+              "sparse": {
+                "text": "952726.\ntess, hum! A friend of the Count of Orm",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "255867",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "255867.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              },
+              "sparse": {
+                "text": "255867.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "261495",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "261495.\nthan the average of the three. But the fact is that Miss",
+                "correct": true
+              },
+              "sparse": {
+                "text": "261495.\nin the way in which Miss Austen has made him. The",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "627342",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "627342.\nshe’s never been to the country, and I’ve never been",
+                "correct": true
+              },
+              "sparse": {
+                "text": "627342. _\nAlice’s Adventures in Wonderland\n\nand I’m sure",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "806198",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "806198.\nship, hum! Auntie, hum! Auntie",
+                "correct": true
+              },
+              "sparse": {
+                "text": "806198.\ner, I am afraid, I have not seen her since the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "846409",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "846409.\nI’m sure I’m not the same as any of the other",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846409.\nAlice’s Adventures in Wonderland\n\nI’m sure I’m not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "138117",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "138117.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              },
+              "sparse": {
+                "text": "138117.\nthe ice should melt and we should be able to escape. But",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "478529",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "478529.\nthan the average of the three. But the fact is that Miss",
+                "correct": true
+              },
+              "sparse": {
+                "text": "478529.\nin the way in which Miss Austen has made him. The",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "580147",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "580147.\ner Adler—yes! Her husband—yes! A German—",
+                "correct": true
+              },
+              "sparse": {
+                "text": "580147.\ner had a daughter, whom she had married in 1882",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
