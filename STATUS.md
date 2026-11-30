@@ -132,9 +132,11 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 21. **LFM3 凍結 dev 日本語スライスの K 予算再検証（進行中、K=512 のみ完了）**
     - 対象: 凍結 dev `dev.jsonl`（SHA `ee63ea…d1693`）から `domain==ja` の 33 文書を抽出した派生スライス `/workspace/hhsa-frozen-rows-s42/derived/ja_dev.jsonl`（SHA `f3f50b78…48c4`、出典・行数・生成条件は同ディレクトリの `ja_dev.provenance.json`）。**独立 JSONL 入力のため凍結 manifest との相互照合は行われず、file-SHA 記録のみ。test split は含めず推論もしていない。**
     - `lfm3`、4K、`r=4`、`block-oracle`、BF16、RTX 5090。`K=512` で **ΔNLL=+0.02587、ΔEM=+0.00 pp（measured、Passkey 15 試行 = 5 depths × 3 seeds）**。公開 12 文書の日本語部分（4 件）で観測した `+0.03527` と同方向であり、凍結 dev の日本語 33 件でもブロック粒度の劣化は残存。詳細な `quality.json` は現在リモートのみ（`runs/phase7_portability/lfm3_frozen_dev_ja_r4_k512_s42/`）、要約値のみ転記。
-    - `K=1024` アームは SSH 接続断（`client_loop: send disconnect`）で起動直後に中断。以降 `ssh1.vast.ai:14507` がタイムアウトを継続し、インスタンス喪失またはポート再割当ての可能性。復帰次第、K512 の `quality.json` を先に取得してから、中断アームを detached（`nohup`）で再実行する。**K=1024 は未測定であり、公開コーパスでの `+0.00788` をそのまま一般化しない。**
+    - `K=1024` アームは SSH 接続断（`client_loop: send disconnect`）で起動直後に中断され、インスタンス喪失により未測定のまま終了（後述の運用状態を参照）。**K=1024 は未測定であり、公開コーパスでの `+0.00788` をそのまま一般化しない。**
 
 **2026-11-30 03:20Z 時点の運用状態**: vast.ai RTX 5090 インスタンス（`ssh1.vast.ai:14507`）は TCP タイムアウトが継続し、プロキシ他ホスト・同ホスト 22 番は正常なためインスタンス個別の喪失と診断。ユーザー判断で**リモートサーバーは放棄**。K512 の `quality.json` 詳細・K1024 未実行分・9B の 4K 拡張はすべてリモート上で未回収のまま喪失。GPU 依存作業は新規環境が決まるまで中断。ローカルでは CPU/既存成果物の分析とコード改修のみ継続する。
+
+**2026-11-30 04:00Z コーパス完全復元（ローカル、GPU 不要）**: rows-API 復元ツール `src/hhsa/eval/rows_restore.py` を新規実装し、凍結コーパスをローカルに再構築。**eval corpus `dataset_sha=64811f17…f50812` 完全一致**（scanned_rows en/ja/code = 92/97/406、dev/test 各100件）、**train corpus `train_dataset_sha=e1d0b416…6bff` 完全一致**（977 docs / 7,520,037 tokens、scanned_rows 621/584/2605、除外ハッシュ200件）。復元は `python -m hhsa.eval.rows_restore {eval,train} --config configs/phase{0,2}.yaml --expect-sha <固定値>` で再現可能。これにより最大のデータ喪失リスクは解消。残る喪失は学習済み Indexer 重み（再学習が必要）とモデル重み（再ダウンロード可能）のみ。
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
