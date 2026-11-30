@@ -90,6 +90,8 @@ def _observe(host, model_dir, documents, device, length, r, k, c, stride, groups
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--host', choices=HOSTS, action='append',
+                        help='Host to evaluate; repeat to compare (default: qwen35 and lfm3)')
     parser.add_argument('--model-root', type=Path, required=True)
     parser.add_argument('--corpus', type=Path, required=True, help='Frozen corpus directory; only dev is evaluated')
     parser.add_argument('--out', type=Path, required=True)
@@ -101,13 +103,14 @@ def main() -> None:
     device = torch.device('cuda')
     set_seed(42)
     docs, provenance = _load_corpus(args.corpus, 'dev')
-    paths = {name: args.model_root / host.repo / host.revision for name, host in HOSTS.items()}
+    hosts = {name: HOSTS[name] for name in (args.host or ('qwen35', 'lfm3'))}
+    paths = {name: args.model_root / host.repo / host.revision for name, host in hosts.items()}
     tokenizers = {name: AutoTokenizer.from_pretrained(path, local_files_only=True) for name, path in paths.items()}
     selected = _select_documents(tokenizers, docs, length, args.docs_per_domain)
     result = dict(observation='static_dense', split='dev', corpus=provenance, environment=get_environment_info(device),
                   config=dict(length=length, block_size=r, token_budget=k, candidate_budget=c, stride=stride, groups=groups),
                   documents=[doc for doc, _ in selected], hosts={})
-    for name, host in HOSTS.items():
+    for name, host in hosts.items():
         result['hosts'][name] = _observe(host, paths[name], (ids[name] for _, ids in selected), device,
                                          length, r, k, c, stride, groups)
         print(f'{name}: {len(selected)} docs; groups {groups}', flush=True)

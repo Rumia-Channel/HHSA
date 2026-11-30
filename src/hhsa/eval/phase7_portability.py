@@ -36,6 +36,9 @@ HOSTS = {
     "qwen35": Host(
         "Qwen/Qwen3.5-0.8B-Base", "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68", Qwen35Adapter, "cache"
     ),
+    "qwen35-9b": Host(
+        "Qwen/Qwen3.5-9B-Base", "68c46c4b3498877f3ef123c856ecfde50c39f404", Qwen35Adapter, "cache"
+    ),
     "lfm3": Host(
         "LiquidAI/LFM3-1.7B-Base", "7bca5038823c0d0f14efe06439109354a10e014c",
         Lfm3Adapter, "past_key_values", remote_code=True,
