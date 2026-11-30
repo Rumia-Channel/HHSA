@@ -83,9 +83,10 @@
 - hidden_states の供給経路、full-attention 層 ID、cache キーワード（`cache` vs `past_key_values`）は Adapter 契約で既に抽象化済みのはずなので、その契約に乗る
 - 非 full-attention 層（GDN/conv）は変更しない
 
-### G2. 合成検索データ生成器 + Answer/Margin 損失【R3 で必要】
+### G2. 合成検索データ生成器 + Answer/Margin 損失【生成器は実装済み、損失は未実装】
 
-前提文書 §3.1/§3.2 の契約どおり新規実装。`training/recall_distillation.py` 仮案。既存経路は壊さず opt-in。
+**2026-11-30 進展**: 生成器側は recall-grid 移植で実装済み（`src/hhsa/recall_grid/`、コミット `2519d6b`–`1a11c64`）。8 種課題・正解/偽レコードの文字 span ラベル・solver 検証・Train/E/V/F1/F2 決定的分割を備え、42 CPU テスト合格。評価ハーネス `src/hhsa/eval/hybrid_recall.py` が backend ladder（Dense/Oracle/学習済み/階層/reuse）でペア EM・miss 分類・evidence-block recall を測定する。Answer Mass / Decoy Margin 損失と `training/recall_distillation.py` は未実装のまま。既存経路は壊さず opt-in。**
+
 
 ### G3. checkpoint 永続化方針の修正【2026-11-30 一部実施済み】
 
@@ -95,9 +96,10 @@
 2. **残件1**: train manifest の `artifact_paths` に checkpoint が記録されない既存ハーネスの欠陥を修正し、SHA256 を併記する（run 完了時検証）。これは小さなコード修正
 3. **残件2**: git は保険であり本来のバックアップではない。永続ストレージへの同期を学習手順に組み込み、同期完了を run record に記録する。optimizer/RNG/data cursor の保存は先行でも未達であり、HHSA では保存する方向（前提文書 §3.3）
 
-### G4. diagnostics 任意ペア測定【共有設計の前提】
+### G4. diagnostics 任意ペア測定【2026-11-30 実装済み、GPU 検証待ち】
 
-[docs/hybrid_sharing_schedule_analysis.md](hybrid_sharing_schedule_analysis.md) §4。小規模な拡張で CPU 部分は先行実装可能。
+`26d09c2` で実装: `hybrid_group_diagnostics.py` に反復可能な `--pair 10:14` フラグ。ペアはホスト全域層に対して検証され、同一捕捉テンソル上で測定されるため GPU コスト増なし。`config.extra_pairs` に記録。[docs/hybrid_sharing_schedule_analysis.md](hybrid_sharing_schedule_analysis.md) §4 の測定リスト消化に使用。
+
 
 ## 7. GPU 再開時の実行順序（確定版）
 
