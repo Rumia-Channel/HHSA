@@ -35,7 +35,7 @@ def _select_documents(tokenizers, docs, length, per_domain):
 
 
 @torch.inference_mode()
-def _observe(host, model_dir, documents, device, length, r, k, c, stride, groups):
+def _observe(host, model_dir, documents, device, length, r, k, c, stride, groups, extra_pairs=()):
     factory = AutoModelForCausalLM if host.remote_code else AutoModelForImageTextToText
     model = factory.from_pretrained(model_dir, local_files_only=True, trust_remote_code=host.remote_code,
                                     attn_implementation='eager', dtype=torch.bfloat16).eval().to(device)
@@ -44,6 +44,11 @@ def _observe(host, model_dir, documents, device, length, r, k, c, stride, groups
     schedules = {g: build_layer_search_schedule(layers, g) for g in groups}
     pairs = {(plan.leader_layer, lid) for schedule in schedules.values() for lid, plan in schedule.items()
              if plan.leader_layer != lid}
+    valid = set(layers)
+    for src, tgt in extra_pairs:
+        if src == tgt or src not in valid or tgt not in valid:
+            raise ValueError(f'Invalid extra pair {src}->{tgt}; both must be distinct full-attention layers {sorted(valid)}')
+    pairs |= {(int(s), int(t)) for s, t in extra_pairs}
     values = {pair: {key: [] for key in ('jaccard', 'candidate_recall', 'mass_recall', 'direct_reuse_mass')}
               for pair in sorted(pairs)}
     configs = [OracleConfig('block_oracle_sum', budget, r) for budget in (k, c)]
@@ -96,7 +101,17 @@ def main() -> None:
     parser.add_argument('--corpus', type=Path, required=True, help='Frozen corpus directory; only dev is evaluated')
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--docs-per-domain', type=int, default=2)
+    parser.add_argument('--pair', action='append', default=[],
+                        help='Extra leader->follower pair to measure (e.g. --pair 10:14); repeatable. '
+                             'Both layers must be full-attention layers of the host. Measurement adds no GPU cost.')
     args = parser.parse_args()
+    extra_pairs = []
+    for spec in args.pair:
+        try:
+            src_s, tgt_s = spec.replace('->', ':').split(':')
+            extra_pairs.append((int(src_s), int(tgt_s)))
+        except ValueError:
+            parser.error(f'--pair must look like 10:14 or 10->14, got {spec!r}')
     if args.docs_per_domain < 1 or not args.corpus.is_dir() or args.out.exists():
         parser.error('Requires a positive document count, frozen corpus directory and a new output path')
     length, r, k, c, stride, groups = 4096, 4, 512, 2048, 64, (2, 3, 4, 6)
@@ -108,11 +123,11 @@ def main() -> None:
     tokenizers = {name: AutoTokenizer.from_pretrained(path, local_files_only=True) for name, path in paths.items()}
     selected = _select_documents(tokenizers, docs, length, args.docs_per_domain)
     result = dict(observation='static_dense', split='dev', corpus=provenance, environment=get_environment_info(device),
-                  config=dict(length=length, block_size=r, token_budget=k, candidate_budget=c, stride=stride, groups=groups),
+                  config=dict(length=length, block_size=r, token_budget=k, candidate_budget=c, stride=stride, groups=groups, extra_pairs=[list(p) for p in extra_pairs]),
                   documents=[doc for doc, _ in selected], hosts={})
     for name, host in hosts.items():
         result['hosts'][name] = _observe(host, paths[name], (ids[name] for _, ids in selected), device,
-                                         length, r, k, c, stride, groups)
+                                         length, r, k, c, stride, groups, extra_pairs=extra_pairs)
         print(f'{name}: {len(selected)} docs; groups {groups}', flush=True)
     save_json(args.out, result)
 
