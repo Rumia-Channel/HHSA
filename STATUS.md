@@ -138,6 +138,8 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 
 **2026-11-30 04:00Z コーパス完全復元（ローカル、GPU 不要）**: rows-API 復元ツール `src/hhsa/eval/rows_restore.py` を新規実装し、凍結コーパスをローカルに再構築。**eval corpus `dataset_sha=64811f17…f50812` 完全一致**（scanned_rows en/ja/code = 92/97/406、dev/test 各100件）、**train corpus `train_dataset_sha=e1d0b416…6bff` 完全一致**（977 docs / 7,520,037 tokens、scanned_rows 621/584/2605、除外ハッシュ200件）。復元は `python -m hhsa.eval.rows_restore {eval,train} --config configs/phase{0,2}.yaml --expect-sha <固定値>` で再現可能。これにより最大のデータ喪失リスクは解消。残る喪失は学習済み Indexer 重み（再学習が必要）とモデル重み（再ダウンロード可能）のみ。
 
+復元後の独立検証: (1) 過去の実測 run で記録された既知ペア 6 件（`en_0015/en_0049/en_0029/ja_0047/ja_0000/code_0002`）がすべて正しい `text_sha256` で dev に存在し、test への混入なし、(2) dev.jsonl の先頭 3 行が 9B 品質評価で使われた文書と行順一致、(3) dev/test の文書数・ドメイン内訳・length_buckets がオリジナルの git コミット済み manifest と完全一致、(4) train の文書数 977・トークン数 7,520,037 が manifest と一致。split 割当の正当性は `dataset_sha`（split を含む正準ハッシュ）とこれらの交叉検証で確認済み。ファイルバイト SHA はローカル復元版を今後の正準参照とする: dev `f11dd763…b35e2`、test `f042cae3…0bb3b`、train `a3372e11…81245`（リモート中間復元版の `ee63eac3…` とはシリアライズの細部が異なるが、内容の同一性は上記の通り検証済み。元の XPU 時代のファイルバイトは記録がなく比較不能）。
+
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
   - `python -m pytest -q tests/test_triton_sparse.py tests/test_hybrid_adapter.py` → **7 passed in 10.62s**（CUDA カーネル 5 件、Hybrid Adapter 2 件）。
