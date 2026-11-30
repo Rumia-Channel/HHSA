@@ -1,0 +1,232 @@
+run_id: lfm3_hhsa_architecture_rtx5090_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: null
+seed: 42
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33670758400
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: null
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  python: 3.12.16
+  os: Linux-6.8.0-147-generic-x86_64-with-glibc2.39
+config:
+  dtype: float32
+  sequence_length: 48
+  block_size: 4
+  token_budget: 16
+  candidate_budget: 24
+  group_size: 2
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 288
+  split_position: 45
+  optimizer_steps_per_stage: 2
+  optimizer_lr: 0.0003
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  model_spec:
+    model_family: lfm3
+    num_layers: 24
+    num_q_heads: 16
+    num_kv_heads: 4
+    head_dim: 128
+    hidden_size: 2048
+    max_position_embeddings: 262144
+    rope_theta: 1000000.0
+    vocab_size: 128000
+    sliding_window: 256
+  full_attention_layers:
+  - 2
+  - 6
+  - 10
+  - 14
+  - 18
+  - 22
+  training:
+    independent_r1:
+      mean_layer_kl_by_step:
+      - 1.4601741953099028
+      - 1.1981530426241827
+      config:
+        num_q_heads: 4
+        num_k_heads: 1
+        head_dim: 64
+        use_head_weights: true
+        positive_head_weights: true
+        use_qk_norm: true
+        rope_theta: 1000000.0
+        rms_norm_eps: 1.0e-06
+        block_size: 1
+        teacher_pool: sum
+        block_rope_position: start
+        partial_rotary_factor: 1.0
+        pre_pool_k_norm: false
+      parameters: 3982104
+    independent_r4:
+      mean_layer_kl_by_step:
+      - 0.717668883005778
+      - 0.5490403731664022
+      config:
+        num_q_heads: 4
+        num_k_heads: 1
+        head_dim: 128
+        use_head_weights: true
+        positive_head_weights: true
+        use_qk_norm: true
+        rope_theta: 1000000.0
+        rms_norm_eps: 1.0e-06
+        block_size: 4
+        teacher_pool: sum
+        block_rope_position: start
+        partial_rotary_factor: 0.5
+        pre_pool_k_norm: true
+      parameters: 7915032
+    gad:
+      mean_layer_kl_by_step:
+      - 0.5080360213915507
+      - 0.1790537218252818
+      config:
+        num_q_heads: 4
+        num_k_heads: 1
+        head_dim: 128
+        use_head_weights: true
+        positive_head_weights: true
+        use_qk_norm: true
+        rope_theta: 1000000.0
+        rms_norm_eps: 1.0e-06
+        block_size: 4
+        teacher_pool: sum
+        block_rope_position: start
+        partial_rotary_factor: 0.5
+        pre_pool_k_norm: true
+      parameters: 7915032
+  paths:
+    token_oracle:
+      prefill_vs_interleaved_decode:
+      - max_abs: 3.24249267578125e-05
+        mean_abs: 1.0454147059135721e-07
+      - max_abs: 2.956390380859375e-05
+        mean_abs: 1.0391690352662408e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 0
+      candidate_hits: 0
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    block_oracle_sum:
+      prefill_vs_interleaved_decode:
+      - max_abs: 2.6702880859375e-05
+        mean_abs: 1.060430321331296e-07
+      - max_abs: 2.765655517578125e-05
+        mean_abs: 1.116413201884825e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 0
+      candidate_hits: 0
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    independent_r1:
+      prefill_vs_interleaved_decode:
+      - max_abs: 3.528594970703125e-05
+        mean_abs: 1.0403613970311198e-07
+      - max_abs: 3.24249267578125e-05
+        mean_abs: 1.1030869728756443e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 0
+      candidate_hits: 0
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    independent_r4:
+      prefill_vs_interleaved_decode:
+      - max_abs: 2.86102294921875e-05
+        mean_abs: 1.147174728544087e-07
+      - max_abs: 3.337860107421875e-05
+        mean_abs: 1.216278491256162e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 0
+      candidate_hits: 0
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    hierarchical:
+      prefill_vs_interleaved_decode:
+      - max_abs: 4.38690185546875e-05
+        mean_abs: 1.0250217741258894e-07
+      - max_abs: 2.86102294921875e-05
+        mean_abs: 1.1858796256092319e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 2304
+      candidate_hits: 33
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    group_distilled:
+      prefill_vs_interleaved_decode:
+      - max_abs: 3.24249267578125e-05
+        mean_abs: 1.0332592381701033e-07
+      - max_abs: 3.147125244140625e-05
+        mean_abs: 1.2031374296839203e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 2304
+      candidate_hits: 33
+      execution_codes: {}
+      real_qkv_kernel_diff: null
+    fixed_reuse:
+      prefill_vs_interleaved_decode:
+      - max_abs: 3.0517578125e-05
+        mean_abs: 1.1378899245073626e-07
+      - max_abs: 3.0517578125e-05
+        mean_abs: 1.1300667779323703e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 3456
+      candidate_hits: 33
+      execution_codes:
+        '0': 720
+        '2': 720
+      real_qkv_kernel_diff:
+        max_abs: 1.30385160446167e-07
+        mean_abs: 5.244004341875552e-09
+    adaptive_reuse:
+      prefill_vs_interleaved_decode:
+      - max_abs: 3.24249267578125e-05
+        mean_abs: 1.0332592381701033e-07
+      - max_abs: 3.147125244140625e-05
+        mean_abs: 1.2031374296839203e-07
+      selection_mismatches: 0
+      candidate_peak_bytes: 789888
+      candidate_hits: 33
+      execution_codes:
+        '0': 720
+        '1': 720
+      real_qkv_kernel_diff: null
+  dense_adapter_diff:
+    max_abs: 0.0
+    mean_abs: 0.0
+  frozen_backbone_sha256: 8f403e2d937f6f232852e70771f24fe0249762f74da407a7c742005f091ea5bc
+  bf16_fixed_reuse_prefill_decode:
+    max_abs: 0.1875
+    mean_abs: 0.003945083823055029
+failure_reason: null
+artifact_paths:
+- runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/manifest.yaml
+- runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/gad.pt
+- runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/independent_r1.pt
+- runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/independent_r4.pt
+command: /venv/main/bin/python -m hhsa.eval.hybrid_architecture lfm3 --model-root
+  /workspace/model --run-dir runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42
+notes: Synthetic smoke; no quality, model-to-model comparison, or Gate 7 claim.

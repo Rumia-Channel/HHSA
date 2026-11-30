@@ -1,0 +1,125 @@
+{
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "device_type": "cuda",
+    "vram_total_bytes": 33670758400,
+    "torch": "2.9.1+cu128",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": null,
+    "huggingface_hub": "2.4.0",
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "os": "Linux-6.8.0-147-generic-x86_64-with-glibc2.39"
+  },
+  "triton": "3.5.1",
+  "dtype": "bfloat16",
+  "seed": 42,
+  "batch": 1,
+  "hq": 8,
+  "hkv": 2,
+  "d": 256,
+  "token_budget": 512,
+  "block_size": 4,
+  "warmup": 5,
+  "repeats": 20,
+  "scope": "Raw attention calls; excludes generation of slots, Indexer, KV cache updates, and model projections.",
+  "results": [
+    {
+      "mode": "prefill",
+      "tk": 2048,
+      "tq": 2048,
+      "flash_sdpa": {
+        "median_ms": 0.1560715,
+        "p95_ms": 0.161071,
+        "peak_allocated_increase_bytes": 92668928
+      },
+      "triton_gather": {
+        "median_ms": 1.3913980000000001,
+        "p95_ms": 1.399913,
+        "peak_allocated_increase_bytes": 8388608
+      },
+      "triton_grouped": {
+        "median_ms": 1.2979219999999998,
+        "p95_ms": 1.304012,
+        "peak_allocated_increase_bytes": 8388608
+      },
+      "triton_split_k": null,
+      "speedup_vs_flash_sdpa": 0.11216884025993999
+    },
+    {
+      "mode": "decode",
+      "tk": 2048,
+      "tq": 1,
+      "flash_sdpa": {
+        "median_ms": 0.07230600000000001,
+        "p95_ms": 0.087331,
+        "peak_allocated_increase_bytes": 268800
+      },
+      "triton_gather": {
+        "median_ms": 0.09522549999999999,
+        "p95_ms": 0.108331,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_grouped": {
+        "median_ms": 0.13744099999999998,
+        "p95_ms": 0.149591,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_split_k": {
+        "median_ms": 0.245562,
+        "p95_ms": 0.287703,
+        "peak_allocated_increase_bytes": 70144
+      },
+      "speedup_vs_flash_sdpa": 0.7593134191996893
+    },
+    {
+      "mode": "prefill",
+      "tk": 8192,
+      "tq": 8192,
+      "flash_sdpa": {
+        "median_ms": 1.576004,
+        "p95_ms": 1.578725,
+        "peak_allocated_increase_bytes": 33817600
+      },
+      "triton_gather": {
+        "median_ms": 5.581122,
+        "p95_ms": 5.785794,
+        "peak_allocated_increase_bytes": 33554432
+      },
+      "triton_grouped": {
+        "median_ms": 4.8372139999999995,
+        "p95_ms": 4.845725,
+        "peak_allocated_increase_bytes": 33554432
+      },
+      "triton_split_k": null,
+      "speedup_vs_flash_sdpa": 0.2823812129532377
+    },
+    {
+      "mode": "decode",
+      "tk": 8192,
+      "tq": 1,
+      "flash_sdpa": {
+        "median_ms": 0.06192,
+        "p95_ms": 0.06827,
+        "peak_allocated_increase_bytes": 1058304
+      },
+      "triton_gather": {
+        "median_ms": 0.094041,
+        "p95_ms": 0.096671,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_grouped": {
+        "median_ms": 0.1371065,
+        "p95_ms": 0.152281,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_split_k": {
+        "median_ms": 0.109471,
+        "p95_ms": 0.118072,
+        "peak_allocated_increase_bytes": 70144
+      },
+      "speedup_vs_flash_sdpa": 0.6584362139917695
+    }
+  ]
+}

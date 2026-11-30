@@ -1,0 +1,105 @@
+{
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "device_type": "cuda",
+    "vram_total_bytes": 33670758400,
+    "torch": "2.9.1+cu128",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": null,
+    "huggingface_hub": "2.4.0",
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "os": "Linux-6.8.0-147-generic-x86_64-with-glibc2.39"
+  },
+  "seed": 42,
+  "warmup": 5,
+  "repeats": 20,
+  "token_budget": 512,
+  "block_size": 4,
+  "dtype": "bfloat16",
+  "batch": 1,
+  "scope": "One replay, device-to-device copy of Q for both and slots for sparse, wall and GPU sync. K/V static. Excludes Indexer, candidate generation, model, KV append. Both replay outputs bit-match eager for two input pairs.",
+  "results": [
+    {
+      "host_geometry": "qwen35",
+      "q_heads": 8,
+      "kv_heads": 2,
+      "head_dim": 256,
+      "n": 2048,
+      "method": "flash_sdpa",
+      "median_wall_us": 30.9455,
+      "p95_wall_us": 37.73
+    },
+    {
+      "host_geometry": "qwen35",
+      "q_heads": 8,
+      "kv_heads": 2,
+      "head_dim": 256,
+      "n": 2048,
+      "method": "split_k",
+      "median_wall_us": 32.900499999999994,
+      "p95_wall_us": 37.721
+    },
+    {
+      "host_geometry": "qwen35",
+      "q_heads": 8,
+      "kv_heads": 2,
+      "head_dim": 256,
+      "n": 8192,
+      "method": "flash_sdpa",
+      "median_wall_us": 51.460499999999996,
+      "p95_wall_us": 53.06
+    },
+    {
+      "host_geometry": "qwen35",
+      "q_heads": 8,
+      "kv_heads": 2,
+      "head_dim": 256,
+      "n": 8192,
+      "method": "split_k",
+      "median_wall_us": 32.6855,
+      "p95_wall_us": 33.631
+    },
+    {
+      "host_geometry": "lfm3",
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 128,
+      "n": 2048,
+      "method": "flash_sdpa",
+      "median_wall_us": 28.4705,
+      "p95_wall_us": 31.37
+    },
+    {
+      "host_geometry": "lfm3",
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 128,
+      "n": 2048,
+      "method": "split_k",
+      "median_wall_us": 33.8605,
+      "p95_wall_us": 34.81
+    },
+    {
+      "host_geometry": "lfm3",
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 128,
+      "n": 8192,
+      "method": "flash_sdpa",
+      "median_wall_us": 42.6255,
+      "p95_wall_us": 44.231
+    },
+    {
+      "host_geometry": "lfm3",
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 128,
+      "n": 8192,
+      "method": "split_k",
+      "median_wall_us": 34.896,
+      "p95_wall_us": 40.24
+    }
+  ]
+}

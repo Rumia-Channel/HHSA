@@ -5,6 +5,18 @@ Phase 7 — **移植性の初回 Dense / Block Oracle 検証に合格、Gate 7 �
 
 H3 の対照は、同じ公式 Base 重み・入力・BF16 で実行する各ホストの無変更 eager。GDN・短畳み込み・スライディング Attention は元の実装を保持した。今回の合格範囲はパディングなしテキストと DynamicCache における Dense 極限、接尾辞因果性、Prefill/Decode、Oracle の予算遵守。短い dev サンプルの NLL 差は診断のみ。
 
+RTX 5090 での Phase 7 追試は、同じ固定 revision の Qwen3.5 / LFM3 を用いた BF16 32-token 検証と、独立した CUDA gather カーネルの評価に分ける。前者は native eager を対照に既存の一致・因果性・キャッシュ判定を維持し、合成テキストは品質判断に使用しない。後者は FP32 / BF16 を Dense-mask 参照と照合してから、`r=4, K=512` の選択済み入力で Flash SDPA と Prefill / 1-token Decode を比較する。本体に未接続のカーネル単体値であり、Indexer・Top-K・キャッシュ更新・モデル射影は含まない。
+
+RTX 5090 の環境・Dense 移植は動作確認済み。32-token BF16 Block Oracle の Prefill/Decode は両ホストで既定基準を超え、全 FP32 の対照では選択一致。Triton gather 試作は数値照合に合格したが、2K / 8K のカーネル単体で Flash SDPA に劣ったため本体に接続しない。Gate 7 全体は未達。
+
+次の CUDA 比較では融合する範囲を GQA の同一 KV head 内に限定し、選択位置・dtype・入力・測定手順を変えずに、同じ run で 1 query head/CTA の Triton と Flash SDPA を対照にする。既存の数値許容差は維持し、Flash SDPA に勝たない条件は本体に接続しない。Oracle の独立診断は 32-token 入力 2 種、Prefill 分割 24/29/31、既存の `r=4, K=16` を固定し、最初の入替の Q/K 差と候補のスコア差を記録する。Gate は変更しない。
+
+Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期付きの通常呼び出しでは Flash SDPA を上回らない。現時点では固定選択の Attention 単体であり、モデル側には接続していない。
+
+移植追試の主対象を Phase 1–5 の機構に戻す。公式 Qwen3.5 / LFM3 の全域 Attention 実層 ID のみを用い、Backbone を凍結して `r=1/4` Dense KL と GAD を各 2 step（短い別々の合成入力）実行する。Dense 極限・因果性・選択予算・キャッシュ付き分割一致・別リクエスト分離を確認し、Core と非全域 Attention は変更しない。分割の厳密比較は FP32、BF16 は別に観測する。カーネル比較は両ホストの実ヘッド形状で行うが、品質・Gate・モデル全体速度の判定ではない。
+
+**RTX 5090 で両ホストの Phase 1–5 機構の短文動作を確認。** Phase 5 の過去の品質検証を再現したものではない。GDN・短畳み込み・スライディング Attention は無変更。実ホスト形状の split-K は 8K 単一 Replay の Attention 単体で短縮を確認したが、モデルへは未統合。
+
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
    - 環境固定: Python `3.14.7`, `torch==2.15.0+xpu`, `triton-xpu==3.9.0`, `transformers==5.24.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `huggingface-hub==2.4.0`, `pytest==9.2.0`（[pyproject.toml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/pyproject.toml), [uv.lock](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/uv.lock), [requirements.lock.txt](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/requirements.lock.txt)）。GPU: Intel Arc A770 Graphics (`16,706,793,472` bytes VRAM, Windows-11)。
@@ -39,8 +51,34 @@ H3 の対照は、同じ公式 Base 重み・入力・BF16 で実行する各ホ
     - [Qwen3.5-0.8B-Base](runs/phase7_portability/qwen35_arc_a770_uv_s42/manifest.yaml)（`dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68`）: 全域 Attention 6/24 層、残りは GDN。[LFM3-1.7B-Base](runs/phase7_portability/lfm3_arc_a770_uv_s42/manifest.yaml)（`7bca5038823c0d0f14efe06439109354a10e014c`）: 全域 Attention 6/24 層、短畳み込み 13 層とウィンドウ 256 の Attention 5 層は変更なし。
     - 両ホストとも 32 トークンで、Dense Adapter と無変更 eager の Prefill・キャッシュ付き Decode の logits がそれぞれビット一致。Oracle の全選択でも一致し、実際に絞った `K=16` で接尾辞変更後の prefix が不変。Oracle Prefill/Decode の最大 logit 差は Qwen3.5 `0.2500`、LFM3 `0.1367`（native eager 自身の差は `0.1992` / `0.1636`）。
     - 同じ dev 原文の日・英・コード各 1 文書を各ホストで再トークン化（各 320 tokens、`r=4, K=128`）。対 native eager の平均 ΔNLL は Qwen3.5 `−0.00142`、LFM3 `+0.00537` nats/token。予算適格クエリの平均 Attention Mass Recall は `0.9506` / `0.9214`。どちらも参照数の上限は 128。サンプル数が少ないため品質合否やモデル間の優劣は判定しない。
+12. **Phase 7 の CUDA 追試: RTX 5090（Linux / CUDA 12.8）**
+    - [Qwen3.5-0.8B-Base](runs/phase7_portability/qwen35_rtx5090_smoke_s42/manifest.yaml) と [LFM3-1.7B-Base](runs/phase7_portability/lfm3_rtx5090_smoke_s42/manifest.yaml) の 32-token 合成入力で、Dense Adapter の Prefill / キャッシュ付き出力は各 native eager とビット一致。Oracle の Dense 極限と `K=16` の接尾辞因果性にも合格。Oracle の Prefill/Decode 最大 logit 差は Qwen3.5 `0.8125`（上限 `0.776855`）、LFM3 `1.484375`（上限 `0.7578125`）で不合格。閾値は変更していない。
+    - [選択固定対照](runs/phase7_portability/rtx5090_oracle_decode_diagnostic.json): 選択の入替が発生したのは Qwen3.5 で 2 層・位置、LFM3 で 3 層・位置。同じ Prefill 選択をキャッシュ側にも強制すると最大差が `0.296875` / `0.2578125` まで低下した。これは原因の診断で、実際の Decode で Prefill のマスクを再利用する方式ではない。[Oracle 選択スコアだけの FP32 化](runs/phase7_portability/rtx5090_oracle_score_precision.json) では解消せず、[モデル全体の FP32 対照](runs/phase7_portability/rtx5090_oracle_fp32_control.json)（TF32 無効）では両方で選択差 0、最大差 `3.24e-5` / `1.62e-5`。
+    - [Triton sparse gather](src/hhsa/kernels/triton_sparse.py) の [単体ベンチマーク](runs/phase7_portability/rtx5090_kernel_benchmark.json)（BF16, Qwen3-0.6B の Attention 形状、batch=1、選択済み `r=4, K=512`）: Flash SDPA に対して Prefill は 2K / 8K で `7.42x` / `3.50x` の時間、Decode は `1.86x` / `1.61x` の時間。候補生成・モデル本体・TTFT・KV 容量削減の評価ではない。
+13. **CUDA 分割診断と GQA 共有の比較**
+    - [分割診断](runs/phase7_portability/rtx5090_oracle_split_diag.json): 2 入力 × 3 分割 × 2 ホストの 12 条件中 9 条件で BF16 の選択が入れ替わった。元の入力、分割 29 では CUDA Qwen3.5 `L11:q26` の境界差が `+0.002532 → −0.000844`、LFM3 `L14:q23` は `+0.001513 → −0.000741`。いずれも 1-token Decode 前の短い Prefill 内で発生し、最大 Q 差 `0.078125`、K 差 `0.11328125` / `0.125` を観測。分割長で top-k 順位が変わることを示すが、合成入力 2 種で品質は判定しない。閾値も変更しない。
+    - [3 次元 reduction 版](runs/phase7_portability/rtx5090_kernel_gqa_s42.json) は単一ヘッド対照自体も過去の基準より遅くなったため不採用。[2 次元 reduction をヘッドごとに展開した版](runs/phase7_portability/rtx5090_kernel_gqa_unrolled_s42.json) は同一 run の単一ヘッド版に対し 2K Prefill `1.349 → 1.234 ms`、8K `5.560 → 4.842 ms`。Decode は共有で悪化、Prefill も同 run の Flash SDPA `0.177 / 1.570 ms` より遅い。本体は変更しない。
+14. **CUDA Decode split-K（64 選択トークン/CTA）**
+    - [通常呼び出し](runs/phase7_portability/rtx5090_kernel_split_k_s42.json) の同期込み中央値、2K / 8K: Flash SDPA `0.047 / 0.054 ms`、非分割 Triton `0.087 / 0.084 ms`、split-K `0.236 / 0.109 ms`。この呼び方では不採用。
+    - [CUDA Graph 内の CUDA Event 計測](runs/phase7_portability/rtx5090_decode_graph_s42.json)（32 呼び出し/Replay、5 warmup、20 測定）: Flash SDPA `9.88 / 24.03 µs`、非分割 Triton `17.19 / 17.36 µs`、split-K `3.87 / 3.86 µs`。split-K はこの固定入力の GPU 時間で Flash 比 `2.55x / 6.22x`。Replay のホスト時間、Indexer・Top-K、Cache 更新、モデル全体は含まない。
+15. **Qwen3.5 / LFM3 での Phase 1–5 実モデルスモーク**
+    - [Hybrid Adapter](src/hhsa/adapters/hybrid.py) が各 full-attention 実層の hidden states、ネイティブ DynamicCache に紐づく Indexer 状態、単一 forward に閉じた候補プールを Core に渡す。新規 [実モデルスモーク](src/hhsa/eval/hybrid_architecture.py) を [Qwen3.5-0.8B](runs/phase7_portability/qwen35_hhsa_architecture_rtx5090_s42/manifest.yaml) と [LFM3-1.7B](runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/manifest.yaml) で合格。Dense の差は両方 0。
+    - 48-token 合成入力、各ホストの全域 Attention 6 層、`K=16, C=24, g=2`。Token/Block Oracle、独立 `r=1/4`、階層候補共有、GAD 後の共有、固定・適応 Top-K の 8 経路で因果性・予算と、2 本のキャッシュを交互に進めた FP32 Decode の選択一致を確認。共有はヒットあり・終端残留 0。新規 Indexer は各段階 2 step・合計 288 token/ホスト、凍結 Backbone の SHA-256 は不変。
+    - 既定 `query_drift_reuse` 閾値 `0.08` はこの入力では両ホストとも全 follower 再ランキング。[Qwen3.5](runs/phase7_portability/qwen35_hhsa_architecture_rtx5090_s42/adaptive_branch_smoke.json)・[LFM3](runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/adaptive_branch_smoke.json) の別条件 `2.01` は適応 reuse 分岐を強制して契約を確認するだけで、採用設定ではない。BF16 固定再利用の Prefill/Decode 最大差 `0.734375 / 0.1875` は診断値。
+    - Phase 5 で実際に得た FP32 Q/K/V と選択位置を同じ Triton grouped カーネルに入力し、Dense-mask 参照と照合（最大差 Qwen3.5 `9.06e-6`、LFM3 `1.30e-7`）。
+16. **実ホスト形状のカーネル比較**
+    - Qwen3.5 `(Hq,Hkv,D)=(8,2,256)` と LFM3 `(16,4,128)` の BF16、`K=512`、固定選択の [Qwen3.5](runs/phase7_portability/qwen35_kernel_rtx5090_s42.json)・[LFM3](runs/phase7_portability/lfm3_kernel_rtx5090_s42.json) の 2K / 8K 通常呼び出しは Flash SDPA が全条件で優位。GQA 共有は両ホスト形状で非共有 Triton の Prefill を短縮。
+    - [可変選択の単一 CUDA Graph Replay](runs/phase7_portability/hybrid_geometry_dynamic_decode_graph_s42.json) は同じ固定バッファ、毎回 Q を更新し、疎側では選択位置も更新。両方式で Replay 出力は通常呼び出しとビット一致。8K Decode のホスト・同期込み中央値は Qwen3.5 形状 `51.46 → 32.69 µs`、LFM3 形状 `42.63 → 34.90 µs`（Flash → split-K）。2K は両方で split-K が遅い。選択は用意済み、K/V 固定で、Indexer・Top-K・KV 追加・モデル本体は含まない。
 
 ## Last commands and test results
+- **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
+  - `python -m pytest -q tests/test_triton_sparse.py tests/test_hybrid_adapter.py` → **7 passed in 10.62s**（CUDA カーネル 5 件、Hybrid Adapter 2 件）。
+  - `python -m hhsa.eval.kernel_benchmark --length 2048 --length 8192 --out runs/phase7_portability/rtx5090_kernel_benchmark.json` → exit 0（warmup 5、測定 20、CUDA 同期あり）。
+  - `python -m hhsa.eval.phase7_portability <host> --device cuda --smoke-only --model-root /workspace/model --run-dir <新規run_dir>` → **両ホスト exit 1**（BF16 Oracle Prefill/Decode 判定）。`HF_HUB_OFFLINE=1`, `HF_HOME=/workspace/.hf_home`, `OMP_NUM_THREADS=2`。
+  - GQA 追試: `python -m pytest -q tests/test_triton_sparse.py` → 3 次元版 **11 passed in 16.38s**、2 次元展開版 **11 passed in 8.60s**。`kernel_benchmark --length 2048 --length 8192` は両版成功。同じ 5 warmup / 20 測定と CUDA 同期を維持。
+  - split-K 追試: `python -m pytest -q tests/test_triton_sparse.py` → **13 passed in 9.32s**（空の中間タイル、空行、末尾タイル、異なる局所最大値を含む FP32/BF16 の参照照合）。`kernel_benchmark --length 2048 --length 8192 --out runs/phase7_portability/rtx5090_kernel_split_k_s42.json` と CUDA Graph の独立計測は成功。
+  - 実モデル移植: `python -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.02s**。`python -m hhsa.eval.hybrid_architecture <host> --model-root /workspace/model --run-dir <新規run_dir>` → Qwen3.5 / LFM3 とも exit 0、各 8 経路。
+  - 実ホスト形状: `python -m hhsa.eval.kernel_benchmark --geometry <Hq> <Hkv> <D> --length 2048 --length 8192 --out <新規JSON>` → 両形状 exit 0。単一 Replay 実験も成功。`datasets==5.2.0` は既存蒸留ハーネスの import 用に導入、外部データの取得・長時間学習は実施していない。
 - **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
   - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
   - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
@@ -194,11 +232,11 @@ H3 の対照は、同じ公式 Base 重み・入力・BF16 で実行する各ホ
 
 ## Open issues and blockers
 1. **実測速度・VRAM 改善の未確定（Dense-mask 参照実装）**
-   - Phase 0–5 のスパース実行はいずれも PyTorch Dense-mask 参照実装（AGENTS.md §3.3）であるため、検索スコア対象数削減（`1.854x / 1.606x / 1.378x` vs Phase 4 `gad_g4_c2048_sink1`、`9.17x–12.98x` vs `r=1`）を実測ウォールクロック高速化として主張しない。実測 Prefill / TTFT / 1-token Decode 速度およびメモリ内訳は Phase 7 の Sparse gather / Triton カーネルで測定する。
+   - Phase 0–5 のスパース実行は PyTorch Dense-mask 参照実装（AGENTS.md §3.3）であり、検索対象数削減をウォールクロック高速化として扱わない。RTX 5090 でも通常呼び出しの Attention 単体は Flash SDPA が優位。Graph 経由の 8K 単体比較はホスト時間を含めても split-K が優位だが、Indexer・Top-K・KV 移動を含むモデルの Prefill / TTFT / Decode とメモリ内訳は未測定。
 2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
    - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
 3. **未使用評価分割と Gate 7 の未達条件**
-   - [test 100 文書](data/eval_corpus_v1/test.jsonl) は未使用。Phase 6 は未着手。今回の移植は全域 Attention の Dense / Oracle とパディングなしテキストに限定しており、Indexer 学習・候補共有・長文品質・Sparse kernel と Dense SDPA の実測比較は未実施。Qwen3.5 の画像・動画経路、パディング、packed sequence、StaticCache も対象外。
+   - 凍結 test は過去ログで未使用。dev/test JSONL と既存 Qwen3 Phase 2–5 の学習済み checkpoint は手元にない。新ホストの短文スモーク重みは品質評価用ではない。BF16 疎 Oracle の Prefill/Decode、長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
 
 ## Next smallest task
-両ホストの `N=2048, r=4, K=512` で無変更 eager と Block Oracle の dev ペア評価を行い、長文での品質と予算を確認する。その後、各ホスト固有の Indexer を学習して候補共有へ進む。Sparse kernel の実測と任意の Phase 6 は独立して扱う。
+dev を復元して固定 SHA を照合後、両ホストで `N=2048, r=4, K=512` の native eager / Oracle をペア評価し、各ホスト固有 Indexer の品質評価へ進む。CUDA 側は 8K の Replay で出た Attention 単体の差が、Indexer・Top-K・KV 追加を含む単一ステップで残るかを比較する。
