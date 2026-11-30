@@ -19,7 +19,7 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
 品質評価では各ホストの native eager を対照に、同一ホストで再トークン化した同一文書・同一 Passkey 試行をペア比較する。文書別 NLL/PPL と Dense 差、文書単位 bootstrap 95% CI、Passkey EM と一致内訳を記録する。Dense が一問も解けない条件、合成の実行試験、スモーク重みは品質合格に使わない。Gate の閾値を変更せず、学習や test 評価は自動で行わない。
 
-**両ホストの品質比較 CLI を実装・検証済み。** 凍結 dev と品質評価用のホスト固有 checkpoint は未配置のため、実施済みは合成入力での評価器検証のみ。品質合格や Gate 7 合格ではない。
+**RTX 5090 の実文書 2K/4K で両ホストの Oracle 品質を測定。** `K=512` で Passkey は Dense と全問一致。全体の ΔNLL は参照基準 `+0.03` 以内だが、LFM3 の 4K 日本語 Block Oracle は `+0.03527`。独立 12 文書のスクリーニングであり、凍結 dev、学習済み Indexer 品質、Gate 7 の合格ではない。
 
 実データの初回品質調査は、凍結 dev の 3 領域から両 tokenizer で 2,048 token 取れる各 4 文書をファイル順で固定し、同じ入力で native eager / Token Oracle / Block Oracle を `K=512, r=4, BF16` で対照比較する。Passkey は Phase 0 と同じ 5 depths × 3 seeds、Dense の識別可能基準 EM 0.20。復元は pinned tokenizer/資料、最大 2,000 行/出典・96 MiB・120 秒の範囲とし、結果が凍結 SHA と一致する場合だけ frozen dev と呼ぶ。test 推論・新規学習はしない。
 
@@ -81,6 +81,18 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
     - [hybrid_quality](src/hhsa/eval/hybrid_quality.py) は復元した凍結コーパスを canonical SHA-256 で照合、または独立 JSONL の内容 SHA-256 を記録する。旧 Qwen3 の `token_count` に依存せず、各ホストの tokenizer で長さを揃える。`quality.json` に文書別・領域別 NLL/PPL、Dense 差の paired bootstrap 95% CI、Passkey の問題別出力・EM・対照正答保持率を保存。EM の CI は seed 単位、Dense が 0 正答なら識別不能とする。
     - [合成実行入力](runs/phase7_portability/hybrid_quality_smoke_input.jsonl) の 256-token スモーク: [Qwen3.5](runs/phase7_portability/qwen35_quality_smoke_s42/quality.json)・[LFM3](runs/phase7_portability/lfm3_quality_smoke_s42/quality.json) とも日英コード各 1 文書、Passkey 4 試行、6 疎実行方式。両ホストの native は 4/4、短文スモーク Indexer を使う 4 方式は 0/4（ΔNLL `+1.297`〜`+1.517`）。品質評価用 checkpoint の性能ではない。
     - 2K / `K=512` Block Oracle も [Qwen3.5](runs/phase7_portability/qwen35_quality_oracle_2k_smoke_s42/quality.json)・[LFM3](runs/phase7_portability/lfm3_quality_oracle_2k_smoke_s42/quality.json) で完走。文書・Passkey とも各 1 件の診断であり、長文品質は判定しない。
+18. **実文書の 2K/4K Oracle 品質調査（RTX 5090、BF16）**
+    - [出典・入力ハッシュ](runs/phase7_portability/public_quality_screen_s42/sources.json)、[Qwen3.5](runs/phase7_portability/qwen35_public_quality_screen_s42/quality.json)、[LFM3](runs/phase7_portability/lfm3_public_quality_screen_s42/quality.json)。同じ日英コード各 4 文書をホスト別に再トークン化し、6 全域 Attention 層を置換。Token/Block は同じ最大参照予算 `K=512`、Block は `r=4`。Passkey の背景は英語文書、各セル 15 問。
+
+    | ホスト | 長さ | Token Oracle ΔNLL [95% CI] | Block Oracle ΔNLL [95% CI] | Passkey EM（Dense / Token / Block） |
+    |---|---:|---:|---:|---:|
+    | Qwen3.5 | 2,048 | +0.00032 [−0.00108, +0.00148] | +0.00101 [−0.00066, +0.00250] | 15/15、15/15、15/15 |
+    | Qwen3.5 | 4,096 | +0.00264 [+0.00177, +0.00347] | +0.00533 [+0.00389, +0.00673] | 15/15、15/15、15/15 |
+    | LFM3 | 2,048 | +0.00495 [+0.00204, +0.00845] | +0.00696 [+0.00259, +0.01245] | 15/15、15/15、15/15 |
+    | LFM3 | 4,096 | +0.01412 [+0.00910, +0.02056] | +0.01800 [+0.01021, +0.02767] | 15/15、15/15、15/15 |
+
+    - 全体平均では両ホスト・両長さで Token が Block より低 NLL。4K の LFM3 Block Oracle はコード `+0.00719`、英語 `+0.01152`、日本語 `+0.03527` nats/token。日本語 4 文書の CI `[+0.01518, +0.04745]` は `+0.03` をまたぐため、同領域を優先再測定するが閾値超過を一般化しない。Passkey は全条件で飽和しており、小幅な検索劣化を除外しない。
+    - [凍結コーパス復元ログ](runs/phase7_portability/public_quality_screen_s42/frozen_restore.log): 固定 revision と既存 tokenizer を使用、英語は既存の走査数と同じ 92 行で 67 件を収集。日本語の収集中に受信量が上限に到達（停止時 `102,524,713 bytes`、exit 143）。全体 SHA は未照合。test 推論なし。
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
@@ -92,6 +104,7 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
   - 実モデル移植: `python -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.02s**。`python -m hhsa.eval.hybrid_architecture <host> --model-root /workspace/model --run-dir <新規run_dir>` → Qwen3.5 / LFM3 とも exit 0、各 8 経路。
   - 実ホスト形状: `python -m hhsa.eval.kernel_benchmark --geometry <Hq> <Hkv> <D> --length 2048 --length 8192 --out <新規JSON>` → 両形状 exit 0。単一 Replay 実験も成功。`datasets==5.2.0` は既存蒸留ハーネスの import 用に導入、外部データの取得・長時間学習は実施していない。
   - 品質評価器: 最終編集後 `python -m pytest -q tests/test_hybrid_quality.py` → **4 passed in 4.61s**。両ホストで 256 / 2048 の診断完走。最終版は [LFM3 の通常完走](runs/phase7_portability/lfm3_quality_final_smoke_s42/manifest.yaml) と [Qwen3.5 の長さ上限エラー](runs/phase7_portability/qwen35_quality_partial_smoke_s42/manifest.yaml) でも確認し、後者では完了済みの 128-token 結果を保存した。
+  - 実文書調査: `python -m hhsa.eval.hybrid_quality <qwen35|lfm3> --model-root /workspace/model --corpus /workspace/hhsa-public-quality-screen-s42/dev.jsonl --corpus-sha256 a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73 --length 2048 --length 4096 --mode token-oracle --mode block-oracle --budget 512 --block-size 4 --run-dir <新規run_dir>` → 両方 exit 0。入力と各文書 SHA・Dense 対照共有・ペア集計を独立に照合。既存の Passkey 採点と先頭整数による再採点は全件一致。
 - **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
   - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
   - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
@@ -265,4 +278,4 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
    - 凍結 test は過去ログで未使用。dev/test JSONL と既存 Qwen3 Phase 2–5 の学習済み checkpoint は手元にない。新ホストの短文スモーク重みは品質評価用ではない。BF16 疎 Oracle の Prefill/Decode、長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
 
 ## Next smallest task
-dev を復元して固定 SHA を照合後、両ホストで `N=2048, r=4, K=512` の native eager / Oracle をペア評価し、各ホスト固有 Indexer の品質評価へ進む。CUDA 側は 8K の Replay で出た Attention 単体の差が、Indexer・Top-K・KV 追加を含む単一ステップで残るかを比較する。
+凍結 dev の復元・SHA 照合後、4K の日本語を増やし、LFM3 の Block Oracle `K=512` を `K=1024` と比較する。各ホストの品質評価用 Indexer が用意できたら、同一入力・予算で独立 Indexer → 階層共有 → Top-K 再利用の順に比較する。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップで残るかを別に評価する。
