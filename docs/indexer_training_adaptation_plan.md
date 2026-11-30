@@ -87,13 +87,13 @@
 
 前提文書 §3.1/§3.2 の契約どおり新規実装。`training/recall_distillation.py` 仮案。既存経路は壊さず opt-in。
 
-### G3. checkpoint 永続化方針の修正【必須】
+### G3. checkpoint 永続化方針の修正【2026-11-30 一部実施済み】
 
-喪失の直接原因。方針案:
+喪失の直接原因。実施済み/残件:
 
-1. `indexer.pt` / `indexer_best.pt` は数 MB〜数十 MB（Phase 3 で ~18M params × FP32 ≈ 74MB、9B ホストではより大）。git 管理は適さない
-2. **対策**: (a) 学習完了時に SHA256 を記録し、run manifest に artifact ハッシュを書き込む（既に一部実装あり、検証を強化）、(b) git 外の永続ストレージ（外付けドライブ/クラウド）への同期を学習手順に組み込み、同期完了を run record に記録、(c) `.gitignore` は維持するが、**喪失時の復旧不能性を STATUS/AGENTS 手順に明記**（済）
-3. optimizer/RNG/data cursor の保存は先行でも未達であり、HHSA では保存する方向（前提文書 §3.3）
+1. **実施済み**: `.gitignore` に `!runs/**/indexer.pt` / `!runs/**/indexer_best.pt` の例外を追加（`git check-ignore` で動作確認済み）。indexer checkpoint は Phase 3 で 18,472,048 params × FP32 ≈ 74MB と bounded であり、9B ホストでも同程度の桁。今後の学習 run は重みごと commit 可能になり、instance/drive 喪失で重みだけが消える事故は再発しない。モデル本体の重み（.safetensors）と他の `.pt`（合成 smoke 等）は除外のまま
+2. **残件1**: train manifest の `artifact_paths` に checkpoint が記録されない既存ハーネスの欠陥を修正し、SHA256 を併記する（run 完了時検証）。これは小さなコード修正
+3. **残件2**: git は保険であり本来のバックアップではない。永続ストレージへの同期を学習手順に組み込み、同期完了を run record に記録する。optimizer/RNG/data cursor の保存は先行でも未達であり、HHSA では保存する方向（前提文書 §3.3）
 
 ### G4. diagnostics 任意ペア測定【共有設計の前提】
 
