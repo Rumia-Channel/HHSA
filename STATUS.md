@@ -134,6 +134,8 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
     - `lfm3`、4K、`r=4`、`block-oracle`、BF16、RTX 5090。`K=512` で **ΔNLL=+0.02587、ΔEM=+0.00 pp（measured、Passkey 15 試行 = 5 depths × 3 seeds）**。公開 12 文書の日本語部分（4 件）で観測した `+0.03527` と同方向であり、凍結 dev の日本語 33 件でもブロック粒度の劣化は残存。詳細な `quality.json` は現在リモートのみ（`runs/phase7_portability/lfm3_frozen_dev_ja_r4_k512_s42/`）、要約値のみ転記。
     - `K=1024` アームは SSH 接続断（`client_loop: send disconnect`）で起動直後に中断。以降 `ssh1.vast.ai:14507` がタイムアウトを継続し、インスタンス喪失またはポート再割当ての可能性。復帰次第、K512 の `quality.json` を先に取得してから、中断アームを detached（`nohup`）で再実行する。**K=1024 は未測定であり、公開コーパスでの `+0.00788` をそのまま一般化しない。**
 
+**2026-11-30 03:20Z 時点の運用状態**: vast.ai RTX 5090 インスタンス（`ssh1.vast.ai:14507`）は TCP タイムアウトが継続し、プロキシ他ホスト・同ホスト 22 番は正常なためインスタンス個別の喪失と診断。ユーザー判断で**リモートサーバーは放棄**。K512 の `quality.json` 詳細・K1024 未実行分・9B の 4K 拡張はすべてリモート上で未回収のまま喪失。GPU 依存作業は新規環境が決まるまで中断。ローカルでは CPU/既存成果物の分析とコード改修のみ継続する。
+
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
   - `python -m pytest -q tests/test_triton_sparse.py tests/test_hybrid_adapter.py` → **7 passed in 10.62s**（CUDA カーネル 5 件、Hybrid Adapter 2 件）。
@@ -318,7 +320,8 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
    - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
 3. **未使用評価分割と Gate 7 の未達条件**
-   - 凍結 dev/test を復元し canonical SHA を照合済み。test は推論未使用。Qwen3 Phase 2–5 の学習済み checkpoint は手元になく、新ホストも短文スモーク重みのみ。BF16 疎 Oracle の Prefill/Decode、学習済み共有の長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
+   - 凍結 dev/test を復元し canonical SHA を照合済み（リモート `/workspace/hhsa-frozen-rows-s42/frozen`、ローカル jsonl は gitignore・未コミットのまま。サーバー喪失で凍結コーパス実体はローカルに存在しない。再現には manifest.yaml のソース固定値からの再構築が必要）。test は推論未使用。Qwen3 Phase 2–5 の学習済み checkpoint は手元になく、新ホストも短文スモーク重みのみ。BF16 疎 Oracle の Prefill/Decode、学習済み共有の長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
+   - **サーバー喪失による中断**: K512 の `quality.json` 詳細・LFM3 `K=1024` 未測定分・9B 4K dev 拡張は未回収/未実行のまま。新しい GPU 環境が用意できたら、コミット済みコードマニフェスト（`runs/phase7_portability/code_manifest/local_src_sha256.txt`）との照合から再開する。
 
 ## Next smallest task
-SSH 復帰を待機中（`until ssh … sleep 60` ウォッチャー）。復帰後: (1) `lfm3_frozen_dev_ja_r4_k512_s42/quality.json` を先にローカル取得、(2) `K=1024` アームを `nohup` 経由で再実行し run-dir 競合を回避、(3) リモート `no-git` のため評価コード（`hybrid_quality.py`・`oracle.py`）をローカル HEAD と SHA-256 で照合して run record に記録。`r=4` のまま、Qwen3.5-9B は 4K・日本語/コードを含む dev 評価へ拡張する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。
+GPU 環境の再確保（ユーザー判断待ち）。GPU なしで進められる範囲: (1) 既存の層共有診断 JSON（0.8B/9B/LFM3）の精緻な分析と、ホスト別の共有スケジュール設計案の固定、(2) 学習済み Indexer 品質評価に向けた学習ハーネスのレビューと改善、(3) 新 GPU 環境での再開手順（コード照合 → コーパス再構築 → K512/K1024 LFM3 → 9B 4K 拡張）の整備。動的比較（独立 vs `g=2/3` vs 層ペア共有）は学習済み Indexer checkpoint が揃ってから。
