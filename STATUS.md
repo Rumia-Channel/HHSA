@@ -140,7 +140,14 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 
 復元後の独立検証: (1) 過去の実測 run で記録された既知ペア 6 件（`en_0015/en_0049/en_0029/ja_0047/ja_0000/code_0002`）がすべて正しい `text_sha256` で dev に存在し、test への混入なし、(2) dev.jsonl の先頭 3 行が 9B 品質評価で使われた文書と行順一致、(3) dev/test の文書数・ドメイン内訳・length_buckets がオリジナルの git コミット済み manifest と完全一致、(4) train の文書数 977・トークン数 7,520,037 が manifest と一致。split 割当の正当性は `dataset_sha`（split を含む正準ハッシュ）とこれらの交叉検証で確認済み。ファイルバイト SHA はローカル復元版を今後の正準参照とする: dev `f11dd763…b35e2`、test `f042cae3…0bb3b`、train `a3372e11…81245`（リモート中間復元版の `ee63eac3…` とはシリアライズの細部が異なるが、内容の同一性は上記の通り検証済み。元の XPU 時代のファイルバイトは記録がなく比較不能）。
 
+22. **Recall-grid 評価基盤の移植と検証（Qwen3.8 QSA recall_grid、Apache-2.0 帰属保持）**（`2519d6b`, `889a1e0`, `6b6a5ac`, `1a11c64`, `00f7781`）
+   - 固定 revision `9eb7192828ebc6234a892d718fc775b3df648596` の `scripts/recall_grid` を [src/hhsa/recall_grid/](file:///C:/Users/rumia/Desktop/APP/LLM/HHSA/src/hhsa/recall_grid/) へ移植: 8 種課題生成器（JA/EN）、文書単体 solver、厳密一致 grader + 失敗分類、`r=4` ブロック変換、Train/E/V/F1/F2 決定的分割、データセット CLI。HHSA 適応: 文字 span 正準（トークナイザ非依存、評価時にホスト tokenizer で変換）、配置式修正（参照実装の改行 alignment 除去で 4K/8K off-bin 警告ゼロ）。
+   - [src/hhsa/eval/hybrid_recall.py](file:///C:/Users/rumia/Desktop/APP/LLM/HHSA/src/hhsa/eval/hybrid_recall.py): hybrid_quality の backend ladder を再利用する評価ハーネス。Dense baseline と各 sparse arm をペア EM 比較（dense_only/sparse_only/both）、miss 分類、生成パス中に捕捉する evidence-block recall（Oracle は質問領域行の observer、学習済みは最終 decode 選択）。静的レビューで 3 欠陥（docs_lookup KeyError、`record_last_scores` 未設定、union 飽和）を修正済み。
+   - **42 CPU テスト合格**（生成決定性・solver 完全性・深さ bin・hard negative・grader・unicode/部分ブロック変換・因果境界・分割隔離・observer カットオフ・集計 duck-typing）。GPU 実実行は未実施。
+   - [data/recall_grid/](file:///C:/Users/rumia/Desktop/APP/LLM/HHSA/data/recall_grid/) に E/V × EN/JA × 4K+8K の評価セット（各 46 文書/480 items、seed 20261201、solver 検証合格・off-bin ゼロ）を事前生成済み。train filler は訓練専用、E/V filler は評価専用で分離。test split 不使用。
+
 ## Last commands and test results
+- **Recall-grid（CPU、2026-11-30）**: `python -m pytest tests/test_recall_grid.py tests/test_hybrid_recall.py` → **42 passed in 0.69s**。`hhsa.recall_grid.cli gen` で E/V × EN/JA × {4096,8192} の 4 ファイル生成、すべて `480/480 solvable, off-bin warnings: 0`。`py_compile` は recall_grid 7 モジュールと hybrid_recall 全体で合格。torch 非依存ロジックは `hhsa.recall_grid.eval_logic` に分離し plain-list の duck-typed mock で検証。
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
   - `python -m pytest -q tests/test_triton_sparse.py tests/test_hybrid_adapter.py` → **7 passed in 10.62s**（CUDA カーネル 5 件、Hybrid Adapter 2 件）。
   - `python -m hhsa.eval.kernel_benchmark --length 2048 --length 8192 --out runs/phase7_portability/rtx5090_kernel_benchmark.json` → exit 0（warmup 5、測定 20、CUDA 同期あり）。
@@ -328,4 +335,4 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
    - **サーバー喪失による中断**: K512 の `quality.json` 詳細・LFM3 `K=1024` 未測定分・9B 4K dev 拡張は未回収/未実行のまま。新しい GPU 環境が用意できたら、コミット済みコードマニフェスト（`runs/phase7_portability/code_manifest/local_src_sha256.txt`）との照合から再開する。
 
 ## Next smallest task
-GPU 環境の再確保（ユーザー判断待ち）。GPU なしで進められる範囲: (1) 既存の層共有診断 JSON（0.8B/9B/LFM3）の精緻な分析と、ホスト別の共有スケジュール設計案の固定、(2) 学習済み Indexer 品質評価に向けた学習ハーネスのレビューと改善、(3) 新 GPU 環境での再開手順（コード照合 → コーパス再構築 → K512/K1024 LFM3 → 9B 4K 拡張）の整備。動的比較（独立 vs `g=2/3` vs 層ペア共有）は学習済み Indexer checkpoint が揃ってから。
+GPU 環境の再確保（ユーザー判断待ち）。再開時の手順: (1) コード照合後に recall-grid Oracle ラダーを実行（`python -m hhsa.eval.hybrid_recall qwen35 --model-root <root> --data data/recall_grid/dev_E_en_4k8k_s42.jsonl.gz --mode block-oracle --budget 512 --run-dir <新規>`、Dense/Oracle/学習済み indexer/階層/GAD/Top-K 再利用の順。`data/recall_grid/` は git 管理済みで pull 済み環境に存在）、(2) 学習済み Indexer 重みの再学習（失われた checkpoint の復旧、train コーパスは復元済み）、(3) K512/K1024 LFM3 凍結 dev 日本語再検証と 9B 4K 拡張。動的比較（独立 vs `g=2/3` vs 層ペア共有）は学習済み Indexer checkpoint が揃ってから。Recall-grid の Oracle EM/recall は学習済み indexer の評価対照ベースライン。
