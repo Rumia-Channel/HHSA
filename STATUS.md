@@ -129,6 +129,10 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 
     - 9B でも一律なら `g=2` が第一候補だが、下位5%は 95% 未満。隣接ペアでは `15→19` 99.6%/96.9%、`27→31` 99.5%/97.6% と高い一方、先頭リーダーから距離のある `3→11` は 90.0%/72.6%、`3→15` は 89.1%/72.9%。`g=2` の最終 Top-K 直接再利用で残る Attention Mass は平均/下位5%で 82.9%/66.9% のため、一律の直接再利用は採用しない。これらは学習済み Indexer や end-to-end の結果ではない。
     - [凍結 dev の 2K 初期品質](runs/phase7_portability/qwen35_9b_rtx5090_s42/quality_2k_dev/quality.json): 先頭 3 件は偶然すべて英語。Block Oracle `r=4, K=512` で ΔNLL `+0.00205`、文書ペア 95% CI `[+0.00039,+0.00373]`、Passkey は Dense/Sparse とも 3/3。小規模かつ英語のみで飽和検索のため、日本語・コードや 4K への一般化はしない。
+21. **LFM3 凍結 dev 日本語スライスの K 予算再検証（進行中、K=512 のみ完了）**
+    - 対象: 凍結 dev `dev.jsonl`（SHA `ee63ea…d1693`）から `domain==ja` の 33 文書を抽出した派生スライス `/workspace/hhsa-frozen-rows-s42/derived/ja_dev.jsonl`（SHA `f3f50b78…48c4`、出典・行数・生成条件は同ディレクトリの `ja_dev.provenance.json`）。**独立 JSONL 入力のため凍結 manifest との相互照合は行われず、file-SHA 記録のみ。test split は含めず推論もしていない。**
+    - `lfm3`、4K、`r=4`、`block-oracle`、BF16、RTX 5090。`K=512` で **ΔNLL=+0.02587、ΔEM=+0.00 pp（measured、Passkey 15 試行 = 5 depths × 3 seeds）**。公開 12 文書の日本語部分（4 件）で観測した `+0.03527` と同方向であり、凍結 dev の日本語 33 件でもブロック粒度の劣化は残存。詳細な `quality.json` は現在リモートのみ（`runs/phase7_portability/lfm3_frozen_dev_ja_r4_k512_s42/`）、要約値のみ転記。
+    - `K=1024` アームは SSH 接続断（`client_loop: send disconnect`）で起動直後に中断。以降 `ssh1.vast.ai:14507` がタイムアウトを継続し、インスタンス喪失またはポート再割当ての可能性。復帰次第、K512 の `quality.json` を先に取得してから、中断アームを detached（`nohup`）で再実行する。**K=1024 は未測定であり、公開コーパスでの `+0.00788` をそのまま一般化しない。**
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
@@ -317,4 +321,4 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
    - 凍結 dev/test を復元し canonical SHA を照合済み。test は推論未使用。Qwen3 Phase 2–5 の学習済み checkpoint は手元になく、新ホストも短文スモーク重みのみ。BF16 疎 Oracle の Prefill/Decode、学習済み共有の長文品質、モデル全体の Sparse 対 Dense SDPA は未通過または未評価。Phase 6、画像・動画、padding、packed sequence、StaticCache は対象外。
 
 ## Next smallest task
-`r=4` のまま、LFM3 の `K=512/1024` を凍結 dev の 4K で再検証する。Qwen3.5-9B は 4K・日本語/コードを含む dev 評価へ拡張する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。
+SSH 復帰を待機中（`until ssh … sleep 60` ウォッチャー）。復帰後: (1) `lfm3_frozen_dev_ja_r4_k512_s42/quality.json` を先にローカル取得、(2) `K=1024` アームを `nohup` 経由で再実行し run-dir 競合を回避、(3) リモート `no-git` のため評価コード（`hybrid_quality.py`・`oracle.py`）をローカル HEAD と SHA-256 で照合して run record に記録。`r=4` のまま、Qwen3.5-9B は 4K・日本語/コードを含む dev 評価へ拡張する。各ホストの品質評価用 Indexer が揃ったら、独立検索を対照に Qwen3.5 `g=2/3` と LFM3 実層 `10→14` の個別共有を動的に比較し、NLL・検索・層別 Recall を確認してから採否を決める。CUDA 側は 8K Replay の Attention 単体差が、Indexer・Top-K・KV 追加を含む単一ステップでも残るかを別に評価する。
