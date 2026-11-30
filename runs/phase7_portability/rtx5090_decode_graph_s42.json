@@ -1,0 +1,64 @@
+{
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "device_type": "cuda",
+    "vram_total_bytes": 33670758400,
+    "torch": "2.9.1+cu128",
+    "transformers": "5.24.0",
+    "datasets": null,
+    "accelerate": null,
+    "huggingface_hub": "2.4.0",
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "os": "Linux-6.8.0-147-generic-x86_64-with-glibc2.39"
+  },
+  "dtype": "bfloat16",
+  "heads": 16,
+  "kv_heads": 8,
+  "head_dim": 128,
+  "token_budget": 512,
+  "block_size": 4,
+  "seed": 42,
+  "repeats": 20,
+  "warmup": 5,
+  "graph_calls": 32,
+  "scope": "CUDA Event time per call in a replay; excludes Python dispatch",
+  "results": [
+    {
+      "tk": 2048,
+      "method": "flash_sdpa",
+      "median_gpu_ms": 0.00988149968907237,
+      "p95_gpu_ms": 0.009913000278174877
+    },
+    {
+      "tk": 2048,
+      "method": "triton_gather",
+      "median_gpu_ms": 0.017186500132083893,
+      "p95_gpu_ms": 0.017204999923706055
+    },
+    {
+      "tk": 2048,
+      "method": "triton_split_k",
+      "median_gpu_ms": 0.003867999999783933,
+      "p95_gpu_ms": 0.003911000210791826
+    },
+    {
+      "tk": 8192,
+      "method": "flash_sdpa",
+      "median_gpu_ms": 0.024034000001847744,
+      "p95_gpu_ms": 0.02408199943602085
+    },
+    {
+      "tk": 8192,
+      "method": "triton_gather",
+      "median_gpu_ms": 0.01736350078135729,
+      "p95_gpu_ms": 0.017378000542521477
+    },
+    {
+      "tk": 8192,
+      "method": "triton_split_k",
+      "median_gpu_ms": 0.0038640000857412815,
+      "p95_gpu_ms": 0.003914999775588512
+    }
+  ]
+}

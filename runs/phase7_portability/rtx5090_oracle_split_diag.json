@@ -1,0 +1,263 @@
+{
+  "torch": "2.9.1+cu128",
+  "dtype": "bfloat16",
+  "sequence_length": 32,
+  "block_size": 4,
+  "budget": 16,
+  "prompts": {
+    "smoke": "A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. A causal language model predicts the next token from preceding context. ",
+    "independent": "The harbor keeper marked each arrival in a ledger. Before sunrise a cargo ship brought cedar, spare lanterns, and bags of rice. The afternoon train carried the letters inland while rain swept across the pier."
+  },
+  "models": {
+    "qwen35": "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68",
+    "lfm3": "7bca5038823c0d0f14efe06439109354a10e014c"
+  },
+  "results": {
+    "qwen35": {
+      "smoke": [
+        {
+          "split": 24,
+          "changed_rows": 1,
+          "first_changed": {
+            "layer": 15,
+            "query": 25,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              1
+            ],
+            "prefill_margin": 0.0005545653402805328,
+            "cached_margin": -0.00038754940032958984,
+            "query_max_abs": 0.09375,
+            "visible_key_max_abs": 0.0966796875,
+            "cached_prefill_row": false
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.28125,
+            "mean_abs": 0.03137243539094925
+          }
+        },
+        {
+          "split": 29,
+          "changed_rows": 2,
+          "first_changed": {
+            "layer": 11,
+            "query": 26,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              5
+            ],
+            "prefill_margin": 0.0025318264961242676,
+            "cached_margin": -0.0008440464735031128,
+            "query_max_abs": 0.078125,
+            "visible_key_max_abs": 0.11328125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.8125,
+            "mean_abs": 0.03477448970079422
+          }
+        },
+        {
+          "split": 31,
+          "changed_rows": 2,
+          "first_changed": {
+            "layer": 11,
+            "query": 26,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              5
+            ],
+            "prefill_margin": 0.0025318264961242676,
+            "cached_margin": -0.0008440464735031128,
+            "query_max_abs": 0.078125,
+            "visible_key_max_abs": 0.11328125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.8125,
+            "mean_abs": 0.03487934544682503
+          }
+        }
+      ],
+      "independent": [
+        {
+          "split": 24,
+          "changed_rows": 1,
+          "first_changed": {
+            "layer": 19,
+            "query": 16,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              1
+            ],
+            "prefill_margin": 0.0009401664137840271,
+            "cached_margin": -0.001045316457748413,
+            "query_max_abs": 0.046875,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.25,
+            "mean_abs": 0.027726611122488976
+          }
+        },
+        {
+          "split": 29,
+          "changed_rows": 1,
+          "first_changed": {
+            "layer": 19,
+            "query": 16,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              1
+            ],
+            "prefill_margin": 0.0009401664137840271,
+            "cached_margin": -0.001045316457748413,
+            "query_max_abs": 0.046875,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.25,
+            "mean_abs": 0.027508707717061043
+          }
+        },
+        {
+          "split": 31,
+          "changed_rows": 1,
+          "first_changed": {
+            "layer": 19,
+            "query": 16,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              1
+            ],
+            "prefill_margin": 0.0009401664137840271,
+            "cached_margin": -0.001045316457748413,
+            "query_max_abs": 0.046875,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.25,
+            "mean_abs": 0.02738967351615429
+          }
+        }
+      ]
+    },
+    "lfm3": {
+      "smoke": [
+        {
+          "split": 24,
+          "changed_rows": 2,
+          "first_changed": {
+            "layer": 10,
+            "query": 24,
+            "removed_blocks": [
+              4
+            ],
+            "added_blocks": [
+              0
+            ],
+            "prefill_margin": 0.0003724917769432068,
+            "cached_margin": -0.0017942041158676147,
+            "query_max_abs": 0.0625,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": false
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.6875,
+            "mean_abs": 0.02762673981487751
+          }
+        },
+        {
+          "split": 29,
+          "changed_rows": 3,
+          "first_changed": {
+            "layer": 14,
+            "query": 23,
+            "removed_blocks": [
+              2
+            ],
+            "added_blocks": [
+              1
+            ],
+            "prefill_margin": 0.0015127211809158325,
+            "cached_margin": -0.0007414072751998901,
+            "query_max_abs": 0.078125,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 1.484375,
+            "mean_abs": 0.027467813342809677
+          }
+        },
+        {
+          "split": 31,
+          "changed_rows": 0,
+          "first_changed": null,
+          "oracle_prefill_decode": {
+            "max_abs": 0.125,
+            "mean_abs": 0.0005620784359052777
+          }
+        }
+      ],
+      "independent": [
+        {
+          "split": 24,
+          "changed_rows": 1,
+          "first_changed": {
+            "layer": 10,
+            "query": 23,
+            "removed_blocks": [
+              1
+            ],
+            "added_blocks": [
+              2
+            ],
+            "prefill_margin": 0.00033475831151008606,
+            "cached_margin": -0.0008002966642379761,
+            "query_max_abs": 0.05078125,
+            "visible_key_max_abs": 0.125,
+            "cached_prefill_row": true
+          },
+          "oracle_prefill_decode": {
+            "max_abs": 0.1875,
+            "mean_abs": 0.020941121503710747
+          }
+        },
+        {
+          "split": 29,
+          "changed_rows": 0,
+          "first_changed": null,
+          "oracle_prefill_decode": {
+            "max_abs": 0.1875,
+            "mean_abs": 0.021375592797994614
+          }
+        },
+        {
+          "split": 31,
+          "changed_rows": 0,
+          "first_changed": null,
+          "oracle_prefill_decode": {
+            "max_abs": 0.1328125,
+            "mean_abs": 0.00045453966595232487
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "environment": {
+    "gpu": "NVIDIA GeForce RTX 5090",
+    "device_type": "cuda",
+    "vram_total_bytes": 33670758400,
+    "torch": "2.9.1+cu128",
+    "transformers": "5.24.0",
+    "datasets": null,
+    "accelerate": null,
+    "huggingface_hub": "2.4.0",
+    "cuda": "12.8",
+    "python": "3.12.16",
+    "os": "Linux-6.8.0-147-generic-x86_64-with-glibc2.39"
+  },
+  "triton": "3.5.1",
+  "dtype": "bfloat16",
+  "seed": 42,
+  "batch": 1,
+  "hq": 16,
+  "hkv": 8,
+  "d": 128,
+  "token_budget": 512,
+  "block_size": 4,
+  "warmup": 5,
+  "repeats": 20,
+  "scope": "Raw attention calls; excludes generation of slots, Indexer, KV cache updates, and model projections.",
+  "results": [
+    {
+      "mode": "prefill",
+      "tk": 2048,
+      "tq": 2048,
+      "flash_sdpa": {
+        "median_ms": 0.17762,
+        "p95_ms": 0.18287,
+        "peak_allocated_increase_bytes": 8520704
+      },
+      "triton_gather": {
+        "median_ms": 1.318607,
+        "p95_ms": 1.328922,
+        "peak_allocated_increase_bytes": 8388608
+      },
+      "speedup_vs_flash_sdpa": 0.13470275828961925
+    },
+    {
+      "mode": "decode",
+      "tk": 2048,
+      "tq": 1,
+      "flash_sdpa": {
+        "median_ms": 0.0459955,
+        "p95_ms": 0.05543,
+        "peak_allocated_increase_bytes": 137728
+      },
+      "triton_gather": {
+        "median_ms": 0.085325,
+        "p95_ms": 0.0973,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "speedup_vs_flash_sdpa": 0.5390624084383241
+    },
+    {
+      "mode": "prefill",
+      "tk": 8192,
+      "tq": 8192,
+      "flash_sdpa": {
+        "median_ms": 1.567672,
+        "p95_ms": 1.573282,
+        "peak_allocated_increase_bytes": 34079744
+      },
+      "triton_gather": {
+        "median_ms": 5.487906000000001,
+        "p95_ms": 5.705757,
+        "peak_allocated_increase_bytes": 33554432
+      },
+      "speedup_vs_flash_sdpa": 0.285659411804794
+    },
+    {
+      "mode": "decode",
+      "tk": 8192,
+      "tq": 1,
+      "flash_sdpa": {
+        "median_ms": 0.0528,
+        "p95_ms": 0.05941,
+        "peak_allocated_increase_bytes": 269824
+      },
+      "triton_gather": {
+        "median_ms": 0.08516,
+        "p95_ms": 0.09263,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "speedup_vs_flash_sdpa": 0.6200093940817285
+    }
+  ]
+}

@@ -1,0 +1,106 @@
+run_id: lfm3_rtx5090_smoke_s42
+phase: 7
+parent_run: null
+status: failed
+git_sha: null
+git_dirty: null
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: null
+seed: 42
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33670758400
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: null
+  accelerate: null
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  python: 3.12.16
+  os: Linux-6.8.0-147-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: 32
+  block_size: 4
+  token_budget: 16
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  repo: LiquidAI/LFM3-1.7B-Base
+  model_path: /workspace/model/LiquidAI/LFM3-1.7B-Base/7bca5038823c0d0f14efe06439109354a10e014c
+  batch_size: 1
+  eval_split: null
+  baseline: native eager
+  smoke_length: 32
+  smoke_budget: 16
+  decode_steps: 3
+  oracle_decode_max_margin: 0.5
+  oracle_decode_mean_margin: 0.05
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  loading:
+    missing_keys: []
+    unexpected_keys: []
+    mismatched_keys: []
+    error_msgs: []
+  model_spec:
+    model_family: lfm3
+    num_layers: 24
+    num_q_heads: 16
+    num_kv_heads: 4
+    head_dim: 128
+    hidden_size: 2048
+    max_position_embeddings: 262144
+    rope_theta: 1000000.0
+    vocab_size: 128000
+    sliding_window: 256
+  full_attention_layers:
+  - 2
+  - 6
+  - 10
+  - 14
+  - 18
+  - 22
+  native_prefill_decode:
+    max_abs: 0.2578125
+    mean_abs: 0.020726704970002174
+  adapter_vs_native_prefill:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_vs_native_cached:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_prefill_decode:
+    max_abs: 0.2578125
+    mean_abs: 0.020726704970002174
+  dense_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_dense_limit:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefill_decode:
+    max_abs: 1.484375
+    mean_abs: 0.027467813342809677
+failure_reason: 'AssertionError: {''max_abs'': 1.484375, ''mean_abs'': 0.027467813342809677}'
+artifact_paths:
+- runs/phase7_portability/lfm3_rtx5090_smoke_s42/manifest.yaml
+command: /venv/main/bin/python -m hhsa.eval.phase7_portability lfm3 --device cuda
+  --smoke-only --model-root /workspace/model --run-dir runs/phase7_portability/lfm3_rtx5090_smoke_s42
+notes: Short Dense/Oracle portability check; neither a quality gate nor a performance
+  benchmark.
