@@ -1,0 +1,90 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "runs/phase7_portability/hybrid_quality_smoke_input.jsonl",
+    "file_sha256": "72d453be916eceb3af94e23c36230bf3e14c996010acea8390e9105f72727871",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": null,
+  "diagnostic_only": true,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    2,
+    6,
+    10,
+    14,
+    18,
+    22
+  ],
+  "lengths": {
+    "128": {
+      "nll_documents": 1,
+      "available_documents": 3,
+      "eval_tokens": 127,
+      "arms": {
+        "block-oracle": {
+          "nll": {
+            "documents": 1,
+            "dense_nll": 1.0301407941683072,
+            "sparse_nll": 1.029830452025406,
+            "dense_ppl": 2.801460236197713,
+            "sparse_ppl": 2.8005909599182677,
+            "delta_nll": -0.00031034214290115436,
+            "delta_nll_ci95_by_document": null
+          },
+          "by_domain": {
+            "en": {
+              "documents": 1,
+              "dense_nll": 1.0301407941683072,
+              "sparse_nll": 1.029830452025406,
+              "dense_ppl": 2.801460236197713,
+              "sparse_ppl": 2.8005909599182677,
+              "delta_nll": -0.00031034214290115436,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 127,
+              "dense_nll": 1.0301407941683072,
+              "sparse_nll": 1.029830452025406
+            }
+          ],
+          "retrieval": {
+            "both_correct": 1,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 1,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": null,
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "925650",
+              "prompt_tokens": 104,
+              "dense": {
+                "text": "925650.\nThe town’s observ\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "925650.\n\n’s observatory displays evening",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

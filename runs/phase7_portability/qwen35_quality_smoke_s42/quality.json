@@ -1,0 +1,892 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-quality-smoke-v1.jsonl",
+    "file_sha256": "72d453be916eceb3af94e23c36230bf3e14c996010acea8390e9105f72727871",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": {
+    "path": "runs/phase7_portability/qwen35_hhsa_architecture_rtx5090_s42/gad.pt",
+    "sha256": "4ca9940d89b8128a7635c1ade4fd2a3570072acd3717d02b11b17350543b4471",
+    "kind": "synthetic_smoke",
+    "layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23
+    ],
+    "block_size": 4
+  },
+  "diagnostic_only": true,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "lengths": {
+    "256": {
+      "nll_documents": 3,
+      "available_documents": 3,
+      "eval_tokens": 765,
+      "arms": {
+        "token-oracle": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 0.45984172369140425,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 1.583823283452175,
+            "delta_nll": -0.0009940935116188137,
+            "delta_nll_ci95_by_document": [
+              -0.005191637487972467,
+              0.0011273213461333587
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.1574008544286092,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.1704647058367077,
+              "delta_nll": 0.0010820356069826675,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 0.49764150264216406,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 1.6448373478506264,
+              "delta_nll": 0.0011273213461333587,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 0.7244828140034395,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 2.0636635260458585,
+              "delta_nll": -0.005191637487972467,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 0.49764150264216406
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 0.7244828140034395
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.1574008544286092
+            }
+          ],
+          "retrieval": {
+            "both_correct": 4,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "315807.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "681531.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "481765.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720080.\n",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "block-oracle": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 0.45862042974023254,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 1.5818901503585288,
+            "delta_nll": -0.0022153874627905044,
+            "delta_nll_ci95_by_document": [
+              -0.0051541922139186624,
+              -5.7001908620180064e-05
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.15626181691300636,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.1691322616221047,
+              "delta_nll": -5.7001908620180064e-05,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 0.49507921303019803,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 1.6406281930405506,
+              "delta_nll": -0.0014349682658326701,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 0.7245202592774933,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 2.063740801938945,
+              "delta_nll": -0.0051541922139186624,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 0.49507921303019803
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 0.7245202592774933
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.15626181691300636
+            }
+          ],
+          "retrieval": {
+            "both_correct": 4,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "315807.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "681531.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "481765.\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720080.\n",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "indexer": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 1.9151727913251888,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 6.788111622472137,
+            "delta_nll": 1.4543369741221657,
+            "delta_nll_ci95_by_document": [
+              0.3078177910225064,
+              2.592465752246333
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.46413660984413296,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.5906402527152474,
+              "delta_nll": 0.3078177910225064,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.9592415603936888,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 7.093944695691358,
+              "delta_nll": 1.462727379097658,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.322140203737745,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 27.719612738117842,
+              "delta_nll": 2.592465752246333,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.9592415603936888
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.322140203737745
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.46413660984413296
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nQuestion: What is the",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe card displays evening.",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe magic of the magic",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe card displays evening.",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "hierarchical": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 1.757764738992928,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 5.799459589532941,
+            "delta_nll": 1.296928921789905,
+            "delta_nll_ci95_by_document": [
+              0.2044280061534807,
+              2.2765584347294827
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.36074682497510724,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.4344002605821948,
+              "delta_nll": 0.2044280061534807,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.906314505782782,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 6.728246135680622,
+              "delta_nll": 1.4098003244867512,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0062328862208947,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 20.21111875158028,
+              "delta_nll": 2.2765584347294827,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.906314505782782
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0062328862208947
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.36074682497510724
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "fixed-reuse": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 1.7787627026925679,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 5.922523960361817,
+            "delta_nll": 1.3179268854895447,
+            "delta_nll_ci95_by_document": [
+              0.29205065989026835,
+              2.3010032541611616
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.4483694787118949,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.565757102709844,
+              "delta_nll": 0.29205065989026835,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.8572409237132352,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 6.4060376195137385,
+              "delta_nll": 1.3607267424172045,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0306777056525736,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 20.71126397494558,
+              "delta_nll": 2.3010032541611616,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.8572409237132352
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0306777056525736
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.4483694787118949
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "12345678",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nQuestion: The magic number",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "12345678",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "adaptive-reuse": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.4608358172030231,
+            "sparse_nll": 1.757764738992928,
+            "dense_ppl": 1.5853985347456259,
+            "sparse_ppl": 5.799459589532941,
+            "delta_nll": 1.296928921789905,
+            "delta_nll_ci95_by_document": [
+              0.2044280061534807,
+              2.2765584347294827
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.36074682497510724,
+              "dense_ppl": 1.1691989062918653,
+              "sparse_ppl": 1.4344002605821948,
+              "delta_nll": 0.2044280061534807,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.906314505782782,
+              "dense_ppl": 1.6429841323784211,
+              "sparse_ppl": 6.728246135680622,
+              "delta_nll": 1.4098003244867512,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0062328862208947,
+              "dense_ppl": 2.0744051782255846,
+              "sparse_ppl": 20.21111875158028,
+              "delta_nll": 2.2765584347294827,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.4965141812960307,
+              "sparse_nll": 1.906314505782782
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 0.729674451491412,
+              "sparse_nll": 3.0062328862208947
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.15631881882162654,
+              "sparse_nll": 0.36074682497510724
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "11111111",
+                "correct": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

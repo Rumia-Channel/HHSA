@@ -1,0 +1,892 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-quality-smoke-v1.jsonl",
+    "file_sha256": "72d453be916eceb3af94e23c36230bf3e14c996010acea8390e9105f72727871",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": {
+    "path": "runs/phase7_portability/lfm3_hhsa_architecture_rtx5090_s42/gad.pt",
+    "sha256": "e98c118c87360505ebc2b874f70a53d037e6339fec9f76fe8042219671e04c59",
+    "kind": "synthetic_smoke",
+    "layers": [
+      2,
+      6,
+      10,
+      14,
+      18,
+      22
+    ],
+    "block_size": 4
+  },
+  "diagnostic_only": true,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "lengths": {
+    "256": {
+      "nll_documents": 3,
+      "available_documents": 3,
+      "eval_tokens": 765,
+      "arms": {
+        "token-oracle": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 0.5985153799353082,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 1.8194156533288797,
+            "delta_nll": 0.013370632307202248,
+            "delta_nll_ci95_by_document": [
+              -0.0019574816320456767,
+              0.03320442695243697
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.22827578525917203,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.2564317830211127,
+              "delta_nll": 0.008864951601215448,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 0.5117621621664833,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 1.6682282951491991,
+              "delta_nll": -0.0019574816320456767,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 1.0555081923802694,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 2.873435040711139,
+              "delta_nll": 0.03320442695243697,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 0.5117621621664833
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 1.0555081923802694
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.22827578525917203
+            }
+          ],
+          "retrieval": {
+            "both_correct": 4,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720080.\n displays evening readings. Each",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "block-oracle": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 0.6291909738303789,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 1.8760921574736638,
+            "delta_nll": 0.044046226202272935,
+            "delta_nll_ci95_by_document": [
+              0.017487556794110404,
+              0.07049508936264948
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.2635668661080155,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.3015643225725944,
+              "delta_nll": 0.04415603245005892,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 0.5312072005926394,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 1.700984499161962,
+              "delta_nll": 0.017487556794110404,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 1.0927988547904819,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 2.9826102942944517,
+              "delta_nll": 0.07049508936264948,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 0.5312072005926394
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 1.0927988547904819
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.2635668661080155
+            }
+          ],
+          "retrieval": {
+            "both_correct": 4,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "315807.\n position of a planet in",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "indexer": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 1.988205494600184,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 7.302417769350391,
+            "delta_nll": 1.403060746972078,
+            "delta_nll_ci95_by_document": [
+              0.36070792160782156,
+              2.2818584731980867
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.5801187552657782,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.786250544813189,
+              "delta_nll": 0.3607079216078216,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 2.080335489908854,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 8.007154783358628,
+              "delta_nll": 1.5666158461103252,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.3041622386259193,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 27.225723372602612,
+              "delta_nll": 2.2818584731980867,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 2.080335489908854
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.3041622386259193
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.5801187552657782
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nQuestion 0.\nQuestion ",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe number of displays of the",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nThe town's observatory explains",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe number of the special number",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "hierarchical": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 2.0940057392993006,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 8.117366178469338,
+            "delta_nll": 1.5088609916711944,
+            "delta_nll_ci95_by_document": [
+              0.27818243643816776,
+              2.7628113157608936
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.49759327009612436,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.6447580150707446,
+              "delta_nll": 0.27818243643816776,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9993088666130514,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 7.38395103990422,
+              "delta_nll": 1.4855892228145224,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.7851150811887253,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 44.04073852767249,
+              "delta_nll": 2.762811315760893,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9993088666130514
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.7851150811887253
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.49759327009612436
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nThe town’s observatory.\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe town’s observatory\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nThe town’s observatory.\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe town’s observatory\n",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "fixed-reuse": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 2.1017954109540953,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 8.18084471318855,
+            "delta_nll": 1.516650663325989,
+            "delta_nll_ci95_by_document": [
+              0.4712989573385202,
+              2.6076086072360765
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.6907097909964767,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.9951311569171502,
+              "delta_nll": 0.4712989573385201,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9847640692018995,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 7.2773302365664705,
+              "delta_nll": 1.4710444254033705,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.629912372663909,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 37.709512088310746,
+              "delta_nll": 2.6076086072360765,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9847640692018995
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.629912372663909
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.6907097909964767
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.be the planet’s observ",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nQuestion: Question\n displays how",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nQuestion: 1 is key",
+                "correct": false
+              }
+            }
+          ]
+        },
+        "adaptive-reuse": {
+          "nll": {
+            "documents": 3,
+            "dense_nll": 0.585144747628106,
+            "sparse_nll": 2.0940057392993006,
+            "dense_ppl": 1.7952508251326644,
+            "sparse_ppl": 8.117366178469338,
+            "delta_nll": 1.5088609916711944,
+            "delta_nll_ci95_by_document": [
+              0.27818243643816776,
+              2.7628113157608936
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 1,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.49759327009612436,
+              "dense_ppl": 1.245342800342844,
+              "sparse_ppl": 1.6447580150707446,
+              "delta_nll": 0.27818243643816776,
+              "delta_nll_ci95_by_document": null
+            },
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9993088666130514,
+              "dense_ppl": 1.671497019585294,
+              "sparse_ppl": 7.38395103990422,
+              "delta_nll": 1.4855892228145224,
+              "delta_nll_ci95_by_document": null
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.7851150811887253,
+              "dense_ppl": 2.779590918977682,
+              "sparse_ppl": 44.04073852767249,
+              "delta_nll": 2.762811315760893,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 255,
+              "dense_nll": 0.513719643798529,
+              "sparse_nll": 1.9993088666130514
+            },
+            {
+              "doc_id": "diagnostic_ja",
+              "domain": "ja",
+              "text_sha256": "781e9418d396a821b88304425c908f8c3ff0b499018ef05b7b2f25995ae59d5e",
+              "eval_tokens": 255,
+              "dense_nll": 1.0223037654278324,
+              "sparse_nll": 3.7851150811887253
+            },
+            {
+              "doc_id": "diagnostic_code",
+              "domain": "code",
+              "text_sha256": "d4f2746dbb5295126536b089874530c8ef2365a2cf40ad70cd04b2cab2df4761",
+              "eval_tokens": 255,
+              "dense_nll": 0.21941083365795658,
+              "sparse_nll": 0.49759327009612436
+            }
+          ],
+          "retrieval": {
+            "both_correct": 0,
+            "dense_only": 4,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 4,
+            "dense_em": 1.0,
+            "sparse_em": 0.0,
+            "delta_em_pp": -100.0,
+            "dense_correct_retention": 0.0,
+            "delta_em_pp_ci95_by_seed": [
+              -100.0,
+              -100.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "315807",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "315807.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nThe town’s observatory.\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "681531",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "681531.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe town’s observatory\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "481765",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "481765.\nThe town’s observatory",
+                "correct": true
+              },
+              "sparse": {
+                "text": "0.\nThe town’s observatory.\n",
+                "correct": false
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "720080",
+              "prompt_tokens": 232,
+              "dense": {
+                "text": "720080.\nQuestion: What is the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "1.\nThe town’s observatory\n",
+                "correct": false
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

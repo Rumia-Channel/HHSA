@@ -1,0 +1,82 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-quality-smoke-v1.jsonl",
+    "file_sha256": "72d453be916eceb3af94e23c36230bf3e14c996010acea8390e9105f72727871",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": null,
+  "diagnostic_only": true,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "lengths": {
+    "2048": {
+      "nll_documents": 1,
+      "available_documents": 3,
+      "eval_tokens": 2047,
+      "arms": {
+        "block-oracle": {
+          "nll": {
+            "documents": 1,
+            "dense_nll": 0.0618555703048895,
+            "sparse_nll": 0.06185606842210883,
+            "dense_ppl": 1.063808688067535,
+            "sparse_ppl": 1.0638092179690926,
+            "delta_nll": 4.981172193260774e-07,
+            "delta_nll_ci95_by_document": null
+          },
+          "by_domain": {
+            "en": {
+              "documents": 1,
+              "dense_nll": 0.0618555703048895,
+              "sparse_nll": 0.06185606842210883,
+              "dense_ppl": 1.063808688067535,
+              "sparse_ppl": 1.0638092179690926,
+              "delta_nll": 4.981172193260774e-07,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "diagnostic_en",
+              "domain": "en",
+              "text_sha256": "6bbd716ade0cdeb72fffc953c6d76ea60a0e9affddd5282e4959788d78b3b3df",
+              "eval_tokens": 2047,
+              "dense_nll": 0.0618555703048895,
+              "sparse_nll": 0.06185606842210883
+            }
+          ],
+          "retrieval": {
+            "both_correct": 1,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 1,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": null,
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "361659",
+              "prompt_tokens": 2024,
+              "dense": {
+                "text": "361659.\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "361659.\n",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

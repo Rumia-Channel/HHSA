@@ -1,0 +1,93 @@
+run_id: lfm3_quality_final_smoke_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: null
+seed: 42
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33670758400
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: null
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  python: 3.12.16
+  os: Linux-6.8.0-147-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: null
+  block_size: 4
+  token_budget: null
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  host: lfm3
+  model_root: /workspace/model
+  run_dir: runs/phase7_portability/lfm3_quality_final_smoke_s42
+  corpus: runs/phase7_portability/hybrid_quality_smoke_input.jsonl
+  corpus_sha256: null
+  split: dev
+  length:
+  - 128
+  mode:
+  - block-oracle
+  checkpoint: null
+  diagnostic_only: true
+  max_docs: 1
+  budget: 16
+  sink_blocks: 1
+  adaptive_threshold: 0.08
+  depth:
+  - 0.5
+  retrieval_seed:
+  - 42
+  max_new_tokens: 8
+  bootstrap: 1000
+  query_chunk: 256
+  lm_head_chunk: 128
+  device: cuda
+  corpus_provenance:
+    file: runs/phase7_portability/hybrid_quality_smoke_input.jsonl
+    file_sha256: 72d453be916eceb3af94e23c36230bf3e14c996010acea8390e9105f72727871
+    frozen_dataset_sha256: null
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  quality_gate: not_evaluated
+  diagnostic_only: true
+  full_attention_layers:
+  - 2
+  - 6
+  - 10
+  - 14
+  - 18
+  - 22
+  completed_lengths:
+  - 128
+  comparisons:
+  - block-oracle
+failure_reason: null
+artifact_paths:
+- runs/phase7_portability/lfm3_quality_final_smoke_s42/manifest.yaml
+- runs/phase7_portability/lfm3_quality_final_smoke_s42/quality.json
+command: /venv/main/bin/python -m hhsa.eval.hybrid_quality lfm3 --model-root /workspace/model
+  --corpus runs/phase7_portability/hybrid_quality_smoke_input.jsonl --diagnostic-only
+  --length 128 --budget 16 --max-docs 1 --depth 0.5 --retrieval-seed 42 --max-new-tokens
+  8 --run-dir runs/phase7_portability/lfm3_quality_final_smoke_s42
+notes: Passed means the evaluation executed, not that sparse quality or Gate 7 passed.

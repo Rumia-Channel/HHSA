@@ -17,6 +17,10 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 
 **RTX 5090 で両ホストの Phase 1–5 機構の短文動作を確認。** Phase 5 の過去の品質検証を再現したものではない。GDN・短畳み込み・スライディング Attention は無変更。実ホスト形状の split-K は 8K 単一 Replay の Attention 単体で短縮を確認したが、モデルへは未統合。
 
+品質評価では各ホストの native eager を対照に、同一ホストで再トークン化した同一文書・同一 Passkey 試行をペア比較する。文書別 NLL/PPL と Dense 差、文書単位 bootstrap 95% CI、Passkey EM と一致内訳を記録する。Dense が一問も解けない条件、合成の実行試験、スモーク重みは品質合格に使わない。Gate の閾値を変更せず、学習や test 評価は自動で行わない。
+
+**両ホストの品質比較 CLI を実装・検証済み。** 凍結 dev と品質評価用のホスト固有 checkpoint は未配置のため、実施済みは合成入力での評価器検証のみ。品質合格や Gate 7 合格ではない。
+
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
    - 環境固定: Python `3.14.7`, `torch==2.15.0+xpu`, `triton-xpu==3.9.0`, `transformers==5.24.0`, `datasets==5.2.0`, `accelerate==1.16.0`, `huggingface-hub==2.4.0`, `pytest==9.2.0`（[pyproject.toml](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/pyproject.toml), [uv.lock](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/uv.lock), [requirements.lock.txt](file:///C:/Users/rumia/Desktop/APP/AI/HHSA/requirements.lock.txt)）。GPU: Intel Arc A770 Graphics (`16,706,793,472` bytes VRAM, Windows-11)。
@@ -69,6 +73,10 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
 16. **実ホスト形状のカーネル比較**
     - Qwen3.5 `(Hq,Hkv,D)=(8,2,256)` と LFM3 `(16,4,128)` の BF16、`K=512`、固定選択の [Qwen3.5](runs/phase7_portability/qwen35_kernel_rtx5090_s42.json)・[LFM3](runs/phase7_portability/lfm3_kernel_rtx5090_s42.json) の 2K / 8K 通常呼び出しは Flash SDPA が全条件で優位。GQA 共有は両ホスト形状で非共有 Triton の Prefill を短縮。
     - [可変選択の単一 CUDA Graph Replay](runs/phase7_portability/hybrid_geometry_dynamic_decode_graph_s42.json) は同じ固定バッファ、毎回 Q を更新し、疎側では選択位置も更新。両方式で Replay 出力は通常呼び出しとビット一致。8K Decode のホスト・同期込み中央値は Qwen3.5 形状 `51.46 → 32.69 µs`、LFM3 形状 `42.63 → 34.90 µs`（Flash → split-K）。2K は両方で split-K が遅い。選択は用意済み、K/V 固定で、Indexer・Top-K・KV 追加・モデル本体は含まない。
+17. **Qwen3.5 / LFM3 のペア品質評価**
+    - [hybrid_quality](src/hhsa/eval/hybrid_quality.py) は復元した凍結コーパスを canonical SHA-256 で照合、または独立 JSONL の内容 SHA-256 を記録する。旧 Qwen3 の `token_count` に依存せず、各ホストの tokenizer で長さを揃える。`quality.json` に文書別・領域別 NLL/PPL、Dense 差の paired bootstrap 95% CI、Passkey の問題別出力・EM・対照正答保持率を保存。EM の CI は seed 単位、Dense が 0 正答なら識別不能とする。
+    - [合成実行入力](runs/phase7_portability/hybrid_quality_smoke_input.jsonl) の 256-token スモーク: [Qwen3.5](runs/phase7_portability/qwen35_quality_smoke_s42/quality.json)・[LFM3](runs/phase7_portability/lfm3_quality_smoke_s42/quality.json) とも日英コード各 1 文書、Passkey 4 試行、6 疎実行方式。両ホストの native は 4/4、短文スモーク Indexer を使う 4 方式は 0/4（ΔNLL `+1.297`〜`+1.517`）。品質評価用 checkpoint の性能ではない。
+    - 2K / `K=512` Block Oracle も [Qwen3.5](runs/phase7_portability/qwen35_quality_oracle_2k_smoke_s42/quality.json)・[LFM3](runs/phase7_portability/lfm3_quality_oracle_2k_smoke_s42/quality.json) で完走。文書・Passkey とも各 1 件の診断であり、長文品質は判定しない。
 
 ## Last commands and test results
 - **RTX 5090 CUDA 追試**: Driver `595.99.02`, Python `3.12.16`, Torch `2.9.1+cu128`, Triton `3.5.1`, Transformers `5.24.0`。Torch は南京大学の `cu128` ミラー、Triton は上海交通大学、依存は Aliyun PyPI。Torch / Triton の wheel SHA-256 照合と GPU 上の BF16 行列積が成功。Windows XPU の lockfile は変更せず、CUDA 実験は `PYTHONPATH=src` で実行。
@@ -79,6 +87,7 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
   - split-K 追試: `python -m pytest -q tests/test_triton_sparse.py` → **13 passed in 9.32s**（空の中間タイル、空行、末尾タイル、異なる局所最大値を含む FP32/BF16 の参照照合）。`kernel_benchmark --length 2048 --length 8192 --out runs/phase7_portability/rtx5090_kernel_split_k_s42.json` と CUDA Graph の独立計測は成功。
   - 実モデル移植: `python -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.02s**。`python -m hhsa.eval.hybrid_architecture <host> --model-root /workspace/model --run-dir <新規run_dir>` → Qwen3.5 / LFM3 とも exit 0、各 8 経路。
   - 実ホスト形状: `python -m hhsa.eval.kernel_benchmark --geometry <Hq> <Hkv> <D> --length 2048 --length 8192 --out <新規JSON>` → 両形状 exit 0。単一 Replay 実験も成功。`datasets==5.2.0` は既存蒸留ハーネスの import 用に導入、外部データの取得・長時間学習は実施していない。
+  - 品質評価器: 最終編集後 `python -m pytest -q tests/test_hybrid_quality.py` → **4 passed in 4.61s**。両ホストで 256 / 2048 の診断完走。最終版は [LFM3 の通常完走](runs/phase7_portability/lfm3_quality_final_smoke_s42/manifest.yaml) と [Qwen3.5 の長さ上限エラー](runs/phase7_portability/qwen35_quality_partial_smoke_s42/manifest.yaml) でも確認し、後者では完了済みの 128-token 結果を保存した。
 - **Phase 7・uv 検証**: `uv lock --check` → 成功（既存環境・lockfile 変更なし）。`uv run --no-sync -m pytest -q tests/test_hybrid_adapter.py` → **2 passed in 4.74s**。
   - `uv run --no-sync -m hhsa.eval.phase7_portability <host> --model-root K:/model --run-dir runs/phase7_portability/<新規run_id>` を `host=qwen35` / `lfm3` で各 1 回 → **両方 exit 0**。`HF_HUB_OFFLINE=1`、`HF_MODULES_CACHE=K:/model/.hf-modules`、`OMP_NUM_THREADS=2`。`.venv` の Python 直接起動による初回の [Qwen3.5](runs/phase7_portability/qwen35_arc_a770_s42/manifest.yaml)・[LFM3](runs/phase7_portability/lfm3_arc_a770_s42/manifest.yaml) も保存。
   - Qwen3.5 の GDN は PyTorch フォールバック。LFM3 では配布元コードの docstring 診断と `past_key_values` の非推奨警告が出るがロード・実行には成功。動的ロードする LFM3 コードは公式 revision に固定し、重みとともに `K:/model/<組織>/<モデル>/<revision>` に保存。実行環境は Python `3.14.7`、PyTorch `2.15.0+xpu`、Transformers `5.24.0`。
@@ -229,6 +238,19 @@ Decode の split-K は CUDA Graph 内の GPU 時間を短縮したが、同期�
     | Phase 5 `p5_adaptive_reuse_g4` (`3 seeds`) | `0.5722±0.0096` (`-0.0111`) | `0.5093±0.0578` (`+0.0648`) | `0.2917±0.0000` (`-0.0417`) | `0.2222±0.0867` (`+0.0139`) | `0.2593±0.0424` (`-0.0463`) |
     | Phase 5 `p5_blanket_reuse_g4` (`s=42` Fail 対照) | `0.5500` (`-0.0333`) | `0.3889` (`-0.0556`) | `0.3750` (`+0.0417`) | `0.2083` (`+0.0000`) | `0.1667` (`-0.1389`) |
     | Phase 5 `p5_adaptive_refresh` (`s=42` Fail 対照) | `0.5500` (`-0.0333`) | `0.4167` (`-0.0278`) | `0.2917` (`-0.0417`) | `0.2500` (`+0.0417`) | `0.1944` (`-0.1111`) |
+
+## Hybrid 品質評価の実行手順
+
+```bash
+PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
+  --model-root /workspace/model --corpus /workspace/eval_corpus_v1 \
+  --length 2048 --mode block-oracle \
+  --run-dir runs/phase7_portability/qwen35_oracle_dev_2k
+```
+
+- LFM3 は `lfm3` と新しい run ID を指定。長さと `--mode` は複数指定可。既定は dev、BF16、`r=4, K=512`、Passkey 5 depths × 3 seeds。`--max-docs` は NLL のみを制限する。
+- 凍結ディレクトリの入力は `dev.jsonl`・`test.jsonl`・`manifest.yaml`。他方の split はハッシュ検証のみで推論に使わない。独立 JSONL なら `doc_id`, `domain`, `split`, `text` を各行に指定し、`--corpus-sha256` で選択ファイルを固定できる。
+- 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
 1. **実測速度・VRAM 改善の未確定（Dense-mask 参照実装）**
