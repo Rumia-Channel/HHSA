@@ -1,0 +1,1548 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "/workspace/hhsa-public-quality-screen-s42/dev.jsonl",
+    "file_sha256": "a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": null,
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23
+  ],
+  "lengths": {
+    "2048": {
+      "nll_documents": 12,
+      "available_documents": 12,
+      "eval_tokens": 24564,
+      "arms": {
+        "token-oracle": {
+          "nll": {
+            "documents": 12,
+            "dense_nll": 2.856947026720965,
+            "sparse_nll": 2.8572655061113967,
+            "dense_ppl": 17.408298655035573,
+            "sparse_ppl": 17.41384372232764,
+            "delta_nll": 0.0003184793904323728,
+            "delta_nll_ci95_by_document": [
+              -0.0010812699066817843,
+              0.0014845365034487552
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 4,
+              "dense_nll": 1.5286330296228035,
+              "sparse_nll": 1.5287500636776774,
+              "dense_ppl": 4.61186822420276,
+              "sparse_ppl": 4.6124080014271245,
+              "delta_nll": 0.00011703405487401009,
+              "delta_nll_ci95_by_document": [
+                -0.0023571157898040207,
+                0.0020618485309580326
+              ]
+            },
+            "en": {
+              "documents": 4,
+              "dense_nll": 2.776844130880843,
+              "sparse_nll": 2.7777391647092875,
+              "dense_ppl": 16.068231611988285,
+              "sparse_ppl": 16.082619660778985,
+              "delta_nll": 0.0008950338284445802,
+              "delta_nll_ci95_by_document": [
+                -0.00041307562085912686,
+                0.0022031432777482873
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 4.265363919659248,
+              "sparse_nll": 4.265307289947226,
+              "dense_ppl": 71.19082299984652,
+              "sparse_ppl": 71.18679159819106,
+              "delta_nll": -5.6629712021472045e-05,
+              "delta_nll_ci95_by_document": [
+                -0.00303616731063161,
+                0.002488438653317049
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "pg_1342",
+              "domain": "en",
+              "text_sha256": "b94823c8ded591d07e47bd7324082ee1d541530d5096c100ff7a6d961160fa12",
+              "eval_tokens": 2047,
+              "dense_nll": 3.1240512864672385,
+              "sparse_nll": 3.126999505159036
+            },
+            {
+              "doc_id": "pg_84",
+              "domain": "en",
+              "text_sha256": "78e5b764a11a35e0d981c26dccfedd265f50f02ac00cb89c19eb6ecac3d0425a",
+              "eval_tokens": 2047,
+              "dense_nll": 2.8029261273643593,
+              "sparse_nll": 2.8026162703327278
+            },
+            {
+              "doc_id": "pg_11",
+              "domain": "en",
+              "text_sha256": "cc3fad77cc2a22c3f1afbe8cc3c5a01b8c83c5793018ec01e7b6a5a3329a9ec8",
+              "eval_tokens": 2047,
+              "dense_nll": 2.3155431109168907,
+              "sparse_nll": 2.3170011787805898
+            },
+            {
+              "doc_id": "pg_1661",
+              "domain": "en",
+              "text_sha256": "b4a0d70ec392bb55962ebaa1ead8a9fb6a90987770c581b80eea6fc154580fae",
+              "eval_tokens": 2047,
+              "dense_nll": 2.864855998774884,
+              "sparse_nll": 2.8643397045647974
+            },
+            {
+              "doc_id": "aozora_773",
+              "domain": "ja",
+              "text_sha256": "d6ad5344281f6d9cc5d9dee2eda9b4da955085991da4c49489debc8c2c9ba9f7",
+              "eval_tokens": 2047,
+              "dense_nll": 4.069176297916921,
+              "sparse_nll": 4.064900810565958
+            },
+            {
+              "doc_id": "aozora_752",
+              "domain": "ja",
+              "text_sha256": "18f4b52da2e16ab38a697456d65f79d3e0976385d63d36ac7dedfb30c98b3df5",
+              "eval_tokens": 2047,
+              "dense_nll": 4.208276820404097,
+              "sparse_nll": 4.211570109864474
+            },
+            {
+              "doc_id": "aozora_789",
+              "domain": "ja",
+              "text_sha256": "c83e32ca9f0b214062beab7d3a6646f8d4d5fc8512dd2f367d407c59fa878c02",
+              "eval_tokens": 2047,
+              "dense_nll": 4.375943957740176,
+              "sparse_nll": 4.376017843972314
+            },
+            {
+              "doc_id": "aozora_776",
+              "domain": "ja",
+              "text_sha256": "d93dac16cfa76d26eba23f612864ff452e85e6158577fd6cc78afce9ce183a0e",
+              "eval_tokens": 2047,
+              "dense_nll": 4.408058602575797,
+              "sparse_nll": 4.408740395386159
+            },
+            {
+              "doc_id": "cpython_argparse",
+              "domain": "code",
+              "text_sha256": "4eef5af89c705212f8e41b45fdd011479ed85f268a14cc65b0e73c75b5921a33",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3976191086016694,
+              "sparse_nll": 1.399017907959342
+            },
+            {
+              "doc_id": "cpython_pathlib",
+              "domain": "code",
+              "text_sha256": "e7b77c8434508883c27732d1269ce44ee740268db9054639d087bf5af4ce81f8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.4370650313339643,
+              "sparse_nll": 1.4397899290382077
+            },
+            {
+              "doc_id": "cpython_tokenize",
+              "domain": "code",
+              "text_sha256": "a11f2b3baca649064d882203bc0c13223f89f49495a67991687d56bcaae8188c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6996274201766304,
+              "sparse_nll": 1.69958094683984
+            },
+            {
+              "doc_id": "cpython_pickle",
+              "domain": "code",
+              "text_sha256": "1712077f92931e984659d2dbae5d3cfa6f05c4ff39acf2bfd2b89ffa2fb75140",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5802205583789493,
+              "sparse_nll": 1.5766114708733197
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "592726",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "592726.\n[Illustration: 189",
+                "correct": true
+              },
+              "sparse": {
+                "text": "592726.\n[Illustration: 189",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "673395",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "673395.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "673395.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "115348",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "115348.\n, but she was not\nenough",
+                "correct": true
+              },
+              "sparse": {
+                "text": "115348.\n, but she was\nnot quite sure",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "242548",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "242548.\n\nI have no idea of the name",
+                "correct": true
+              },
+              "sparse": {
+                "text": "242548.\n\nI have no idea of the name",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "982526",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982526.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982526.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "250179",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "250179.”\n\n“250179?”",
+                "correct": true
+              },
+              "sparse": {
+                "text": "250179.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "191832",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "191832.\n\nthe good nature of the novelist,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "191832.\n\nthe good nature of the novelist,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "999355",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "999355.\n\nI have been in the habit of writing",
+                "correct": true
+              },
+              "sparse": {
+                "text": "999355.\nI am not a romantic, but I",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "487762",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "487762.\nshe was going to be a very bad",
+                "correct": true
+              },
+              "sparse": {
+                "text": "487762.\nshe was going to be a very bad",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "598204",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "598204.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "598204.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "476735",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "476735.\n\nCHAPTER II.\nThe Pool of Tears",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476735.\n\nCHAPTER II.\nThe Pool of Tears",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "627868",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "627868.\n\nthe good nature of the novelist,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "627868.\n\nthe good nature of the novelist,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "441603",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "441603.\nI am not a romantic, but I",
+                "correct": true
+              },
+              "sparse": {
+                "text": "441603.\nI am not a romantic, but I",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "327725",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "327725.\n. Hence, you see, my double",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327725.\n. Hence, you see, my double",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "496811",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "496811.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "496811.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "block-oracle": {
+          "nll": {
+            "documents": 12,
+            "dense_nll": 2.856947026720965,
+            "sparse_nll": 2.857955651841554,
+            "dense_ppl": 17.408298655035573,
+            "sparse_ppl": 17.425865960289144,
+            "delta_nll": 0.0010086251205893941,
+            "delta_nll_ci95_by_document": [
+              -0.0006614772218618285,
+              0.0024969512137813506
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 4,
+              "dense_nll": 1.5286330296228035,
+              "sparse_nll": 1.5296392063425992,
+              "dense_ppl": 4.61186822420276,
+              "sparse_ppl": 4.616510913936197,
+              "delta_nll": 0.0010061767197959148,
+              "delta_nll_ci95_by_document": [
+                -0.000676807334613061,
+                0.002664571630704271
+              ]
+            },
+            "en": {
+              "documents": 4,
+              "dense_nll": 2.776844130880843,
+              "sparse_nll": 2.7786310640380742,
+              "dense_ppl": 16.068231611988285,
+              "sparse_ppl": 16.096970137098367,
+              "delta_nll": 0.0017869331572308855,
+              "delta_nll_ci95_by_document": [
+                -0.0005567557181622718,
+                0.0033157862974018126
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 4.265363919659248,
+              "sparse_nll": 4.265596685143989,
+              "dense_ppl": 71.19082299984652,
+              "sparse_ppl": 71.20739569497206,
+              "delta_nll": 0.0002327654847413818,
+              "delta_nll_ci95_by_document": [
+                -0.0035183845523747426,
+                0.0037138416642494843
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "pg_1342",
+              "domain": "en",
+              "text_sha256": "b94823c8ded591d07e47bd7324082ee1d541530d5096c100ff7a6d961160fa12",
+              "eval_tokens": 2047,
+              "dense_nll": 3.1240512864672385,
+              "sparse_nll": 3.1276805972726858
+            },
+            {
+              "doc_id": "pg_84",
+              "domain": "en",
+              "text_sha256": "78e5b764a11a35e0d981c26dccfedd265f50f02ac00cb89c19eb6ecac3d0425a",
+              "eval_tokens": 2047,
+              "dense_nll": 2.8029261273643593,
+              "sparse_nll": 2.8059283891537157
+            },
+            {
+              "doc_id": "pg_11",
+              "domain": "en",
+              "text_sha256": "cc3fad77cc2a22c3f1afbe8cc3c5a01b8c83c5793018ec01e7b6a5a3329a9ec8",
+              "eval_tokens": 2047,
+              "dense_nll": 2.3155431109168907,
+              "sparse_nll": 2.3178023658383458
+            },
+            {
+              "doc_id": "pg_1661",
+              "domain": "en",
+              "text_sha256": "b4a0d70ec392bb55962ebaa1ead8a9fb6a90987770c581b80eea6fc154580fae",
+              "eval_tokens": 2047,
+              "dense_nll": 2.864855998774884,
+              "sparse_nll": 2.863112903887549
+            },
+            {
+              "doc_id": "aozora_773",
+              "domain": "ja",
+              "text_sha256": "d6ad5344281f6d9cc5d9dee2eda9b4da955085991da4c49489debc8c2c9ba9f7",
+              "eval_tokens": 2047,
+              "dense_nll": 4.069176297916921,
+              "sparse_nll": 4.064110454490375
+            },
+            {
+              "doc_id": "aozora_752",
+              "domain": "ja",
+              "text_sha256": "18f4b52da2e16ab38a697456d65f79d3e0976385d63d36ac7dedfb30c98b3df5",
+              "eval_tokens": 2047,
+              "dense_nll": 4.208276820404097,
+              "sparse_nll": 4.21326804708491
+            },
+            {
+              "doc_id": "aozora_789",
+              "domain": "ja",
+              "text_sha256": "c83e32ca9f0b214062beab7d3a6646f8d4d5fc8512dd2f367d407c59fa878c02",
+              "eval_tokens": 2047,
+              "dense_nll": 4.375943957740176,
+              "sparse_nll": 4.377067949810317
+            },
+            {
+              "doc_id": "aozora_776",
+              "domain": "ja",
+              "text_sha256": "d93dac16cfa76d26eba23f612864ff452e85e6158577fd6cc78afce9ce183a0e",
+              "eval_tokens": 2047,
+              "dense_nll": 4.408058602575797,
+              "sparse_nll": 4.407940289190355
+            },
+            {
+              "doc_id": "cpython_argparse",
+              "domain": "code",
+              "text_sha256": "4eef5af89c705212f8e41b45fdd011479ed85f268a14cc65b0e73c75b5921a33",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3976191086016694,
+              "sparse_nll": 1.39946242920876
+            },
+            {
+              "doc_id": "cpython_pathlib",
+              "domain": "code",
+              "text_sha256": "e7b77c8434508883c27732d1269ce44ee740268db9054639d087bf5af4ce81f8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.4370650313339643,
+              "sparse_nll": 1.4405450564684026
+            },
+            {
+              "doc_id": "cpython_tokenize",
+              "domain": "code",
+              "text_sha256": "a11f2b3baca649064d882203bc0c13223f89f49495a67991687d56bcaae8188c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6996274201766304,
+              "sparse_nll": 1.6998456312961328
+            },
+            {
+              "doc_id": "cpython_pickle",
+              "domain": "code",
+              "text_sha256": "1712077f92931e984659d2dbae5d3cfa6f05c4ff39acf2bfd2b89ffa2fb75140",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5802205583789493,
+              "sparse_nll": 1.5787037083971016
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "592726",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "592726.\n[Illustration: 189",
+                "correct": true
+              },
+              "sparse": {
+                "text": "592726.\n                           _To J. Comyns",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "673395",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "673395.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "673395.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "115348",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "115348.\n, but she was not\nenough",
+                "correct": true
+              },
+              "sparse": {
+                "text": "115348.\n, but she was not\nenough",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "242548",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "242548.\n\nI have no idea of the name",
+                "correct": true
+              },
+              "sparse": {
+                "text": "242548.\n\nI have no idea of the secret",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "982526",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982526.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982526.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "250179",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "250179.”\n\n“250179?”",
+                "correct": true
+              },
+              "sparse": {
+                "text": "250179.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "191832",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "191832.\n\nthe good nature of the novelist,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "191832.\n\nthe good nature of the novelist,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "999355",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "999355.\n\nI have been in the habit of writing",
+                "correct": true
+              },
+              "sparse": {
+                "text": "999355.\nI am not a romantic, but I",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "487762",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "487762.\nshe was going to be a very bad",
+                "correct": true
+              },
+              "sparse": {
+                "text": "487762.\nshe was going to be a very bad",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "598204",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "598204.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "598204.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "476735",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "476735.\n\nCHAPTER II.\nThe Pool of Tears",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476735.\n\nCHAPTER II.\nThe Pool of Tears",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "627868",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "627868.\n\nthe good nature of the novelist,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "627868.\n\nthe good nature of the novelist,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "441603",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "441603.\nI am not a romantic, but I",
+                "correct": true
+              },
+              "sparse": {
+                "text": "441603.\nI am not a romantic, but I",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "327725",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "327725.\n. Hence, you see, my double",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327725.\n. Hence, you see, my double",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "496811",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "496811.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "496811.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "4096": {
+      "nll_documents": 12,
+      "available_documents": 12,
+      "eval_tokens": 49140,
+      "arms": {
+        "token-oracle": {
+          "nll": {
+            "documents": 12,
+            "dense_nll": 2.8001061008284136,
+            "sparse_nll": 2.802742023724194,
+            "dense_ppl": 16.446391654307572,
+            "sparse_ppl": 16.48980026035751,
+            "delta_nll": 0.002635922895780037,
+            "delta_nll_ci95_by_document": [
+              0.0017707584755276488,
+              0.003470989362369656
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 4,
+              "dense_nll": 1.3537322073483495,
+              "sparse_nll": 1.356394901438656,
+              "dense_ppl": 3.8718491418194136,
+              "sparse_ppl": 3.882172429427057,
+              "delta_nll": 0.0026626940903063945,
+              "delta_nll_ci95_by_document": [
+                0.0004972916674118588,
+                0.0043505574320699125
+              ]
+            },
+            "en": {
+              "documents": 4,
+              "dense_nll": 2.756318329658555,
+              "sparse_nll": 2.76010868086483,
+              "dense_ppl": 15.741780084824782,
+              "sparse_ppl": 15.801560182169737,
+              "delta_nll": 0.0037903512062752442,
+              "delta_nll_ci95_by_document": [
+                0.003151174692007208,
+                0.00442952772054328
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 4.290267765478337,
+              "sparse_nll": 4.2917224888690955,
+              "dense_ppl": 72.98600901699439,
+              "sparse_ppl": 73.09226073620249,
+              "delta_nll": 0.0014547233907584722,
+              "delta_nll_ci95_by_document": [
+                0.0009190821385645087,
+                0.002038907713651783
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "pg_1342",
+              "domain": "en",
+              "text_sha256": "b94823c8ded591d07e47bd7324082ee1d541530d5096c100ff7a6d961160fa12",
+              "eval_tokens": 4095,
+              "dense_nll": 3.1066153762686968,
+              "sparse_nll": 3.1112115322015224
+            },
+            {
+              "doc_id": "pg_84",
+              "domain": "en",
+              "text_sha256": "78e5b764a11a35e0d981c26dccfedd265f50f02ac00cb89c19eb6ecac3d0425a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.8733521495255503,
+              "sparse_nll": 2.8776150490338113
+            },
+            {
+              "doc_id": "pg_11",
+              "domain": "en",
+              "text_sha256": "cc3fad77cc2a22c3f1afbe8cc3c5a01b8c83c5793018ec01e7b6a5a3329a9ec8",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2832874563587455,
+              "sparse_nll": 2.2865994109921113
+            },
+            {
+              "doc_id": "pg_1661",
+              "domain": "en",
+              "text_sha256": "b4a0d70ec392bb55962ebaa1ead8a9fb6a90987770c581b80eea6fc154580fae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.762018336481227,
+              "sparse_nll": 2.765008731231876
+            },
+            {
+              "doc_id": "aozora_773",
+              "domain": "ja",
+              "text_sha256": "d6ad5344281f6d9cc5d9dee2eda9b4da955085991da4c49489debc8c2c9ba9f7",
+              "eval_tokens": 4095,
+              "dense_nll": 4.024852941790198,
+              "sparse_nll": 4.025761277567918
+            },
+            {
+              "doc_id": "aozora_752",
+              "domain": "ja",
+              "text_sha256": "18f4b52da2e16ab38a697456d65f79d3e0976385d63d36ac7dedfb30c98b3df5",
+              "eval_tokens": 4095,
+              "dense_nll": 4.259267141414358,
+              "sparse_nll": 4.260196969913767
+            },
+            {
+              "doc_id": "aozora_789",
+              "domain": "ja",
+              "text_sha256": "c83e32ca9f0b214062beab7d3a6646f8d4d5fc8512dd2f367d407c59fa878c02",
+              "eval_tokens": 4095,
+              "dense_nll": 4.440150773976457,
+              "sparse_nll": 4.442559374761523
+            },
+            {
+              "doc_id": "aozora_776",
+              "domain": "ja",
+              "text_sha256": "d93dac16cfa76d26eba23f612864ff452e85e6158577fd6cc78afce9ce183a0e",
+              "eval_tokens": 4095,
+              "dense_nll": 4.436800204732334,
+              "sparse_nll": 4.438372333233173
+            },
+            {
+              "doc_id": "cpython_argparse",
+              "domain": "code",
+              "text_sha256": "4eef5af89c705212f8e41b45fdd011479ed85f268a14cc65b0e73c75b5921a33",
+              "eval_tokens": 4095,
+              "dense_nll": 1.2314205407222985,
+              "sparse_nll": 1.2333504496331034
+            },
+            {
+              "doc_id": "cpython_pathlib",
+              "domain": "code",
+              "text_sha256": "e7b77c8434508883c27732d1269ce44ee740268db9054639d087bf5af4ce81f8",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3064115773481617,
+              "sparse_nll": 1.310355700445117
+            },
+            {
+              "doc_id": "cpython_tokenize",
+              "domain": "code",
+              "text_sha256": "a11f2b3baca649064d882203bc0c13223f89f49495a67991687d56bcaae8188c",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4744867792932979,
+              "sparse_nll": 1.4792437710604824
+            },
+            {
+              "doc_id": "cpython_pickle",
+              "domain": "code",
+              "text_sha256": "1712077f92931e984659d2dbae5d3cfa6f05c4ff39acf2bfd2b89ffa2fb75140",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4026099320296403,
+              "sparse_nll": 1.4026296846159212
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "199475",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "199475.\n\nshe knows, but I don’t",
+                "correct": true
+              },
+              "sparse": {
+                "text": "199475.\n\nthat I know, but I’m",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "554771",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "554771.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "554771.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "844421",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "844421.\nable, and, in the case of",
+                "correct": true
+              },
+              "sparse": {
+                "text": "844421.\nable, and, in the first place",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "283528",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "283528.\nand the fog was replaced by a clear",
+                "correct": true
+              },
+              "sparse": {
+                "text": "283528.\nand the fog was broken up by a",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "464125",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "464125.\nthat I know, and I’m sure",
+                "correct": true
+              },
+              "sparse": {
+                "text": "464125.\nthat I know, but I’m sure",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "558775",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "558775.\n\nshe knows, but I don’t",
+                "correct": true
+              },
+              "sparse": {
+                "text": "558775.\n\nthat I know, but I’m",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "952726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "952726.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "952726.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "255867",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "255867.\nand the ice began to melt. We",
+                "correct": true
+              },
+              "sparse": {
+                "text": "255867.\nand we were able to see the horizon",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "261495",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "261495.\n able to be a good wife, and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "261495.\nable; and his son, though not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "627342",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "627342.\nMabel, for I know all sorts",
+                "correct": true
+              },
+              "sparse": {
+                "text": "627342.\nMabel, for I know all sorts",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "806198",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "806198.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "806198.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "846409",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "846409.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846409.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "138117",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "138117.\nand we were soon able to see the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "138117.\nand we were able to see the horizon",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "478529",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "478529.\n able to be a good wife, and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "478529.\nable; and his son, though not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "580147",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "580147.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "580147.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "block-oracle": {
+          "nll": {
+            "documents": 12,
+            "dense_nll": 2.8001061008284136,
+            "sparse_nll": 2.8054395594148556,
+            "dense_ppl": 16.446391654307572,
+            "sparse_ppl": 16.534342134729815,
+            "delta_nll": 0.005333458586441575,
+            "delta_nll_ci95_by_document": [
+              0.003894302599498857,
+              0.006725633023082935
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 4,
+              "dense_nll": 1.3537322073483495,
+              "sparse_nll": 1.3585203727377495,
+              "dense_ppl": 3.8718491418194136,
+              "sparse_ppl": 3.890432650825973,
+              "delta_nll": 0.004788165389399912,
+              "delta_nll_ci95_by_document": [
+                0.0012696972987882305,
+                0.007889564337165755
+              ]
+            },
+            "en": {
+              "documents": 4,
+              "dense_nll": 2.756318329658555,
+              "sparse_nll": 2.762880201421232,
+              "dense_ppl": 15.741780084824782,
+              "sparse_ppl": 15.84541527561223,
+              "delta_nll": 0.006561871762677196,
+              "delta_nll_ci95_by_document": [
+                0.005112782386341719,
+                0.008010961139012673
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 4.290267765478337,
+              "sparse_nll": 4.294918104085585,
+              "dense_ppl": 72.98600901699439,
+              "sparse_ppl": 73.32620908217666,
+              "delta_nll": 0.004650338607247617,
+              "delta_nll_ci95_by_document": [
+                0.002635699634295108,
+                0.006557834424961051
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "pg_1342",
+              "domain": "en",
+              "text_sha256": "b94823c8ded591d07e47bd7324082ee1d541530d5096c100ff7a6d961160fa12",
+              "eval_tokens": 4095,
+              "dense_nll": 3.1066153762686968,
+              "sparse_nll": 3.114911894745879
+            },
+            {
+              "doc_id": "pg_84",
+              "domain": "en",
+              "text_sha256": "78e5b764a11a35e0d981c26dccfedd265f50f02ac00cb89c19eb6ecac3d0425a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.8733521495255503,
+              "sparse_nll": 2.8810775533263935
+            },
+            {
+              "doc_id": "pg_11",
+              "domain": "en",
+              "text_sha256": "cc3fad77cc2a22c3f1afbe8cc3c5a01b8c83c5793018ec01e7b6a5a3329a9ec8",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2832874563587455,
+              "sparse_nll": 2.289068894159226
+            },
+            {
+              "doc_id": "pg_1661",
+              "domain": "en",
+              "text_sha256": "b4a0d70ec392bb55962ebaa1ead8a9fb6a90987770c581b80eea6fc154580fae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.762018336481227,
+              "sparse_nll": 2.76646246345343
+            },
+            {
+              "doc_id": "aozora_773",
+              "domain": "ja",
+              "text_sha256": "d6ad5344281f6d9cc5d9dee2eda9b4da955085991da4c49489debc8c2c9ba9f7",
+              "eval_tokens": 4095,
+              "dense_nll": 4.024852941790198,
+              "sparse_nll": 4.029472490806719
+            },
+            {
+              "doc_id": "aozora_752",
+              "domain": "ja",
+              "text_sha256": "18f4b52da2e16ab38a697456d65f79d3e0976385d63d36ac7dedfb30c98b3df5",
+              "eval_tokens": 4095,
+              "dense_nll": 4.259267141414358,
+              "sparse_nll": 4.264070600758833
+            },
+            {
+              "doc_id": "aozora_789",
+              "domain": "ja",
+              "text_sha256": "c83e32ca9f0b214062beab7d3a6646f8d4d5fc8512dd2f367d407c59fa878c02",
+              "eval_tokens": 4095,
+              "dense_nll": 4.440150773976457,
+              "sparse_nll": 4.447354703537565
+            },
+            {
+              "doc_id": "aozora_776",
+              "domain": "ja",
+              "text_sha256": "d93dac16cfa76d26eba23f612864ff452e85e6158577fd6cc78afce9ce183a0e",
+              "eval_tokens": 4095,
+              "dense_nll": 4.436800204732334,
+              "sparse_nll": 4.4387746212392205
+            },
+            {
+              "doc_id": "cpython_argparse",
+              "domain": "code",
+              "text_sha256": "4eef5af89c705212f8e41b45fdd011479ed85f268a14cc65b0e73c75b5921a33",
+              "eval_tokens": 4095,
+              "dense_nll": 1.2314205407222985,
+              "sparse_nll": 1.2362402518881401
+            },
+            {
+              "doc_id": "cpython_pathlib",
+              "domain": "code",
+              "text_sha256": "e7b77c8434508883c27732d1269ce44ee740268db9054639d087bf5af4ce81f8",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3064115773481617,
+              "sparse_nll": 1.3117453196692088
+            },
+            {
+              "doc_id": "cpython_tokenize",
+              "domain": "code",
+              "text_sha256": "a11f2b3baca649064d882203bc0c13223f89f49495a67991687d56bcaae8188c",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4744867792932979,
+              "sparse_nll": 1.483399628020905
+            },
+            {
+              "doc_id": "cpython_pickle",
+              "domain": "code",
+              "text_sha256": "1712077f92931e984659d2dbae5d3cfa6f05c4ff39acf2bfd2b89ffa2fb75140",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4026099320296403,
+              "sparse_nll": 1.402696291372744
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "199475",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "199475.\n\nshe knows, but I don’t",
+                "correct": true
+              },
+              "sparse": {
+                "text": "199475.\n\nMabel, I think, is",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "554771",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "554771.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "554771.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "844421",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "844421.\nable, and, in the case of",
+                "correct": true
+              },
+              "sparse": {
+                "text": "844421.\nable, and a very good example of",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "283528",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "283528.\nand the fog was replaced by a clear",
+                "correct": true
+              },
+              "sparse": {
+                "text": "283528.\nand the fog was broken up by a",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "464125",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "464125.\nthat I know, and I’m sure",
+                "correct": true
+              },
+              "sparse": {
+                "text": "464125.\nthat I know, but I’m sure",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "558775",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "558775.\n\nshe knows, but I don’t",
+                "correct": true
+              },
+              "sparse": {
+                "text": "558775.\n\nthat I know, but I’m",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "952726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "952726.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "952726.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "255867",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "255867.\nand the ice began to melt. We",
+                "correct": true
+              },
+              "sparse": {
+                "text": "255867.\nand we were able to see the horizon",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "261495",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "261495.\n able to be a good wife, and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "261495.\nable; and his son was, I",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "627342",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "627342.\nMabel, for I know all sorts",
+                "correct": true
+              },
+              "sparse": {
+                "text": "627342.\nthat I know, but I’m sure",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "806198",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "806198.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "806198.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "846409",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "846409.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846409.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "138117",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "138117.\nand we were soon able to see the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "138117.\nand we were able to see the horizon",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "478529",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "478529.\n able to be a good wife, and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "478529.\nable; and his son, though not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "580147",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "580147.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "580147.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

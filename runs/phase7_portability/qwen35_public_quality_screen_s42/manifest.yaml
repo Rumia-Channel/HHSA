@@ -1,0 +1,103 @@
+run_id: qwen35_public_quality_screen_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+tokenizer_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+dataset_sha: null
+seed: 42
+environment:
+  gpu: NVIDIA GeForce RTX 5090
+  device_type: cuda
+  vram_total_bytes: 33670758400
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: null
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  python: 3.12.16
+  os: Linux-6.8.0-147-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: null
+  block_size: 4
+  token_budget: null
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  host: qwen35
+  model_root: /workspace/model
+  run_dir: runs/phase7_portability/qwen35_public_quality_screen_s42
+  corpus: /workspace/hhsa-public-quality-screen-s42/dev.jsonl
+  corpus_sha256: a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73
+  split: dev
+  length:
+  - 2048
+  - 4096
+  mode:
+  - token-oracle
+  - block-oracle
+  checkpoint: null
+  diagnostic_only: false
+  max_docs: null
+  budget: 512
+  sink_blocks: 1
+  adaptive_threshold: 0.08
+  depth:
+  - 0.1
+  - 0.3
+  - 0.5
+  - 0.7
+  - 0.9
+  retrieval_seed:
+  - 42
+  - 43
+  - 44
+  max_new_tokens: 16
+  bootstrap: 1000
+  query_chunk: 256
+  lm_head_chunk: 128
+  device: cuda
+  corpus_provenance:
+    file: /workspace/hhsa-public-quality-screen-s42/dev.jsonl
+    file_sha256: a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73
+    frozen_dataset_sha256: null
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  quality_gate: not_evaluated
+  diagnostic_only: false
+  full_attention_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  completed_lengths:
+  - 2048
+  - 4096
+  comparisons:
+  - token-oracle
+  - block-oracle
+failure_reason: null
+artifact_paths:
+- runs/phase7_portability/qwen35_public_quality_screen_s42/manifest.yaml
+- runs/phase7_portability/qwen35_public_quality_screen_s42/quality.json
+command: /venv/main/bin/python -m hhsa.eval.hybrid_quality qwen35 --model-root /workspace/model
+  --corpus /workspace/hhsa-public-quality-screen-s42/dev.jsonl --corpus-sha256 a91c3fe3db66a3bd0e48dbad01c16f0d050d615a7912506cde84177ec9baac73
+  --run-dir runs/phase7_portability/qwen35_public_quality_screen_s42 --mode token-oracle
+  --mode block-oracle --budget 512 --block-size 4 --length 2048 --length 4096
+notes: Passed means the evaluation executed, not that sparse quality or Gate 7 passed.
