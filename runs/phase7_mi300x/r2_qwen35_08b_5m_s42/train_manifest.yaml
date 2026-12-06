@@ -1,0 +1,68 @@
+run_id: r2_qwen35_08b_5m_s42
+phase: 7
+parent_run: phase1_oracle_all_block_oracle_sum_r4_K512_n4096
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+tokenizer_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+dataset_sha: e1d0b416d3dfedbdb2a0c404a0e4bb0bb2265d0c5443c657b10b95faaa0b6bff
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 4096
+  block_size: 4
+  token_budget: 512
+  candidate_budget: null
+  group_size: null
+  sparse_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  kv_mode: independent
+  train_tokens: 5001216
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 9330500096
+  kv_bytes_per_token: null
+failure_reason: null
+artifact_paths:
+- runs/phase7_mi300x/r2_qwen35_08b_5m_s42/train_curve.jsonl
+- runs/phase7_mi300x/r2_qwen35_08b_5m_s42/train_summary.json
+- runs/phase7_mi300x/r2_qwen35_08b_5m_s42/indexer.pt
+- runs/phase7_mi300x/r2_qwen35_08b_5m_s42/trainer_state.pt
+checkpoint_files:
+- path: runs/phase7_mi300x/r2_qwen35_08b_5m_s42/indexer.pt
+  sha256: 901efb32f38e68404ee6fb37e3905ef70045465a61e2e21258c639e2c555a0c8
+  bytes: 15844727
+- path: runs/phase7_mi300x/r2_qwen35_08b_5m_s42/trainer_state.pt
+  sha256: ac4d00cd759cf053012f6dbb1591674054792c172c1aba78b937b73c6dcc516e
+  bytes: 31711735
+command: uv run python -m hhsa.training.distillation --config configs/phase3_qwen35.yaml
+  --block-size 4 --head-dim 128 --teacher-pool sum --max-tokens 5000000 --seq-len
+  4096 --seed 42 --run-id r2_qwen35_08b_5m_s42
+resumed_from_sha256: null
+strict_resume: false
