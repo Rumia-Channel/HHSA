@@ -1,0 +1,33 @@
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12615.67it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (178069 > 131072). Running this sequence through the model will result in indexing errors
+[Wave1 QC] running arm dense on lengths [4096, 8192, 16384]
+[Wave1 QC] dense N=4096: NLL=2.422843 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=8192: NLL=2.372546 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=16384: NLL=2.231108 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] running arm p5_legacy_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_legacy_fp32 N=4096: NLL=2.431052 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=448]
+[Wave1 QC] p5_legacy_fp32 N=8192: NLL=2.388386 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=448]
+[Wave1 QC] p5_legacy_fp32 N=16384: NLL=2.268375 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=308]
+[Wave1 QC] running arm p5_fast_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_fp32 N=4096: NLL=2.431033 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=8192: NLL=2.388311 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=16384: NLL=2.268294 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=308, legacy_general=0]
+[Wave1 QC] running arm p5_fast_bf16 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_bf16 N=4096: NLL=2.431189 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=8192: NLL=2.388404 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=16384: NLL=2.268190 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=308, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_hybrid_fp32 N=4096: NLL=2.422843 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=8192: NLL=2.372546 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=16384: NLL=2.231108 EM=0.9333333333333333 nll_dispatch[prefill_dense=308, sparse_fast=0, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_bf16 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_hybrid_bf16 N=4096: NLL=2.422843 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=8192: NLL=2.372546 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=16384: NLL=2.231108 EM=0.9333333333333333 nll_dispatch[prefill_dense=308, sparse_fast=0, legacy_general=0]
+[Wave1 QC] dense: quality_parity=None flags={}
+[Wave1 QC] p5_legacy_fp32: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_fp32: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False, 'nll_matches_legacy_p5': True}
+[Wave1 QC] p5_fast_bf16: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_hybrid_fp32: quality_parity=False flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_hybrid_bf16: quality_parity=False flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': False}
+[Wave1 QC] wrote runs/phase7_mi300x/wave1_qc_qwen3_06b_g2_arm_D_s42.json

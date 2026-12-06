@@ -1,0 +1,56 @@
+run_id: p6_6b_6a_s42
+phase: 6
+parent_run: null
+status: failed
+git_sha: null
+git_dirty: null
+model_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+tokenizer_sha: null
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: torch.bfloat16
+  sequence_length: 8192
+  block_size: null
+  token_budget: null
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: none_passed
+  train_tokens: 0
+  arms_evaluated:
+  - p6b_compress_r2_w512
+  - p6b_compress_r4_w512
+  - p6b_compress_r4_w256
+  - p6a_shared_g2
+  - p6a_shared_w12_g2
+metrics:
+  nll: 2.4619035945383585
+  ppl: 11.727113975963817
+  retrieval_em: 0.2
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 2233263616
+  kv_bytes_per_token: 71868.91796875
+failure_reason: 'N=2048: delta_em_vs_dense=-0.8000 < -0.0200; N=4096: delta_dense=+0.0374
+  > 0.03; N=4096: delta_em_vs_dense=-0.8000 < -0.0200; N=8192: delta_dense=+0.0492
+  > 0.03; N=8192: delta_p5=+0.0343 > 0.03; N=8192: delta_em_vs_dense=-1.0000 < -0.0200'
+artifact_paths:
+- runs/phase6_kv_opt/p6_6b_6a_s42/phase6_results.json
+checkpoint_files: []

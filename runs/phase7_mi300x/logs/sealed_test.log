@@ -1,0 +1,113 @@
+=== [SEALED TEST.JSONL FINAL EVALUATION START] 2026-12-06T14:53:50Z ===
+f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b  data/eval_corpus_v1/test.jsonl
+=== [T1] Qwen3-0.6B Wave 1 + Phase 5 6-Arm Final Sealed Test (2K/4K/8K, max-docs 40) 14:53:50Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11817.95it/s]
+[Wave1 QC] running arm dense on lengths [2048, 4096, 8192]
+[Wave1 QC] dense N=2048: NLL=2.467482 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=4096: NLL=2.485534 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=8192: NLL=2.304588 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] running arm p5_legacy_fp32 on lengths [2048, 4096, 8192]
+[Wave1 QC] p5_legacy_fp32 N=2048: NLL=2.470803 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=1120]
+[Wave1 QC] p5_legacy_fp32 N=4096: NLL=2.492787 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=1120]
+[Wave1 QC] p5_legacy_fp32 N=8192: NLL=2.323392 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=1036]
+[Wave1 QC] running arm p5_fast_fp32 on lengths [2048, 4096, 8192]
+[Wave1 QC] p5_fast_fp32 N=2048: NLL=2.470772 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1120, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=4096: NLL=2.492897 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1120, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=8192: NLL=2.323368 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1036, legacy_general=0]
+[Wave1 QC] running arm p5_fast_bf16 on lengths [2048, 4096, 8192]
+[Wave1 QC] p5_fast_bf16 N=2048: NLL=2.470939 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1120, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=4096: NLL=2.492888 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1120, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=8192: NLL=2.323366 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=1036, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_fp32 on lengths [2048, 4096, 8192]
+[Wave1 QC] p5_fast_hybrid_fp32 N=2048: NLL=2.467482 EM=1.0 nll_dispatch[prefill_dense=1120, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=4096: NLL=2.485534 EM=1.0 nll_dispatch[prefill_dense=1120, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=8192: NLL=2.304588 EM=1.0 nll_dispatch[prefill_dense=1036, sparse_fast=0, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_bf16 on lengths [2048, 4096, 8192]
+[Wave1 QC] p5_fast_hybrid_bf16 N=2048: NLL=2.467482 EM=1.0 nll_dispatch[prefill_dense=1120, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=4096: NLL=2.485534 EM=1.0 nll_dispatch[prefill_dense=1120, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=8192: NLL=2.304588 EM=1.0 nll_dispatch[prefill_dense=1036, sparse_fast=0, legacy_general=0]
+[Wave1 QC] dense: quality_parity=None flags={}
+[Wave1 QC] p5_legacy_fp32: quality_parity=True flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': True}
+[Wave1 QC] p5_fast_fp32: quality_parity=True flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': True, 'nll_matches_legacy_p5': True}
+[Wave1 QC] p5_fast_bf16: quality_parity=True flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': True}
+[Wave1 QC] p5_fast_hybrid_fp32: quality_parity=True flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': True}
+[Wave1 QC] p5_fast_hybrid_bf16: quality_parity=True flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': True}
+[Wave1 QC] wrote runs/phase7_final_test/qwen3_06b_wave1_p5_sealed_test_s42.json
+=== [T2] Qwen3-0.6B Phase 6 Gate 6 KIVI Final Sealed Test (K8V8/K8V4/K4V4, 2K/4K/8K) 15:04:50Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11133.76it/s]
+[Phase 6] Baseline Dense N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k8v8_g64_w128 -> gate6_passed=True
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k8v4_g64_w128 -> gate6_passed=True
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k4v4_g64_w128 -> gate6_passed=True
+=== [T3] Qwen3.5-0.8B (2nd Host, Hybrid GDN) Gate 7 Portability Final Sealed Test (2K/4K/8K) 15:32:22Z ===
+usage: hybrid_quality.py [-h] --model-root MODEL_ROOT --run-dir RUN_DIR
+                         [--corpus CORPUS] [--corpus-sha256 CORPUS_SHA256]
+                         [--split {dev,test}] [--length LENGTH]
+                         [--mode {token-oracle,block-oracle,indexer,hierarchical,fixed-reuse,adaptive-reuse}]
+                         [--checkpoint CHECKPOINT] [--diagnostic-only]
+                         [--max-docs MAX_DOCS] [--budget BUDGET]
+                         [--block-size BLOCK_SIZE]
+                         [--candidate-budget CANDIDATE_BUDGET]
+                         [--group-size GROUP_SIZE] [--sink-blocks SINK_BLOCKS]
+                         [--follower-to-leader FOLLOWER_TO_LEADER]
+                         [--adaptive-threshold ADAPTIVE_THRESHOLD]
+                         [--depth DEPTH] [--retrieval-seed RETRIEVAL_SEED]
+                         [--max-new-tokens MAX_NEW_TOKENS]
+                         [--bootstrap BOOTSTRAP] [--query-chunk QUERY_CHUNK]
+                         [--lm-head-chunk LM_HEAD_CHUNK]
+                         [--dtype {bfloat16,float32}]
+                         [--device {cuda,xpu,cpu}]
+                         {qwen35,qwen35-9b,lfm3}
+hybrid_quality.py: error: diagnostic and document-limited runs must not use the sealed test split
+[T3 FAILED rc=2]
+=== [T4] LFM3-1.7B (3rd Host) Gate 7 Portability Final Sealed Test (2K/4K/8K) 15:32:25Z ===
+usage: hybrid_quality.py [-h] --model-root MODEL_ROOT --run-dir RUN_DIR
+                         [--corpus CORPUS] [--corpus-sha256 CORPUS_SHA256]
+                         [--split {dev,test}] [--length LENGTH]
+                         [--mode {token-oracle,block-oracle,indexer,hierarchical,fixed-reuse,adaptive-reuse}]
+                         [--checkpoint CHECKPOINT] [--diagnostic-only]
+                         [--max-docs MAX_DOCS] [--budget BUDGET]
+                         [--block-size BLOCK_SIZE]
+                         [--candidate-budget CANDIDATE_BUDGET]
+                         [--group-size GROUP_SIZE] [--sink-blocks SINK_BLOCKS]
+                         [--follower-to-leader FOLLOWER_TO_LEADER]
+                         [--adaptive-threshold ADAPTIVE_THRESHOLD]
+                         [--depth DEPTH] [--retrieval-seed RETRIEVAL_SEED]
+                         [--max-new-tokens MAX_NEW_TOKENS]
+                         [--bootstrap BOOTSTRAP] [--query-chunk QUERY_CHUNK]
+                         [--lm-head-chunk LM_HEAD_CHUNK]
+                         [--dtype {bfloat16,float32}]
+                         [--device {cuda,xpu,cpu}]
+                         {qwen35,qwen35-9b,lfm3}
+hybrid_quality.py: error: diagnostic and document-limited runs must not use the sealed test split
+[T4 FAILED rc=2]
+=== [SEALED TEST.JSONL FINAL EVALUATION DONE] 2026-12-06T15:32:29Z ===

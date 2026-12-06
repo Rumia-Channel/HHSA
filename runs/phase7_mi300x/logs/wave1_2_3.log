@@ -1,0 +1,52 @@
+WAITING_FOR_WAVE0_33241 08:20:05Z
+WAVE0_DONE_EXTRACTING 08:50:01Z
+=== [WAVE 1-2-3 START] 2026-12-06T08:50:01Z ===
+=== [W1.0] ROCm 10.2 Pytest (Wave 1a/1c + D1 resume + Phase 6 KIVI + Triton E2E) ===
+........................................................................ [ 41%]
+........................................................................ [ 83%]
+.............................                                            [100%]
+=============================== warnings summary ===============================
+tests/test_e2e_sparse_integration.py::test_core_kernel_triton_cuda_parity[dtype0-qsa]
+  /workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+    warn_once(FP_FUSION_DEFAULT_WARNING)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+173 passed, 1 warning in 27.89s
+=== [W1.1a] A/B Step 1: True Triton Legacy (post qwen3.py eval-mode fix, fast_runtime=False) 08:50:30Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11518.22it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11423.80it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_triton_fixed_s42.json
+=== [W1.1b] A/B Step 2: + Wave 1a (--fast-runtime --no-strict-validation) 08:54:21Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11943.77it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11745.25it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_s42.json
+=== [W1.1c] A/B Step 3: + Wave 1c K-1 (--prefill-mode dense_sdpa) 08:58:09Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11973.46it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 9665.23it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_s42.json
+=== [W1.1d] A/B Step 4: + Wave 1c J3-BF16 (--indexer-dtype bfloat16) 09:01:59Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 10826.89it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11758.95it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_bf16_s42.json
+=== [W1.2a] Official Uninstrumented E2E 2K-32K (Wave 1a+1c Hybrid FP32 Indexer, AGENTS §13) 09:05:54Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 10928.54it/s]

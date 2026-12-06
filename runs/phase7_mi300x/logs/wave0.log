@@ -1,0 +1,123 @@
+=== [WAVE 0 START] 2026-12-06T07:05:08Z ===
+-rw-rw-rw- 1 root root 73938735 Nov 26 21:07 /workspace/HHSA/runs/phase3_qsa/p3_r4_qsa_5m_s42/indexer.pt
+-rw-rw-rw- 1 root root 73938927 Nov 28 06:46 /workspace/HHSA/runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt
+=== [W0.0] Pytest sanity on MI300X ===
+........................                                                 [100%]
+24 passed in 7.61s
+=== [W0.1] Directive 5.1 Stage-Breakdown Profiler (Qwen3-0.6B Phase5 14-layer) 07:05:17Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12113.68it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11948.82it/s]
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_s42.json
+=== [W0.2] E2E Uninstrumented Benchmark (Qwen3-0.6B Phase5 14-layer, AGENTS §13) 07:09:19Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12181.55it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11894.60it/s]
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_dense_mask: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_s42.json
+=== [W0.3] Phase 6 (6b compressed & 6a shared on exact 14-layer p5_selective_reuse_g4) 07:52:21Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11797.90it/s]
+[Phase 6] Baseline Dense N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r2_w512 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.2000 (3/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r2_w512 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.2000 (3/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r2_w512 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6b_compress_r2_w512 -> gate6_passed=False reasons=['N=2048: delta_em_vs_dense=-0.8000 < -0.0200', 'N=4096: delta_dense=+0.0374 > 0.03', 'N=4096: delta_em_vs_dense=-0.8000 < -0.0200', 'N=8192: delta_dense=+0.0492 > 0.03', 'N=8192: delta_p5=+0.0343 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6b_compress_r4_w512 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.2000 (3/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r4_w512 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.2000 (3/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r4_w512 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6b_compress_r4_w512 -> gate6_passed=False reasons=['N=2048: delta_em_vs_dense=-0.8000 < -0.0200', 'N=4096: delta_dense=+0.0483 > 0.03', 'N=4096: delta_p5=+0.0401 > 0.03', 'N=4096: delta_em_vs_dense=-0.8000 < -0.0200', 'N=8192: delta_dense=+0.0609 > 0.03', 'N=8192: delta_p5=+0.0460 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6b_compress_r4_w256 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.2000 (3/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 1.0}
+[Phase 6] Arm=p6b_compress_r4_w256 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6b_compress_r4_w256 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6b_compress_r4_w256 -> gate6_passed=False reasons=['N=2048: delta_dense=+0.0483 > 0.03', 'N=2048: delta_p5=+0.0453 > 0.03', 'N=2048: delta_em_vs_dense=-0.8000 < -0.0200', 'N=4096: delta_dense=+0.0711 > 0.03', 'N=4096: delta_p5=+0.0629 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+0.0817 > 0.03', 'N=8192: delta_p5=+0.0669 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6a_shared_g2 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_shared_g2 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_shared_g2 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6a_shared_g2 -> gate6_passed=False reasons=['N=2048: delta_dense=+11.6085 > 0.03', 'N=2048: delta_p5=+11.6056 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+11.8573 > 0.03', 'N=4096: delta_p5=+11.8491 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+12.8213 > 0.03', 'N=8192: delta_p5=+12.8064 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6a_shared_w12_g2 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_shared_w12_g2 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_shared_w12_g2 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6a_shared_w12_g2 -> gate6_passed=False reasons=['N=2048: delta_dense=+3.7769 > 0.03', 'N=2048: delta_p5=+3.7740 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+3.6947 > 0.03', 'N=4096: delta_p5=+3.6865 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+3.5468 > 0.03', 'N=8192: delta_p5=+3.5319 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+=== [W0.4] 16K Budget Diag (K=256,512,1024,2048 complete JSON on exact 14-layer p5) 08:13:50Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12775.58it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (178069 > 131072). Running this sequence through the model will result in indexing errors
+[16K Diag] Dense baseline (11 docs, N=16384)...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[16K Diag] K=256 arm=token_oracle...
+[Retrieval N=16384 B=1] EM=0.8667 (13/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 0.6666666666666666, '0.9': 0.6666666666666666}
+  -> K=256 token_oracle: dNLL=+0.1336 RetEM=0.8667
+[16K Diag] K=256 arm=block_oracle_r4...
+[Retrieval N=16384 B=1] EM=0.6000 (9/15) by_depth={'0.1': 0.6666666666666666, '0.3': 0.6666666666666666, '0.5': 0.3333333333333333, '0.7': 0.6666666666666666, '0.9': 0.6666666666666666}
+  -> K=256 block_oracle_r4: dNLL=+0.1984 RetEM=0.6000
+[16K Diag] K=256 arm=p3_qsa_r4...
+[Retrieval N=16384 B=1] EM=0.4000 (6/15) by_depth={'0.1': 0.0, '0.3': 0.3333333333333333, '0.5': 0.0, '0.7': 1.0, '0.9': 0.6666666666666666}
+  -> K=256 p3_qsa_r4: dNLL=+0.0886 RetEM=0.4000
+[16K Diag] K=256 arm=p5_selective_reuse_g4...
+[Retrieval N=16384 B=1] EM=0.4667 (7/15) by_depth={'0.1': 0.0, '0.3': 0.3333333333333333, '0.5': 0.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=256 p5_selective_reuse_g4: dNLL=+0.0638 RetEM=0.4667
+[16K Diag] K=512 arm=token_oracle...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=512 token_oracle: dNLL=+0.0387 RetEM=1.0000
+[16K Diag] K=512 arm=block_oracle_r4...
+[Retrieval N=16384 B=1] EM=0.9333 (14/15) by_depth={'0.1': 1.0, '0.3': 0.6666666666666666, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=512 block_oracle_r4: dNLL=+0.0823 RetEM=0.9333
+[16K Diag] K=512 arm=p3_qsa_r4...
+[Retrieval N=16384 B=1] EM=0.6000 (9/15) by_depth={'0.1': 0.0, '0.3': 0.3333333333333333, '0.5': 0.6666666666666666, '0.7': 1.0, '0.9': 1.0}
+  -> K=512 p3_qsa_r4: dNLL=+0.0478 RetEM=0.6000
+[16K Diag] K=512 arm=p5_selective_reuse_g4...
+[Retrieval N=16384 B=1] EM=0.4667 (7/15) by_depth={'0.1': 0.0, '0.3': 0.3333333333333333, '0.5': 0.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=512 p5_selective_reuse_g4: dNLL=+0.0359 RetEM=0.4667
+[16K Diag] K=1024 arm=token_oracle...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=1024 token_oracle: dNLL=+0.0095 RetEM=1.0000
+[16K Diag] K=1024 arm=block_oracle_r4...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=1024 block_oracle_r4: dNLL=+0.0277 RetEM=1.0000
+[16K Diag] K=1024 arm=p3_qsa_r4...
+[Retrieval N=16384 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=1024 p3_qsa_r4: dNLL=+0.0231 RetEM=0.8000
+[16K Diag] K=1024 arm=p5_selective_reuse_g4...
+[Retrieval N=16384 B=1] EM=0.4667 (7/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+  -> K=1024 p5_selective_reuse_g4: dNLL=+0.0195 RetEM=0.4667
+[16K Diag] K=2048 arm=token_oracle...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=2048 token_oracle: dNLL=+0.0020 RetEM=1.0000
+[16K Diag] K=2048 arm=block_oracle_r4...
+[Retrieval N=16384 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=2048 block_oracle_r4: dNLL=+0.0058 RetEM=1.0000
+[16K Diag] K=2048 arm=p3_qsa_r4...
+[Retrieval N=16384 B=1] EM=0.9333 (14/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+  -> K=2048 p3_qsa_r4: dNLL=+0.0098 RetEM=0.9333
+[16K Diag] K=2048 arm=p5_selective_reuse_g4...
+[Retrieval N=16384 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 0.6666666666666666, '0.5': 0.6666666666666666, '0.7': 1.0, '0.9': 1.0}
+  -> K=2048 p5_selective_reuse_g4: dNLL=+0.0079 RetEM=0.8000
+=== [WAVE 0 DONE] 2026-12-06T08:49:56Z ===

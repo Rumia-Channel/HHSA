@@ -1,0 +1,48 @@
+=== [T3] Qwen3.5-0.8B (2nd Host, Hybrid GDN) FULL Sealed Test (2K/4K/8K, ALL eligible docs) 15:42:54Z ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 11581.20it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35 N=2048 indexer: ΔNLL=+0.00114; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 hierarchical: ΔNLL=+0.00114; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 fixed-reuse: ΔNLL=+0.00169; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 adaptive-reuse: ΔNLL=+0.00114; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 indexer: ΔNLL=+0.00386; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 hierarchical: ΔNLL=+0.00390; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 fixed-reuse: ΔNLL=+0.00477; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 adaptive-reuse: ΔNLL=+0.00390; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 indexer: ΔNLL=+0.00935; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 hierarchical: ΔNLL=+0.00928; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 fixed-reuse: ΔNLL=+0.01095; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 adaptive-reuse: ΔNLL=+0.00928; ΔEM=+0.00 pp (measured)
+=== [T4] LFM3-1.7B (3rd Host) FULL Sealed Test (2K/4K/8K, ALL eligible docs) 15:52:10Z ===
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11564.02it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 N=2048 indexer: ΔNLL=+0.00630; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 hierarchical: ΔNLL=+0.00630; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 fixed-reuse: ΔNLL=+0.01307; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 adaptive-reuse: ΔNLL=+0.00630; ΔEM=+0.00 pp (measured)
+lfm3 N=4096 indexer: ΔNLL=+0.01395; ΔEM=+0.00 pp (measured)
+lfm3 N=4096 hierarchical: ΔNLL=+0.01415; ΔEM=+0.00 pp (measured)
+lfm3 N=4096 fixed-reuse: ΔNLL=+0.02732; ΔEM=-13.33 pp (measured)
+lfm3 N=4096 adaptive-reuse: ΔNLL=+0.01415; ΔEM=+0.00 pp (measured)
+lfm3 N=8192 indexer: ΔNLL=+0.02693; ΔEM=-6.67 pp (measured)
+lfm3 N=8192 hierarchical: ΔNLL=+0.02775; ΔEM=-6.67 pp (measured)
+lfm3 N=8192 fixed-reuse: ΔNLL=+0.04464; ΔEM=-13.33 pp (measured)
+lfm3 N=8192 adaptive-reuse: ΔNLL=+0.02775; ΔEM=-6.67 pp (measured)
+=== [T3 + T4 FULL SEALED TEST DONE] 2026-12-06T15:58:33Z ===

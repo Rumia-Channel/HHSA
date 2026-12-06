@@ -1,0 +1,42 @@
+=== [WAVE 1-2-3 v2 START (post sdpa eager-fallback fix)] 2026-12-06T09:07:34Z ===
+=== [W1.0b] Quick ROCm 10.2 Pytest (Wave 1 hybrid + telemetry) ===
+........................................                                 [100%]
+40 passed in 5.27s
+=== [W1.1b] A/B Step 2: + Wave 1a (--fast-runtime --no-strict-validation) 09:07:40Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11105.80it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11187.60it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_s42.json
+=== [W1.1c] A/B Step 3: + Wave 1c K-1 (--prefill-mode dense_sdpa) 09:11:03Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11786.24it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11499.58it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_s42.json
+=== [W1.1d] A/B Step 4: + Wave 1c J3-BF16 (--indexer-dtype bfloat16) 09:12:09Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11193.48it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11754.80it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_bf16_s42.json
+=== [W1.2a] Official Uninstrumented E2E 2K-32K (Wave 1a+1c Hybrid FP32 Indexer, AGENTS §13) 09:13:16Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11599.81it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 10563.45it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_dense_mask: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_fast_hybrid_s42.json
+=== [W1.2b] Official Uninstrumented E2E 2K-32K (Wave 1a+1c Hybrid BF16 Indexer, AGENTS §13) 09:57:54Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11904.94it/s]

@@ -1,0 +1,44 @@
+=== [WAVE 2.1b/d + WAVE 3.2 REAL KIVI VRAM + WAVE 2.2 G2 START] 2026-12-06T11:53:34Z ===
+=== [W2.0] ROCm 10.2 Pytest (KIVI E3 E2E + Hybrid Quality + Recall Distillation + G2 Eval) ===
+...............................                                          [100%]
+31 passed in 19.09s
+=== [W2.1b] C1/C2 Qwen3.5-0.8B Eval: Independent QSA vs Selective Layer Sharing (11:7,19:15,23:15) 11:53:54Z ===
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 401, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 373, in main
+    args.run_dir.mkdir(parents=True, exist_ok=False)
+  File "/usr/lib/python3.12/pathlib.py", line 1313, in mkdir
+    os.mkdir(self, mode)
+FileExistsError: [Errno 17] File exists: 'runs/phase7_mi300x/r2_qwen35_08b_eval_s42'
+[W2.1b FAILED rc=1]
+=== [W2.1d] C1/C2 LFM3-1.7B Eval: Independent QSA vs Selective Layer Sharing (6:2,14:10,22:10) 11:53:58Z ===
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 401, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 373, in main
+    args.run_dir.mkdir(parents=True, exist_ok=False)
+  File "/usr/lib/python3.12/pathlib.py", line 1313, in mkdir
+    os.mkdir(self, mode)
+FileExistsError: [Errno 17] File exists: 'runs/phase7_mi300x/r2_lfm3_17b_eval_s42'
+[W2.1d FAILED rc=1]
+=== [W3.2a] Gate 6 REAL Peak VRAM & E2E: HFKiviDynamicCache kivi_k4v4 (3.35x, 2K-32K) 11:54:01Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11473.30it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11527.72it/s]
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_dense_mask: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k4v4_s42.json
+=== [W3.2b] Gate 6 REAL Peak VRAM & E2E: HFKiviDynamicCache kivi_k8v4 (2.38x, 2K-32K) 12:15:09Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11599.71it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11790.83it/s]
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_dense_mask: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k8v4_s42.json
+=== [W3.2c] Gate 6 REAL Peak VRAM & E2E: HFKiviDynamicCache kivi_k8v8 (1.88x, 2K-32K) 12:35:36Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11953.65it/s]

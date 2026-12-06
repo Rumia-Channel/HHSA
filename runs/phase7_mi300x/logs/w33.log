@@ -1,0 +1,51 @@
+=== [W3.3m] Fused Triton KIVI Decode Microbench (Qwen3-0.6B Hq=16 Hkv=8 D=128 Ksel=512 N=32768) 14:11:44Z ===
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[kivi_k8v8] max_diff=9.766e-04 | eager_E3=580.3 us | fused_Triton=115.6 us | speedup=5.02x
+[kivi_k8v4] max_diff=1.953e-03 | eager_E3=663.2 us | fused_Triton=133.7 us | speedup=4.96x
+[kivi_k4v4] max_diff=9.766e-04 | eager_E3=774.7 us | fused_Triton=123.1 us | speedup=6.29x
+=== [W3.3a] Official E2E: Fused Triton KIVI k4v4 (2K-32K, gen=128, warmup=3, repeats=10) 14:11:52Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12027.51it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11863.78it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k4v4_s42.json
+=== [W3.3b] Official E2E: Fused Triton KIVI k8v4 (2K-32K, gen=128, warmup=3, repeats=10) 14:22:10Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11278.63it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 10610.26it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k8v4_s42.json
+=== [W2.3] Wave 1 6-Arm Quality Check with G2 arm_D_mix_answer (4K/8K/16K + Passkey) 14:32:34Z ===
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/wave1_quality_check.py", line 1794, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/wave1_quality_check.py", line 1752, in main
+    report = run_quality_check(
+             ^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/wave1_quality_check.py", line 1324, in run_quality_check
+    tokenizer = AutoTokenizer.from_pretrained(str(model_root), local_files_only=True)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/auto/tokenization_auto.py", line 1015, in from_pretrained
+    return tokenizer_class.from_pretrained(pretrained_model_name_or_path, *inputs, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py", line 1777, in from_pretrained
+    return cls._from_pretrained(
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/tokenization_utils_base.py", line 1971, in _from_pretrained
+    tokenizer = cls(*init_inputs, **init_kwargs)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/tokenization_utils_tokenizers.py", line 422, in __init__
+    raise ValueError(
+ValueError: Couldn't instantiate the backend tokenizer from one of: 
+(1) a `tokenizers` library serialization file, 
+(2) a slow tokenizer instance to convert or 
+(3) an equivalent slow tokenizer class to instantiate and convert. 
+You need to have sentencepiece or tiktoken installed to convert a slow tokenizer to a fast one.

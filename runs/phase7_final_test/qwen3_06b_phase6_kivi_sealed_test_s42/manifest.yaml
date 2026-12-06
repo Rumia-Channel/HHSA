@@ -1,0 +1,52 @@
+run_id: qwen3_06b_phase6_kivi_sealed_test_s42
+phase: 6
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+tokenizer_sha: null
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: torch.bfloat16
+  sequence_length: 8192
+  block_size: null
+  token_budget: null
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: p6c_kivi_k8v8_g64_w128,p6c_kivi_k8v4_g64_w128,p6c_kivi_k4v4_g64_w128
+  train_tokens: 0
+  arms_evaluated:
+  - p6c_kivi_k8v8_g64_w128
+  - p6c_kivi_k8v4_g64_w128
+  - p6c_kivi_k4v4_g64_w128
+metrics:
+  nll: 2.470687557606215
+  ppl: 11.830578259988775
+  retrieval_em: 1.0
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 2180749312
+  kv_bytes_per_token: 64750.0
+failure_reason: null
+artifact_paths:
+- runs/phase7_final_test/qwen3_06b_phase6_kivi_sealed_test_s42/phase6_results.json
+checkpoint_files: []

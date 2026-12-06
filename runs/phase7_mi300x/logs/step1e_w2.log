@@ -1,0 +1,216 @@
+=== [WAVE 1e + WAVE 2.1b/d + WAVE 2.2 G2 START] 2026-12-06T12:38:26Z ===
+=== [W1.5.0] ROCm 10.2 Full GPU Pytest (Wave 1 Step 1e Triton Kernels + Decode) ===
+........................................................................ [ 30%]
+........................................................................ [ 60%]
+........................................................................ [ 90%]
+.......................                                                  [100%]
+=============================== warnings summary ===============================
+tests/test_wave1_step1e_kernels.py::test_sparse_grouped_block_k_matches_dense[default-5-no_split-fp32]
+  /workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+    warn_once(FP_FUSION_DEFAULT_WARNING)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+239 passed, 1 warning in 28.94s
+=== [W1.5m] MI300X Triton Decode Microbenchmark (Indexer Score + Sparse Decode block_k/split_k/grouped) 12:38:56Z ===
+=== Indexer Decode Score (Hq=4, Hk=1, D=128, BF16) ===
+  Full N_blk=4096: PyTorch=76.9us (p95=110.0) | Triton=52.9us (p95=64.1) | speedup=1.45x | max_diff=9.54e-07
+  Cand M=512 (of 4096): PyTorch=74.1us (p95=92.5) | Triton=55.1us (p95=60.9) | speedup=1.34x | max_diff=4.77e-07
+  Full N_blk=8192: PyTorch=80.7us (p95=103.8) | Triton=50.8us (p95=61.4) | speedup=1.59x | max_diff=7.15e-07
+  Cand M=512 (of 8192): PyTorch=75.5us (p95=95.7) | Triton=48.2us (p95=58.0) | speedup=1.56x | max_diff=4.77e-07
+
+=== Sparse Attention Decode (Hq=16, Hkv=8, D=128, Tk=32768, Ksel=512, BF16) ===
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+  grouped=False split_k=True  block_k= 64 ->   71.9us (p95=  83.2us) | max_diff=0.00e+00
+  grouped=True  split_k=True  block_k= 64 ->   80.1us (p95=  91.9us) | max_diff=0.00e+00
+  grouped=True  split_k=True  block_k=128 ->   90.2us (p95= 103.6us) | max_diff=0.00e+00
+  grouped=False split_k=True  block_k=128 ->   83.2us (p95=  99.3us) | max_diff=0.00e+00
+  grouped=True  split_k=False block_k= 64 ->   78.7us (p95=  90.5us) | max_diff=0.00e+00
+  grouped=True  split_k=False block_k=128 ->   69.4us (p95=  81.0us) | max_diff=0.00e+00
+  grouped=False split_k=False block_k= 64 ->   68.2us (p95=  79.3us) | max_diff=0.00e+00
+  grouped=False split_k=False block_k=128 ->   61.5us (p95=  77.9us) | max_diff=0.00e+00
+=== [W2.1b-v2] C1/C2 Qwen3.5-0.8B Eval: Independent QSA vs Selective Layer Sharing (11:7,19:15,23:15) 12:39:05Z ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 12250.42it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35 N=2048 indexer: ΔNLL=+0.00109; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 hierarchical: ΔNLL=+0.00109; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 fixed-reuse: ΔNLL=+0.00176; ΔEM=+0.00 pp (measured)
+qwen35 N=2048 adaptive-reuse: ΔNLL=+0.00109; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 indexer: ΔNLL=+0.00470; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 hierarchical: ΔNLL=+0.00484; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 fixed-reuse: ΔNLL=+0.00596; ΔEM=+0.00 pp (measured)
+qwen35 N=4096 adaptive-reuse: ΔNLL=+0.00484; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 indexer: ΔNLL=+0.01060; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 hierarchical: ΔNLL=+0.01054; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 fixed-reuse: ΔNLL=+0.01252; ΔEM=+0.00 pp (measured)
+qwen35 N=8192 adaptive-reuse: ΔNLL=+0.01054; ΔEM=+0.00 pp (measured)
+=== [W2.1d-v2] C1/C2 LFM3-1.7B Eval: Independent QSA vs Selective Layer Sharing (6:2,14:10,22:10) 12:44:38Z ===
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11873.77it/s]
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 N=2048 indexer: ΔNLL=+0.00474; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 hierarchical: ΔNLL=+0.00474; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 fixed-reuse: ΔNLL=+0.00905; ΔEM=+0.00 pp (measured)
+lfm3 N=2048 adaptive-reuse: ΔNLL=+0.00474; ΔEM=+0.00 pp (measured)
+lfm3 N=4096 indexer: ΔNLL=+0.01305; ΔEM=-13.33 pp (measured)
+lfm3 N=4096 hierarchical: ΔNLL=+0.01303; ΔEM=-13.33 pp (measured)
+lfm3 N=4096 fixed-reuse: ΔNLL=+0.02200; ΔEM=-13.33 pp (measured)
+lfm3 N=4096 adaptive-reuse: ΔNLL=+0.01303; ΔEM=-13.33 pp (measured)
+lfm3 N=8192 indexer: ΔNLL=+0.01840; ΔEM=-6.67 pp (measured)
+lfm3 N=8192 hierarchical: ΔNLL=+0.01957; ΔEM=-6.67 pp (measured)
+lfm3 N=8192 fixed-reuse: ΔNLL=+0.03279; ΔEM=-20.00 pp (measured)
+lfm3 N=8192 adaptive-reuse: ΔNLL=+0.01957; ΔEM=-6.67 pp (measured)
+=== [W1.5a] Wave 1 Step 1e §5.1 Stage Profile (Hybrid BF16 + Fused Triton Indexer, 2K-16K) 12:48:43Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11749.49it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11662.76it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast1e_hybrid_bf16_s42.json
+=== [W1.5b] Wave 1 Step 1e Official Uninstrumented E2E 2K-32K (AGENTS §13, --skip-dense-mask) 12:49:32Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11686.24it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11633.23it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_fast1e_hybrid_bf16_s42.json
+=== [W2.2] G2 Long-Context Recall-Specialized Distillation Arm B-F (Qwen3-0.6B, 1M/arm) 13:07:10Z ===
+--- Training G2 arm_B_general_kl 13:07:10Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12558.28it/s]
+[G2 arm_B_general_kl] step 1/128 (gen) tok=8192 kl=0.0881 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=12.744
+[G2 arm_B_general_kl] step 12/128 (gen) tok=98304 kl=0.1383 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=12.111
+[G2 arm_B_general_kl] step 24/128 (gen) tok=196608 kl=0.1359 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=15.040
+[G2 arm_B_general_kl] step 36/128 (gen) tok=294912 kl=0.1318 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.563
+[G2 arm_B_general_kl] step 48/128 (gen) tok=393216 kl=0.1176 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=12.647
+[G2 arm_B_general_kl] step 60/128 (gen) tok=491520 kl=0.1275 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=10.991
+[G2 arm_B_general_kl] step 72/128 (gen) tok=589824 kl=0.1177 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.369
+[G2 arm_B_general_kl] step 84/128 (gen) tok=688128 kl=0.1318 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.063
+[G2 arm_B_general_kl] step 96/128 (gen) tok=786432 kl=0.1290 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.932
+[G2 arm_B_general_kl] step 108/128 (gen) tok=884736 kl=0.1272 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.363
+[G2 arm_B_general_kl] step 120/128 (gen) tok=983040 kl=0.1198 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.429
+[G2 arm_B_general_kl] step 128/128 (gen) tok=1048576 kl=0.0908 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.054
+--- Training G2 arm_C_mix_kl 13:13:21Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12198.35it/s]
+[G2 arm_C_mix_kl] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.0000 mar=0.0000 ansRec=0.072 gnorm=10.827
+[G2 arm_C_mix_kl] step 12/128 (syn) tok=69007 kl=0.0774 ans=0.0000 mar=0.0000 ansRec=0.371 gnorm=3.461
+[G2 arm_C_mix_kl] step 24/128 (gen) tok=149411 kl=0.0807 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.125
+[G2 arm_C_mix_kl] step 36/128 (gen) tok=216174 kl=0.1359 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=9.289
+[G2 arm_C_mix_kl] step 48/128 (gen) tok=283880 kl=0.0871 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=9.058
+[G2 arm_C_mix_kl] step 60/128 (gen) tok=364379 kl=0.1167 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.812
+[G2 arm_C_mix_kl] step 72/128 (gen) tok=440241 kl=0.0922 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.575
+[G2 arm_C_mix_kl] step 84/128 (gen) tok=521212 kl=0.0888 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.728
+[G2 arm_C_mix_kl] step 96/128 (syn) tok=587910 kl=0.0776 ans=0.0000 mar=0.0000 ansRec=0.339 gnorm=4.905
+[G2 arm_C_mix_kl] step 108/128 (syn) tok=656351 kl=0.0778 ans=0.0000 mar=0.0000 ansRec=0.206 gnorm=6.887
+[G2 arm_C_mix_kl] step 120/128 (gen) tok=727920 kl=0.1226 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.761
+[G2 arm_C_mix_kl] step 128/128 (gen) tok=771290 kl=0.1008 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.680
+--- Training G2 arm_D_mix_answer 13:18:07Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12885.47it/s]
+[G2 arm_D_mix_answer] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=10.424
+[G2 arm_D_mix_answer] step 12/128 (syn) tok=69007 kl=0.0779 ans=0.9797 mar=0.0000 ansRec=0.377 gnorm=3.707
+[G2 arm_D_mix_answer] step 24/128 (gen) tok=149411 kl=0.0808 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.296
+[G2 arm_D_mix_answer] step 36/128 (gen) tok=216174 kl=0.1360 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=9.214
+[G2 arm_D_mix_answer] step 48/128 (gen) tok=283880 kl=0.0869 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.603
+[G2 arm_D_mix_answer] step 60/128 (gen) tok=364379 kl=0.1167 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.473
+[G2 arm_D_mix_answer] step 72/128 (gen) tok=440241 kl=0.0924 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=5.542
+[G2 arm_D_mix_answer] step 84/128 (gen) tok=521212 kl=0.0893 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.095
+[G2 arm_D_mix_answer] step 96/128 (syn) tok=587910 kl=0.0803 ans=0.9500 mar=0.0000 ansRec=0.380 gnorm=5.405
+[G2 arm_D_mix_answer] step 108/128 (syn) tok=656351 kl=0.0803 ans=0.8941 mar=0.0000 ansRec=0.235 gnorm=7.911
+[G2 arm_D_mix_answer] step 120/128 (gen) tok=727920 kl=0.1230 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.876
+[G2 arm_D_mix_answer] step 128/128 (gen) tok=771290 kl=0.1009 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.522
+--- Training G2 arm_E_mix_answer_margin 13:22:57Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11905.27it/s]
+[G2 arm_E_mix_answer_margin] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=10.424
+[G2 arm_E_mix_answer_margin] step 12/128 (syn) tok=69007 kl=0.0800 ans=0.9799 mar=0.0000 ansRec=0.377 gnorm=3.986
+[G2 arm_E_mix_answer_margin] step 24/128 (gen) tok=149411 kl=0.0808 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.039
+[G2 arm_E_mix_answer_margin] step 36/128 (gen) tok=216174 kl=0.1364 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=9.243
+[G2 arm_E_mix_answer_margin] step 48/128 (gen) tok=283880 kl=0.0861 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.879
+[G2 arm_E_mix_answer_margin] step 60/128 (gen) tok=364379 kl=0.1171 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.576
+[G2 arm_E_mix_answer_margin] step 72/128 (gen) tok=440241 kl=0.0922 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=4.776
+[G2 arm_E_mix_answer_margin] step 84/128 (gen) tok=521212 kl=0.0901 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.143
+[G2 arm_E_mix_answer_margin] step 96/128 (syn) tok=587910 kl=0.0834 ans=0.9548 mar=0.0000 ansRec=0.382 gnorm=5.733
+[G2 arm_E_mix_answer_margin] step 108/128 (syn) tok=656351 kl=0.0833 ans=0.9083 mar=0.0000 ansRec=0.216 gnorm=7.212
+[G2 arm_E_mix_answer_margin] step 120/128 (gen) tok=727920 kl=0.1238 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=7.794
+[G2 arm_E_mix_answer_margin] step 128/128 (gen) tok=771290 kl=0.1010 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.217
+--- Training G2 arm_F_mix_answer_margin_rkl 13:27:55Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12246.72it/s]
+[G2 arm_F_mix_answer_margin_rkl] step 1/128 (syn) tok=4050 kl=0.0763 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=8.794
+[G2 arm_F_mix_answer_margin_rkl] step 12/128 (syn) tok=69007 kl=0.0671 ans=0.9796 mar=0.0000 ansRec=0.377 gnorm=3.543
+[G2 arm_F_mix_answer_margin_rkl] step 24/128 (gen) tok=149411 kl=0.0562 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.526
+[G2 arm_F_mix_answer_margin_rkl] step 36/128 (gen) tok=216174 kl=0.1025 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=8.205
+[G2 arm_F_mix_answer_margin_rkl] step 48/128 (gen) tok=283880 kl=0.0607 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.761
+[G2 arm_F_mix_answer_margin_rkl] step 60/128 (gen) tok=364379 kl=0.0823 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.346
+[G2 arm_F_mix_answer_margin_rkl] step 72/128 (gen) tok=440241 kl=0.0664 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=4.074
+[G2 arm_F_mix_answer_margin_rkl] step 84/128 (gen) tok=521212 kl=0.0607 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=4.726
+[G2 arm_F_mix_answer_margin_rkl] step 96/128 (syn) tok=587910 kl=0.0710 ans=0.9537 mar=0.0000 ansRec=0.386 gnorm=5.290
+[G2 arm_F_mix_answer_margin_rkl] step 108/128 (syn) tok=656351 kl=0.0718 ans=0.9064 mar=0.0000 ansRec=0.217 gnorm=6.918
+[G2 arm_F_mix_answer_margin_rkl] step 120/128 (gen) tok=727920 kl=0.0856 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.157
+[G2 arm_F_mix_answer_margin_rkl] step 128/128 (gen) tok=771290 kl=0.0689 ans=0.0000 mar=0.0000 ansRec=0.000 gnorm=6.635
+--- Evaluating G2 Arms A-F (N=4K,8K,16K + Passkey + Recall-grid) 13:33:06Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11788.70it/s]
+[G2 dense N=4096] docs=16 nll=2.120412094456227 ppl=8.334571410762166
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (178069 > 131072). Running this sequence through the model will result in indexing errors
+[G2 dense N=8192] docs=16 nll=1.9608170755936132 ppl=7.105130122478053
+[G2 dense N=16384] docs=11 nll=2.2313842734488905 ppl=9.312748551550541
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=4096] nll=2.1271746658725763 dDense=+0.0068 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=8192] nll=1.9752395619928087 dDense=+0.0144 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.6667 (10/15) by_depth={'0.1': 0.6666666666666666, '0.3': 0.3333333333333333, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=16384] nll=2.280816698775786 dDense=+0.0494 EM=0.6667
+[G2 arm_A_parent recall] status=ok items=64/64 mean={'answer_block_recall': 0.22217684948384578, 'all_evidence_recall': 0.007781465353660858, 'worst_gold_rank': 813.7552936570452, 'decoy_capture_rate': 0.1557022690076409, 'evidence_block_recall': 0.22217684948384578}
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_B_general_kl N=4096] nll=2.1274396503946864 dDense=+0.0070 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_B_general_kl N=8192] nll=1.9751549877536527 dDense=+0.0143 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.7333 (11/15) by_depth={'0.1': 0.6666666666666666, '0.3': 0.6666666666666666, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_B_general_kl N=16384] nll=2.273982148438428 dDense=+0.0426 EM=0.7333
+[G2 arm_B_general_kl recall] status=ok items=64/64 mean={'answer_block_recall': 0.22291636621257083, 'all_evidence_recall': 0.008083169970356253, 'worst_gold_rank': 812.8630645050089, 'decoy_capture_rate': 0.15588641062847203, 'evidence_block_recall': 0.22291636621257083}
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_C_mix_kl N=4096] nll=2.1274139637184377 dDense=+0.0070 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_C_mix_kl N=8192] nll=1.9751870264254303 dDense=+0.0144 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.6667 (10/15) by_depth={'0.1': 0.3333333333333333, '0.3': 0.6666666666666666, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_C_mix_kl N=16384] nll=2.2744270247614216 dDense=+0.0430 EM=0.6667
+[G2 arm_C_mix_kl recall] status=ok items=64/64 mean={'answer_block_recall': 0.2257208837102974, 'all_evidence_recall': 0.008724292304021029, 'worst_gold_rank': 812.0649942068239, 'decoy_capture_rate': 0.157299410764474, 'evidence_block_recall': 0.2257208837102974}
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_D_mix_answer N=4096] nll=2.1274036700908954 dDense=+0.0070 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_D_mix_answer N=8192] nll=1.975089165044055 dDense=+0.0143 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_D_mix_answer N=16384] nll=2.274760421868336 dDense=+0.0434 EM=0.8000
+[G2 arm_D_mix_answer recall] status=ok items=64/64 mean={'answer_block_recall': 0.26246176416764616, 'all_evidence_recall': 0.011942475010070192, 'worst_gold_rank': 778.0315543156186, 'decoy_capture_rate': 0.17725157524382285, 'evidence_block_recall': 0.26246176416764616}
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_E_mix_answer_margin N=4096] nll=2.127491855155563 dDense=+0.0071 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_E_mix_answer_margin N=8192] nll=1.9749419640569137 dDense=+0.0141 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_E_mix_answer_margin N=16384] nll=2.2750360646030128 dDense=+0.0437 EM=0.8000
+[G2 arm_E_mix_answer_margin recall] status=ok items=64/64 mean={'answer_block_recall': 0.24764620580074623, 'all_evidence_recall': 0.010283099518940974, 'worst_gold_rank': 797.4723949370991, 'decoy_capture_rate': 0.16365331251975382, 'evidence_block_recall': 0.24764620580074623}
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_F_mix_answer_margin_rkl N=4096] nll=2.1274802263839776 dDense=+0.0071 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_F_mix_answer_margin_rkl N=8192] nll=1.9751534863365918 dDense=+0.0143 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.7333 (11/15) by_depth={'0.1': 0.3333333333333333, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_F_mix_answer_margin_rkl N=16384] nll=2.2756713766259837 dDense=+0.0443 EM=0.7333
+[G2 arm_F_mix_answer_margin_rkl recall] status=ok items=64/64 mean={'answer_block_recall': 0.25157324459761726, 'all_evidence_recall': 0.010748227496578102, 'worst_gold_rank': 794.2751300365981, 'decoy_capture_rate': 0.16610344411868047, 'evidence_block_recall': 0.25157324459761726}
+[G2 A/B] wrote runs/phase7_mi300x/g2_ablation_qwen3_06b_s42.json (reference arm: arm_A_parent)
+=== [WAVE 1e + WAVE 2.1b/d + WAVE 2.2 G2 DONE] 2026-12-06T14:02:40Z ===

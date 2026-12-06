@@ -1,0 +1,509 @@
+=== [WAVE 1d + QUALITY + PHASE 6 KIVI + WAVE 2 START] 2026-12-06T10:00:47Z ===
+=== [W1.3.0] ROCm 10.2 Pytest (Wave 1d + KIVI E3 + Wave 1 QC + Triton E2E) ===
+........................................................................ [ 33%]
+........................................................................ [ 66%]
+.......................................................................  [100%]
+=============================== warnings summary ===============================
+tests/test_e2e_sparse_integration.py::test_core_kernel_triton_cuda_parity[dtype0-qsa]
+  /workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+    warn_once(FP_FUSION_DEFAULT_WARNING)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+215 passed, 1 warning in 25.56s
+=== [W1.3a] Wave 1 Step 1d §5.1 Stage Profile (Hybrid BF16 Indexer, 2K-16K) 10:01:14Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12178.70it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11621.79it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Directive 5.1] dense_sdpa: ok
+[Directive 5.1] hhsa_dense_mask: ok
+[Directive 5.1] hhsa_triton: ok
+[Directive 5.1] wrote runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast1d_hybrid_bf16_s42.json
+=== [W1.3b] Wave 1 Step 1d Official Uninstrumented E2E 2K-32K (Hybrid BF16, AGENTS §13) 10:02:05Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11826.98it/s]
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11285.19it/s]
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+[Phase 7] dense_sdpa: ok
+[Phase 7] hhsa_dense_mask: ok
+[Phase 7] hhsa_triton: ok
+[Phase 7] wrote runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_fast1d_hybrid_bf16_s42.json
+=== [W1.4] Wave 1 6-Arm Controlled Quality Parity (dev 4K/8K/16K + Passkey) 10:31:02Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11784.85it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (178069 > 131072). Running this sequence through the model will result in indexing errors
+[Wave1 QC] running arm dense on lengths [4096, 8192, 16384]
+[Wave1 QC] dense N=4096: NLL=2.422843 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=8192: NLL=2.372546 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] dense N=16384: NLL=2.231108 EM=1.0 nll_dispatch[n/a]
+[Wave1 QC] running arm p5_legacy_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_legacy_fp32 N=4096: NLL=2.430896 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=448]
+[Wave1 QC] p5_legacy_fp32 N=8192: NLL=2.387607 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=448]
+[Wave1 QC] p5_legacy_fp32 N=16384: NLL=2.267585 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=0, legacy_general=308]
+[Wave1 QC] running arm p5_fast_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_fp32 N=4096: NLL=2.431000 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=8192: NLL=2.387500 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_fp32 N=16384: NLL=2.267404 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=308, legacy_general=0]
+[Wave1 QC] running arm p5_fast_bf16 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_bf16 N=4096: NLL=2.431012 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=8192: NLL=2.387701 EM=1.0 nll_dispatch[prefill_dense=0, sparse_fast=448, legacy_general=0]
+[Wave1 QC] p5_fast_bf16 N=16384: NLL=2.267087 EM=0.4666666666666667 nll_dispatch[prefill_dense=0, sparse_fast=308, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_fp32 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_hybrid_fp32 N=4096: NLL=2.422843 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=8192: NLL=2.372546 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_fp32 N=16384: NLL=2.231108 EM=0.8666666666666667 nll_dispatch[prefill_dense=308, sparse_fast=0, legacy_general=0]
+[Wave1 QC] running arm p5_fast_hybrid_bf16 on lengths [4096, 8192, 16384]
+[Wave1 QC] p5_fast_hybrid_bf16 N=4096: NLL=2.422843 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=8192: NLL=2.372546 EM=1.0 nll_dispatch[prefill_dense=448, sparse_fast=0, legacy_general=0]
+[Wave1 QC] p5_fast_hybrid_bf16 N=16384: NLL=2.231108 EM=0.8666666666666667 nll_dispatch[prefill_dense=308, sparse_fast=0, legacy_general=0]
+[Wave1 QC] dense: quality_parity=None flags={}
+[Wave1 QC] p5_legacy_fp32: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_fp32: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False, 'nll_matches_legacy_p5': True}
+[Wave1 QC] p5_fast_bf16: quality_parity=False flags={'nll_within_dense_tolerance': False, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_hybrid_fp32: quality_parity=False flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': False}
+[Wave1 QC] p5_fast_hybrid_bf16: quality_parity=False flags={'nll_within_dense_tolerance': True, 'em_within_dense_tolerance': False}
+[Wave1 QC] wrote runs/phase7_mi300x/wave1_quality_parity_qwen3_06b_s42.json
+=== [W3.1] Phase 6 E2-KIVI (K8V8/K8V4/K4V4) + E1 V-only Sharing 10:43:28Z ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11338.43it/s]
+[Phase 6] Baseline Dense N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v8_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k8v8_g64_w128 -> gate6_passed=True
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k8v4_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k8v4_g64_w128 -> gate6_passed=True
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_kivi_k4v4_g64_w128 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_kivi_k4v4_g64_w128 -> gate6_passed=True
+[Phase 6] Arm=p6a_vonly_g2 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_vonly_g2 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_vonly_g2 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6a_vonly_g2 -> gate6_passed=False reasons=['N=2048: delta_dense=+9.9349 > 0.03', 'N=2048: delta_p5=+9.9320 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+11.0843 > 0.03', 'N=4096: delta_p5=+11.0761 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+12.1009 > 0.03', 'N=8192: delta_p5=+12.0860 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6a_vonly_w12_g2 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_vonly_w12_g2 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6a_vonly_w12_g2 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6a_vonly_w12_g2 -> gate6_passed=False reasons=['N=2048: delta_dense=+1.7207 > 0.03', 'N=2048: delta_p5=+1.7179 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+1.7625 > 0.03', 'N=4096: delta_p5=+1.7543 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+1.7495 > 0.03', 'N=8192: delta_p5=+1.7346 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+=== [W2.1a] R2 Qwen3.5-0.8B Independent r=4 QSA Training (5M tokens, D1 strict-resume) 11:16:25Z ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 11675.60it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[AutoBatch dense_train_r4 N=4096 qc=1024] batch_size=8 (probe_peak=8.60 GiB, free=189.52/191.69 GiB, 0.86s, auto_probe)
+[r2_qwen35_08b_5m_s42 B=8] step=1/153 tok=32,768 (stage=32,768) kl=2.4351 gn=9.290 lr=2.50e-04 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=20/153 tok=655,360 (stage=655,360) kl=0.7006 gn=0.931 lr=1.97e-03 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=40/153 tok=1,310,720 (stage=1,310,720) kl=0.4491 gn=0.870 lr=1.80e-03 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=60/153 tok=1,966,080 (stage=1,966,080) kl=0.3690 gn=0.643 lr=1.50e-03 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=80/153 tok=2,621,440 (stage=2,621,440) kl=0.2759 gn=0.408 lr=1.13e-03 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=100/153 tok=3,276,800 (stage=3,276,800) kl=0.2359 gn=0.388 lr=7.49e-04 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=120/153 tok=3,932,160 (stage=3,932,160) kl=0.2277 gn=0.294 lr=4.33e-04 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=140/153 tok=4,587,520 (stage=4,587,520) kl=0.2750 gn=1.184 lr=2.41e-04 (0.64s/batch)
+[r2_qwen35_08b_5m_s42 B=8] step=153/153 tok=5,001,216 (stage=5,001,216) kl=0.2238 gn=0.215 lr=2.00e-04 (0.59s/batch)
+=== [W2.1b] C1/C2 Qwen3.5-0.8B Eval: Independent QSA vs Selective Layer Sharing (11:7,19:15,23:15) 11:18:40Z ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 10664.44it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 391, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 371, in main
+    _run(args, host, device, docs, provenance, metrics)
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 270, in _run
+    backends, checkpoint = _build_backends(args, host, spec, layers, device)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 229, in _build_backends
+    raise ValueError("Checkpoint metadata.model_sha must match this host's pinned revision")
+ValueError: Checkpoint metadata.model_sha must match this host's pinned revision
+[W2.1b FAILED rc=1]
+=== [W2.1c] R2 LFM3-1.7B Independent r=4 QSA Training (5M tokens, D1 strict-resume) 11:18:45Z ===
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11866.37it/s]
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[AutoBatch dense_train_r4 N=4096 qc=1024] batch_size=8 (probe_peak=24.59 GiB, free=187.96/191.69 GiB, 0.79s, auto_probe)
+[r2_lfm3_17b_5m_s42 B=8] step=1/153 tok=32,768 (stage=32,768) kl=2.2343 gn=12.255 lr=2.50e-04 (0.79s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=20/153 tok=655,360 (stage=655,360) kl=0.4384 gn=1.144 lr=1.97e-03 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=40/153 tok=1,310,720 (stage=1,310,720) kl=0.2488 gn=0.740 lr=1.80e-03 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=60/153 tok=1,966,080 (stage=1,966,080) kl=0.1848 gn=0.762 lr=1.50e-03 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=80/153 tok=2,621,440 (stage=2,621,440) kl=0.1585 gn=0.880 lr=1.13e-03 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=100/153 tok=3,276,800 (stage=3,276,800) kl=0.1356 gn=0.560 lr=7.49e-04 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=120/153 tok=3,932,160 (stage=3,932,160) kl=0.1250 gn=0.456 lr=4.33e-04 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=140/153 tok=4,587,520 (stage=4,587,520) kl=0.1237 gn=0.287 lr=2.41e-04 (0.80s/batch)
+[r2_lfm3_17b_5m_s42 B=8] step=153/153 tok=5,001,216 (stage=5,001,216) kl=0.1237 gn=0.328 lr=2.00e-04 (0.51s/batch)
+=== [W2.1d] C1/C2 LFM3-1.7B Eval: Independent QSA vs Selective Layer Sharing (6:2,14:10,22:10) 11:21:22Z ===
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /root/.cache/huggingface/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11678.86it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 391, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 371, in main
+    _run(args, host, device, docs, provenance, metrics)
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 270, in _run
+    backends, checkpoint = _build_backends(args, host, spec, layers, device)
+                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/hybrid_quality.py", line 229, in _build_backends
+    raise ValueError("Checkpoint metadata.model_sha must match this host's pinned revision")
+ValueError: Checkpoint metadata.model_sha must match this host's pinned revision
+[W2.1d FAILED rc=1]
+=== [W2.2] G2 Long-Context Recall-Specialized Distillation Arm B-F (Qwen3-0.6B, 1M/arm) 11:21:28Z ===
+--- Training G2 arm_B_general_kl 11:21:28Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11396.77it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1222, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1203, in main
+    run_recall_distillation(
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1001, in run_recall_distillation
+    backbone(input_ids=input_ids, use_cache=False)
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 273, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 478, in __call__
+    kl_elig_all = blk_elig_all & kl_row_sel[None, :, None]
+                  ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+[G2 arm_B_general_kl FAILED rc=1]
+--- Training G2 arm_C_mix_kl 11:21:49Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11899.17it/s]
+[G2 arm_C_mix_kl] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.0000 mar=0.0000 ansRec=0.072 gnorm=10.827
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1222, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1203, in main
+    run_recall_distillation(
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1001, in run_recall_distillation
+    backbone(input_ids=input_ids, use_cache=False)
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 273, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 478, in __call__
+    kl_elig_all = blk_elig_all & kl_row_sel[None, :, None]
+                  ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+[G2 arm_C_mix_kl FAILED rc=1]
+--- Training G2 arm_D_mix_answer 11:22:31Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11633.54it/s]
+[G2 arm_D_mix_answer] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=10.424
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1222, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1203, in main
+    run_recall_distillation(
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1001, in run_recall_distillation
+    backbone(input_ids=input_ids, use_cache=False)
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 273, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 478, in __call__
+    kl_elig_all = blk_elig_all & kl_row_sel[None, :, None]
+                  ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+[G2 arm_D_mix_answer FAILED rc=1]
+--- Training G2 arm_E_mix_answer_margin 11:23:12Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12131.77it/s]
+[G2 arm_E_mix_answer_margin] step 1/128 (syn) tok=4050 kl=0.0906 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=10.424
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1222, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1203, in main
+    run_recall_distillation(
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1001, in run_recall_distillation
+    backbone(input_ids=input_ids, use_cache=False)
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 273, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 478, in __call__
+    kl_elig_all = blk_elig_all & kl_row_sel[None, :, None]
+                  ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+[G2 arm_E_mix_answer_margin FAILED rc=1]
+--- Training G2 arm_F_mix_answer_margin_rkl 11:23:54Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12174.36it/s]
+[G2 arm_F_mix_answer_margin_rkl] step 1/128 (syn) tok=4050 kl=0.0763 ans=0.9745 mar=0.0000 ansRec=0.072 gnorm=8.794
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1222, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1203, in main
+    run_recall_distillation(
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 1001, in run_recall_distillation
+    backbone(input_ids=input_ids, use_cache=False)
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 273, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/training/recall_distillation.py", line 478, in __call__
+    kl_elig_all = blk_elig_all & kl_row_sel[None, :, None]
+                  ~~~~~~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~~~
+RuntimeError: Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!
+[G2 arm_F_mix_answer_margin_rkl FAILED rc=1]
+--- Evaluating G2 Arms A-F (N=4K,8K,16K + Passkey + Recall-grid) 11:24:37Z ---
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 12193.43it/s]
+[G2 dense N=4096] docs=16 nll=2.120412094456227 ppl=8.334571410762166
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (178069 > 131072). Running this sequence through the model will result in indexing errors
+[G2 dense N=8192] docs=16 nll=1.9608170755936132 ppl=7.105130122478053
+[G2 dense N=16384] docs=11 nll=2.2313842734488905 ppl=9.312748551550541
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=4096] nll=2.1271746658725763 dDense=+0.0068 EM=1.0000
+[Retrieval N=8192 B=1] EM=0.8000 (12/15) by_depth={'0.1': 0.6666666666666666, '0.3': 1.0, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=8192] nll=1.9752395619928087 dDense=+0.0144 EM=0.8000
+[Retrieval N=16384 B=1] EM=0.6667 (10/15) by_depth={'0.1': 0.6666666666666666, '0.3': 0.3333333333333333, '0.5': 0.3333333333333333, '0.7': 1.0, '0.9': 1.0}
+[G2 arm_A_parent N=16384] nll=2.280816698775786 dDense=+0.0494 EM=0.6667
+[G2 arm_A_parent recall] status=ok items=64/64 mean={'answer_block_recall': 0.22217684948384578, 'all_evidence_recall': 0.007781465353660858, 'worst_gold_rank': 813.7552936570452, 'decoy_capture_rate': 0.1557022690076409, 'evidence_block_recall': 0.22217684948384578}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/eval_g2_ablation.py", line 819, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/eval_g2_ablation.py", line 798, in main
+    report = run_eval(
+             ^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/eval_g2_ablation.py", line 611, in run_eval
+    raise FileNotFoundError(f"{spec.name}: checkpoint not found at {checkpoint_path}")
+FileNotFoundError: arm_B_general_kl: checkpoint not found at runs/phase7_mi300x/g2_arm_B_general_kl_s42/indexer.pt
+[W2.2 EVAL FAILED rc=1]
+=== [WAVE 1d + QUALITY + PHASE 6 KIVI + WAVE 2 DONE] 2026-12-06T11:30:07Z ===

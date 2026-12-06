@@ -1,0 +1,695 @@
+{
+  "phase": 6,
+  "base_mode": "phase5",
+  "checkpoint": "/workspace/HHSA/runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt",
+  "split": "test",
+  "seed": 42,
+  "dataset_sha": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812",
+  "model_sha": "da87bfb608c14b7cf20ba1ce41287e8de496c0cd",
+  "environment": {
+    "gpu": "AMD Instinct MI300X VF",
+    "device_type": "cuda",
+    "backend": "rocm",
+    "vram_total_bytes": 205822885888,
+    "torch": "2.15.0+rocm10.2.0",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": "1.16.0",
+    "huggingface_hub": "2.4.0",
+    "cuda": null,
+    "hip": "7.17.26434",
+    "python": "3.12.3",
+    "os": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39"
+  },
+  "eval_lengths": [
+    2048,
+    4096,
+    8192
+  ],
+  "gate6_criteria": {
+    "max_delta_nll_vs_dense": 0.03,
+    "max_delta_nll_vs_phase5": 0.03,
+    "max_retrieval_drop_pp": 2.0,
+    "min_kv_compression_ratio": 1.05
+  },
+  "arms_requested": [
+    "p6c_kivi_k8v8_g64_w128",
+    "p6c_kivi_k8v4_g64_w128",
+    "p6c_kivi_k4v4_g64_w128"
+  ],
+  "baselines": {
+    "dense": {
+      "2048": {
+        "seq_len": 2048,
+        "num_docs": 40,
+        "total_tokens": 81880,
+        "nll": 2.467606444328543,
+        "ppl": 11.794183005972043,
+        "elapsed_s": 5.864832439998281,
+        "peak_vram_alloc_bytes": 2048140800,
+        "peak_vram_reserved_bytes": 2076180480,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "4096": {
+        "seq_len": 4096,
+        "num_docs": 32,
+        "total_tokens": 131040,
+        "nll": 2.4719143877972614,
+        "ppl": 11.845101277392212,
+        "elapsed_s": 6.308512313997198,
+        "peak_vram_alloc_bytes": 2052352000,
+        "peak_vram_reserved_bytes": 2074083328,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "8192": {
+        "seq_len": 8192,
+        "num_docs": 16,
+        "total_tokens": 131056,
+        "nll": 2.494688052919202,
+        "ppl": 12.117952768931675,
+        "elapsed_s": 10.141633209001157,
+        "peak_vram_alloc_bytes": 2497243136,
+        "peak_vram_reserved_bytes": 2703228928,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      }
+    },
+    "phase5": {
+      "2048": {
+        "seq_len": 2048,
+        "num_docs": 40,
+        "total_tokens": 81880,
+        "nll": 2.4708028214701105,
+        "ppl": 11.831941976743263,
+        "elapsed_s": 19.943422820004344,
+        "peak_vram_alloc_bytes": 2048141312,
+        "peak_vram_reserved_bytes": 2090860544,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "4096": {
+        "seq_len": 4096,
+        "num_docs": 32,
+        "total_tokens": 131040,
+        "nll": 2.4795801728636353,
+        "ppl": 11.936252203209463,
+        "elapsed_s": 25.163427664003393,
+        "peak_vram_alloc_bytes": 2052352000,
+        "peak_vram_reserved_bytes": 2109734912,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "8192": {
+        "seq_len": 8192,
+        "num_docs": 16,
+        "total_tokens": 131056,
+        "nll": 2.507439484920509,
+        "ppl": 12.273463404154345,
+        "elapsed_s": 28.0817735419987,
+        "peak_vram_alloc_bytes": 2492351488,
+        "peak_vram_reserved_bytes": 2629828608,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      }
+    }
+  },
+  "arms": {
+    "p6c_kivi_k8v8_g64_w128": {
+      "arm": "p6c_kivi_k8v8_g64_w128",
+      "config": {
+        "family": "6c_quantized",
+        "key_bits": 8,
+        "value_bits": 8,
+        "key_quant_axis": "per_channel",
+        "group_size": 64,
+        "quantize_recent_window": 128,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.470687557606215,
+          "ppl": 11.830578259988775,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.0030811132776720207,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.003081113277671932,
+            "ci_low": 0.002131515767554445,
+            "ci_high": 0.004069814248730223
+          },
+          "delta_nll_vs_phase5": -0.0001152638638957093,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": -0.00011526386389577037,
+            "ci_low": -0.00047755652773833146,
+            "ci_high": 0.0002006983791960258
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v8",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 8,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "quantized_tokens": 1856,
+            "residual_tokens": 192,
+            "payload_bytes": 128450560,
+            "quantized_payload_bytes": 106430464,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 4157440,
+            "total_bytes": 132608000,
+            "uncompressed_kv_bytes": 234881024,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 64750.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.7712432432432432,
+            "peak_total_bytes": 136260608,
+            "peak_payload_bytes": 132251648,
+            "peak_metadata_bytes": 4008960
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2180749312,
+          "peak_vram_reserved_bytes": 2241855488,
+          "elapsed_s": 54.462958877993515
+        },
+        "4096": {
+          "nll": 2.479822477403578,
+          "ppl": 11.939144761734081,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.007908089606316615,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.007908089606316476,
+            "ci_low": 0.00605994449284771,
+            "ci_high": 0.009869092550033171
+          },
+          "delta_nll_vs_phase5": 0.00024230453994267265,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.00024230453994243673,
+            "ci_low": -5.605950314778868e-05,
+            "ci_high": 0.0005523470062329557
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v8",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 8,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "quantized_tokens": 3904,
+            "residual_tokens": 192,
+            "payload_bytes": 245891072,
+            "quantized_payload_bytes": 223870976,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 8744960,
+            "total_bytes": 254636032,
+            "uncompressed_kv_bytes": 469762048,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 62167.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.8448372930976242,
+            "peak_total_bytes": 262319104,
+            "peak_payload_bytes": 253886464,
+            "peak_metadata_bytes": 8432640
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2437646336,
+          "peak_vram_reserved_bytes": 2686451712,
+          "elapsed_s": 88.8035046799996
+        },
+        "8192": {
+          "nll": 2.507291495065057,
+          "ppl": 12.271647190473184,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.01260344214585496,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.01260344214585507,
+            "ci_low": 0.009092881213525571,
+            "ci_high": 0.01606938449793024
+          },
+          "delta_nll_vs_phase5": -0.00014798985545194654,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": -0.00014798985545189103,
+            "ci_low": -0.00044045468678396494,
+            "ci_high": 0.00011715027980639806
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v8",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 8,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "quantized_tokens": 8000,
+            "residual_tokens": 192,
+            "payload_bytes": 480772096,
+            "quantized_payload_bytes": 458752000,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 17920000,
+            "total_bytes": 498692096,
+            "uncompressed_kv_bytes": 939524096,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 60875.5,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.8839763123095499,
+            "peak_total_bytes": 514436096,
+            "peak_payload_bytes": 497156096,
+            "peak_metadata_bytes": 17280000
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2834319360,
+          "peak_vram_reserved_bytes": 3424649216,
+          "elapsed_s": 94.43088510000234
+        }
+      },
+      "gate6_passed": true,
+      "gate6_failure_reasons": []
+    },
+    "p6c_kivi_k8v4_g64_w128": {
+      "arm": "p6c_kivi_k8v4_g64_w128",
+      "config": {
+        "family": "6c_quantized",
+        "key_bits": 8,
+        "value_bits": 4,
+        "key_quant_axis": "per_channel",
+        "group_size": 64,
+        "quantize_recent_window": 128,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.471045283404687,
+          "ppl": 11.834811120099708,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.0034388390761441734,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.0034388390761442345,
+            "ci_low": 0.0024680368062865,
+            "ci_high": 0.004440681446338262
+          },
+          "delta_nll_vs_phase5": 0.00024246193457644338,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.0002424619345765322,
+            "ci_low": -0.00017283027324670186,
+            "ci_high": 0.0006397063195210824
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v4",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "quantized_tokens": 1856,
+            "residual_tokens": 192,
+            "payload_bytes": 101842944,
+            "quantized_payload_bytes": 79822848,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 6651904,
+            "total_bytes": 108494848,
+            "uncompressed_kv_bytes": 234881024,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 52976.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.1649048625792813,
+            "peak_total_bytes": 113008640,
+            "peak_payload_bytes": 106594304,
+            "peak_metadata_bytes": 6414336
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2653378560,
+          "peak_vram_reserved_bytes": 3521118208,
+          "elapsed_s": 59.686622043998796
+        },
+        "4096": {
+          "nll": 2.4797211052006127,
+          "ppl": 11.937934525671247,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.007806717403351371,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.007806717403351274,
+            "ci_low": 0.00590857935475775,
+            "ci_high": 0.009789067572289752
+          },
+          "delta_nll_vs_phase5": 0.00014093233697742846,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.00014093233697723417,
+            "ci_low": -0.00016476985153553828,
+            "ci_high": 0.0004544047703818609
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v4",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "quantized_tokens": 3904,
+            "residual_tokens": 192,
+            "payload_bytes": 189923328,
+            "quantized_payload_bytes": 167903232,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 13991936,
+            "total_bytes": 203915264,
+            "uncompressed_kv_bytes": 469762048,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 49784.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.303712035995501,
+            "peak_total_bytes": 213409792,
+            "peak_payload_bytes": 199917568,
+            "peak_metadata_bytes": 13492224
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2362812416,
+          "peak_vram_reserved_bytes": 2627731456,
+          "elapsed_s": 95.72750548699696
+        },
+        "8192": {
+          "nll": 2.5072588160890548,
+          "ppl": 12.271246172161609,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.012570763169852839,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.0125707631698532,
+            "ci_low": 0.008977336590142538,
+            "ci_high": 0.016103701742267985
+          },
+          "delta_nll_vs_phase5": -0.0001806688314540672,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": -0.0001806688314537619,
+            "ci_low": -0.0004853788945661214,
+            "ci_high": 0.0001076824047120282
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k8v4",
+            "bits": 8,
+            "key_bits": 8,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "quantized_tokens": 8000,
+            "residual_tokens": 192,
+            "payload_bytes": 366084096,
+            "quantized_payload_bytes": 344064000,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 28672000,
+            "total_bytes": 394756096,
+            "uncompressed_kv_bytes": 939524096,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 48188.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.380011621150494,
+            "peak_total_bytes": 414212096,
+            "peak_payload_bytes": 386564096,
+            "peak_metadata_bytes": 27648000
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2683344896,
+          "peak_vram_reserved_bytes": 3355443200,
+          "elapsed_s": 99.77406924399838
+        }
+      },
+      "gate6_passed": true,
+      "gate6_failure_reasons": []
+    },
+    "p6c_kivi_k4v4_g64_w128": {
+      "arm": "p6c_kivi_k4v4_g64_w128",
+      "config": {
+        "family": "6c_quantized",
+        "key_bits": 4,
+        "value_bits": 4,
+        "key_quant_axis": "per_channel",
+        "group_size": 64,
+        "quantize_recent_window": 128,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.471417429392432,
+          "ppl": 11.83921621719254,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.003810985063889216,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.003810985063889194,
+            "ci_low": 0.0027319659450662785,
+            "ci_high": 0.004919413504626113
+          },
+          "delta_nll_vs_phase5": 0.0006146079223214862,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.0006146079223214917,
+            "ci_low": 0.00021933683722435315,
+            "ci_high": 0.0009771419165479987
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k4v4",
+            "bits": 8,
+            "key_bits": 4,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "quantized_tokens": 1856,
+            "residual_tokens": 192,
+            "payload_bytes": 75235328,
+            "quantized_payload_bytes": 53215232,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 6651904,
+            "total_bytes": 81887232,
+            "uncompressed_kv_bytes": 234881024,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 39984.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.8683473389355743,
+            "peak_total_bytes": 87351296,
+            "peak_payload_bytes": 80936960,
+            "peak_metadata_bytes": 6414336
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2522834944,
+          "peak_vram_reserved_bytes": 3424649216,
+          "elapsed_s": 60.27867478999542
+        },
+        "4096": {
+          "nll": 2.4806688045552945,
+          "ppl": 11.94925346114422,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.008754416758033123,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.008754416758033082,
+            "ci_low": 0.006643565984872626,
+            "ci_high": 0.010829187458397034
+          },
+          "delta_nll_vs_phase5": 0.001088631691659181,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.0010886316916590422,
+            "ci_low": 0.0006330037844778661,
+            "ci_high": 0.0015272081233060775
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k4v4",
+            "bits": 8,
+            "key_bits": 4,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "quantized_tokens": 3904,
+            "residual_tokens": 192,
+            "payload_bytes": 133955584,
+            "quantized_payload_bytes": 111935488,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 13991936,
+            "total_bytes": 147947520,
+            "uncompressed_kv_bytes": 469762048,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 36120.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 3.1751937984496124,
+            "peak_total_bytes": 159440896,
+            "peak_payload_bytes": 145948672,
+            "peak_metadata_bytes": 13492224
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2280237056,
+          "peak_vram_reserved_bytes": 2474639360,
+          "elapsed_s": 96.92537735700171
+        },
+        "8192": {
+          "nll": 2.507989580473203,
+          "ppl": 12.280216839136099,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.013301527554001158,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.013301527554001241,
+            "ci_low": 0.009595305170714186,
+            "ci_high": 0.017017237651975364
+          },
+          "delta_nll_vs_phase5": 0.0005500955526942519,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.0005500955526942797,
+            "ci_low": 0.00028958748496213453,
+            "ci_high": 0.0008394653726418225
+          },
+          "kv_summary": {
+            "kv_mode": "quantized_kivi_k4v4",
+            "bits": 8,
+            "key_bits": 4,
+            "value_bits": 4,
+            "key_quant_axis": "per_channel",
+            "value_quant_axis": "per_token",
+            "group_size": 64,
+            "scale_dtype": "float16",
+            "quantize_recent_window": 128,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "quantized_tokens": 8000,
+            "residual_tokens": 192,
+            "payload_bytes": 251396096,
+            "quantized_payload_bytes": 229376000,
+            "residual_bytes": 22020096,
+            "metadata_bytes": 28672000,
+            "total_bytes": 280068096,
+            "uncompressed_kv_bytes": 939524096,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 34188.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 3.354627354627355,
+            "peak_total_bytes": 303620096,
+            "peak_payload_bytes": 275972096,
+            "peak_metadata_bytes": 27648000
+          },
+          "retrieval": {
+            "em": 1.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": 0.0,
+            "delta_em_vs_phase5": 0.0
+          },
+          "peak_vram_alloc_bytes": 2516752384,
+          "peak_vram_reserved_bytes": 2850029568,
+          "elapsed_s": 101.017601698004
+        }
+      },
+      "gate6_passed": true,
+      "gate6_failure_reasons": []
+    }
+  },
+  "passing_arms": [
+    "p6c_kivi_k8v8_g64_w128",
+    "p6c_kivi_k8v4_g64_w128",
+    "p6c_kivi_k4v4_g64_w128"
+  ]
+}
