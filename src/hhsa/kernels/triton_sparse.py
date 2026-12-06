@@ -124,6 +124,38 @@ def triton_available() -> bool:
     return TRITON_AVAILABLE and torch.cuda.is_available()
 
 
+# Valid explicit `block_k` range (Wave 1 Step 1e): 16 keeps the tile wide enough for a
+# useful reduction, 256 matches the largest supported head dimension.
+_MIN_BLOCK_K = 16
+_MAX_BLOCK_K = 256
+
+
+def _validate_block_k(block_k: int) -> None:
+    """Reject an explicit `block_k` that is not a power of two in [16, 256]."""
+    if isinstance(block_k, bool) or not isinstance(block_k, int):
+        raise ValueError(
+            f"block_k must be an int power of two in [{_MIN_BLOCK_K}, {_MAX_BLOCK_K}], "
+            f"got {type(block_k).__name__}"
+        )
+    if block_k < _MIN_BLOCK_K or block_k > _MAX_BLOCK_K or block_k & (block_k - 1):
+        raise ValueError(
+            f"block_k must be a power of two in [{_MIN_BLOCK_K}, {_MAX_BLOCK_K}], got {block_k}"
+        )
+
+
+def _resolve_block_k(block_k: int | None, ksel: int) -> int:
+    """Resolve the key-tile width for `ksel` selections.
+
+    ``None`` keeps the historical ``min(64, next_power_of_2(ksel))`` tile byte-for-byte.
+    An explicit ``block_k`` is capped by ``next_power_of_2(ksel)``, so short selections
+    (including ``ksel < 16``) still launch a legal power-of-two tile instead of crashing.
+    """
+    tile = triton.next_power_of_2(int(ksel))
+    if block_k is None:
+        return min(64, tile)
+    return min(int(block_k), tile)
+
+
 def triton_sparse_attention(
     q: torch.Tensor,
     k: torch.Tensor,
@@ -133,6 +165,7 @@ def triton_sparse_attention(
     *,
     grouped: bool = False,
     split_k: bool = False,
+    block_k: int | None = None,
 ) -> torch.Tensor:
     """Compute attention for Q [B,Hq,Tq,D], K [B,Hkv,Tk,D], V [B,Hkv,Tk,Dv].
 
@@ -141,7 +174,16 @@ def triton_sparse_attention(
 
     ``grouped`` shares K/V tile loads across query heads mapped to the same KV head.
     ``split_k`` parallelizes one-token Decode across key tiles, independently of grouping.
+
+    ``block_k`` optionally overrides the key-tile width for tuning (``split_k`` grid and
+    in-kernel tile). It must be a power of two in [16, 256]; the effective tile is
+    ``min(block_k, next_power_of_2(K))`` so selections with fewer than 16 slots stay legal.
+    ``None`` (default) keeps the original ``min(64, next_power_of_2(K))`` behavior exactly.
     """
+    if block_k is not None:
+        # Validated before the device checks so a malformed config fails identically on
+        # CPU-only hosts and on CUDA hosts.
+        _validate_block_k(block_k)
     if not TRITON_AVAILABLE:
         raise RuntimeError("triton is not available in this environment")
     if not q.is_cuda or any(t.device != q.device for t in (k, v, sel_idx)):
@@ -173,8 +215,8 @@ def triton_sparse_attention(
     group = n_rep if grouped else 1
     groups = hq // group
     out = q.new_empty(shape)
-    block_k = min(64, triton.next_power_of_2(ksel))
-    count = triton.cdiv(ksel, block_k) if split_k else 1
+    tile_k = _resolve_block_k(block_k, ksel)
+    count = triton.cdiv(ksel, tile_k) if split_k else 1
     target = q.new_empty((b, hq, count, dv + 2), dtype=torch.float32) if count > 1 else out
     grid = (b * groups * tq, count) if count > 1 else (b * groups * tq,)
     with torch.cuda.device(q.device):
@@ -184,7 +226,7 @@ def triton_sparse_attention(
             groups, n_rep, tq, tk, ksel, scaling,
             GROUP=group, SPLIT_K=count > 1,
             D=d, Dv=dv, BLOCK_D=triton.next_power_of_2(d), BLOCK_DV=triton.next_power_of_2(dv),
-            BLOCK_K=block_k,
+            BLOCK_K=tile_k,
         )
         if count > 1:
             _merge_decode_splits[(b * hq,)](

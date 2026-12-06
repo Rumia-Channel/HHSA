@@ -564,6 +564,58 @@ def _fast_dense_slots(width: int, q_blk: torch.LongTensor) -> torch.LongTensor:
 
 
 @torch.no_grad()
+def _fast_leader_single_topk_selection(
+    idx_scores: torch.Tensor,
+    *,
+    n_blks_take: int,
+    n_pool_take: int,
+) -> tuple[torch.LongTensor, torch.LongTensor]:
+    """Wave 1 Step 1e (Candidate A2): one sorted Top-K for both the final Top-K and the pool.
+
+    Reference behaviour (kept verbatim by the caller for every other configuration):
+
+    * `sel_slots = topk(idx_scores, k=n_blks_take)` - the raw Top-K block set.
+    * `pool_slots = topk(sink_boosted(idx_scores), k=n_pool_take)` where blocks
+      `0..mandatory_sink_blocks-1` have their score forced to `+inf` first, so with
+      `mandatory_sink_blocks=1` the pool is exactly `{0} | top-(n_pool_take - 1)(idx_scores)`.
+
+    For `mandatory_sink_blocks == 1` and `0 < n_blks_take <= n_pool_take` both results are
+    derivable from a single `topk(idx_scores, k=n_pool_take, sorted=True)`:
+
+    * the final Top-K is its `n_blks_take`-long prefix (the highest raw scores);
+    * the sink-boosted pool is the `n_pool_take`-long sorted Top-K itself when block 0 is
+      already among the top `n_pool_take - 1` raw scores, otherwise it is the top
+      `n_pool_take - 1` raw scores with block 0 substituted for the lowest-priority entry.
+
+    Args:
+        idx_scores: `[1, 1, Tk]` FP32 score row over causal-eligible completed blocks.
+        n_blks_take: final Top-K block count, `1 <= n_blks_take <= n_pool_take`.
+        n_pool_take: candidate pool block count, `n_pool_take >= 1`.
+
+    Returns:
+        `(sel_slots, pool_slots)`, both `[1, 1, *]` `torch.long` on `idx_scores.device`.
+        Each contains the same *set* of block ids as the reference above; block order within
+        the returned tensors is score-descending. That order is not numerically observable
+        downstream (`expand_unique_block_slots_decode` sorts selected blocks ascending before
+        expansion), and ties at the `n_th` boundary keep the same caveat the accepted
+        `mandatory_sink_blocks == 0` branch already has when slicing a longer sorted Top-K.
+    """
+    device = idx_scores.device
+    top_pool = torch.topk(idx_scores, k=int(n_pool_take), dim=-1, sorted=True).indices
+    sel_slots = top_pool[..., : int(n_blks_take)]
+    if int(n_pool_take) == 1:
+        # Degenerate single-entry pool: the sink boost makes it block 0 unconditionally.
+        pool_slots = torch.zeros((1, 1, 1), dtype=torch.long, device=device)
+    else:
+        has_zero = (top_pool == 0).any(dim=-1, keepdim=True)
+        last_slot = torch.where(
+            has_zero, top_pool[..., -1:], torch.zeros_like(top_pool[..., -1:])
+        )
+        pool_slots = torch.cat((top_pool[..., :-1], last_slot), dim=-1)
+    return sel_slots, pool_slots
+
+
+@torch.no_grad()
 def _compute_candidate_margin(
     cand_scores: torch.Tensor,
     cand_elig: torch.BoolTensor,
@@ -1396,6 +1448,16 @@ class Phase5ReuseBackend:
         slot_width = min(max(0, token_budget // r), int(n_blk))
         pool_width = min(max(0, candidate_budget // r), int(n_blk))
         release_now = bool(cfg.release_after_group and is_last)
+        # Wave 1 Step 1e (Candidate A2): the non-strict leader branch can derive both the
+        # final Top-K and the sink-boosted pool from ONE sorted Top-K. Every quantity here
+        # is a pure Python int, so the decision costs no host-visible reduction.
+        single_topk_leader = (
+            not strict
+            and not is_last
+            and int(cfg.mandatory_sink_blocks) == 1
+            and 0 < n_blks_take < q_blk_int
+            and n_blks_take <= n_pool_take < q_blk_int
+        )
 
         # ------------------------------------------------------------------
         # Fixed-reuse follower: consume the leader's expanded token slots as-is.
@@ -1477,14 +1539,20 @@ class Phase5ReuseBackend:
                     sel_slots = torch.arange(
                         q_blk_int, device=device, dtype=torch.long
                     ).view(1, 1, q_blk_int)
+                elif single_topk_leader:
+                    sel_slots, pool_slots = _fast_leader_single_topk_selection(
+                        idx_scores,
+                        n_blks_take=n_blks_take,
+                        n_pool_take=n_pool_take,
+                    )
                 else:
                     sel_slots = torch.topk(
                         idx_scores, k=n_blks_take, dim=-1, sorted=False
                     ).indices
 
-            if not is_last:
-                if start == 0:
-                    cand_cache.release_group(request_id, plan.group_id)
+            if not is_last and start == 0:
+                cand_cache.release_group(request_id, plan.group_id)
+            if not is_last and not single_topk_leader:
                 if strict:
                     pool_scores = _fast_sink_priority_scores(
                         idx_scores,

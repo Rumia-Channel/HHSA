@@ -14,6 +14,19 @@ from torch import nn
 
 from hhsa.core.contracts import ModelSpec
 
+try:  # Wave 1 Step 1e (Candidate A1): optional Triton single-token Indexer Score kernel.
+    from hhsa.kernels.triton_indexer_score import (
+        triton_indexer_score_available,
+        triton_indexer_score_decode,
+    )
+except ImportError:  # pragma: no cover - the kernel module is optional and may not exist yet
+    # Keep `indexer.py` importable on CPU hosts and on checkouts where the Triton kernel
+    # has not landed: Decode scoring then stays on the accepted PyTorch reference path.
+    def triton_indexer_score_available() -> bool:
+        return False
+
+    triton_indexer_score_decode = None
+
 
 @dataclass(frozen=True)
 class IndexerConfig:
@@ -869,6 +882,51 @@ class TokenIndexer(nn.Module):
             return F.softplus(raw_w)
         return self.w_proj(x).transpose(1, 2).to(torch.float32)  # [B, Hq, Tq]
 
+    def _can_dispatch_triton_decode_score(
+        self,
+        q_idx: torch.Tensor,
+        k_idx: torch.Tensor,
+        w_idx: torch.Tensor | None = None,
+    ) -> bool:
+        """Wave 1 Step 1e (Candidate A1) eligibility guard for the Triton Score kernel.
+
+        The kernel replaces the PyTorch FP32 matmul/ReLU/weighted-sum chain for a
+        `B=1, Tq=1, Hk=1` single-token Decode step. It builds no autograd graph
+        and does not implement autocast's lower-precision matmul.
+        """
+        if torch.is_grad_enabled():
+            return False
+        if (
+            q_idx.requires_grad
+            or k_idx.requires_grad
+            or (w_idx is not None and w_idx.requires_grad)
+        ):
+            return False
+        if not (q_idx.is_cuda and k_idx.is_cuda):
+            return False
+        if torch.is_autocast_enabled("cuda"):
+            return False
+        if q_idx.dtype not in (torch.float32, torch.bfloat16):
+            return False
+        if k_idx.dtype not in (torch.float32, torch.bfloat16):
+            return False
+        if q_idx.ndim != 4 or k_idx.ndim != 4:
+            return False
+        b, _hq, tq, d = q_idx.shape
+        if b != 1 or tq != 1 or int(k_idx.shape[0]) != 1 or int(k_idx.shape[1]) != 1:
+            return False
+        if int(k_idx.shape[3]) != int(d):
+            return False
+        if not (1 <= int(self.num_q_heads) <= 16):
+            return False
+        if not (1 <= int(d) <= 256):
+            return False
+        # Checked last so CPU inference / training never pays for the kernel availability
+        # probe, which queries the Triton/runtime state.
+        if triton_indexer_score_decode is None or not triton_indexer_score_available():
+            return False
+        return True
+
     def score_from_qk(
         self,
         q_idx: torch.Tensor,
@@ -876,6 +934,13 @@ class TokenIndexer(nn.Module):
         w_idx: torch.Tensor | None = None,
     ) -> torch.Tensor:
         """Compute FP32 ReLU-aggregated Indexer relevance scores [B, Tq, Tk]."""
+        if self._can_dispatch_triton_decode_score(q_idx, k_idx, w_idx):
+            # Wave 1 Step 1e: single-token Decode scores all `Tk` keys in one fused kernel
+            # (cast + matmul + ReLU + head-weight reduction), skipping the FP32 cast of the
+            # whole `[B, Hk, Tk, D]` key tensor. `cand_slots=None` means "score every key".
+            return triton_indexer_score_decode(  # type: ignore[misc]
+                q_idx, k_idx, w_idx, scaling=self.scaling, cand_slots=None
+            )
         if self.n_rep > 1:
             # Wave 1 Step 1d: view the GQA-expanded query as [B, Hkv, n_rep*Tq, D] and
             # matmul straight against [B, Hkv, D, Tk] instead of materializing a
@@ -919,8 +984,27 @@ class TokenIndexer(nn.Module):
         if m == 0 or k_idx_all.shape[2] == 0:
             return torch.zeros((b, tq_c, m), dtype=torch.float32, device=hidden_q.device)
 
-        q_idx = self.project_q(hidden_q, q_pos).to(torch.float32)
+        q_idx = self.project_q(hidden_q, q_pos)
         w_idx = self.project_w(hidden_q)
+
+        if (
+            cand_slot_idx.is_cuda
+            and cand_slot_idx.device == k_idx_all.device
+            and self._can_dispatch_triton_decode_score(q_idx, k_idx_all, w_idx)
+        ):
+            # Wave 1 Step 1e: one fused kernel gathers the `M` candidate keys, casts to FP32,
+            # scores and reduces over heads. `cand_slot_idx` keeps its PyTorch padding
+            # semantics (`-1` selects block 0 here, because the reference below clamps with
+            # `clamp_min(0)`), so the kernel must clamp negative slots the same way.
+            return triton_indexer_score_decode(  # type: ignore[misc]
+                q_idx,
+                k_idx_all,
+                w_idx,
+                scaling=self.scaling,
+                cand_slots=cand_slot_idx,
+            )
+
+        q_idx = q_idx.to(torch.float32)
 
         hk = k_idx_all.shape[1]
         d = k_idx_all.shape[3]
@@ -928,8 +1012,27 @@ class TokenIndexer(nn.Module):
             # Wave 1 Step 1d single-token Decode: index-select the `[M, D]` candidate keys
             # from the `[Tk, D]` key matrix and run one direct `[Hq, D] @ [D, M]` matmul,
             # avoiding the 5D view/expand/gather/permute/reshape chain.
+            #
+            # Wave 1 Step 1e: gather the `M` candidate keys *before* casting to FP32 on
+            # inference/forward-only paths. A candidate set is typically far smaller than the
+            # full `Tk` key matrix, so the old order (`k_idx_all[0, 0].to(float32)` then
+            # `index_select`) materialized an `[Tk, D]` FP32 copy. bf16 -> fp32 is exact, so
+            # gathering first is bit-identical in the forward pass.
             slots = cand_slot_idx[0, 0].to(device=k_idx_all.device).clamp_min(0)
-            k_cand = torch.index_select(k_idx_all[0, 0].to(torch.float32), 0, slots)
+            if (
+                torch.is_grad_enabled()
+                and k_idx_all.requires_grad
+                and k_idx_all.dtype != torch.float32
+            ):
+                # Training-autograd parity is stricter than the forward memory optimization:
+                # the accepted path gathered from the FP32 cast, so `index_select` backward
+                # scatter-accumulated duplicate/padded slots in FP32 before casting the dense
+                # gradient back to the key dtype. Gathering first would accumulate those
+                # contributions in BF16/FP16/FP64 instead. Keep the legacy order only when
+                # the key tensor is actually part of an autograd graph.
+                k_cand = torch.index_select(k_idx_all[0, 0].to(torch.float32), 0, slots)
+            else:
+                k_cand = torch.index_select(k_idx_all[0, 0], 0, slots).to(torch.float32)
             dots = torch.matmul(q_idx[0, :, 0, :], k_cand.transpose(0, 1))
             dots = dots.unsqueeze(0).unsqueeze(0)
         else:

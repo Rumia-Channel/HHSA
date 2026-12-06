@@ -239,6 +239,30 @@ def extract_unique_slot_indices(
     return torch.where(valid, top_idx.to(torch.int32), torch.full_like(top_idx, -1, dtype=torch.int32))
 
 
+# Wave 1 Step 1e: `(device.type, device.index, r) -> int32 block offsets` cache shared by the
+# single-token Decode expansion. A plain dict, never an `nn.Module` buffer, so no checkpoint
+# keys are added and existing checkpoints keep loading with `strict=True`.
+_BLOCK_OFFSET_CACHE: dict[tuple[str, int | None, int], torch.Tensor] = {}
+
+
+@torch.no_grad()
+def _block_offsets_int32(r: int, device: torch.device) -> torch.Tensor:
+    """Wave 1 Step 1e: cached `[r]` int32 `0..r-1` block-offset vector for `device`.
+
+    `expand_unique_block_slots_decode` runs once per sparse layer per Decode token, so the
+    tiny `torch.arange` was one avoidable launch per layer. The cache is a plain module-level
+    `dict` (deliberately **not** an `nn.Module` buffer/parameter): `state_dict()` keys and
+    checkpoint compatibility are unchanged. The returned tensor is shared and must be treated
+    as read-only by callers.
+    """
+    key = (device.type, device.index, int(r))
+    offsets = _BLOCK_OFFSET_CACHE.get(key)
+    if offsets is None:
+        offsets = torch.arange(int(r), dtype=torch.int32, device=device)
+        _BLOCK_OFFSET_CACHE[key] = offsets
+    return offsets
+
+
 @torch.no_grad()
 def expand_unique_block_slots_decode(
     sel_slots: torch.IntTensor,
@@ -293,7 +317,9 @@ def expand_unique_block_slots_decode(
         )
 
     device = sel_slots.device
-    blocks = sel_slots.to(torch.int32)
+    # Wave 1 Step 1e: `sel_slots` is already int32 on the fast Decode path, so the cast is a
+    # redundant kernel launch; only cast when the caller used a wider integer dtype.
+    blocks = sel_slots if sel_slots.dtype == torch.int32 else sel_slots.to(torch.int32)
     if sort_blocks and int(blocks.shape[-1]) > 1:
         blocks = blocks.sort(dim=-1).values
     tail_start = q_blk * r
@@ -302,7 +328,7 @@ def expand_unique_block_slots_decode(
     )
     if int(blocks.shape[-1]) == 0:
         return tail
-    offsets = torch.arange(r, dtype=torch.int32, device=device)
+    offsets = _block_offsets_int32(r, device)
     expanded = (blocks.unsqueeze(-1) * r + offsets).reshape(
         1, 1, int(blocks.shape[-1]) * r
     )
@@ -395,6 +421,18 @@ def expand_block_slots_to_token_slots(
     return picked.to(torch.int32)
 
 
+def _as_out_dtype(tensor: torch.Tensor, out_dtype: torch.dtype) -> torch.Tensor:
+    """Wave 1 Step 1e: return `tensor` unchanged when it already has `out_dtype`.
+
+    The accepted Triton branch ended with `.to(out_dtype)`; for the common BF16 Decode case
+    the kernel already returns that dtype, so the conversion (and its ATen dispatch) is
+    skipped instead of relying on `Tensor.to` to short-circuit internally.
+    """
+    if tensor.dtype == out_dtype:
+        return tensor
+    return tensor.to(out_dtype)
+
+
 def run_sparse_core_chunk(
     *,
     q_chunk: torch.Tensor,
@@ -465,7 +503,10 @@ def run_sparse_core_chunk(
             scaling,
             grouped=use_grouped,
             split_k=use_split_k,
-        ).to(out_dtype)
+        )
+        # Wave 1 Step 1e: skip the `.to()` dispatch entirely when the kernel already returned
+        # the requested output dtype (the common BF16 Decode case).
+        chunk_out = _as_out_dtype(chunk_out, out_dtype)
         return chunk_out, None, None
 
     if sel_mask is None:
