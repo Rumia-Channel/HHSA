@@ -581,6 +581,9 @@ def _timed_callable(
 ) -> Callable[..., Any]:
     @functools.wraps(original)
     def wrapped(*args: Any, **kwargs: Any) -> Any:
+        trace = recorder.current
+        if trace is None or trace.is_open(bucket):
+            return original(*args, **kwargs)
         token = recorder.begin(bucket)
         try:
             return original(*args, **kwargs)
@@ -619,10 +622,18 @@ _PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
     (_phase5, "extract_candidate_pool_from_mask", _BUCKET_INDEXER_SCORE),
     (_phase5, "map_candidate_pool_to_block_slots", _BUCKET_INDEXER_SCORE),
     (_phase5, "_expand_selected_blocks_to_mask", _BUCKET_INDEXER_SCORE),
+    (_phase5, "_fast_select_block_mask", _BUCKET_INDEXER_SCORE),
+    (_phase5, "_fast_select_candidate_slots", _BUCKET_INDEXER_SCORE),
+    (_phase5, "_fast_slots_from_mask", _BUCKET_INDEXER_SCORE),
+    (_phase5, "_fast_sink_priority_scores", _BUCKET_INDEXER_SCORE),
+    (_phase5, "expand_block_slots_to_token_slots", _BUCKET_INDEXER_SCORE),
 )
 _CLASS_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
+    (_indexer.TokenIndexer, "project_k_raw", _BUCKET_INDEXER_PROJ),
+    (_indexer.IndexerKVCache, "update_blocks", _BUCKET_INDEXER_PROJ),
     (_indexer.TokenIndexer, "score_chunk", _BUCKET_INDEXER_SCORE),
     (_indexer.TokenIndexer, "score_candidates", _BUCKET_INDEXER_SCORE),
+    (_phase5.Phase5ReuseBackend, "_forward_dense_prefill", _BUCKET_CORE_KERNEL),
     (CandidateCache, "put_chunk", _BUCKET_CANDIDATE),
     (CandidateCache, "get_chunk", _BUCKET_CANDIDATE),
     (CandidateCache, "release_group", _BUCKET_CANDIDATE),
@@ -1170,6 +1181,7 @@ def _default_hhsa_factory(
     device: torch.device,
     dtype: torch.dtype,
     query_chunk_size: int | None,
+    attn_implementation: str = "eager",
 ) -> HhsaFactory:
     def factory() -> tuple[nn.Module, Any | None, BaseModelAdapter]:
         backbone = load_host_backbone(
@@ -1180,6 +1192,7 @@ def _default_hhsa_factory(
             device=device,
             dtype=dtype,
             query_chunk_size=query_chunk_size,
+            attn_implementation=attn_implementation,
         )
         return backbone.model.eval(), backbone.tokenizer, backbone.adapter
 
@@ -1308,6 +1321,7 @@ def run_profile(
         device=device,
         dtype=dtype,
     )
+    hhsa_attn_impl = "sdpa" if host is None else "eager"
     hhsa_factory = hhsa_factory or _default_hhsa_factory(
         host=host,
         model_repo=model_repo,
@@ -1316,6 +1330,7 @@ def run_profile(
         device=device,
         dtype=dtype,
         query_chunk_size=query_chunk_size,
+        attn_implementation=hhsa_attn_impl,
     )
 
     report: dict[str, Any] = {
@@ -1355,6 +1370,8 @@ def run_profile(
         "mandatory_sink_blocks": int(mandatory_sink_blocks),
         "prefill_mode": str(prefill_mode),
         "indexer_dtype": str(indexer_dtype),
+        "fast_runtime": bool(fast_runtime),
+        "strict_validation": bool(strict_validation),
         "triton_available": bool(triton_available()),
         "stage_keys": list(STAGE_KEYS),
         "hhsa_substage_keys": list(HHSA_SUBSTAGE_KEYS),
@@ -1500,6 +1517,11 @@ def run_profile(
                 )
                 arm_rows["core_kernel"] = kernel
                 arm_rows["backend"] = type(backend).__name__
+                arm_rows["attn_implementation"] = str(
+                    getattr(hhsa_model.config, "_attn_implementation", "unknown")
+                )
+                if hasattr(backend, "runtime_stats"):
+                    arm_rows["runtime_stats"] = dict(backend.runtime_stats)
                 report["arms"][arm] = arm_rows
                 save_json(out, report)
                 del backend

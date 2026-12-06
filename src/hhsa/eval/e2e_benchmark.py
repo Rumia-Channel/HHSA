@@ -561,6 +561,7 @@ def _default_hhsa_factory(
     device: torch.device,
     dtype: torch.dtype,
     query_chunk_size: int | None,
+    attn_implementation: str = "eager",
 ) -> HhsaFactory:
     def factory() -> tuple[torch.nn.Module, Any | None, BaseModelAdapter]:
         backbone = load_host_backbone(
@@ -571,6 +572,7 @@ def _default_hhsa_factory(
             device=device,
             dtype=dtype,
             query_chunk_size=query_chunk_size,
+            attn_implementation=attn_implementation,
         )
         return backbone.model.eval(), backbone.tokenizer, backbone.adapter
 
@@ -650,6 +652,7 @@ def run_e2e_benchmark(
         device=device,
         dtype=dtype,
     )
+    hhsa_attn_impl = "sdpa" if host is None else "eager"
     hhsa_factory = hhsa_factory or _default_hhsa_factory(
         host=host,
         model_repo=model_repo,
@@ -658,6 +661,7 @@ def run_e2e_benchmark(
         device=device,
         dtype=dtype,
         query_chunk_size=query_chunk_size,
+        attn_implementation=hhsa_attn_impl,
     )
 
     report: dict[str, Any] = {
@@ -691,6 +695,8 @@ def run_e2e_benchmark(
         "follower_mode": follower_mode,
         "prefill_mode": str(prefill_mode),
         "indexer_dtype": str(indexer_dtype),
+        "fast_runtime": bool(fast_runtime),
+        "strict_validation": bool(strict_validation),
         "layer_mode_overrides": (
             {str(k): str(v) for k, v in sorted(layer_mode_overrides.items())}
             if layer_mode_overrides
@@ -800,6 +806,11 @@ def run_e2e_benchmark(
                 )
                 report["arms"][arm]["core_kernel"] = kernel
                 report["arms"][arm]["backend"] = type(backend).__name__
+                report["arms"][arm]["attn_implementation"] = str(
+                    getattr(hhsa_model.config, "_attn_implementation", "unknown")
+                )
+                if hasattr(backend, "runtime_stats"):
+                    report["arms"][arm]["runtime_stats"] = dict(backend.runtime_stats)
                 attach_comparisons(report)
                 save_json(out, report)
                 del backend

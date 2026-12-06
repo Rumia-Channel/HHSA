@@ -1207,3 +1207,104 @@ def test_run_e2e_benchmark_records_and_uses_hybrid_flags(
     row = report["arms"][bench.DENSE_MASK_ARM]["lengths"]["16"]
     assert row["status"] == "ok"
     assert row["prefill_ms"]["median"] > 0
+    stats = report["arms"][bench.DENSE_MASK_ARM]["runtime_stats"]
+    assert stats["fast_calls"] > 0
+    assert stats["dense_prefill_calls"] > 0
+    assert stats["legacy_calls"] == 0
+
+
+def test_default_hhsa_factories_use_sdpa_for_qwen3_and_profile_fast_substages(
+    scratch_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: Qwen3 default factories must use sdpa so fast_runtime does not fall back."""
+    from hhsa.eval import e2e_benchmark as bench
+    from hhsa.eval import profile_stages as profile
+    from hhsa.training.host_loading import HostBackbone
+
+    seen_impls: list[tuple[str, str | None, str]] = []
+
+    def fake_load(tag: str):
+        def _loader(**kwargs: Any) -> HostBackbone:
+            impl = str(kwargs.get("attn_implementation", "eager"))
+            seen_impls.append((tag, kwargs.get("host_key"), impl))
+            model = _tiny_qwen3(impl=impl)
+            return HostBackbone(
+                model=model,
+                tokenizer=None,
+                adapter=Qwen3Adapter(query_chunk_size=kwargs.get("query_chunk_size")),
+                model_sha="fake",
+            )
+
+        return _loader
+
+    monkeypatch.setattr(profile, "load_host_backbone", fake_load("profile"))
+    monkeypatch.setattr(bench, "load_host_backbone", fake_load("e2e"))
+
+    prof_out = scratch_dir / "prof_fast_default.json"
+    prof_report = profile.run_profile(
+        out=prof_out,
+        lengths=[16],
+        decode_steps=2,
+        warmup=0,
+        repeats=1,
+        mode="phase5",
+        follower_mode="reindex",
+        reuse_layers=[1],
+        mandatory_sink_blocks=0,
+        dense_factory=lambda: (_tiny_qwen3(impl="sdpa"), None),
+        indexer_bank=_tiny_bank(spec=_host_spec(TINY_LAYERS)),
+        device=torch.device("cpu"),
+        dtype=torch.float32,
+        seed=13,
+        query_chunk_size=None,
+        token_budget=TOKEN_BUDGET,
+        candidate_budget=CANDIDATE_BUDGET,
+        block_size=BLOCK_SIZE,
+        group_size=2,
+        fast_runtime=True,
+        strict_validation=False,
+        prefill_mode="dense_sdpa",
+    )
+    prof_arm = prof_report["arms"][profile.DENSE_MASK_ARM]
+    assert prof_arm["attn_implementation"] == "sdpa"
+    assert prof_arm["runtime_stats"]["fast_calls"] > 0
+    assert prof_arm["runtime_stats"]["dense_prefill_calls"] > 0
+    assert prof_arm["runtime_stats"]["legacy_calls"] == 0
+    prefill_rec = prof_arm["lengths"]["16"]["prefill"]
+    decode_rec = prof_arm["lengths"]["16"]["decode"]
+    assert prefill_rec["indexer_proj_and_cache_ms"] > 0.0
+    assert prefill_rec["core_attention_kernel_ms"] > 0.0
+    assert decode_rec["indexer_score_and_select_ms"] > 0.0
+    assert decode_rec["core_attention_kernel_ms"] > 0.0
+
+    e2e_out = scratch_dir / "e2e_fast_default.json"
+    e2e_report = bench.run_e2e_benchmark(
+        out=e2e_out,
+        lengths=[16],
+        gen_tokens=2,
+        warmup=0,
+        repeats=1,
+        mode="phase5",
+        follower_mode="reindex",
+        layer_mode_overrides={1: "reuse"},
+        mandatory_sink_blocks=0,
+        dense_factory=lambda: (_tiny_qwen3(impl="sdpa"), None),
+        indexer_bank=_tiny_bank(spec=_host_spec(TINY_LAYERS)),
+        device=torch.device("cpu"),
+        dtype=torch.float32,
+        seed=13,
+        query_chunk_size=None,
+        token_budget=TOKEN_BUDGET,
+        candidate_budget=CANDIDATE_BUDGET,
+        block_size=BLOCK_SIZE,
+        group_size=2,
+        fast_runtime=True,
+        strict_validation=False,
+        prefill_mode="dense_sdpa",
+    )
+    e2e_arm = e2e_report["arms"][bench.DENSE_MASK_ARM]
+    assert e2e_arm["attn_implementation"] == "sdpa"
+    assert e2e_arm["runtime_stats"]["fast_calls"] > 0
+    assert e2e_arm["runtime_stats"]["dense_prefill_calls"] > 0
+    assert e2e_arm["runtime_stats"]["legacy_calls"] == 0
+    assert seen_impls == [("profile", None, "sdpa"), ("e2e", None, "sdpa")]

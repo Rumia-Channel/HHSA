@@ -38,6 +38,7 @@ def load_host_backbone(
     device: torch.device,
     dtype: torch.dtype,
     query_chunk_size: int | None,
+    attn_implementation: str = "eager",
 ) -> HostBackbone:
     """Load tokenizer/model/adapter for a training host.
 
@@ -45,6 +46,12 @@ def load_host_backbone(
     Qwen3Adapter. A registered host key instead resolves the pinned revision,
     loader class, remote-code policy, and adapter from HOSTS and reads local
     weights only - training never downloads weights implicitly.
+
+    ``attn_implementation`` defaults to ``"eager"`` for backwards compatibility
+    with existing training and hybrid-adapter call sites. For Qwen3 inference
+    benchmarks with ``Qwen3Adapter`` and Wave 1 ``fast_runtime=True``, pass
+    ``attn_implementation="sdpa"`` so Hugging Face skips materializing a 4D
+    causal mask tensor and passes ``attention_mask=None`` into the adapter.
     """
     if host_key is None:
         local_dir = (
@@ -55,12 +62,18 @@ def load_host_backbone(
         if local_dir is not None and local_dir.is_dir():
             tokenizer = AutoTokenizer.from_pretrained(local_dir, local_files_only=True)
             model = AutoModelForCausalLM.from_pretrained(
-                local_dir, local_files_only=True, dtype=dtype, attn_implementation="eager"
+                local_dir,
+                local_files_only=True,
+                dtype=dtype,
+                attn_implementation=attn_implementation,
             ).to(device)
         else:
             tokenizer = AutoTokenizer.from_pretrained(model_repo, revision=model_rev)
             model = AutoModelForCausalLM.from_pretrained(
-                model_repo, revision=model_rev, dtype=dtype, attn_implementation="eager"
+                model_repo,
+                revision=model_rev,
+                dtype=dtype,
+                attn_implementation=attn_implementation,
             ).to(device)
         adapter: BaseModelAdapter = Qwen3Adapter(query_chunk_size=query_chunk_size)
         return HostBackbone(model=model, tokenizer=tokenizer, adapter=adapter, model_sha=model_rev)

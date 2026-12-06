@@ -1029,6 +1029,17 @@ class Phase5ReuseBackend:
         self._ephemeral_cache: CandidateCache | None = None
         self.last_exec_codes: dict[int, torch.LongTensor] = {}
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
+        self.runtime_stats: dict[str, int] = {
+            "fast_calls": 0,
+            "dense_prefill_calls": 0,
+            "legacy_calls": 0,
+        }
+
+    def reset_runtime_stats(self) -> None:
+        """Reset dispatch counters used to verify fast-path vs legacy execution."""
+        self.runtime_stats["fast_calls"] = 0
+        self.runtime_stats["dense_prefill_calls"] = 0
+        self.runtime_stats["legacy_calls"] = 0
 
     def _resolve_cache_and_req(self, inputs: AttentionInputs) -> tuple[CandidateCache, str]:
         req_id = str(inputs.request_id) if inputs.request_id else "default"
@@ -1230,6 +1241,7 @@ class Phase5ReuseBackend:
         keyword raise `TypeError`, so those fall back to the explicit GQA expansion and remain
         numerically equivalent.
         """
+        self.runtime_stats["dense_prefill_calls"] += 1
         hq = int(inputs.query.shape[1])
         hkv = int(inputs.key.shape[1])
         common = dict(
@@ -1278,6 +1290,7 @@ class Phase5ReuseBackend:
         observer: AttentionObserver | None = None,
     ) -> AttentionOutput:
         """Wave 1 B1/A2 fast runtime: compact block slots, no dense masks, no scalar syncs."""
+        self.runtime_stats["fast_calls"] += 1
         cfg = self.config
         r = max(1, int(self.indexer_bank.config.block_size))
         token_budget = int(cfg.token_budget)
@@ -1633,6 +1646,7 @@ class Phase5ReuseBackend:
                 observer=observer,
             )
 
+        self.runtime_stats["legacy_calls"] += 1
         logical_causal = (
             (inputs.query_positions[:, :, None] >= 0)
             & (inputs.key_positions[:, None, :] >= 0)
