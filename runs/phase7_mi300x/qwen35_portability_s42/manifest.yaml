@@ -1,0 +1,201 @@
+run_id: qwen35_portability_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+tokenizer_sha: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: 320
+  block_size: 4
+  token_budget: 128
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  repo: Qwen/Qwen3.5-0.8B-Base
+  model_path: /workspace/model/Qwen/Qwen3.5-0.8B-Base/dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+  batch_size: 1
+  eval_split: dev
+  baseline: native eager
+  smoke_length: 32
+  smoke_budget: 16
+  decode_steps: 3
+  oracle_decode_max_margin: 0.5
+  oracle_decode_mean_margin: 0.05
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  loading:
+    missing_keys: []
+    unexpected_keys: []
+    mismatched_keys: []
+    error_msgs: []
+  model_spec:
+    model_family: qwen3_5
+    num_layers: 24
+    num_q_heads: 8
+    num_kv_heads: 2
+    head_dim: 256
+    hidden_size: 1024
+    max_position_embeddings: 262144
+    rope_theta: 10000000
+    vocab_size: 248320
+    sliding_window: null
+  full_attention_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  native_prefill_decode:
+    max_abs: 0.203125
+    mean_abs: 0.0024579588789492846
+  adapter_vs_native_prefill:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_vs_native_cached:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_prefill_decode:
+    max_abs: 0.203125
+    mean_abs: 0.0024579588789492846
+  dense_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_dense_limit:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefill_decode:
+    max_abs: 0.5625
+    mean_abs: 0.0038529413286596537
+  oracle_vs_dense_sparse_rows:
+    max_abs: 1.671875
+    mean_abs: 0.07986827939748764
+  dev_samples:
+  - doc_id: ja_0047_94e18a66da19
+    domain: ja
+    text_sha256: 94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689
+    dense_nll: 3.1756951808929443
+    oracle_nll: 3.1786651611328125
+    delta_nll: 0.002969980239868164
+  - doc_id: en_0015_3880c4671336
+    domain: en
+    text_sha256: 3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c
+    dense_nll: 2.5031630992889404
+    oracle_nll: 2.5029783248901367
+    delta_nll: -0.00018477439880371094
+  - doc_id: code_0002_d02150aab705
+    domain: code
+    text_sha256: d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178
+    dense_nll: 1.1379438638687134
+    oracle_nll: 1.1390901803970337
+    delta_nll: 0.0011463165283203125
+  delta_nll: 0.0013105074564615886
+  oracle_diagnostics:
+    token_budget: 128
+    global:
+      query_count: 5760
+      eligible_count: 3474
+      mass_recall_all_mean: 0.9701673719618056
+      mass_recall_eligible_mean: 0.9505365884503072
+      effective_tokens_mean: 101.7
+      effective_tokens_eligible_mean: 126.50777202072538
+      effective_tokens_min: 1
+      effective_tokens_max: 128
+    layers:
+      '3':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9577529589335124
+        mass_recall_eligible_mean: 0.9299531452396373
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '7':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9840578397115072
+        mass_recall_eligible_mean: 0.9735673762767838
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '11':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9810554186503092
+        mass_recall_eligible_mean: 0.9685894532936636
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '15':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.978205140431722
+        mass_recall_eligible_mean: 0.9638633925680051
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '19':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9564987818400065
+        mass_recall_eligible_mean: 0.9278735225064767
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '23':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9634340922037761
+        mass_recall_eligible_mean: 0.9393726408172766
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+  uninstalled_vs_native:
+    max_abs: 0.0
+    mean_abs: 0.0
+failure_reason: null
+artifact_paths:
+- runs/phase7_mi300x/qwen35_portability_s42/manifest.yaml
+checkpoint_files: []
+command: /workspace/venv/bin/python -m hhsa.eval.phase7_portability qwen35 --model-root
+  /workspace/model --dev-corpus data/eval_corpus_v1 --device cuda --run-dir runs/phase7_mi300x/qwen35_portability_s42
+notes: Short Dense/Oracle portability check; neither a quality gate nor a performance
+  benchmark.

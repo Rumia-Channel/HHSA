@@ -1,0 +1,201 @@
+run_id: lfm3_portability_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: 320
+  block_size: 4
+  token_budget: 128
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  repo: LiquidAI/LFM3-1.7B-Base
+  model_path: /workspace/model/LiquidAI/LFM3-1.7B-Base/7bca5038823c0d0f14efe06439109354a10e014c
+  batch_size: 1
+  eval_split: dev
+  baseline: native eager
+  smoke_length: 32
+  smoke_budget: 16
+  decode_steps: 3
+  oracle_decode_max_margin: 0.5
+  oracle_decode_mean_margin: 0.05
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  loading:
+    missing_keys: []
+    unexpected_keys: []
+    mismatched_keys: []
+    error_msgs: []
+  model_spec:
+    model_family: lfm3
+    num_layers: 24
+    num_q_heads: 16
+    num_kv_heads: 4
+    head_dim: 128
+    hidden_size: 2048
+    max_position_embeddings: 262144
+    rope_theta: 1000000.0
+    vocab_size: 128000
+    sliding_window: 256
+  full_attention_layers:
+  - 2
+  - 6
+  - 10
+  - 14
+  - 18
+  - 22
+  native_prefill_decode:
+    max_abs: 0.140625
+    mean_abs: 0.001823356025852263
+  adapter_vs_native_prefill:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_vs_native_cached:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_prefill_decode:
+    max_abs: 0.140625
+    mean_abs: 0.001823356025852263
+  dense_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_dense_limit:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefill_decode:
+    max_abs: 0.328125
+    mean_abs: 0.002436138689517975
+  oracle_vs_dense_sparse_rows:
+    max_abs: 1.4453125
+    mean_abs: 0.14148303866386414
+  dev_samples:
+  - doc_id: ja_0047_94e18a66da19
+    domain: ja
+    text_sha256: 94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689
+    dense_nll: 2.2617027759552
+    oracle_nll: 2.2739152908325195
+    delta_nll: 0.012212514877319336
+  - doc_id: en_0015_3880c4671336
+    domain: en
+    text_sha256: 3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c
+    dense_nll: 2.0939409732818604
+    oracle_nll: 2.097644090652466
+    delta_nll: 0.0037031173706054688
+  - doc_id: code_0002_d02150aab705
+    domain: code
+    text_sha256: d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178
+    dense_nll: 1.4106427431106567
+    oracle_nll: 1.4101037979125977
+    delta_nll: -0.000538945198059082
+  delta_nll: 0.005125562349955241
+  oracle_diagnostics:
+    token_budget: 128
+    global:
+      query_count: 5760
+      eligible_count: 3474
+      mass_recall_all_mean: 0.9526003148820665
+      mass_recall_eligible_mean: 0.9214098485091258
+      effective_tokens_mean: 101.7
+      effective_tokens_eligible_mean: 126.50777202072538
+      effective_tokens_min: 1
+      effective_tokens_max: 128
+    layers:
+      '2':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9354012807210287
+        mass_recall_eligible_mean: 0.8928933151851253
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '6':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9610749244689941
+        mass_recall_eligible_mean: 0.9354610410173116
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '10':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9581542650858561
+        mass_recall_eligible_mean: 0.930618444254979
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '14':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9697067896525066
+        mass_recall_eligible_mean: 0.9497729154860212
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '18':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9333682378133138
+        mass_recall_eligible_mean: 0.8895225195481163
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '22':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9578963915506998
+        mass_recall_eligible_mean: 0.9301908555632017
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+  uninstalled_vs_native:
+    max_abs: 0.0
+    mean_abs: 0.0
+failure_reason: null
+artifact_paths:
+- runs/phase7_mi300x/lfm3_portability_s42/manifest.yaml
+checkpoint_files: []
+command: /workspace/venv/bin/python -m hhsa.eval.phase7_portability lfm3 --model-root
+  /workspace/model --dev-corpus data/eval_corpus_v1 --device cuda --run-dir runs/phase7_mi300x/lfm3_portability_s42
+notes: Short Dense/Oracle portability check; neither a quality gate nor a performance
+  benchmark.

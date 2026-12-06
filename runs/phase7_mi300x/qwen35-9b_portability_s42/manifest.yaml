@@ -1,0 +1,221 @@
+run_id: qwen35-9b_portability_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: 320
+  block_size: 4
+  token_budget: 128
+  candidate_budget: null
+  group_size: null
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  repo: Qwen/Qwen3.5-9B-Base
+  model_path: /workspace/model/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404
+  batch_size: 1
+  eval_split: dev
+  baseline: native eager
+  smoke_length: 32
+  smoke_budget: 16
+  decode_steps: 3
+  oracle_decode_max_margin: 0.5
+  oracle_decode_mean_margin: 0.05
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  loading:
+    missing_keys: []
+    unexpected_keys: []
+    mismatched_keys: []
+    error_msgs: []
+  model_spec:
+    model_family: qwen3_5
+    num_layers: 32
+    num_q_heads: 16
+    num_kv_heads: 4
+    head_dim: 256
+    hidden_size: 4096
+    max_position_embeddings: 262144
+    rope_theta: 10000000
+    vocab_size: 248320
+    sliding_window: null
+  full_attention_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  native_prefill_decode:
+    max_abs: 0.1640625
+    mean_abs: 0.001793081290088594
+  adapter_vs_native_prefill:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_vs_native_cached:
+    max_abs: 0.0
+    mean_abs: 0.0
+  adapter_prefill_decode:
+    max_abs: 0.1640625
+    mean_abs: 0.001793081290088594
+  dense_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_dense_limit:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefix_causality:
+    max_abs: 0.0
+    mean_abs: 0.0
+  oracle_prefill_decode:
+    max_abs: 0.28125
+    mean_abs: 0.002757206093519926
+  oracle_vs_dense_sparse_rows:
+    max_abs: 2.6875
+    mean_abs: 0.06581062823534012
+  dev_samples:
+  - doc_id: ja_0047_94e18a66da19
+    domain: ja
+    text_sha256: 94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689
+    dense_nll: 2.0600688457489014
+    oracle_nll: 2.065913200378418
+    delta_nll: 0.0058443546295166016
+  - doc_id: en_0015_3880c4671336
+    domain: en
+    text_sha256: 3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c
+    dense_nll: 1.4424105882644653
+    oracle_nll: 1.4420474767684937
+    delta_nll: -0.0003631114959716797
+  - doc_id: code_0002_d02150aab705
+    domain: code
+    text_sha256: d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178
+    dense_nll: 0.8848659992218018
+    oracle_nll: 0.8864412903785706
+    delta_nll: 0.0015752911567687988
+  delta_nll: 0.0023521780967712402
+  oracle_diagnostics:
+    token_budget: 128
+    global:
+      query_count: 7680
+      eligible_count: 4632
+      mass_recall_all_mean: 0.9666426936785381
+      mass_recall_eligible_mean: 0.9446925194564055
+      effective_tokens_mean: 101.7
+      effective_tokens_eligible_mean: 126.50777202072538
+      effective_tokens_min: 1
+      effective_tokens_max: 128
+    layers:
+      '3':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9357323964436849
+        mass_recall_eligible_mean: 0.8934422889933479
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '7':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9696268399556478
+        mass_recall_eligible_mean: 0.9496403564031466
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '11':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9779069900512696
+        mass_recall_eligible_mean: 0.9633690236145969
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '15':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9777345021565755
+        mass_recall_eligible_mean: 0.9630830333228761
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '19':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.979256025950114
+        mass_recall_eligible_mean: 0.9656057670738207
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '23':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9709661483764649
+        mass_recall_eligible_mean: 0.9518609714013925
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '27':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9648606936136882
+        mass_recall_eligible_mean: 0.9417379639515193
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+      '31':
+        query_count: 960
+        eligible_count: 579
+        mass_recall_all_mean: 0.9570579528808594
+        mass_recall_eligible_mean: 0.928800750890544
+        effective_tokens_mean: 101.7
+        effective_tokens_eligible_mean: 126.50777202072538
+        effective_tokens_min: 1
+        effective_tokens_max: 128
+  uninstalled_vs_native:
+    max_abs: 0.0
+    mean_abs: 0.0
+failure_reason: null
+artifact_paths:
+- runs/phase7_mi300x/qwen35-9b_portability_s42/manifest.yaml
+checkpoint_files: []
+command: /workspace/venv/bin/python -m hhsa.eval.phase7_portability qwen35-9b --model-root
+  /workspace/model --dev-corpus data/eval_corpus_v1 --device cuda --run-dir runs/phase7_mi300x/qwen35-9b_portability_s42
+notes: Short Dense/Oracle portability check; neither a quality gate nor a performance
+  benchmark.

@@ -1,0 +1,819 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "runs/phase7_mi300x/derived/balanced_dev_30.jsonl",
+    "file_sha256": "20c0a7cdd4b7e553c4b0d53bbcfdd63498cf742525fd0aadd18bb37d677f690f",
+    "frozen_dataset_sha256": null
+  },
+  "checkpoint": null,
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31
+  ],
+  "lengths": {
+    "4096": {
+      "nll_documents": 14,
+      "available_documents": 30,
+      "eval_tokens": 57330,
+      "arms": {
+        "token-oracle": {
+          "nll": {
+            "documents": 14,
+            "dense_nll": 1.5302159631423706,
+            "sparse_nll": 1.530948404360094,
+            "dense_ppl": 4.619174285982167,
+            "sparse_ppl": 4.62255879894816,
+            "delta_nll": 0.0007324412177234706,
+            "delta_nll_ci95_by_document": [
+              0.00016820250568658234,
+              0.0013443900413969859
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 5,
+              "dense_nll": 0.7084802220437917,
+              "sparse_nll": 0.7079299050030982,
+              "dense_ppl": 2.0309023913594815,
+              "sparse_ppl": 2.0297850586373483,
+              "delta_nll": -0.000550317040693482,
+              "delta_nll_ci95_by_document": [
+                -0.0007893322397282354,
+                -0.0003360075899314863
+              ]
+            },
+            "en": {
+              "documents": 5,
+              "dense_nll": 1.9150190952845982,
+              "sparse_nll": 1.9162254450871394,
+              "dense_ppl": 6.78706839676456,
+              "sparse_ppl": 6.795260915913225,
+              "delta_nll": 0.0012063498025411512,
+              "delta_nll_ci95_by_document": [
+                0.0010032275599290764,
+                0.0014094720451532261
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 2.0763817243378098,
+              "sparse_nll": 2.078125227647532,
+              "dense_ppl": 7.975558873025011,
+              "sparse_ppl": 7.989476415432089,
+              "delta_nll": 0.0017435033097225605,
+              "delta_nll_ci95_by_document": [
+                0.0007860110356257,
+                0.0028524866907586044
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.007438044844966
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0234716487600397
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.8433272626082684
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7429633358313779
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.9639269333910447
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2567324758303764,
+              "sparse_nll": 2.2600157349974244
+            },
+            {
+              "doc_id": "ja_0000_2a1e897a0e9a",
+              "domain": "ja",
+              "text_sha256": "2a1e897a0e9a6912074a21298957545ec36763fa34d98c70316f08f274b05969",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2393180204398466,
+              "sparse_nll": 2.239824750106122
+            },
+            {
+              "doc_id": "ja_0054_55b6de23cf2f",
+              "domain": "ja",
+              "text_sha256": "55b6de23cf2fe9473d3539601482b18a3dbe65b42806e618dd2924650cf52f56",
+              "eval_tokens": 4095,
+              "dense_nll": 2.01497811304635,
+              "sparse_nll": 2.0166019681900265
+            },
+            {
+              "doc_id": "ja_0028_e2daea7070b2",
+              "domain": "ja",
+              "text_sha256": "e2daea7070b2156fa708d9a497f3b0a4092c90c92d6abe5f5bd793df1b129f7d",
+              "eval_tokens": 4095,
+              "dense_nll": 1.794498288034665,
+              "sparse_nll": 1.7960584572965554
+            },
+            {
+              "doc_id": "code_0002_d02150aab705",
+              "domain": "code",
+              "text_sha256": "d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178",
+              "eval_tokens": 4095,
+              "dense_nll": 0.7037528162619715,
+              "sparse_nll": 0.7027684837033897
+            },
+            {
+              "doc_id": "code_0046_ca308e89dc09",
+              "domain": "code",
+              "text_sha256": "ca308e89dc097f915be55a345d1bdda00dccb097968c0e97bf1e64df524044d8",
+              "eval_tokens": 4095,
+              "dense_nll": 0.6819184575034294,
+              "sparse_nll": 0.6813736598570268
+            },
+            {
+              "doc_id": "code_0023_1e844ef1b26c",
+              "domain": "code",
+              "text_sha256": "1e844ef1b26cac75480db78f893096ba2d68f7162577182a00e36e635ecfd3eb",
+              "eval_tokens": 4095,
+              "dense_nll": 0.9261654552231487,
+              "sparse_nll": 0.9259366637475616
+            },
+            {
+              "doc_id": "code_0027_e88bee7cb188",
+              "domain": "code",
+              "text_sha256": "e88bee7cb188744c88107fe923d35e3169fa0d4bdbaa2c4a5634696c5fbee958",
+              "eval_tokens": 4095,
+              "dense_nll": 0.1560075193052254,
+              "sparse_nll": 0.15562212870743977
+            },
+            {
+              "doc_id": "code_0005_2786be399481",
+              "domain": "code",
+              "text_sha256": "2786be399481fbb9b6db7f9736a50d107f677dfeded261d1c5fa06074a95052c",
+              "eval_tokens": 4095,
+              "dense_nll": 1.0745568619251833,
+              "sparse_nll": 1.073948589000073
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "759288",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "759288.\n (4) 1974",
+                "correct": true
+              },
+              "sparse": {
+                "text": "759288.\n (4) 1974",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "594320",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "594320.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "594320.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "410199",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "410199.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410199.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "640319",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640319.\nlanguage in the fur trade until the ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640319.\nlanguage in the fur trade until the ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "388889",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "388889.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "388889.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "656163",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "656163.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "656163.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "216316",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "216316.\n a carriage return (CR, code ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "216316.\n a carriage return (CR, code ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "476831",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476831.\nlanguage in the fur trade until the ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476831.\nlanguage in the fur trade until the ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "350769",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "350769.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "350769.\n\nQuestion: What is the total fertility rate",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "743301",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "743301.\nAardwolves are not aggressive,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "743301.\nAardwolves are not aggressive,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "207290",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "207290.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "207290.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "278313",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "278313.\nmass of North America, but is not",
+                "correct": true
+              },
+              "sparse": {
+                "text": "278313.\n United States, but the state is not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "314116",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "314116.\n but the histogram of weights of dogs from",
+                "correct": true
+              },
+              "sparse": {
+                "text": "314116.\n but the histogram of weights of dogs from",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "919636",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "919636.\n component that is unique to the particular data",
+                "correct": true
+              },
+              "sparse": {
+                "text": "919636.\n component that is unique to the particular data",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "600917",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "600917.\n, Hong described the process of creating the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "600917.\n, Hong described the use of the el",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "block-oracle": {
+          "nll": {
+            "documents": 14,
+            "dense_nll": 1.5302159631423706,
+            "sparse_nll": 1.5320265563547653,
+            "dense_ppl": 4.619174285982167,
+            "sparse_ppl": 4.627545307561803,
+            "delta_nll": 0.0018105932123947757,
+            "delta_nll_ci95_by_document": [
+              0.0009357258868669478,
+              0.00277465057065145
+            ]
+          },
+          "by_domain": {
+            "code": {
+              "documents": 5,
+              "dense_nll": 0.7084802220437917,
+              "sparse_nll": 0.70858237363953,
+              "dense_ppl": 2.0309023913594815,
+              "sparse_ppl": 2.0311098618760894,
+              "delta_nll": 0.00010215159573837563,
+              "delta_nll_ci95_by_document": [
+                -0.0006546703159299172,
+                0.000751094716045031
+              ]
+            },
+            "en": {
+              "documents": 5,
+              "dense_nll": 1.9150190952845982,
+              "sparse_nll": 1.9179325121459214,
+              "dense_ppl": 6.78706839676456,
+              "sparse_ppl": 6.806870788574859,
+              "delta_nll": 0.0029134168613234035,
+              "delta_nll_ci95_by_document": [
+                0.0016816854884481812,
+                0.003994619069082006
+              ]
+            },
+            "ja": {
+              "documents": 4,
+              "dense_nll": 2.0763817243378098,
+              "sparse_nll": 2.078949340009864,
+              "dense_ppl": 7.975558873025011,
+              "sparse_ppl": 7.996063355531191,
+              "delta_nll": 0.0025676156720544907,
+              "delta_nll_ci95_by_document": [
+                0.0010075910333020022,
+                0.004106325282282053
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.0104939648228832
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0257840800489118
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.8426051958431109
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7436733930538861
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.967105926960816
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2567324758303764,
+              "sparse_nll": 2.2615272456764157
+            },
+            {
+              "doc_id": "ja_0000_2a1e897a0e9a",
+              "domain": "ja",
+              "text_sha256": "2a1e897a0e9a6912074a21298957545ec36763fa34d98c70316f08f274b05969",
+              "eval_tokens": 4095,
+              "dense_nll": 2.2393180204398466,
+              "sparse_nll": 2.2396158518808664
+            },
+            {
+              "doc_id": "ja_0054_55b6de23cf2f",
+              "domain": "ja",
+              "text_sha256": "55b6de23cf2fe9473d3539601482b18a3dbe65b42806e618dd2924650cf52f56",
+              "eval_tokens": 4095,
+              "dense_nll": 2.01497811304635,
+              "sparse_nll": 2.0170191046373604
+            },
+            {
+              "doc_id": "ja_0028_e2daea7070b2",
+              "domain": "ja",
+              "text_sha256": "e2daea7070b2156fa708d9a497f3b0a4092c90c92d6abe5f5bd793df1b129f7d",
+              "eval_tokens": 4095,
+              "dense_nll": 1.794498288034665,
+              "sparse_nll": 1.7976351578448135
+            },
+            {
+              "doc_id": "code_0002_d02150aab705",
+              "domain": "code",
+              "text_sha256": "d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178",
+              "eval_tokens": 4095,
+              "dense_nll": 0.7037528162619715,
+              "sparse_nll": 0.7023843786218664
+            },
+            {
+              "doc_id": "code_0046_ca308e89dc09",
+              "domain": "code",
+              "text_sha256": "ca308e89dc097f915be55a345d1bdda00dccb097968c0e97bf1e64df524044d8",
+              "eval_tokens": 4095,
+              "dense_nll": 0.6819184575034294,
+              "sparse_nll": 0.6823127292742514
+            },
+            {
+              "doc_id": "code_0023_1e844ef1b26c",
+              "domain": "code",
+              "text_sha256": "1e844ef1b26cac75480db78f893096ba2d68f7162577182a00e36e635ecfd3eb",
+              "eval_tokens": 4095,
+              "dense_nll": 0.9261654552231487,
+              "sparse_nll": 0.9273007300892738
+            },
+            {
+              "doc_id": "code_0027_e88bee7cb188",
+              "domain": "code",
+              "text_sha256": "e88bee7cb188744c88107fe923d35e3169fa0d4bdbaa2c4a5634696c5fbee958",
+              "eval_tokens": 4095,
+              "dense_nll": 0.1560075193052254,
+              "sparse_nll": 0.15591947871723164
+            },
+            {
+              "doc_id": "code_0005_2786be399481",
+              "domain": "code",
+              "text_sha256": "2786be399481fbb9b6db7f9736a50d107f677dfeded261d1c5fa06074a95052c",
+              "eval_tokens": 4095,
+              "dense_nll": 1.0745568619251833,
+              "sparse_nll": 1.074994551495027
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "759288",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "759288.\n (4) 1974",
+                "correct": true
+              },
+              "sparse": {
+                "text": "759288.\n (4) 1974",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "594320",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "594320.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "594320.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "410199",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "410199.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410199.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "640319",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640319.\nlanguage in the fur trade until the ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640319.\nlanguage in the fur trade until the ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "388889",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "388889.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "388889.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "656163",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "656163.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "656163.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "216316",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "216316.\n a carriage return (CR, code ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "216316.\n a carriage return (CR, code ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "476831",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476831.\nlanguage in the fur trade until the ",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476831.\nlanguage in the fur trade until the ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "350769",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "350769.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "350769.\n\nQuestion: What is the total fertility rate",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "743301",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "743301.\nAardwolves are not aggressive,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "743301.\nAardwolves are not aggressive,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "207290",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "207290.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "207290.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "278313",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "278313.\nmass of North America, but is not",
+                "correct": true
+              },
+              "sparse": {
+                "text": "278313.\n United States, but the state is not",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "314116",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "314116.\n but the histogram of weights of dogs from",
+                "correct": true
+              },
+              "sparse": {
+                "text": "314116.\n but the histogram of weights of dogs from",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "919636",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "919636.\n component that is unique to the particular data",
+                "correct": true
+              },
+              "sparse": {
+                "text": "919636.\n component that is unique to the particular data",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "600917",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "600917.\n, Hong described the process of creating the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "600917.\n, Hong described the alchemical process as",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

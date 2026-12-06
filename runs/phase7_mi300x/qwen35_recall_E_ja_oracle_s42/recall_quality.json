@@ -1,0 +1,710 @@
+{
+  "dataset": {
+    "seed": 1099531888977,
+    "split": "E",
+    "lang": "ja",
+    "lengths": [
+      4096,
+      8192
+    ]
+  },
+  "checkpoint": null,
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "full_attention_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23
+  ],
+  "positional_caveat": "evidence blocks derive from standalone document tokenization; prompt junction BPE merges can shift positions near the document end by a few tokens (r=4 block granularity)",
+  "lengths": {
+    "4096": {
+      "items": 48,
+      "dense": {
+        "aggregate": {
+          "lengths": [
+            4096
+          ],
+          "n": 48,
+          "ok": 2,
+          "em": 0.041666666666666664,
+          "partial_mean": 0.041666666666666664,
+          "grid": {
+            "0": {
+              "4096": [
+                0,
+                6
+              ]
+            },
+            "1": {
+              "4096": [
+                0,
+                6
+              ]
+            },
+            "2": {
+              "4096": [
+                0,
+                6
+              ]
+            },
+            "3": {
+              "4096": [
+                1,
+                4
+              ]
+            },
+            "4": {
+              "4096": [
+                0,
+                3
+              ]
+            },
+            "5": {
+              "4096": [
+                0,
+                3
+              ]
+            },
+            "6": {
+              "4096": [
+                0,
+                3
+              ]
+            },
+            "7": {
+              "4096": [
+                0,
+                7
+              ]
+            },
+            "8": {
+              "4096": [
+                1,
+                5
+              ]
+            },
+            "9": {
+              "4096": [
+                0,
+                5
+              ]
+            }
+          },
+          "types": {
+            "binding": {
+              "4096": [
+                1,
+                8
+              ]
+            },
+            "code": {
+              "4096": [
+                1,
+                9
+              ]
+            },
+            "guid": {
+              "4096": [
+                0,
+                7
+              ]
+            },
+            "ingredients": {
+              "4096": [
+                0,
+                4
+              ]
+            },
+            "join": {
+              "4096": [
+                0,
+                12
+              ]
+            },
+            "quantities": {
+              "4096": [
+                0,
+                6
+              ]
+            },
+            "revision": {
+              "4096": [
+                0,
+                2
+              ]
+            }
+          }
+        }
+      },
+      "arms": {
+        "block-oracle": {
+          "aggregate": {
+            "lengths": [
+              4096
+            ],
+            "n": 48,
+            "ok": 1,
+            "em": 0.020833333333333332,
+            "partial_mean": 0.020833333333333332,
+            "grid": {
+              "0": {
+                "4096": [
+                  0,
+                  6
+                ]
+              },
+              "1": {
+                "4096": [
+                  0,
+                  6
+                ]
+              },
+              "2": {
+                "4096": [
+                  0,
+                  6
+                ]
+              },
+              "3": {
+                "4096": [
+                  1,
+                  4
+                ]
+              },
+              "4": {
+                "4096": [
+                  0,
+                  3
+                ]
+              },
+              "5": {
+                "4096": [
+                  0,
+                  3
+                ]
+              },
+              "6": {
+                "4096": [
+                  0,
+                  3
+                ]
+              },
+              "7": {
+                "4096": [
+                  0,
+                  7
+                ]
+              },
+              "8": {
+                "4096": [
+                  0,
+                  5
+                ]
+              },
+              "9": {
+                "4096": [
+                  0,
+                  5
+                ]
+              }
+            },
+            "types": {
+              "binding": {
+                "4096": [
+                  1,
+                  8
+                ]
+              },
+              "code": {
+                "4096": [
+                  0,
+                  9
+                ]
+              },
+              "guid": {
+                "4096": [
+                  0,
+                  7
+                ]
+              },
+              "ingredients": {
+                "4096": [
+                  0,
+                  4
+                ]
+              },
+              "join": {
+                "4096": [
+                  0,
+                  12
+                ]
+              },
+              "quantities": {
+                "4096": [
+                  0,
+                  6
+                ]
+              },
+              "revision": {
+                "4096": [
+                  0,
+                  2
+                ]
+              }
+            }
+          },
+          "pairing": {
+            "both_correct": 1,
+            "dense_only": 1,
+            "sparse_only": 0,
+            "both_wrong": 46,
+            "pairs": 48,
+            "dense_em": 0.041666666666666664,
+            "sparse_em": 0.020833333333333332,
+            "delta_em_pp": -2.0833333333333335,
+            "dense_correct_retention": 0.5,
+            "status": "measured"
+          },
+          "miss_analysis": {
+            "classes": [
+              "no clear answer",
+              "wrong ingredient set",
+              "value of another record"
+            ],
+            "by_type": {
+              "guid": {
+                "no clear answer": 7
+              },
+              "quantities": {
+                "wrong ingredient set": 6
+              },
+              "join": {
+                "no clear answer": 11,
+                "value of another record": 1
+              },
+              "binding": {
+                "no clear answer": 7
+              },
+              "ingredients": {
+                "wrong ingredient set": 4
+              },
+              "code": {
+                "no clear answer": 9
+              },
+              "revision": {
+                "no clear answer": 2
+              }
+            }
+          },
+          "evidence_recall": {
+            "layers": {
+              "3": {
+                "evidence_recall_final_row": 0.17990654205607476,
+                "evidence_recall_row_mean": 0.21024940926487368,
+                "all_evidence_capture_final": 0.041666666666666664,
+                "decoy_capture_final": 0.2694063926940639,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              },
+              "7": {
+                "evidence_recall_final_row": 0.3125,
+                "evidence_recall_row_mean": 0.41138285003378583,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.2876712328767123,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              },
+              "11": {
+                "evidence_recall_final_row": 0.3405373831775701,
+                "evidence_recall_row_mean": 0.44632739593497167,
+                "all_evidence_capture_final": 0.08333333333333333,
+                "decoy_capture_final": 0.3789954337899543,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              },
+              "15": {
+                "evidence_recall_final_row": 0.3072429906542056,
+                "evidence_recall_row_mean": 0.40943001801449697,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.3424657534246575,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              },
+              "19": {
+                "evidence_recall_final_row": 0.22021028037383178,
+                "evidence_recall_row_mean": 0.2978048186370912,
+                "all_evidence_capture_final": 0.020833333333333332,
+                "decoy_capture_final": 0.3059360730593607,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              },
+              "23": {
+                "evidence_recall_final_row": 0.2336448598130841,
+                "evidence_recall_row_mean": 0.2705105850651701,
+                "all_evidence_capture_final": 0.020833333333333332,
+                "decoy_capture_final": 0.3333333333333333,
+                "overlap_item_rate": 0.020833333333333332,
+                "items": 48
+              }
+            },
+            "note": "final_row = last prefill question row (Oracle) or final decode step (learned); rows restricted to question region (doc-token cutoff); evidence blocks derive from standalone document tokenization; prompt junction BPE merges can shift positions near the document end by a few tokens (r=4 block granularity)"
+          }
+        }
+      }
+    },
+    "8192": {
+      "items": 48,
+      "dense": {
+        "aggregate": {
+          "lengths": [
+            8192
+          ],
+          "n": 48,
+          "ok": 1,
+          "em": 0.020833333333333332,
+          "partial_mean": 0.020833333333333332,
+          "grid": {
+            "0": {
+              "8192": [
+                0,
+                8
+              ]
+            },
+            "1": {
+              "8192": [
+                0,
+                6
+              ]
+            },
+            "2": {
+              "8192": [
+                1,
+                4
+              ]
+            },
+            "3": {
+              "8192": [
+                0,
+                5
+              ]
+            },
+            "4": {
+              "8192": [
+                0,
+                2
+              ]
+            },
+            "5": {
+              "8192": [
+                0,
+                6
+              ]
+            },
+            "6": {
+              "8192": [
+                0,
+                4
+              ]
+            },
+            "7": {
+              "8192": [
+                0,
+                2
+              ]
+            },
+            "8": {
+              "8192": [
+                0,
+                6
+              ]
+            },
+            "9": {
+              "8192": [
+                0,
+                5
+              ]
+            }
+          },
+          "types": {
+            "binding": {
+              "8192": [
+                1,
+                4
+              ]
+            },
+            "code": {
+              "8192": [
+                0,
+                9
+              ]
+            },
+            "guid": {
+              "8192": [
+                0,
+                8
+              ]
+            },
+            "ingredients": {
+              "8192": [
+                0,
+                7
+              ]
+            },
+            "join": {
+              "8192": [
+                0,
+                9
+              ]
+            },
+            "pointer": {
+              "8192": [
+                0,
+                1
+              ]
+            },
+            "quantities": {
+              "8192": [
+                0,
+                5
+              ]
+            },
+            "revision": {
+              "8192": [
+                0,
+                5
+              ]
+            }
+          }
+        }
+      },
+      "arms": {
+        "block-oracle": {
+          "aggregate": {
+            "lengths": [
+              8192
+            ],
+            "n": 48,
+            "ok": 2,
+            "em": 0.041666666666666664,
+            "partial_mean": 0.041666666666666664,
+            "grid": {
+              "0": {
+                "8192": [
+                  0,
+                  8
+                ]
+              },
+              "1": {
+                "8192": [
+                  0,
+                  6
+                ]
+              },
+              "2": {
+                "8192": [
+                  1,
+                  4
+                ]
+              },
+              "3": {
+                "8192": [
+                  0,
+                  5
+                ]
+              },
+              "4": {
+                "8192": [
+                  0,
+                  2
+                ]
+              },
+              "5": {
+                "8192": [
+                  0,
+                  6
+                ]
+              },
+              "6": {
+                "8192": [
+                  0,
+                  4
+                ]
+              },
+              "7": {
+                "8192": [
+                  0,
+                  2
+                ]
+              },
+              "8": {
+                "8192": [
+                  0,
+                  6
+                ]
+              },
+              "9": {
+                "8192": [
+                  1,
+                  5
+                ]
+              }
+            },
+            "types": {
+              "binding": {
+                "8192": [
+                  1,
+                  4
+                ]
+              },
+              "code": {
+                "8192": [
+                  1,
+                  9
+                ]
+              },
+              "guid": {
+                "8192": [
+                  0,
+                  8
+                ]
+              },
+              "ingredients": {
+                "8192": [
+                  0,
+                  7
+                ]
+              },
+              "join": {
+                "8192": [
+                  0,
+                  9
+                ]
+              },
+              "pointer": {
+                "8192": [
+                  0,
+                  1
+                ]
+              },
+              "quantities": {
+                "8192": [
+                  0,
+                  5
+                ]
+              },
+              "revision": {
+                "8192": [
+                  0,
+                  5
+                ]
+              }
+            }
+          },
+          "pairing": {
+            "both_correct": 1,
+            "dense_only": 0,
+            "sparse_only": 1,
+            "both_wrong": 46,
+            "pairs": 48,
+            "dense_em": 0.020833333333333332,
+            "sparse_em": 0.041666666666666664,
+            "delta_em_pp": 2.0833333333333335,
+            "dense_correct_retention": 1.0,
+            "status": "measured"
+          },
+          "miss_analysis": {
+            "classes": [
+              "no clear answer",
+              "wrong ingredient set",
+              "value instead of null"
+            ],
+            "by_type": {
+              "guid": {
+                "no clear answer": 8
+              },
+              "quantities": {
+                "wrong ingredient set": 5
+              },
+              "join": {
+                "no clear answer": 9
+              },
+              "code": {
+                "no clear answer": 8
+              },
+              "revision": {
+                "no clear answer": 4,
+                "value instead of null": 1
+              },
+              "ingredients": {
+                "wrong ingredient set": 7
+              },
+              "binding": {
+                "no clear answer": 3
+              },
+              "pointer": {
+                "no clear answer": 1
+              }
+            }
+          },
+          "evidence_recall": {
+            "layers": {
+              "3": {
+                "evidence_recall_final_row": 0.07891061452513966,
+                "evidence_recall_row_mean": 0.10238042937120942,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.17328519855595667,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              },
+              "7": {
+                "evidence_recall_final_row": 0.14315642458100558,
+                "evidence_recall_row_mean": 0.2149179906587633,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.18772563176895307,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              },
+              "11": {
+                "evidence_recall_final_row": 0.1892458100558659,
+                "evidence_recall_row_mean": 0.2917427504488696,
+                "all_evidence_capture_final": 0.020833333333333332,
+                "decoy_capture_final": 0.24548736462093862,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              },
+              "15": {
+                "evidence_recall_final_row": 0.17108938547486033,
+                "evidence_recall_row_mean": 0.2755910787542417,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.23104693140794225,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              },
+              "19": {
+                "evidence_recall_final_row": 0.11941340782122906,
+                "evidence_recall_row_mean": 0.18064530355626837,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.17328519855595667,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              },
+              "23": {
+                "evidence_recall_final_row": 0.11871508379888268,
+                "evidence_recall_row_mean": 0.15185828188755066,
+                "all_evidence_capture_final": 0.0,
+                "decoy_capture_final": 0.18050541516245489,
+                "overlap_item_rate": 0.0,
+                "items": 48
+              }
+            },
+            "note": "final_row = last prefill question row (Oracle) or final decode step (learned); rows restricted to question region (doc-token cutoff); evidence blocks derive from standalone document tokenization; prompt junction BPE merges can shift positions near the document end by a few tokens (r=4 block granularity)"
+          }
+        }
+      }
+    }
+  }
+}

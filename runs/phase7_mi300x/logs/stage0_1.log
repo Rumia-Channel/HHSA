@@ -1,0 +1,206 @@
+=== [0.1] Install python3.12-dev and verify Triton on ROCm 10.2 ===
+W: GPG error: https://stable.repo.amd.com/rocm/core/packages/deb stable InRelease: The following signatures couldn't be verified because the public key is not available: NO_PUBKEY FA296B056C5BB456
+.............                                                            [100%]
+=============================== warnings summary ===============================
+tests/test_triton_sparse.py::test_selected_slots_match_reference[dtype0-80-96-9-True-2-False]
+  /workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+    warn_once(FP_FUSION_DEFAULT_WARNING)
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+13 passed, 1 warning in 13.32s
+=== [0.2] Phase 7 Portability (BF16) on MI300X ROCm 10.2 ===
+--- portability: qwen35 ---
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 11774.27it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+Qwen/Qwen3.5-0.8B-Base: passed; runs/phase7_mi300x/qwen35_portability_s42/manifest.yaml
+--- portability: lfm3 ---
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11988.64it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+LiquidAI/LFM3-1.7B-Base: passed; runs/phase7_mi300x/lfm3_portability_s42/manifest.yaml
+--- portability: qwen35-9b ---
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 12250.94it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+Qwen/Qwen3.5-9B-Base: passed; runs/phase7_mi300x/qwen35-9b_portability_s42/manifest.yaml
+=== [1a] G4 Arbitrary Layer-Pair Diagnostics ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 11924.52it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35: 6 docs; groups (2, 3, 4, 6)
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 11838.55it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35-9b: 6 docs; groups (2, 3, 4, 6)
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 12471.63it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3: 6 docs; groups (2, 3, 4, 6)
+=== [1b] LFM3 Frozen Dev JA 33-doc 4K (K=512 & K=1024) + Qwen3.5-9B Frozen Dev 4K ===
+Created runs/phase7_mi300x/derived/ja_dev.jsonl (33 docs, sha256=f3f50b78f5f94373c5a1ac91b7d9f6c1b11a74195df093cc7dd8fd23804a48c4)
+Created runs/phase7_mi300x/derived/balanced_dev_30.jsonl (30 docs, sha256=20c0a7cdd4b7e553c4b0d53bbcfdd63498cf742525fd0aadd18bb37d677f690f)
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 12139.19it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 N=4096 block-oracle: ΔNLL=+0.02592; ΔEM=+0.00 pp (measured)
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11921.32it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 N=4096 block-oracle: ΔNLL=+0.00685; ΔEM=+0.00 pp (measured)
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 11985.98it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35-9b N=4096 token-oracle: ΔNLL=+0.00073; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 block-oracle: ΔNLL=+0.00181; ΔEM=+0.00 pp (measured)
+=== [1c] MI300X ROCm 10.2 Triton Kernel Benchmarks (4 geometries, 2K/8K/16K + Graph Decode) ===
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+prefill N=2048: Flash SDPA 0.165 ms, Triton gather 0.997 ms, Triton grouped 0.896 ms
+decode N=2048: Flash SDPA 0.125 ms, Triton gather 0.076 ms, Triton grouped 0.083 ms, Triton split-K 0.074 ms
+prefill N=8192: Flash SDPA 1.226 ms, Triton gather 3.878 ms, Triton grouped 3.380 ms
+decode N=8192: Flash SDPA 0.423 ms, Triton gather 0.072 ms, Triton grouped 0.083 ms, Triton split-K 0.081 ms
+prefill N=16384: Flash SDPA 4.048 ms, Triton gather 8.110 ms, Triton grouped 6.985 ms
+decode N=16384: Flash SDPA 0.855 ms, Triton gather 0.070 ms, Triton grouped 0.081 ms, Triton split-K 0.071 ms
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+prefill N=2048: Flash SDPA 0.234 ms, Triton gather 0.880 ms, Triton grouped 1.234 ms
+decode N=2048: Flash SDPA 0.167 ms, Triton gather 0.075 ms, Triton grouped 0.134 ms, Triton split-K 0.082 ms
+prefill N=8192: Flash SDPA 1.404 ms, Triton gather 3.491 ms, Triton grouped 4.764 ms
+decode N=8192: Flash SDPA 0.617 ms, Triton gather 0.075 ms, Triton grouped 0.134 ms, Triton split-K 0.088 ms
+prefill N=16384: Flash SDPA 4.349 ms, Triton gather 7.998 ms, Triton grouped 9.676 ms
+decode N=16384: Flash SDPA 1.207 ms, Triton gather 0.074 ms, Triton grouped 0.129 ms, Triton split-K 0.072 ms
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+prefill N=2048: Flash SDPA 0.166 ms, Triton gather 0.985 ms, Triton grouped 1.081 ms
+decode N=2048: Flash SDPA 0.126 ms, Triton gather 0.071 ms, Triton grouped 0.106 ms, Triton split-K 0.088 ms
+prefill N=8192: Flash SDPA 1.228 ms, Triton gather 3.880 ms, Triton grouped 4.079 ms
+decode N=8192: Flash SDPA 0.423 ms, Triton gather 0.066 ms, Triton grouped 0.099 ms, Triton split-K 0.072 ms
+prefill N=16384: Flash SDPA 4.049 ms, Triton gather 8.096 ms, Triton grouped 8.109 ms
+decode N=16384: Flash SDPA 0.854 ms, Triton gather 0.067 ms, Triton grouped 0.100 ms, Triton split-K 0.074 ms
+/workspace/venv/lib/python3.12/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+prefill N=2048: Flash SDPA 0.350 ms, Triton gather 1.670 ms, Triton grouped 2.333 ms
+decode N=2048: Flash SDPA 0.167 ms, Triton gather 0.075 ms, Triton grouped 0.135 ms, Triton split-K 0.076 ms
+prefill N=8192: Flash SDPA 2.207 ms, Triton gather 6.943 ms, Triton grouped 9.455 ms
+decode N=8192: Flash SDPA 0.616 ms, Triton gather 0.074 ms, Triton grouped 0.130 ms, Triton split-K 0.075 ms
+prefill N=16384: Flash SDPA 8.225 ms, Triton gather 16.254 ms, Triton grouped 19.278 ms
+decode N=16384: Flash SDPA 1.203 ms, Triton gather 0.075 ms, Triton grouped 0.129 ms, Triton split-K 0.084 ms
+=== [1d] Recall-Grid Oracle Baselines (dev_E EN+JA 4K/8K, 48 items/len screen) ===
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 11467.53it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35 L=4096 dense: EM=0.042 (2/48)
+qwen35 L=4096 block-oracle: EM=0.000; ΔEM=-4.17pp (measured)
+qwen35 L=8192 dense: EM=0.042 (2/48)
+qwen35 L=8192 block-oracle: EM=0.042; ΔEM=+0.00pp (measured)
+Loading weights:   0%|          | 0/473 [00:00<?, ?it/s]Loading weights: 100%|██████████| 473/473 [00:00<00:00, 10645.96it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35 L=4096 dense: EM=0.042 (2/48)
+qwen35 L=4096 block-oracle: EM=0.021; ΔEM=-2.08pp (measured)
+qwen35 L=8192 dense: EM=0.021 (1/48)
+qwen35 L=8192 block-oracle: EM=0.042; ΔEM=+2.08pp (measured)
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11710.44it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 L=4096 dense: EM=0.021 (1/48)
+lfm3 L=4096 block-oracle: EM=0.000; ΔEM=-2.08pp (measured)
+lfm3 L=8192 dense: EM=0.021 (1/48)
+lfm3 L=8192 block-oracle: EM=0.000; ΔEM=-2.08pp (measured)
+[ERROR] `past_key_values` is part of Lfm3Model.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+[ERROR] `past_key_values` is part of Lfm3ForCausalLM.forward's signature, but not documented. Make sure to add it to the docstring of the function in /workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py.
+Loading weights:   0%|          | 0/286 [00:00<?, ?it/s]Loading weights: 100%|██████████| 286/286 [00:00<00:00, 11755.89it/s]
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:522: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["full_attention"] = create_causal_mask(**mask_kwargs, layer_idx=layer_idx)
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:525: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_sliding_window_causal_mask`. Use `cache` instead.
+  causal_mask_mapping["sliding_attention"] = create_sliding_window_causal_mask(
+/workspace/.hf_home/modules/transformers_modules/_7bca5038823c0d0f14efe06439109354a10e014c/b85c7d5e5b5c5f5b/modeling_lfm3.py:529: FutureWarning: `past_key_values` is deprecated and will be removed in version 5.40.0 for `create_recurrent_attention_mask`. Use `cache` instead.
+  causal_mask_mapping["conv"] = create_recurrent_attention_mask(**mask_kwargs)
+lfm3 L=4096 dense: EM=0.000 (0/48)
+lfm3 L=4096 block-oracle: EM=0.000; ΔEM=+0.00pp (unidentifiable_dense_zero)
+lfm3 L=8192 dense: EM=0.042 (2/48)
+lfm3 L=8192 block-oracle: EM=0.062; ΔEM=+2.08pp (measured)
+=== STAGE 0+1 COMPLETE ===

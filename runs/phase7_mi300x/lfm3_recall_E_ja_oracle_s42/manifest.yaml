@@ -1,0 +1,71 @@
+run_id: lfm3_recall_E_ja_oracle_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+tokenizer_sha: 7bca5038823c0d0f14efe06439109354a10e014c
+dataset_sha: null
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: null
+  block_size: 4
+  token_budget: null
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  host: lfm3
+  model_root: /workspace/model
+  run_dir: runs/phase7_mi300x/lfm3_recall_E_ja_oracle_s42
+  data: data/recall_grid/dev_E_ja_4k8k_s42.jsonl.gz
+  mode:
+  - block-oracle
+  checkpoint: null
+  diagnostic_only: false
+  budget: 512
+  sink_blocks: 1
+  adaptive_threshold: 0.08
+  max_new_tokens: 64
+  max_items_per_length: 48
+  query_chunk: 256
+  device: cuda
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  completed_lengths:
+  - 4096
+  - 8192
+failure_reason: null
+artifact_paths:
+- runs/phase7_mi300x/lfm3_recall_E_ja_oracle_s42/manifest.yaml
+- runs/phase7_mi300x/lfm3_recall_E_ja_oracle_s42/recall_quality.json
+checkpoint_files: []
+command: /workspace/venv/bin/python -m hhsa.eval.hybrid_recall lfm3 --model-root /workspace/model
+  --data data/recall_grid/dev_E_ja_4k8k_s42.jsonl.gz --mode block-oracle --budget
+  512 --block-size 4 --max-items-per-length 48 --run-dir runs/phase7_mi300x/lfm3_recall_E_ja_oracle_s42
+notes: Passed means the evaluation executed, not that sparse quality passed any gate.

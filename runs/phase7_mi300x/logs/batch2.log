@@ -1,0 +1,119 @@
+=== [2.1] Phase 6 Independent KV Optimizations (6a/6b/6c, seed 42, 2K/4K/8K) ===
+Loading weights:   0%|          | 0/310 [00:00<?, ?it/s]Loading weights: 100%|██████████| 310/310 [00:00<00:00, 11842.27it/s]
+[Phase 6] Baseline Dense N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Dense N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Baseline Phase5 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_int8 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=1.0000 (15/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] Arm=p6c_int8 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.9333 (14/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 1.0, '0.7': 0.6666666666666666, '0.9': 1.0}
+[Phase 6] Arm=p6c_int8 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.9333 (14/15) by_depth={'0.1': 1.0, '0.3': 1.0, '0.5': 0.6666666666666666, '0.7': 1.0, '0.9': 1.0}
+[Phase 6] p6c_int8 -> gate6_passed=False reasons=['N=4096: delta_dense=+0.0347 > 0.03', 'N=4096: delta_em_vs_dense=-0.0667 < -0.0200', 'N=8192: delta_dense=+0.0350 > 0.03', 'N=8192: delta_em_vs_dense=-0.0667 < -0.0200']
+[Phase 6] Arm=p6c_int4_g64 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g64 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g64 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6c_int4_g64 -> gate6_passed=False reasons=['N=2048: delta_dense=+4.5444 > 0.03', 'N=2048: delta_p5=+4.5414 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+4.6864 > 0.03', 'N=4096: delta_p5=+4.6779 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+4.6304 > 0.03', 'N=8192: delta_p5=+4.6144 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6c_int4_g32 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g32 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g32 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6c_int4_g32 -> gate6_passed=False reasons=['N=2048: delta_dense=+2.5333 > 0.03', 'N=2048: delta_p5=+2.5303 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+2.7560 > 0.03', 'N=4096: delta_p5=+2.7475 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+2.7249 > 0.03', 'N=8192: delta_p5=+2.7089 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6c_int4_g32_w64 N=2048 (40 docs)...
+[Retrieval N=2048 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g32_w64 N=4096 (32 docs)...
+[Retrieval N=4096 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] Arm=p6c_int4_g32_w64 N=8192 (16 docs)...
+[Retrieval N=8192 B=1] EM=0.0000 (0/15) by_depth={'0.1': 0.0, '0.3': 0.0, '0.5': 0.0, '0.7': 0.0, '0.9': 0.0}
+[Phase 6] p6c_int4_g32_w64 -> gate6_passed=False reasons=['N=2048: delta_dense=+2.5122 > 0.03', 'N=2048: delta_p5=+2.5091 > 0.03', 'N=2048: delta_em_vs_dense=-1.0000 < -0.0200', 'N=4096: delta_dense=+2.7413 > 0.03', 'N=4096: delta_p5=+2.7328 > 0.03', 'N=4096: delta_em_vs_dense=-1.0000 < -0.0200', 'N=8192: delta_dense=+2.7189 > 0.03', 'N=8192: delta_p5=+2.7029 > 0.03', 'N=8192: delta_em_vs_dense=-1.0000 < -0.0200']
+[Phase 6] Arm=p6b_compress_r2_w512 N=2048 (40 docs)...
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/phase6_eval.py", line 512, in <module>
+    main()
+  File "/workspace/HHSA/src/hhsa/eval/phase6_eval.py", line 496, in main
+    run_phase6_eval(
+  File "/workspace/HHSA/src/hhsa/eval/phase6_eval.py", line 339, in run_phase6_eval
+    res = _evaluate_backend_on_docs(
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/phase6_eval.py", line 119, in _evaluate_backend_on_docs
+    nll, n_tok = compute_document_nll(model, input_ids)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 158, in no_grad
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/nll.py", line 113, in compute_document_nll
+    outputs = backbone(input_ids=input_ids, use_cache=False)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/generic.py", line 1182, in wrapper
+    output = func(self, *args, **kwargs)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/output_capturing.py", line 361, in wrapper
+    outputs = func(self, *args, **kwargs)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 407, in forward
+    hidden_states = decoder_layer(
+                    ^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/modeling_layers.py", line 124, in forward_with_checkpointing
+    return forward(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/utils/deprecation.py", line 173, in wrapped_func
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/models/qwen3/modeling_qwen3.py", line 301, in forward
+    hidden_states, _ = self.self_attn(
+                       ^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1787, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1798, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/adapters/qwen3.py", line 216, in forward
+    core_out = self._adapter.attention_backend(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 158, in no_grad
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/cache/compressed_kv_cache.py", line 346, in __call__
+    sub_out = self.inner_backend(sub_inputs, query_chunk_size=None, observer=observer)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 158, in no_grad
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/core/phase5_reuse.py", line 878, in __call__
+    prepared = prepare_indexer_block_state(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/core/sparse_attention.py", line 81, in prepare_indexer_block_state
+    raise ValueError(
+ValueError: hidden_states length 256 != Tk 2048 without indexer_state

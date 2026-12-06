@@ -1,0 +1,574 @@
+{
+  "observation": "static_dense",
+  "split": "dev",
+  "corpus": {
+    "file": "data/eval_corpus_v1/dev.jsonl",
+    "file_sha256": "f11dd7635a2e63d6c1df3cd75b44a2d6addd8858b375684129fd4513f5ab35e2",
+    "frozen_dataset_sha256": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812"
+  },
+  "environment": {
+    "gpu": "AMD Instinct MI300X VF",
+    "device_type": "cuda",
+    "backend": "rocm",
+    "vram_total_bytes": 205822885888,
+    "torch": "2.15.0+rocm10.2.0",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": "1.16.0",
+    "huggingface_hub": "2.4.0",
+    "cuda": null,
+    "hip": "7.17.26434",
+    "python": "3.12.3",
+    "os": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39"
+  },
+  "config": {
+    "length": 4096,
+    "block_size": 4,
+    "token_budget": 512,
+    "candidate_budget": 2048,
+    "stride": 64,
+    "groups": [
+      2,
+      3,
+      4,
+      6
+    ],
+    "extra_pairs": [
+      [
+        7,
+        11
+      ],
+      [
+        7,
+        15
+      ]
+    ]
+  },
+  "documents": [
+    {
+      "doc_id": "en_0015_3880c4671336",
+      "domain": "en",
+      "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c"
+    },
+    {
+      "doc_id": "en_0029_37063edbe247",
+      "domain": "en",
+      "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae"
+    },
+    {
+      "doc_id": "ja_0047_94e18a66da19",
+      "domain": "ja",
+      "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689"
+    },
+    {
+      "doc_id": "ja_0000_2a1e897a0e9a",
+      "domain": "ja",
+      "text_sha256": "2a1e897a0e9a6912074a21298957545ec36763fa34d98c70316f08f274b05969"
+    },
+    {
+      "doc_id": "code_0002_d02150aab705",
+      "domain": "code",
+      "text_sha256": "d02150aab7059a56b92cd484b3db26cebfba1b6efddb70e17d65869d3fd6d178"
+    },
+    {
+      "doc_id": "code_0046_ca308e89dc09",
+      "domain": "code",
+      "text_sha256": "ca308e89dc097f915be55a345d1bdda00dccb097968c0e97bf1e64df524044d8"
+    }
+  ],
+  "hosts": {
+    "qwen35": {
+      "full_attention_layers": [
+        3,
+        7,
+        11,
+        15,
+        19,
+        23
+      ],
+      "model_sha": "dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68",
+      "pairs": {
+        "3->7": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.3909656483059128,
+            "p05": 0.2617825925350189,
+            "median": 0.3812754452228546
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9618942315379778,
+            "p05": 0.8821218013763428,
+            "median": 0.9724950790405273
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.975974086051186,
+            "p05": 0.9160835921764374,
+            "median": 0.9864533841609955
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.8271369738504291,
+            "p05": 0.6291158318519592,
+            "median": 0.8477643728256226
+          }
+        },
+        "3->11": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.32238813722506166,
+            "p05": 0.18234610557556152,
+            "median": 0.31694695353507996
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9297642406697074,
+            "p05": 0.7807465761899948,
+            "median": 0.9449901580810547
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9578524126360813,
+            "p05": 0.8546806752681733,
+            "median": 0.9756985604763031
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.7326672074074546,
+            "p05": 0.46089234948158264,
+            "median": 0.7588090598583221
+          }
+        },
+        "3->15": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.3300094356527552,
+            "p05": 0.1909283071756363,
+            "median": 0.3307189643383026
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9336935129637519,
+            "p05": 0.8086443960666657,
+            "median": 0.9449901580810547
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9567764177918434,
+            "p05": 0.8646414995193481,
+            "median": 0.973104864358902
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.7276034040066103,
+            "p05": 0.45908488780260087,
+            "median": 0.7461329102516174
+          }
+        },
+        "3->19": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.3315670299343765,
+            "p05": 0.1909283071756363,
+            "median": 0.3237971365451813
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9364358180512985,
+            "p05": 0.8157170861959457,
+            "median": 0.9528487324714661
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9436250518386563,
+            "p05": 0.8397028982639313,
+            "median": 0.9580157101154327
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.6803990751504898,
+            "p05": 0.4218852996826172,
+            "median": 0.6902995109558105
+          }
+        },
+        "3->23": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.33096883942683536,
+            "p05": 0.193434938788414,
+            "median": 0.3377135396003723
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9362720983723799,
+            "p05": 0.8078585386276245,
+            "median": 0.9528487324714661
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9460668209940195,
+            "p05": 0.8531946897506714,
+            "median": 0.9587719738483429
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.7082393655243019,
+            "p05": 0.5292057067155838,
+            "median": 0.6988768875598907
+          }
+        },
+        "7->11": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.494142334908247,
+            "p05": 0.34160120636224744,
+            "median": 0.4948605000972748
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9858791685352722,
+            "p05": 0.933595284819603,
+            "median": 0.9960707128047943
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9816694284478823,
+            "p05": 0.9301682829856872,
+            "median": 0.9919427633285522
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.8386371149681509,
+            "p05": 0.6127440303564071,
+            "median": 0.8607005476951599
+          }
+        },
+        "7->15": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.42490711047624546,
+            "p05": 0.28731214702129365,
+            "median": 0.41980475187301636
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9690160397440195,
+            "p05": 0.8742632865905762,
+            "median": 0.984282910823822
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9723737798631191,
+            "p05": 0.8978750020265579,
+            "median": 0.9862847626209259
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.8051276568633815,
+            "p05": 0.5843778520822525,
+            "median": 0.8161494731903076
+          }
+        },
+        "11->15": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.5179515457712114,
+            "p05": 0.37381917238235474,
+            "median": 0.5216741561889648
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9931237685183684,
+            "p05": 0.968565821647644,
+            "median": 1.0
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9832213449602326,
+            "p05": 0.944342190027237,
+            "median": 0.9910340905189514
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.8425097816313306,
+            "p05": 0.6504229068756103,
+            "median": 0.8594507873058319
+          }
+        },
+        "15->19": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.5090200457101067,
+            "p05": 0.3812754452228546,
+            "median": 0.5081613659858704
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9925916769231359,
+            "p05": 0.968565821647644,
+            "median": 1.0
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9709607136125366,
+            "p05": 0.910749751329422,
+            "median": 0.9784334599971771
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.7842064412931601,
+            "p05": 0.6070713073015213,
+            "median": 0.7843653559684753
+          }
+        },
+        "15->23": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.4676209936539332,
+            "p05": 0.3307189643383026,
+            "median": 0.46476031839847565
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9843647616604964,
+            "p05": 0.9257367372512817,
+            "median": 0.9921414256095886
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.968175359380742,
+            "p05": 0.9025887995958328,
+            "median": 0.978191465139389
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.776001430892696,
+            "p05": 0.6015428632497788,
+            "median": 0.7707988023757935
+          }
+        },
+        "19->23": {
+          "jaccard": {
+            "count": 192,
+            "mean": 0.5130855965738496,
+            "p05": 0.36721602976322176,
+            "median": 0.5216741561889648
+          },
+          "candidate_recall": {
+            "count": 192,
+            "mean": 0.9857563767582178,
+            "p05": 0.9449901580810547,
+            "median": 0.9921414256095886
+          },
+          "mass_recall": {
+            "count": 192,
+            "mean": 0.9701263674845299,
+            "p05": 0.9071563571691513,
+            "median": 0.979357898235321
+          },
+          "direct_reuse_mass": {
+            "count": 192,
+            "mean": 0.7861192440614104,
+            "p05": 0.6197654396295548,
+            "median": 0.7819486856460571
+          }
+        }
+      },
+      "groups": {
+        "2": {
+          "cost": {
+            "num_layers": 6.0,
+            "warmup_full_layers": 0.0,
+            "num_groups": 3.0,
+            "seq_len": 4096.0,
+            "block_size": 4.0,
+            "candidate_budget": 2048.0,
+            "group_size": 2.0,
+            "independent_qsa_targets": 6144.0,
+            "hierarchical_targets": 4608.0,
+            "token_r1_targets": 24576.0,
+            "reduction_vs_qsa": 1.3333333333333333,
+            "reduction_vs_r1": 5.333333333333333
+          },
+          "followers": [
+            "3->7",
+            "11->15",
+            "19->23"
+          ],
+          "metrics": {
+            "jaccard": {
+              "count": 576,
+              "mean": 0.47400093021699125,
+              "p05": 0.29681527614593506,
+              "median": 0.4689754545688629
+            },
+            "candidate_recall": {
+              "count": 576,
+              "mean": 0.9802581256048547,
+              "p05": 0.9214145541191101,
+              "median": 0.9921414256095886
+            },
+            "mass_recall": {
+              "count": 576,
+              "mean": 0.9764405994986495,
+              "p05": 0.9165224730968475,
+              "median": 0.9855588972568512
+            },
+            "direct_reuse_mass": {
+              "count": 576,
+              "mean": 0.81858866651439,
+              "p05": 0.6267103254795074,
+              "median": 0.835355818271637
+            }
+          }
+        },
+        "3": {
+          "cost": {
+            "num_layers": 6.0,
+            "warmup_full_layers": 0.0,
+            "num_groups": 2.0,
+            "seq_len": 4096.0,
+            "block_size": 4.0,
+            "candidate_budget": 2048.0,
+            "group_size": 3.0,
+            "independent_qsa_targets": 6144.0,
+            "hierarchical_targets": 4096.0,
+            "token_r1_targets": 24576.0,
+            "reduction_vs_qsa": 1.5,
+            "reduction_vs_r1": 6.0
+          },
+          "followers": [
+            "3->7",
+            "3->11",
+            "15->19",
+            "15->23"
+          ],
+          "metrics": {
+            "jaccard": {
+              "count": 768,
+              "mean": 0.4224987062237536,
+              "p05": 0.2583436369895935,
+              "median": 0.41980475187301636
+            },
+            "candidate_recall": {
+              "count": 768,
+              "mean": 0.9671537276978294,
+              "p05": 0.8742632865905762,
+              "median": 0.984282910823822
+            },
+            "mass_recall": {
+              "count": 768,
+              "mean": 0.9682406429201365,
+              "p05": 0.8950411170721054,
+              "median": 0.979732096195221
+            },
+            "direct_reuse_mass": {
+              "count": 768,
+              "mean": 0.7800030133609349,
+              "p05": 0.564340454339981,
+              "median": 0.7932672500610352
+            }
+          }
+        },
+        "4": {
+          "cost": {
+            "num_layers": 6.0,
+            "warmup_full_layers": 0.0,
+            "num_groups": 2.0,
+            "seq_len": 4096.0,
+            "block_size": 4.0,
+            "candidate_budget": 2048.0,
+            "group_size": 4.0,
+            "independent_qsa_targets": 6144.0,
+            "hierarchical_targets": 4096.0,
+            "token_r1_targets": 24576.0,
+            "reduction_vs_qsa": 1.5,
+            "reduction_vs_r1": 6.0
+          },
+          "followers": [
+            "3->7",
+            "3->11",
+            "3->15",
+            "19->23"
+          ],
+          "metrics": {
+            "jaccard": {
+              "count": 768,
+              "mean": 0.3891122044393948,
+              "p05": 0.20104431882500648,
+              "median": 0.3812754452228546
+            },
+            "candidate_recall": {
+              "count": 768,
+              "mean": 0.9527770904824138,
+              "p05": 0.8428290486335754,
+              "median": 0.968565821647644
+            },
+            "mass_recall": {
+              "count": 768,
+              "mean": 0.9651823209909102,
+              "p05": 0.8802145838737487,
+              "median": 0.9797728061676025
+            },
+            "direct_reuse_mass": {
+              "count": 768,
+              "mean": 0.7683817073314761,
+              "p05": 0.5107808142900467,
+              "median": 0.7849411964416504
+            }
+          }
+        },
+        "6": {
+          "cost": {
+            "num_layers": 6.0,
+            "warmup_full_layers": 0.0,
+            "num_groups": 1.0,
+            "seq_len": 4096.0,
+            "block_size": 4.0,
+            "candidate_budget": 2048.0,
+            "group_size": 6.0,
+            "independent_qsa_targets": 6144.0,
+            "hierarchical_targets": 3584.0,
+            "token_r1_targets": 24576.0,
+            "reduction_vs_qsa": 1.7142857142857142,
+            "reduction_vs_r1": 6.857142857142857
+          },
+          "followers": [
+            "3->7",
+            "3->11",
+            "3->15",
+            "3->19",
+            "3->23"
+          ],
+          "metrics": {
+            "jaccard": {
+              "count": 960,
+              "mean": 0.3411798181089883,
+              "p05": 0.193434938788414,
+              "median": 0.3377135396003723
+            },
+            "candidate_recall": {
+              "count": 960,
+              "mean": 0.9396119803190232,
+              "p05": 0.8192534446716309,
+              "median": 0.9528487324714661
+            },
+            "mass_recall": {
+              "count": 960,
+              "mean": 0.9560589578623573,
+              "p05": 0.8555691480636597,
+              "median": 0.9727028608322144
+            },
+            "direct_reuse_mass": {
+              "count": 960,
+              "mean": 0.7352092051878572,
+              "p05": 0.47058009207248686,
+              "median": 0.7552497684955597
+            }
+          }
+        }
+      }
+    }
+  }
+}

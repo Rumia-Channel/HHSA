@@ -1,0 +1,256 @@
+{
+  "environment": {
+    "gpu": "AMD Instinct MI300X VF",
+    "device_type": "cuda",
+    "backend": "rocm",
+    "vram_total_bytes": 205822885888,
+    "torch": "2.15.0+rocm10.2.0",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": "1.16.0",
+    "huggingface_hub": "2.4.0",
+    "cuda": null,
+    "hip": "7.17.26434",
+    "python": "3.12.3",
+    "os": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39"
+  },
+  "triton": "3.9.0",
+  "dtype": "bfloat16",
+  "seed": 42,
+  "batch": 1,
+  "hq": 16,
+  "hkv": 4,
+  "d": 128,
+  "token_budget": 512,
+  "block_size": 4,
+  "warmup": 5,
+  "repeats": 20,
+  "scope": "Raw attention calls; excludes generation of slots, Indexer, KV cache updates, and model projections.",
+  "results": [
+    {
+      "mode": "prefill",
+      "tk": 2048,
+      "tq": 2048,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 0.1655465,
+        "p95_ms": 0.172419,
+        "peak_allocated_increase_bytes": 8521216
+      },
+      "triton_gather": {
+        "median_ms": 0.9848755,
+        "p95_ms": 1.015697,
+        "peak_allocated_increase_bytes": 8388608
+      },
+      "triton_grouped": {
+        "median_ms": 1.0806295000000001,
+        "p95_ms": 1.08816,
+        "peak_allocated_increase_bytes": 8388608
+      },
+      "triton_split_k": null,
+      "graph_decode": null,
+      "speedup_vs_flash_sdpa": 0.16808875842682655
+    },
+    {
+      "mode": "decode",
+      "tk": 2048,
+      "tq": 1,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 0.125585,
+        "p95_ms": 0.134694,
+        "peak_allocated_increase_bytes": 5632
+      },
+      "triton_gather": {
+        "median_ms": 0.0705685,
+        "p95_ms": 0.087645,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_grouped": {
+        "median_ms": 0.1063395,
+        "p95_ms": 0.121058,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_split_k": {
+        "median_ms": 0.08780199999999999,
+        "p95_ms": 0.104962,
+        "peak_allocated_increase_bytes": 70656
+      },
+      "graph_decode": {
+        "dense_sdpa": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 105.65115883946419,
+          "gpu_p95_us": 105.69249838590622,
+          "wall_median_us": 106.171578125,
+          "wall_p95_us": 107.52565625
+        },
+        "triton_gather": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 21.666327491402626,
+          "gpu_p95_us": 21.69078029692173,
+          "wall_median_us": 22.123687500000003,
+          "wall_p95_us": 22.2113125
+        },
+        "triton_split_k": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 6.6840313374996185,
+          "gpu_p95_us": 6.786750163882971,
+          "wall_median_us": 7.1115625,
+          "wall_p95_us": 7.22915625
+        },
+        "split_k_gpu_speedup_vs_sdpa": 15.806502618670617
+      },
+      "speedup_vs_flash_sdpa": 1.7796183849734655
+    },
+    {
+      "mode": "prefill",
+      "tk": 8192,
+      "tq": 8192,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 1.227512,
+        "p95_ms": 1.234797,
+        "peak_allocated_increase_bytes": 34080256
+      },
+      "triton_gather": {
+        "median_ms": 3.8795260000000003,
+        "p95_ms": 3.93421,
+        "peak_allocated_increase_bytes": 33554432
+      },
+      "triton_grouped": {
+        "median_ms": 4.0787325,
+        "p95_ms": 4.084842,
+        "peak_allocated_increase_bytes": 33554432
+      },
+      "triton_split_k": null,
+      "graph_decode": null,
+      "speedup_vs_flash_sdpa": 0.31640772609849754
+    },
+    {
+      "mode": "decode",
+      "tk": 8192,
+      "tq": 1,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 0.42253850000000004,
+        "p95_ms": 0.429475,
+        "peak_allocated_increase_bytes": 5632
+      },
+      "triton_gather": {
+        "median_ms": 0.066,
+        "p95_ms": 0.074926,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_grouped": {
+        "median_ms": 0.0994805,
+        "p95_ms": 0.108426,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_split_k": {
+        "median_ms": 0.072104,
+        "p95_ms": 0.086984,
+        "peak_allocated_increase_bytes": 70656
+      },
+      "graph_decode": {
+        "dense_sdpa": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 402.0664542913437,
+          "gpu_p95_us": 402.1628797054291,
+          "wall_median_us": 402.618140625,
+          "wall_p95_us": 404.619625
+        },
+        "triton_gather": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 21.692000329494476,
+          "gpu_p95_us": 21.70703187584877,
+          "wall_median_us": 22.145859375,
+          "wall_p95_us": 22.2966875
+        },
+        "triton_split_k": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 6.708421977236867,
+          "gpu_p95_us": 6.834343541413546,
+          "wall_median_us": 7.186015625,
+          "wall_p95_us": 7.564375
+        },
+        "split_k_gpu_speedup_vs_sdpa": 59.93458009285082
+      },
+      "speedup_vs_flash_sdpa": 6.402098484848485
+    },
+    {
+      "mode": "prefill",
+      "tk": 16384,
+      "tq": 16384,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 4.048799499999999,
+        "p95_ms": 4.060221,
+        "peak_allocated_increase_bytes": 68158976
+      },
+      "triton_gather": {
+        "median_ms": 8.0955765,
+        "p95_ms": 8.145383,
+        "peak_allocated_increase_bytes": 67108864
+      },
+      "triton_grouped": {
+        "median_ms": 8.1094555,
+        "p95_ms": 8.125426,
+        "peak_allocated_increase_bytes": 67108864
+      },
+      "triton_split_k": null,
+      "graph_decode": null,
+      "speedup_vs_flash_sdpa": 0.5001249138958788
+    },
+    {
+      "mode": "decode",
+      "tk": 16384,
+      "tq": 1,
+      "sdpa_backend": "flash_attention",
+      "flash_sdpa": {
+        "median_ms": 0.8540954999999999,
+        "p95_ms": 0.858119,
+        "peak_allocated_increase_bytes": 5632
+      },
+      "triton_gather": {
+        "median_ms": 0.066911,
+        "p95_ms": 0.085642,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_grouped": {
+        "median_ms": 0.099549,
+        "p95_ms": 0.10428,
+        "peak_allocated_increase_bytes": 4096
+      },
+      "triton_split_k": {
+        "median_ms": 0.0742445,
+        "p95_ms": 0.08562,
+        "peak_allocated_increase_bytes": 70656
+      },
+      "graph_decode": {
+        "dense_sdpa": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 833.2603871822357,
+          "gpu_p95_us": 833.5601091384888,
+          "wall_median_us": 833.9752812500001,
+          "wall_p95_us": 836.3428125
+        },
+        "triton_gather": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 21.705186925828457,
+          "gpu_p95_us": 21.71456255018711,
+          "wall_median_us": 22.170109375,
+          "wall_p95_us": 22.56278125
+        },
+        "triton_split_k": {
+          "replays_per_capture": 32,
+          "gpu_median_us": 6.7046876065433025,
+          "gpu_p95_us": 6.8055312149226665,
+          "wall_median_us": 7.165671875,
+          "wall_p95_us": 7.318375
+        },
+        "split_k_gpu_speedup_vs_sdpa": 124.28027017530725
+      },
+      "speedup_vs_flash_sdpa": 12.764650057539118
+    }
+  ]
+}
