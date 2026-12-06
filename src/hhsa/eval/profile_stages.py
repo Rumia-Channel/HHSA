@@ -1,0 +1,1726 @@
+"""Directive Section 5.1 stage-breakdown profiler for HHSA model-level latency.
+
+``python -m hhsa.eval.profile_stages`` measures the ten-stage latency breakdown
+required by the HHSA Directive Section 5.1 and derives the Amdahl upper bound
+from the *measured* share of wall time spent inside the HHSA attention path.
+It compares three arms through a real host backbone:
+
+* ``dense_sdpa``      - unmodified host model with SDPA attention
+* ``hhsa_dense_mask`` - HHSA backend materialised with the dense-mask reference
+* ``hhsa_triton``     - HHSA backend with the Triton gather kernel (CUDA only)
+
+``mode`` selects the HHSA backend family (``qsa``, ``hierarchical`` or
+``phase5``).  ``--follower-mode`` and ``--reuse-layers`` configure the Phase 5
+``p5_selective_reuse_g4`` style follower schedule.
+
+Accounting contract
+-------------------
+The additive stages are::
+
+    backbone_qkv_o_ms + backbone_ffn_non_attn_ms + main_kv_cache_update_ms
+    + hhsa_attention_total_ms + lm_head_and_other_ms == wall_total_ms
+
+They are composed from three measured scopes (decoder layer, attention module,
+HHSA backend) plus exclusive HHSA sub-stage timers.  For the Dense arm there is
+no HHSA backend, so the host attention core is part of ``backbone_qkv_o_ms``
+(that stage is the attention-module total minus the cache update).  For HHSA
+arms ``backbone_qkv_o_ms`` is the attention-module total minus the cache update
+and the HHSA backend; it therefore contains Q/K/V/O projections, RoPE, mask
+construction and other pre/post attention glue.  ``backbone_ffn_non_attn_ms``
+is the decoder-layer total minus the attention-module total; on hybrid hosts it
+consequently includes GDN / short-conv mixers, norms, residuals and MLP blocks.
+``lm_head_and_other_ms`` is the residual model-level time (embedding, final
+norm, LM head, sampling, and unobserved launch gaps).
+
+HHSA sub-stages are inclusive high-level timers (Indexer projection + cache,
+Indexer scoring + selection, CandidateCache operations, core attention kernel).
+They are exclusive of each other and are reported separately from the additive
+stages; ``hhsa_backend_other_ms`` is the backend remainder.
+
+GPU timing uses ``torch.cuda.Event`` pairs when ``device.type == "cuda"`` (this
+also covers ROCm, where HIP is exposed through ``torch.cuda``).  Wall time is
+always measured with ``time.perf_counter`` around a device synchronize, so
+``estimated_host_sync_overhead_ms`` is reported separately.  On CPU the GPU
+event total is ``null`` and no host/device sync overhead exists.
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import gc
+import math
+import time
+from collections import defaultdict
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import ExitStack, contextmanager
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import torch
+from torch import nn
+from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, DynamicCache
+
+from hhsa.adapters.base import BaseModelAdapter
+from hhsa.cache.candidate_cache import CandidateCache
+from hhsa.core import hierarchical_indexer as _hierarchical
+from hhsa.core import indexer as _indexer
+from hhsa.core import phase5_reuse as _phase5
+from hhsa.core import sparse_attention as _sparse
+from hhsa.core.hierarchical_indexer import (
+    HierarchicalConfig,
+    HierarchicalSparseAttentionBackend,
+)
+from hhsa.core.indexer import IndexerBank, IndexerConfig
+from hhsa.core.phase5_reuse import Phase5Config, Phase5ReuseBackend
+from hhsa.core.sparse_attention import IndexedSparseAttentionBackend
+from hhsa.eval.phase7_portability import HOSTS
+from hhsa.kernels.triton_sparse import triton_available
+from hhsa.training.host_loading import load_host_backbone
+from hhsa.utils.device import (
+    empty_cache,
+    get_device,
+    get_environment_info,
+    set_seed,
+    synchronize,
+)
+from hhsa.utils.run_log import save_json
+
+DEFAULT_LENGTHS = (2048, 4096, 8192, 16384)
+DEFAULT_DECODE_STEPS = 1
+DEFAULT_WARMUP = 1
+DEFAULT_REPEATS = 3
+DEFAULT_QUERY_CHUNK_SIZE = 256
+DEFAULT_TOKEN_BUDGET = 512
+DEFAULT_CANDIDATE_BUDGET = 2048
+DEFAULT_BLOCK_SIZE = 4
+DEFAULT_GROUP_SIZE = 4
+DEFAULT_MANDATORY_SINK_BLOCKS = 1
+DEFAULT_MODEL_REPO = "Qwen/Qwen3-0.6B-Base"
+# Phase 0 pinned revision; an explicit --revision may override it for other hosts.
+DEFAULT_MODEL_REVISION = "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
+
+SPARSE_MODES = ("qsa", "hierarchical", "phase5")
+FOLLOWER_MODES = ("reuse", "reindex")
+# Wave 1 Step 1c opt-in hybrid runtime (K-1) and BF16 Indexer inference (J3-BF16).
+PREFILL_MODES = ("sparse", "dense_sdpa")
+INDEXER_DTYPES = ("float32", "bfloat16")
+INDEXER_TORCH_DTYPES = {"float32": torch.float32, "bfloat16": torch.bfloat16}
+DENSE_ARM = "dense_sdpa"
+DENSE_MASK_ARM = "hhsa_dense_mask"
+TRITON_ARM = "hhsa_triton"
+
+STAGE_KEYS = (
+    "backbone_qkv_o_ms",
+    "backbone_ffn_non_attn_ms",
+    "main_kv_cache_update_ms",
+    "hhsa_attention_total_ms",
+    "indexer_proj_and_cache_ms",
+    "indexer_score_and_select_ms",
+    "candidate_cache_ms",
+    "core_attention_kernel_ms",
+    "lm_head_and_other_ms",
+    "wall_total_ms",
+    "gpu_event_total_ms",
+    "estimated_host_sync_overhead_ms",
+    "hhsa_replaceable_fraction",
+    "amdahl_max_model_speedup",
+)
+ADDITIVE_STAGE_KEYS = (
+    "backbone_qkv_o_ms",
+    "backbone_ffn_non_attn_ms",
+    "main_kv_cache_update_ms",
+    "hhsa_attention_total_ms",
+    "lm_head_and_other_ms",
+)
+HHSA_SUBSTAGE_KEYS = (
+    "indexer_proj_and_cache_ms",
+    "indexer_score_and_select_ms",
+    "candidate_cache_ms",
+    "core_attention_kernel_ms",
+)
+_SAMPLE_EXTRA_KEYS = (
+    "decoder_layer_total_ms",
+    "attention_total_ms",
+    "measured_qkv_o_projection_ms",
+    "measured_ffn_module_ms",
+    "hhsa_substage_sum_ms",
+    "hhsa_backend_other_ms",
+    "stage_sum_ms",
+    "stage_sum_rel_error",
+)
+_AGGREGATE_KEYS = tuple(dict.fromkeys(STAGE_KEYS + _SAMPLE_EXTRA_KEYS))
+
+DenseFactory = Callable[[], tuple[nn.Module, Any | None]]
+HhsaFactory = Callable[[], tuple[nn.Module, Any | None, BaseModelAdapter]]
+
+# Bucket names used by the recorder.  Kind names are deliberately explicit so
+# the JSON never depends on Python class names.
+_BUCKET_LAYER = "decoder_layer"
+_BUCKET_ATTENTION = "attention"
+_BUCKET_QKV = "qkv_o"
+_BUCKET_FFN = "ffn_module"
+_BUCKET_CACHE = "main_kv_cache_update"
+_BUCKET_HHSA = "hhsa_attention"
+_BUCKET_INDEXER_PROJ = "indexer_proj_and_cache"
+_BUCKET_INDEXER_SCORE = "indexer_score_and_select"
+_BUCKET_CANDIDATE = "candidate_cache"
+_BUCKET_CORE_KERNEL = "core_attention_kernel"
+
+
+# ---------------------------------------------------------------------------
+# CLI value parsing and pure metric math
+# ---------------------------------------------------------------------------
+
+
+def parse_lengths(raw: Sequence[int] | None) -> list[int]:
+    """Validate and normalize profiled context lengths, preserving order."""
+    if raw is None:
+        return list(DEFAULT_LENGTHS)
+    lengths: list[int] = []
+    for value in raw:
+        length = int(value)
+        if length < 1:
+            raise ValueError(f"length must be positive, got {length}")
+        if length not in lengths:
+            lengths.append(length)
+    if not lengths:
+        raise ValueError("at least one context length is required")
+    return lengths
+
+
+def parse_reuse_layers(raw: str | Sequence[int] | None) -> list[int] | None:
+    """Parse a comma-separated or sequence layer list for Phase 5 direct reuse."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        parts = [part.strip() for part in raw.split(",") if part.strip()]
+        if not parts:
+            return None
+        try:
+            values = [int(part) for part in parts]
+        except ValueError as exc:
+            raise ValueError(f"invalid layer index list {raw!r}: {exc}") from exc
+    else:
+        values = [int(value) for value in raw]
+    layers: list[int] = []
+    for layer in values:
+        if layer < 0:
+            raise ValueError(f"layer indices must be non-negative, got {layer}")
+        if layer not in layers:
+            layers.append(layer)
+    return layers or None
+
+
+def amdahl_max_model_speedup(replaceable_fraction: float) -> float:
+    """Amdahl upper bound ``1 / max(1e-6, 1 - f)`` for a non-negative fraction."""
+    fraction = float(replaceable_fraction)
+    if not math.isfinite(fraction):
+        raise ValueError(f"replaceable fraction must be finite, got {replaceable_fraction!r}")
+    fraction = min(1.0, max(0.0, fraction))
+    return 1.0 / max(1e-6, 1.0 - fraction)
+
+
+def _non_negative(name: str, value: float) -> float:
+    measured = float(value)
+    if not math.isfinite(measured) or measured < 0.0:
+        raise ValueError(f"{name} must be a finite non-negative duration, got {value!r}")
+    return measured
+
+
+def compose_stage_metrics(
+    *,
+    wall_total_ms: float,
+    gpu_event_total_ms: float | None,
+    decoder_layer_total_ms: float,
+    attention_total_ms: float,
+    cache_update_ms: float,
+    hhsa_backend_ms: float,
+    substage_ms: Mapping[str, float],
+    device_type: str,
+) -> dict[str, float | None]:
+    """Compose the additive Section 5.1 stages from measured scopes.
+
+    ``decoder_layer_total_ms`` and ``attention_total_ms`` are inclusive scope
+    totals.  ``cache_update_ms`` and ``hhsa_backend_ms`` are nested inside the
+    attention scope, so the QKV/O stage is the non-overlapping attention
+    remainder.  ``lm_head_and_other_ms`` closes the model-level gap, making the
+    five additive stages sum exactly to ``wall_total_ms`` for valid measurements.
+    """
+    wall = _non_negative("wall_total_ms", wall_total_ms)
+    layer = _non_negative("decoder_layer_total_ms", decoder_layer_total_ms)
+    attention = _non_negative("attention_total_ms", attention_total_ms)
+    cache = _non_negative("cache_update_ms", cache_update_ms)
+    backend = _non_negative("hhsa_backend_ms", hhsa_backend_ms)
+    if device_type != "cuda" and gpu_event_total_ms is not None:
+        raise ValueError("gpu_event_total_ms is only valid for CUDA/ROCm device_type='cuda'")
+
+    missing = [key for key in HHSA_SUBSTAGE_KEYS if key not in substage_ms]
+    if missing:
+        raise ValueError(f"missing HHSA substage keys: {missing}")
+    substages = {key: _non_negative(key, substage_ms[key]) for key in HHSA_SUBSTAGE_KEYS}
+    substage_sum = float(sum(substages.values()))
+
+    qkv_o = max(0.0, attention - cache - backend)
+    ffn_non_attn = max(0.0, layer - attention)
+    lm_head_other = max(0.0, wall - layer)
+
+    if gpu_event_total_ms is None:
+        gpu_total: float | None = None
+        sync_overhead = 0.0
+    else:
+        gpu_total = _non_negative("gpu_event_total_ms", gpu_event_total_ms)
+        sync_overhead = max(0.0, wall - gpu_total)
+
+    fraction = 0.0 if wall <= 0.0 else min(1.0, max(0.0, backend / wall))
+    stages: dict[str, float | None] = {
+        "backbone_qkv_o_ms": qkv_o,
+        "backbone_ffn_non_attn_ms": ffn_non_attn,
+        "main_kv_cache_update_ms": cache,
+        "hhsa_attention_total_ms": backend,
+        "indexer_proj_and_cache_ms": substages["indexer_proj_and_cache_ms"],
+        "indexer_score_and_select_ms": substages["indexer_score_and_select_ms"],
+        "candidate_cache_ms": substages["candidate_cache_ms"],
+        "core_attention_kernel_ms": substages["core_attention_kernel_ms"],
+        "lm_head_and_other_ms": lm_head_other,
+        "wall_total_ms": wall,
+        "gpu_event_total_ms": gpu_total,
+        "estimated_host_sync_overhead_ms": sync_overhead,
+        "hhsa_replaceable_fraction": fraction,
+        "amdahl_max_model_speedup": amdahl_max_model_speedup(fraction),
+        "decoder_layer_total_ms": layer,
+        "attention_total_ms": attention,
+        "hhsa_substage_sum_ms": substage_sum,
+        "hhsa_backend_other_ms": max(0.0, backend - substage_sum),
+    }
+    stage_sum = float(sum(float(stages[key]) for key in ADDITIVE_STAGE_KEYS))  # type: ignore[arg-type]
+    stages["stage_sum_ms"] = stage_sum
+    stages["stage_sum_rel_error"] = abs(stage_sum - wall) / max(1e-9, wall)
+    return stages
+
+
+def _percentile_95(values: Sequence[float]) -> float:
+    return float(np.percentile(np.asarray(values, dtype=np.float64), 95.0))
+
+
+def aggregate_stage_samples(
+    samples: Sequence[Mapping[str, float | None]],
+    *,
+    device_type: str,
+) -> dict[str, Any]:
+    """Aggregate per-step samples into median/p95 headline stage values.
+
+    Headline values are per-stage medians.  ``hhsa_replaceable_fraction`` and
+    ``amdahl_max_model_speedup`` are recomputed from the headline backend and
+    wall medians so the Amdahl identity is exact; ``stage_sum_ms`` is the sum of
+    the reported additive medians and ``stage_sum_rel_error`` records any
+    residual median-summation mismatch.
+    """
+    if not samples:
+        raise ValueError("cannot aggregate an empty stage sample list")
+    record: dict[str, Any] = {}
+    p95: dict[str, float | None] = {}
+    for key in _AGGREGATE_KEYS:
+        values = [float(sample[key]) for sample in samples if sample.get(key) is not None]
+        if not values:
+            record[key] = None
+            p95[key] = None
+        else:
+            record[key] = float(np.median(np.asarray(values, dtype=np.float64)))
+            p95[key] = _percentile_95(values)
+
+    wall = float(record["wall_total_ms"] or 0.0)
+    backend = float(record["hhsa_attention_total_ms"] or 0.0)
+    fraction = 0.0 if wall <= 0.0 else min(1.0, max(0.0, backend / wall))
+    record["hhsa_replaceable_fraction"] = fraction
+    record["amdahl_max_model_speedup"] = amdahl_max_model_speedup(fraction)
+
+    substage_sum = float(sum(float(record[key]) for key in HHSA_SUBSTAGE_KEYS))
+    record["hhsa_substage_sum_ms"] = substage_sum
+    record["hhsa_backend_other_ms"] = max(0.0, backend - substage_sum)
+    # "lm_head_and_other_ms" is the model-level residual by definition.  Closing
+    # it against the median wall time keeps the reported median stages additive
+    # even though medians of independent components are not themselves additive.
+    component_sum = float(
+        sum(
+            float(record[key])
+            for key in ADDITIVE_STAGE_KEYS
+            if key != "lm_head_and_other_ms"
+        )
+    )
+    record["lm_head_and_other_ms"] = max(0.0, wall - component_sum)
+    stage_sum = float(sum(float(record[key]) for key in ADDITIVE_STAGE_KEYS))
+    record["stage_sum_ms"] = stage_sum
+    record["stage_sum_rel_error"] = abs(stage_sum - wall) / max(1e-9, wall)
+    record["p95"] = p95
+    record["sample_count"] = len(samples)
+    record["device_type"] = device_type
+    return record
+
+
+# ---------------------------------------------------------------------------
+# Low-level event / wall-clock recorder
+# ---------------------------------------------------------------------------
+
+
+class _Trace:
+    """One measured forward pass with nested scope timers."""
+
+    def __init__(self, recorder: "StageTimer", *, use_cuda: bool) -> None:
+        self._recorder = recorder
+        self._use_cuda = bool(use_cuda)
+        self._totals: dict[str, float] = defaultdict(float)
+        self._open_counts: dict[str, int] = defaultdict(int)
+        self._segments: list[tuple[str, torch.cuda.Event, torch.cuda.Event]] = []
+        self._closed = False
+        self.wall_total_ms = 0.0
+        self.gpu_event_total_ms: float | None = None
+
+    @property
+    def use_cuda(self) -> bool:
+        return self._use_cuda
+
+    @property
+    def device_type(self) -> str:
+        return self._recorder.device.type
+
+    def open_scope(self, name: str) -> Any:
+        """Open a timed scope and return a token for :meth:`close_scope`."""
+        if self._closed or self._recorder.current is not self:
+            return None
+        self._open_counts[name] += 1
+        if self._use_cuda:
+            start = torch.cuda.Event(enable_timing=True)
+            end = torch.cuda.Event(enable_timing=True)
+            start.record()
+            return (name, start, end)
+        return (name, time.perf_counter())
+
+    def close_scope(self, token: Any) -> None:
+        """Close a scope token; safe for ``None`` (warmup/inactive path)."""
+        if token is None:
+            return
+        name = token[0]
+        self._open_counts[name] = max(0, self._open_counts[name] - 1)
+        if self._use_cuda:
+            _, start, end = token
+            end.record()
+            self._segments.append((name, start, end))
+        else:
+            _, started = token
+            self._totals[name] += (time.perf_counter() - started) * 1000.0
+
+    def is_open(self, name: str) -> bool:
+        return self._open_counts.get(name, 0) > 0
+
+    def total(self, name: str) -> float:
+        return float(self._totals.get(name, 0.0))
+
+    def finalize(self) -> None:
+        """Resolve deferred CUDA event elapsed times; call after synchronize."""
+        if self._closed:
+            return
+        if self._use_cuda:
+            for name, start, end in self._segments:
+                self._totals[name] += float(start.elapsed_time(end))
+        self._segments.clear()
+        self._closed = True
+
+    def abort(self) -> None:
+        self._segments.clear()
+        self._closed = True
+
+
+class StageTimer:
+    """Dispatches scope begin/end calls to the trace of the active forward pass."""
+
+    def __init__(self, device: torch.device) -> None:
+        self.device = torch.device(device)
+        self.use_cuda = self.device.type == "cuda" and torch.cuda.is_available()
+        self.current: _Trace | None = None
+
+    def new_trace(self) -> _Trace:
+        return _Trace(self, use_cuda=self.use_cuda)
+
+    def begin(self, name: str) -> Any:
+        trace = self.current
+        return None if trace is None else trace.open_scope(name)
+
+    def end(self, token: Any) -> None:
+        trace = self.current
+        if trace is not None:
+            trace.close_scope(token)
+
+
+# ---------------------------------------------------------------------------
+# Instrumentation: module hooks + lightweight timing wrappers
+# ---------------------------------------------------------------------------
+
+
+def _resolve_decoder_layers(model: nn.Module) -> nn.ModuleList:
+    inner = getattr(model, "model", None)
+    if inner is not None:
+        layers = getattr(inner, "layers", None)
+        if layers is not None:
+            return layers
+        language_model = getattr(inner, "language_model", None)
+        if language_model is not None and getattr(language_model, "layers", None) is not None:
+            return language_model.layers
+    layers = getattr(model, "layers", None)
+    if layers is not None:
+        return layers
+    raise ValueError(f"Cannot locate decoder layers on model of type {type(model).__name__}")
+
+
+def _decoder_config(model: nn.Module) -> Any:
+    """Resolve the decoder config for hybrid hosts (e.g. model.model.language_model)."""
+    inner = getattr(model, "model", None)
+    if inner is not None:
+        language_model = getattr(inner, "language_model", None)
+        if language_model is not None and getattr(language_model, "config", None) is not None:
+            return language_model.config
+        if getattr(inner, "config", None) is not None:
+            return inner.config
+    return model.config
+
+
+def _full_attention_layer_indices(
+    model: nn.Module, adapter: BaseModelAdapter | None
+) -> tuple[int, ...]:
+    if adapter is not None:
+        try:
+            return tuple(int(idx) for idx in adapter.full_attention_layers(model))
+        except Exception:
+            pass
+    layer_types = getattr(_decoder_config(model), "layer_types", None)
+    if layer_types:
+        return tuple(
+            idx for idx, layer_type in enumerate(layer_types)
+            if str(layer_type) == "full_attention"
+        )
+    return tuple(range(len(_resolve_decoder_layers(model))))
+
+
+def _is_ffn_like(name: str, module: nn.Module) -> bool:
+    leaf = name.rsplit(".", 1)[-1]
+    if leaf == "mlp":
+        return True
+    class_name = type(module).__name__.lower()
+    return any(
+        token in class_name
+        for token in ("mlp", "gateddeltanet", "gateddelta", "conv")
+    )
+
+
+def _register_scope_hooks(
+    recorder: StageTimer, module: nn.Module, bucket: str
+) -> list[Any]:
+    starts: list[Any] = []
+
+    def pre_hook(_module: nn.Module, _args: tuple[Any, ...]) -> None:
+        starts.append(recorder.begin(bucket))
+
+    def post_hook(_module: nn.Module, _args: tuple[Any, ...], _output: Any) -> None:
+        token = starts.pop() if starts else None
+        recorder.end(token)
+
+    return [
+        module.register_forward_pre_hook(pre_hook),
+        module.register_forward_hook(post_hook),
+    ]
+
+
+@contextmanager
+def instrument_model(
+    model: nn.Module,
+    adapter: BaseModelAdapter | None,
+    recorder: StageTimer,
+) -> Iterator[None]:
+    """Attach lightweight pre/post hooks to layers, attention and FFN/conv blocks."""
+    layers = _resolve_decoder_layers(model)
+    full_layers = set(_full_attention_layer_indices(model, adapter))
+    handles: list[Any] = []
+    try:
+        for layer_idx, layer in enumerate(layers):
+            handles.extend(_register_scope_hooks(recorder, layer, _BUCKET_LAYER))
+            if layer_idx in full_layers:
+                attention = getattr(layer, "self_attn", None)
+                if isinstance(attention, nn.Module):
+                    handles.extend(
+                        _register_scope_hooks(recorder, attention, _BUCKET_ATTENTION)
+                    )
+                    for name, module in attention.named_modules():
+                        leaf = name.rsplit(".", 1)[-1]
+                        if leaf in ("q_proj", "k_proj", "v_proj", "o_proj") and isinstance(
+                            module, nn.Module
+                        ):
+                            handles.extend(
+                                _register_scope_hooks(recorder, module, _BUCKET_QKV)
+                            )
+            selected: list[str] = []
+            for name, module in layer.named_modules():
+                if not name or not _is_ffn_like(name, module):
+                    continue
+                if any(
+                    name == parent or name.startswith(parent + ".")
+                    for parent in selected
+                ):
+                    continue
+                selected.append(name)
+                handles.extend(_register_scope_hooks(recorder, module, _BUCKET_FFN))
+        yield
+    finally:
+        for handle in handles:
+            handle.remove()
+
+
+def _timed_callable(
+    recorder: StageTimer, bucket: str, original: Callable[..., Any]
+) -> Callable[..., Any]:
+    @functools.wraps(original)
+    def wrapped(*args: Any, **kwargs: Any) -> Any:
+        token = recorder.begin(bucket)
+        try:
+            return original(*args, **kwargs)
+        finally:
+            recorder.end(token)
+
+    return wrapped
+
+
+@contextmanager
+def _patched_attr(target: Any, name: str, replacement: Any) -> Iterator[None]:
+    original = getattr(target, name)
+    setattr(target, name, replacement)
+    try:
+        yield
+    finally:
+        setattr(target, name, original)
+
+
+# Targets imported by value elsewhere must be patched at each call site.
+_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
+    (_sparse, "prepare_indexer_block_state", _BUCKET_INDEXER_PROJ),
+    (_sparse, "run_sparse_core_chunk", _BUCKET_CORE_KERNEL),
+    (_sparse, "select_topk_blocks_from_scores", _BUCKET_INDEXER_SCORE),
+    (_sparse, "select_topk_tokens_from_scores", _BUCKET_INDEXER_SCORE),
+    (_hierarchical, "prepare_indexer_block_state", _BUCKET_INDEXER_PROJ),
+    (_hierarchical, "run_sparse_core_chunk", _BUCKET_CORE_KERNEL),
+    (_hierarchical, "select_topk_blocks_from_scores", _BUCKET_INDEXER_SCORE),
+    (_hierarchical, "select_topk_blocks_from_candidates", _BUCKET_INDEXER_SCORE),
+    (_hierarchical, "extract_candidate_pool_from_mask", _BUCKET_INDEXER_SCORE),
+    (_hierarchical, "map_candidate_pool_to_block_slots", _BUCKET_INDEXER_SCORE),
+    (_phase5, "prepare_indexer_block_state", _BUCKET_INDEXER_PROJ),
+    (_phase5, "run_sparse_core_chunk", _BUCKET_CORE_KERNEL),
+    (_phase5, "select_topk_blocks_from_scores", _BUCKET_INDEXER_SCORE),
+    (_phase5, "select_topk_blocks_from_candidates", _BUCKET_INDEXER_SCORE),
+    (_phase5, "extract_candidate_pool_from_mask", _BUCKET_INDEXER_SCORE),
+    (_phase5, "map_candidate_pool_to_block_slots", _BUCKET_INDEXER_SCORE),
+    (_phase5, "_expand_selected_blocks_to_mask", _BUCKET_INDEXER_SCORE),
+)
+_CLASS_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
+    (_indexer.TokenIndexer, "score_chunk", _BUCKET_INDEXER_SCORE),
+    (_indexer.TokenIndexer, "score_candidates", _BUCKET_INDEXER_SCORE),
+    (CandidateCache, "put_chunk", _BUCKET_CANDIDATE),
+    (CandidateCache, "get_chunk", _BUCKET_CANDIDATE),
+    (CandidateCache, "release_group", _BUCKET_CANDIDATE),
+    (CandidateCache, "clear", _BUCKET_CANDIDATE),
+)
+
+
+@contextmanager
+def instrument_hhsa_calls(recorder: StageTimer) -> Iterator[None]:
+    """Time KV-cache updates and HHSA core calls without editing core modules."""
+    with ExitStack() as stack:
+        if hasattr(DynamicCache, "update"):
+            original_update = DynamicCache.update
+
+            @functools.wraps(original_update)
+            def timed_update(self: Any, *args: Any, **kwargs: Any) -> Any:
+                trace = recorder.current
+                if trace is None or not trace.is_open(_BUCKET_ATTENTION):
+                    return original_update(self, *args, **kwargs)
+                token = recorder.begin(_BUCKET_CACHE)
+                try:
+                    return original_update(self, *args, **kwargs)
+                finally:
+                    recorder.end(token)
+
+            stack.enter_context(
+                _patched_attr(DynamicCache, "update", timed_update)
+            )
+        for module, name, bucket in _PATCH_SPECS:
+            original = getattr(module, name)
+            stack.enter_context(
+                _patched_attr(module, name, _timed_callable(recorder, bucket, original))
+            )
+        for target, name, bucket in _CLASS_PATCH_SPECS:
+            original = getattr(target, name)
+            stack.enter_context(
+                _patched_attr(target, name, _timed_callable(recorder, bucket, original))
+            )
+        yield
+
+
+@contextmanager
+def _timed_backend(
+    adapter: BaseModelAdapter | None, recorder: StageTimer
+) -> Iterator[None]:
+    if adapter is None:
+        yield
+        return
+    original = adapter.attention_backend
+
+    def wrapped(
+        inputs: Any, query_chunk_size: int | None = None, observer: Any = None
+    ) -> Any:
+        token = recorder.begin(_BUCKET_HHSA)
+        try:
+            return original(inputs, query_chunk_size, observer)
+        finally:
+            recorder.end(token)
+
+    adapter.set_attention_backend(wrapped)
+    try:
+        yield
+    finally:
+        adapter.set_attention_backend(original)
+
+
+# ---------------------------------------------------------------------------
+# Measurement
+# ---------------------------------------------------------------------------
+
+
+def synthesize_prompt(
+    length: int, *, vocab_size: int, seed: int, device: torch.device
+) -> torch.LongTensor:
+    """Deterministic synthetic prompt (no dataset download or quality claim)."""
+    if length < 1:
+        raise ValueError(f"length must be positive, got {length}")
+    if vocab_size < 2:
+        raise ValueError(f"vocab_size must be >= 2, got {vocab_size}")
+    generator = torch.Generator(device="cpu").manual_seed(int(seed))
+    ids = torch.randint(
+        2, int(vocab_size), (1, int(length)), generator=generator, dtype=torch.long
+    )
+    return ids.to(device)
+
+
+def _effective_length(length: int, max_positions: int | None, decode_steps: int) -> int:
+    if max_positions is None:
+        return int(length)
+    limit = int(max_positions) - max(1, int(decode_steps))
+    if limit < 1:
+        raise ValueError(
+            f"max_position_embeddings={max_positions} leaves no room for "
+            f"decode_steps={decode_steps}"
+        )
+    return min(int(length), limit)
+
+
+def _model_max_positions(model: nn.Module) -> int | None:
+    value = getattr(model.config, "max_position_embeddings", None)
+    return None if value is None else int(value)
+
+
+@torch.inference_mode()
+def _measure_step(
+    recorder: StageTimer,
+    device: torch.device,
+    fn: Callable[[], Any],
+) -> tuple[_Trace, Any]:
+    """Run one measured forward pass with wall, GPU event, and scope timings."""
+    synchronize(device)
+    trace = recorder.new_trace()
+    start_event: torch.cuda.Event | None = None
+    end_event: torch.cuda.Event | None = None
+    if trace.use_cuda:
+        start_event = torch.cuda.Event(enable_timing=True)
+        end_event = torch.cuda.Event(enable_timing=True)
+    recorder.current = trace
+    started = time.perf_counter()
+    try:
+        if start_event is not None:
+            start_event.record()
+        result = fn()
+        if end_event is not None:
+            end_event.record()
+        synchronize(device)
+        finished = time.perf_counter()
+    except BaseException:
+        recorder.current = None
+        trace.abort()
+        synchronize(device)
+        raise
+    finally:
+        recorder.current = None
+    trace.finalize()
+    trace.wall_total_ms = (finished - started) * 1000.0
+    if start_event is not None and end_event is not None:
+        trace.gpu_event_total_ms = float(start_event.elapsed_time(end_event))
+    return trace, result
+
+
+def _stage_sample(trace: _Trace) -> dict[str, float | None]:
+    substage_buckets = {
+        "indexer_proj_and_cache_ms": _BUCKET_INDEXER_PROJ,
+        "indexer_score_and_select_ms": _BUCKET_INDEXER_SCORE,
+        "candidate_cache_ms": _BUCKET_CANDIDATE,
+        "core_attention_kernel_ms": _BUCKET_CORE_KERNEL,
+    }
+    substages = {key: trace.total(bucket) for key, bucket in substage_buckets.items()}
+    stages = compose_stage_metrics(
+        wall_total_ms=trace.wall_total_ms,
+        gpu_event_total_ms=trace.gpu_event_total_ms,
+        decoder_layer_total_ms=trace.total(_BUCKET_LAYER),
+        attention_total_ms=trace.total(_BUCKET_ATTENTION),
+        cache_update_ms=trace.total(_BUCKET_CACHE),
+        hhsa_backend_ms=trace.total(_BUCKET_HHSA),
+        substage_ms=substages,
+        device_type=trace.device_type,
+    )
+    stages["measured_qkv_o_projection_ms"] = trace.total(_BUCKET_QKV)
+    stages["measured_ffn_module_ms"] = trace.total(_BUCKET_FFN)
+    return stages
+
+
+def _decode_step(
+    model: nn.Module,
+    input_ids: torch.LongTensor,
+    cache: DynamicCache,
+) -> torch.LongTensor:
+    output = model(
+        input_ids=input_ids,
+        cache=cache,
+        use_cache=True,
+        logits_to_keep=1,
+    )
+    return output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+
+
+def _run_warmup_cycle(
+    model: nn.Module,
+    prompt: torch.LongTensor,
+    *,
+    decode_steps: int,
+) -> None:
+    cache = DynamicCache(config=model.config)
+    output = model(
+        input_ids=prompt,
+        cache=cache,
+        use_cache=True,
+        logits_to_keep=1,
+    )
+    next_token = output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+    for _ in range(int(decode_steps)):
+        next_token = _decode_step(model, next_token, cache)
+    del cache, output, next_token
+
+
+@torch.inference_mode()
+def _measure_prefill_samples(
+    model: nn.Module,
+    prompt: torch.LongTensor,
+    *,
+    repeats: int,
+    recorder: StageTimer,
+    device: torch.device,
+) -> list[dict[str, float | None]]:
+    samples: list[dict[str, float | None]] = []
+    for _ in range(int(repeats)):
+        cache = DynamicCache(config=model.config)
+        trace, _output = _measure_step(
+            recorder,
+            device,
+            lambda active_cache=cache: model(
+                input_ids=prompt,
+                cache=active_cache,
+                use_cache=True,
+                logits_to_keep=1,
+            ),
+        )
+        samples.append(_stage_sample(trace))
+        del cache, _output, trace
+    return samples
+
+
+@torch.inference_mode()
+def _measure_decode_samples(
+    model: nn.Module,
+    prompt: torch.LongTensor,
+    *,
+    repeats: int,
+    decode_steps: int,
+    recorder: StageTimer,
+    device: torch.device,
+) -> list[dict[str, float | None]]:
+    samples: list[dict[str, float | None]] = []
+    for _ in range(int(repeats)):
+        cache = DynamicCache(config=model.config)
+        output = model(
+            input_ids=prompt,
+            cache=cache,
+            use_cache=True,
+            logits_to_keep=1,
+        )
+        next_token = output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        del output
+        for _ in range(int(decode_steps)):
+            trace, next_token = _measure_step(
+                recorder,
+                device,
+                lambda active_token=next_token, active_cache=cache: _decode_step(
+                    model, active_token, active_cache
+                ),
+            )
+            samples.append(_stage_sample(trace))
+            del trace
+        del cache, next_token
+    return samples
+
+
+@torch.inference_mode()
+def _profile_model(
+    model: nn.Module,
+    *,
+    arm: str,
+    lengths: Sequence[int],
+    decode_steps: int,
+    warmup: int,
+    repeats: int,
+    device: torch.device,
+    seed: int,
+    adapter: BaseModelAdapter | None = None,
+) -> dict[str, Any]:
+    """Profile one arm across lengths, recording per-length failures."""
+    max_positions = _model_max_positions(model)
+    vocab_size = int(model.config.vocab_size)
+    recorder = StageTimer(device)
+    rows: dict[str, Any] = {}
+    with instrument_hhsa_calls(recorder), instrument_model(model, adapter, recorder):
+        with _timed_backend(adapter, recorder):
+            for length in lengths:
+                key = str(int(length))
+                try:
+                    effective = _effective_length(length, max_positions, decode_steps)
+                    prompt = synthesize_prompt(
+                        effective,
+                        vocab_size=vocab_size,
+                        seed=seed + int(length),
+                        device=device,
+                    )
+                    for _ in range(int(warmup)):
+                        _run_warmup_cycle(model, prompt, decode_steps=decode_steps)
+
+                    prefill_samples = _measure_prefill_samples(
+                        model,
+                        prompt,
+                        repeats=repeats,
+                        recorder=recorder,
+                        device=device,
+                    )
+                    decode_samples = _measure_decode_samples(
+                        model,
+                        prompt,
+                        repeats=repeats,
+                        decode_steps=decode_steps,
+                        recorder=recorder,
+                        device=device,
+                    )
+                    prefill = aggregate_stage_samples(
+                        prefill_samples, device_type=device.type
+                    )
+                    decode = aggregate_stage_samples(
+                        decode_samples, device_type=device.type
+                    )
+                    for record, phase in ((prefill, "prefill"), (decode, "decode")):
+                        record["status"] = "ok"
+                        record["phase"] = phase
+                        record["arm"] = arm
+                        record["requested_seq_len"] = int(length)
+                        record["effective_seq_len"] = int(effective)
+                        record["decode_steps"] = (
+                            int(decode_steps) if phase == "decode" else 0
+                        )
+                        record["warmup"] = int(warmup)
+                        record["repeats"] = int(repeats)
+                        record["gpu_event_available"] = device.type == "cuda"
+                    rows[key] = {
+                        "status": "ok",
+                        "requested_seq_len": int(length),
+                        "effective_seq_len": int(effective),
+                        "prefill": prefill,
+                        "decode": decode,
+                    }
+                except Exception as exc:
+                    message = str(exc)
+                    lowered = message.lower()
+                    status = (
+                        "oom"
+                        if isinstance(exc, torch.OutOfMemoryError)
+                        or "out of memory" in lowered
+                        else "error"
+                    )
+                    rows[key] = {
+                        "status": status,
+                        "requested_seq_len": int(length),
+                        "reason": f"{type(exc).__name__}: {message}",
+                        "prefill": None,
+                        "decode": None,
+                    }
+                finally:
+                    empty_cache(device)
+    succeeded = any(row.get("status") == "ok" for row in rows.values())
+    return {
+        "status": "ok" if succeeded else "error",
+        "arm": arm,
+        "lengths": rows,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Backend and model plumbing
+# ---------------------------------------------------------------------------
+
+
+def build_sparse_backend(
+    mode: str,
+    bank: IndexerBank,
+    *,
+    core_kernel: str,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+    candidate_budget: int = DEFAULT_CANDIDATE_BUDGET,
+    group_size: int = DEFAULT_GROUP_SIZE,
+    follower_mode: str = "reuse",
+    layer_mode_overrides: Mapping[int, str] | None = None,
+    mandatory_sink_blocks: int = DEFAULT_MANDATORY_SINK_BLOCKS,
+    fast_runtime: bool = False,
+    strict_validation: bool = True,
+    prefill_mode: str = "sparse",
+) -> Any:
+    """Instantiate the requested HHSA backend family around a shared bank."""
+    if prefill_mode not in PREFILL_MODES:
+        raise ValueError(f"prefill_mode must be one of {PREFILL_MODES}, got {prefill_mode!r}")
+    if prefill_mode != "sparse" and mode != "phase5":
+        raise ValueError(
+            f"prefill_mode={prefill_mode!r} is only supported with mode='phase5', got {mode!r}"
+        )
+    if mode == "qsa":
+        return IndexedSparseAttentionBackend(
+            bank, int(token_budget), core_kernel=core_kernel
+        )
+    if mode == "hierarchical":
+        config = HierarchicalConfig(
+            group_size=int(group_size),
+            candidate_budget=int(candidate_budget),
+            token_budget=int(token_budget),
+            mandatory_sink_blocks=int(mandatory_sink_blocks),
+        )
+        return HierarchicalSparseAttentionBackend(bank, config, core_kernel=core_kernel)
+    if mode == "phase5":
+        config = Phase5Config(
+            group_size=int(group_size),
+            candidate_budget=int(candidate_budget),
+            token_budget=int(token_budget),
+            mandatory_sink_blocks=int(mandatory_sink_blocks),
+            default_follower_mode=str(follower_mode),
+            layer_mode_overrides=(
+                {int(k): str(v) for k, v in layer_mode_overrides.items()}
+                if layer_mode_overrides
+                else None
+            ),
+            fast_runtime=bool(fast_runtime),
+            strict_validation=bool(strict_validation),
+            prefill_mode=str(prefill_mode),
+        )
+        return Phase5ReuseBackend(bank, config, core_kernel=core_kernel)
+    raise ValueError(f"Unknown sparse mode {mode!r}; expected one of {SPARSE_MODES}")
+
+
+def _random_indexer_bank(
+    adapter: BaseModelAdapter,
+    model: nn.Module,
+    *,
+    device: torch.device,
+    block_size: int,
+    seed: int,
+    indexer_dtype: torch.dtype = torch.float32,
+) -> IndexerBank:
+    set_seed(seed)
+    spec = adapter.get_model_spec(model)
+    head_dim = min(64, int(spec.head_dim))
+    if head_dim % 2 != 0:
+        head_dim -= 1
+    config = IndexerConfig(
+        num_q_heads=4,
+        num_k_heads=1,
+        head_dim=max(2, head_dim),
+        use_head_weights=True,
+        positive_head_weights=True,
+        use_qk_norm=True,
+        rope_theta=(
+            float(spec.rope_theta) if spec.rope_theta is not None else 1_000_000.0
+        ),
+        block_size=int(block_size),
+        teacher_pool="sum",
+    )
+    bank = IndexerBank.from_model_spec(
+        spec, config, sparse_layers=adapter.full_attention_layers(model)
+    )
+    bank.eval().to(device=device, dtype=indexer_dtype)
+    return bank
+
+
+def _load_indexer_bank(
+    checkpoint: Path | None,
+    adapter: BaseModelAdapter,
+    model: nn.Module,
+    *,
+    device: torch.device,
+    block_size: int,
+    seed: int,
+    indexer_dtype: torch.dtype = torch.float32,
+) -> tuple[IndexerBank, dict[str, Any]]:
+    if checkpoint is not None:
+        if not Path(checkpoint).is_file():
+            raise ValueError(f"Indexer checkpoint missing at {checkpoint}")
+        bank, metadata = IndexerBank.load_checkpoint(Path(checkpoint), map_location=device)
+        bank.eval().to(device=device, dtype=indexer_dtype)
+        return bank, dict(metadata)
+    bank = _random_indexer_bank(
+        adapter,
+        model,
+        device=device,
+        block_size=block_size,
+        seed=seed,
+        indexer_dtype=indexer_dtype,
+    )
+    return bank, {"source": "random_init", "quality": "not_evaluated"}
+
+
+def _triton_runtime(device: torch.device) -> tuple[bool, str | None]:
+    if not triton_available():
+        return False, "Triton or CUDA is unavailable"
+    if device.type != "cuda":
+        return False, f"Triton fast path requires a CUDA device, got {device.type}"
+    return True, None
+
+
+def _default_dense_factory(
+    *,
+    host: str | None,
+    model_repo: str,
+    model_revision: str | None,
+    model_root: Path | None,
+    device: torch.device,
+    dtype: torch.dtype,
+) -> DenseFactory:
+    def factory() -> tuple[nn.Module, Any | None]:
+        if host is None:
+            local_dir = (
+                model_root / model_repo / model_revision
+                if model_root is not None and model_revision is not None
+                else None
+            )
+            if local_dir is not None and local_dir.is_dir():
+                model = AutoModelForCausalLM.from_pretrained(
+                    local_dir,
+                    local_files_only=True,
+                    dtype=dtype,
+                    attn_implementation="sdpa",
+                )
+            else:
+                model = AutoModelForCausalLM.from_pretrained(
+                    model_repo,
+                    revision=model_revision,
+                    dtype=dtype,
+                    attn_implementation="sdpa",
+                )
+        else:
+            if model_root is None:
+                raise ValueError(f"host {host!r} requires --model-root")
+            pinned = HOSTS[host]
+            model_dir = model_root / pinned.repo / pinned.revision
+            if not model_dir.is_dir():
+                raise ValueError(f"Pinned weights missing at {model_dir}")
+            loader = (
+                AutoModelForCausalLM if pinned.remote_code else AutoModelForImageTextToText
+            )
+            model = loader.from_pretrained(
+                model_dir,
+                local_files_only=True,
+                trust_remote_code=pinned.remote_code,
+                dtype=dtype,
+                attn_implementation="sdpa",
+            )
+        return model.to(device).eval(), None
+
+    return factory
+
+
+def _default_hhsa_factory(
+    *,
+    host: str | None,
+    model_repo: str,
+    model_revision: str | None,
+    model_root: Path | None,
+    device: torch.device,
+    dtype: torch.dtype,
+    query_chunk_size: int | None,
+) -> HhsaFactory:
+    def factory() -> tuple[nn.Module, Any | None, BaseModelAdapter]:
+        backbone = load_host_backbone(
+            host_key=host,
+            model_repo=model_repo,
+            model_rev=model_revision,
+            model_root=model_root,
+            device=device,
+            dtype=dtype,
+            query_chunk_size=query_chunk_size,
+        )
+        return backbone.model.eval(), backbone.tokenizer, backbone.adapter
+
+    return factory
+
+
+def _json_safe(value: Any) -> Any:
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _json_safe(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_json_safe(item) for item in value]
+    return str(value)
+
+
+# ---------------------------------------------------------------------------
+# Public runner
+# ---------------------------------------------------------------------------
+
+
+def run_profile(
+    *,
+    out: Path,
+    lengths: Sequence[int] | None = None,
+    decode_steps: int = DEFAULT_DECODE_STEPS,
+    warmup: int = DEFAULT_WARMUP,
+    repeats: int = DEFAULT_REPEATS,
+    mode: str = "phase5",
+    checkpoint: Path | None = None,
+    host: str | None = None,
+    model_repo: str = DEFAULT_MODEL_REPO,
+    model_revision: str | None = DEFAULT_MODEL_REVISION,
+    model_root: Path | None = None,
+    device: torch.device | None = None,
+    dtype: torch.dtype | None = None,
+    seed: int = 42,
+    query_chunk_size: int | None = DEFAULT_QUERY_CHUNK_SIZE,
+    token_budget: int = DEFAULT_TOKEN_BUDGET,
+    candidate_budget: int = DEFAULT_CANDIDATE_BUDGET,
+    block_size: int = DEFAULT_BLOCK_SIZE,
+    group_size: int = DEFAULT_GROUP_SIZE,
+    follower_mode: str = "reuse",
+    reuse_layers: Sequence[int] | None = None,
+    mandatory_sink_blocks: int = DEFAULT_MANDATORY_SINK_BLOCKS,
+    fast_runtime: bool = False,
+    strict_validation: bool = True,
+    prefill_mode: str = "sparse",
+    indexer_dtype: str = "float32",
+    dense_factory: DenseFactory | None = None,
+    hhsa_factory: HhsaFactory | None = None,
+    indexer_bank: IndexerBank | None = None,
+) -> dict[str, Any]:
+    """Run the Section 5.1 profiler and write its JSON report to ``out``."""
+    if mode not in SPARSE_MODES:
+        raise ValueError(f"mode must be one of {SPARSE_MODES}, got {mode!r}")
+    if follower_mode not in FOLLOWER_MODES:
+        raise ValueError(
+            f"follower_mode must be one of {FOLLOWER_MODES}, got {follower_mode!r}"
+        )
+    if prefill_mode not in PREFILL_MODES:
+        raise ValueError(
+            f"prefill_mode must be one of {PREFILL_MODES}, got {prefill_mode!r}"
+        )
+    if prefill_mode != "sparse" and mode != "phase5":
+        raise ValueError(
+            f"prefill_mode={prefill_mode!r} is only supported with mode='phase5', got {mode!r}"
+        )
+    if indexer_dtype not in INDEXER_DTYPES:
+        raise ValueError(
+            f"indexer_dtype must be one of {INDEXER_DTYPES}, got {indexer_dtype!r}"
+        )
+    bank_dtype = INDEXER_TORCH_DTYPES[str(indexer_dtype)]
+    if int(decode_steps) < 1:
+        raise ValueError(f"decode_steps must be >= 1, got {decode_steps}")
+    if int(warmup) < 0:
+        raise ValueError(f"warmup must be >= 0, got {warmup}")
+    if int(repeats) < 1:
+        raise ValueError(f"repeats must be >= 1, got {repeats}")
+    if int(token_budget) < 0:
+        raise ValueError(f"token_budget must be >= 0, got {token_budget}")
+    if int(candidate_budget) < int(token_budget):
+        raise ValueError("candidate_budget must be >= token_budget")
+    if int(block_size) < 1:
+        raise ValueError(f"block_size must be >= 1, got {block_size}")
+    if int(group_size) < 1:
+        raise ValueError(f"group_size must be >= 1, got {group_size}")
+    if query_chunk_size is not None and int(query_chunk_size) <= 0:
+        raise ValueError("query_chunk_size must be positive or None")
+    normalized_lengths = parse_lengths(lengths)
+    reuse = parse_reuse_layers(reuse_layers)
+    if reuse and mode != "phase5":
+        raise ValueError("reuse_layers is only valid with mode='phase5'")
+    layer_mode_overrides = (
+        {int(layer): "reuse" for layer in reuse} if reuse else None
+    )
+
+    set_seed(seed)
+    device = torch.device(device) if device is not None else get_device()
+    if dtype is None:
+        dtype = torch.bfloat16 if device.type in ("cuda", "xpu") else torch.float32
+    if host is not None:
+        if host not in HOSTS:
+            raise ValueError(f"Unknown host {host!r}; registered hosts: {sorted(HOSTS)}")
+        pinned = HOSTS[host]
+        model_repo, model_revision = pinned.repo, pinned.revision
+        if model_root is None:
+            raise ValueError(f"host {host!r} requires --model-root with pinned weights")
+        model_dir = Path(model_root) / pinned.repo / pinned.revision
+        if not model_dir.is_dir():
+            raise ValueError(f"Pinned weights missing at {model_dir}")
+    if checkpoint is not None and not Path(checkpoint).is_file():
+        raise ValueError(f"Indexer checkpoint missing at {checkpoint}")
+    if host is None and model_root is not None:
+        if model_revision is None:
+            raise ValueError("--model-root requires an explicit --revision")
+        local_dir = Path(model_root) / model_repo / model_revision
+        if not local_dir.is_dir():
+            raise ValueError(f"Local pinned weights missing at {local_dir}")
+
+    dense_factory = dense_factory or _default_dense_factory(
+        host=host,
+        model_repo=model_repo,
+        model_revision=model_revision,
+        model_root=model_root,
+        device=device,
+        dtype=dtype,
+    )
+    hhsa_factory = hhsa_factory or _default_hhsa_factory(
+        host=host,
+        model_repo=model_repo,
+        model_revision=model_revision,
+        model_root=model_root,
+        device=device,
+        dtype=dtype,
+        query_chunk_size=query_chunk_size,
+    )
+
+    report: dict[str, Any] = {
+        "harness": "section_5_1_stage_breakdown_profiler",
+        "directive_section": "5.1",
+        "phase": 7,
+        "created_utc": datetime.now(timezone.utc).isoformat(),
+        "scope": (
+            "Full host-model prefill and 1-token decode stage breakdown; "
+            "synthetic prompt tokens, not a quality evaluation. Dense SDPA is "
+            "the unmodified host; HHSA arms use the same host + IndexerBank."
+        ),
+        "profiler_note": (
+            "CUDA/ROCm stage values use event pairs; CPU stage values include "
+            "the Python hook/wrapper overhead of the profiler itself. Values "
+            "are measurements, never achieved speedups."
+        ),
+        "environment": get_environment_info(device),
+        "device": str(device),
+        "dtype": str(dtype).replace("torch.", ""),
+        "seed": int(seed),
+        "host": host,
+        "model_repo": model_repo,
+        "model_revision": model_revision,
+        "mode": mode,
+        "follower_mode": follower_mode,
+        "reuse_layers": list(reuse) if reuse else [],
+        "lengths": normalized_lengths,
+        "decode_steps": int(decode_steps),
+        "warmup": int(warmup),
+        "repeats": int(repeats),
+        "query_chunk_size": query_chunk_size,
+        "token_budget": int(token_budget),
+        "candidate_budget": int(candidate_budget),
+        "block_size": int(block_size),
+        "group_size": int(group_size),
+        "mandatory_sink_blocks": int(mandatory_sink_blocks),
+        "prefill_mode": str(prefill_mode),
+        "indexer_dtype": str(indexer_dtype),
+        "triton_available": bool(triton_available()),
+        "stage_keys": list(STAGE_KEYS),
+        "hhsa_substage_keys": list(HHSA_SUBSTAGE_KEYS),
+        "additive_stage_keys": list(ADDITIVE_STAGE_KEYS),
+        "stage_definitions": {
+            "backbone_qkv_o_ms": (
+                "Attention-module total minus KV-cache update and HHSA backend; "
+                "Q/K/V/O projections, RoPE, masks and pre/post attention glue "
+                "(for dense_sdpa it also contains the host attention core)."
+            ),
+            "backbone_ffn_non_attn_ms": (
+                "Decoder-layer total minus attention-module total; on hybrid hosts "
+                "this includes GDN/short-conv mixers, MLP, norms and residuals."
+            ),
+            "main_kv_cache_update_ms": "Timed DynamicCache.update calls inside attention.",
+            "hhsa_attention_total_ms": "Measured HHSA attention backend call (0 for dense_sdpa).",
+            "indexer_proj_and_cache_ms": (
+                "prepare_indexer_block_state: Indexer K projection, block compression "
+                "and IndexerKVCache update."
+            ),
+            "indexer_score_and_select_ms": (
+                "TokenIndexer score_chunk/score_candidates plus Top-K block/token "
+                "selection and candidate-slot mapping."
+            ),
+            "candidate_cache_ms": "CandidateCache put/get/release/clear operations.",
+            "core_attention_kernel_ms": "run_sparse_core_chunk core dense-mask or Triton kernel.",
+            "lm_head_and_other_ms": (
+                "Wall total minus decoder-layer total; embedding, final norm, LM head, "
+                "sampling, launch gaps and unobserved host work."
+            ),
+            "hhsa_replaceable_fraction": "hhsa_attention_total_ms / wall_total_ms.",
+            "amdahl_max_model_speedup": (
+                "1 / max(1e-6, 1 - hhsa_replaceable_fraction); upper bound from "
+                "removing the measured HHSA path, not an achieved speedup."
+            ),
+        },
+        "amdahl_formula": "1 / max(1e-6, 1 - hhsa_replaceable_fraction)",
+        "arms": {},
+    }
+
+    dense_model: nn.Module | None = None
+    try:
+        dense_model, _dense_tokenizer = dense_factory()
+        dense_model = dense_model.to(device).eval()
+        dense_rows = _profile_model(
+            dense_model,
+            arm=DENSE_ARM,
+            lengths=normalized_lengths,
+            decode_steps=decode_steps,
+            warmup=warmup,
+            repeats=repeats,
+            device=device,
+            seed=seed,
+        )
+        dense_rows["attn_implementation"] = str(
+            getattr(dense_model.config, "_attn_implementation", "sdpa")
+        )
+        report["arms"][DENSE_ARM] = dense_rows
+    except Exception as exc:
+        report["arms"][DENSE_ARM] = {
+            "status": "error",
+            "reason": f"{type(exc).__name__}: {exc}",
+            "lengths": {},
+        }
+    finally:
+        del dense_model
+        gc.collect()
+        empty_cache(device)
+    save_json(out, report)
+
+    triton_ok, triton_reason = _triton_runtime(device)
+    report["triton_runtime"] = triton_reason
+    hhsa_model: nn.Module | None = None
+    adapter: BaseModelAdapter | None = None
+    try:
+        hhsa_model, _tokenizer, adapter = hhsa_factory()
+        if hasattr(adapter, "set_strict_validation"):
+            adapter.set_strict_validation(strict_validation)
+        hhsa_model = hhsa_model.to(device).eval()
+        if query_chunk_size is not None:
+            adapter.set_query_chunk_size(int(query_chunk_size))
+        adapter.install(hhsa_model)
+        try:
+            bank = indexer_bank
+            if bank is None:
+                bank, bank_metadata = _load_indexer_bank(
+                    checkpoint,
+                    adapter,
+                    hhsa_model,
+                    device=device,
+                    block_size=block_size,
+                    seed=seed,
+                    indexer_dtype=bank_dtype,
+                )
+            else:
+                bank = bank.to(device=device, dtype=bank_dtype)
+                bank_metadata = {"source": "injected"}
+            actual_block_size = int(bank.config.block_size)
+            report["indexer"] = {
+                "checkpoint": str(checkpoint) if checkpoint is not None else None,
+                "layers": list(bank.layer_indices),
+                "block_size": actual_block_size,
+                "head_dim": int(bank.config.head_dim),
+                "dtype": str(indexer_dtype),
+                "parameter_count": int(bank.parameter_count()),
+                "metadata": _json_safe(bank_metadata),
+            }
+            report["block_size"] = actual_block_size
+
+            for arm, kernel in ((DENSE_MASK_ARM, "dense_mask"), (TRITON_ARM, "triton")):
+                if kernel == "triton" and not triton_ok:
+                    report["arms"][arm] = {
+                        "status": "unavailable",
+                        "reason": triton_reason,
+                        "lengths": {},
+                    }
+                    continue
+                backend = build_sparse_backend(
+                    mode,
+                    bank,
+                    core_kernel=kernel,
+                    token_budget=token_budget,
+                    candidate_budget=candidate_budget,
+                    group_size=group_size,
+                    follower_mode=follower_mode,
+                    layer_mode_overrides=layer_mode_overrides,
+                    mandatory_sink_blocks=mandatory_sink_blocks,
+                    fast_runtime=fast_runtime,
+                    strict_validation=strict_validation,
+                    prefill_mode=prefill_mode,
+                )
+                adapter.set_attention_backend(backend)
+                arm_rows = _profile_model(
+                    hhsa_model,
+                    arm=arm,
+                    lengths=normalized_lengths,
+                    decode_steps=decode_steps,
+                    warmup=warmup,
+                    repeats=repeats,
+                    device=device,
+                    seed=seed,
+                    adapter=adapter,
+                )
+                arm_rows["core_kernel"] = kernel
+                arm_rows["backend"] = type(backend).__name__
+                report["arms"][arm] = arm_rows
+                save_json(out, report)
+                del backend
+        finally:
+            adapter.uninstall(hhsa_model)
+    except Exception as exc:
+        if DENSE_MASK_ARM not in report["arms"]:
+            report["arms"][DENSE_MASK_ARM] = {
+                "status": "error",
+                "reason": f"{type(exc).__name__}: {exc}",
+                "lengths": {},
+            }
+        else:
+            report["arms"][DENSE_MASK_ARM]["error"] = f"{type(exc).__name__}: {exc}"
+    finally:
+        del hhsa_model
+        gc.collect()
+        empty_cache(device)
+
+    required_arms = [DENSE_ARM, DENSE_MASK_ARM]
+    if triton_ok:
+        required_arms.append(TRITON_ARM)
+    report["status"] = (
+        "ok"
+        if all(
+            report["arms"].get(arm, {}).get("status") == "ok"
+            for arm in required_arms
+        )
+        else "error"
+    )
+    save_json(out, report)
+    return report
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Build the CLI parser for ``python -m hhsa.eval.profile_stages``."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--length",
+        dest="lengths",
+        type=int,
+        action="append",
+        default=None,
+        help="Context length to profile (repeatable). Default: 2048 4096 8192 16384.",
+    )
+    parser.add_argument("--decode-steps", type=int, default=DEFAULT_DECODE_STEPS)
+    parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP)
+    parser.add_argument("--repeats", type=int, default=DEFAULT_REPEATS)
+    parser.add_argument("--mode", choices=SPARSE_MODES, default="phase5")
+    parser.add_argument(
+        "--follower-mode", choices=FOLLOWER_MODES, default="reuse"
+    )
+    parser.add_argument(
+        "--reuse-layers",
+        type=str,
+        default=None,
+        help=(
+            "Comma-separated layer indices forced to Phase 5 'reuse' follower mode "
+            "(e.g. the p5_selective_reuse_g4 14-layer set)."
+        ),
+    )
+    parser.add_argument("--checkpoint", type=Path, default=None)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--host", choices=tuple(HOSTS), default=None)
+    parser.add_argument("--model", dest="model_repo", default=DEFAULT_MODEL_REPO)
+    parser.add_argument("--revision", dest="model_revision", default=DEFAULT_MODEL_REVISION)
+    parser.add_argument(
+        "--model-root",
+        type=Path,
+        default=None,
+        help="Offline root containing <repo>/<revision> pinned weights.",
+    )
+    parser.add_argument("--device", choices=("cpu", "cuda", "xpu"), default=None)
+    parser.add_argument(
+        "--dtype", choices=("auto", "bfloat16", "float32"), default="auto"
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--query-chunk-size", type=int, default=DEFAULT_QUERY_CHUNK_SIZE)
+    parser.add_argument("--token-budget", type=int, default=DEFAULT_TOKEN_BUDGET)
+    parser.add_argument(
+        "--candidate-budget", type=int, default=DEFAULT_CANDIDATE_BUDGET
+    )
+    parser.add_argument("--block-size", type=int, default=DEFAULT_BLOCK_SIZE)
+    parser.add_argument("--group-size", type=int, default=DEFAULT_GROUP_SIZE)
+    parser.add_argument(
+        "--mandatory-sink-blocks",
+        type=int,
+        default=DEFAULT_MANDATORY_SINK_BLOCKS,
+    )
+    parser.add_argument(
+        "--prefill-mode",
+        choices=PREFILL_MODES,
+        default="sparse",
+        help=(
+            "Wave 1 Step 1c (K-1) opt-in hybrid Prefill: 'sparse' (accepted default) or "
+            "'dense_sdpa' (exact causal Dense SDPA Prefill with an identically populated "
+            "IndexerKVCache, Decode still sparse). 'dense_sdpa' requires --mode phase5 and "
+            "takes effect together with --fast-runtime."
+        ),
+    )
+    parser.add_argument(
+        "--indexer-dtype",
+        choices=INDEXER_DTYPES,
+        default="float32",
+        help=(
+            "Wave 1 Step 1c (J3-BF16) opt-in Indexer inference dtype: 'float32' (accepted "
+            "default) or 'bfloat16' (halves IndexerKVCache bytes; RoPE/norm/score math stays "
+            "FP32)."
+        ),
+    )
+    parser.add_argument(
+        "--fast-runtime",
+        action="store_true",
+        default=False,
+        help=(
+            "Opt in to the Wave 1 B1/A2 Phase 5 fast runtime (compact block slots, no "
+            "[B, Tq, Tk] masks, no scalar syncs). Defaults to off; automatically falls back "
+            "to the general path for padded/packed inputs, batch > 1, block-size 1, or "
+            "adaptive sharing."
+        ),
+    )
+    parser.add_argument(
+        "--no-strict-validation",
+        action="store_true",
+        default=False,
+        help=(
+            "Skip the per-step CandidateCache GPU-CPU torch.equal value checks and the "
+            "position-contiguity probe (shape/request/chunk checks stay enforced). "
+            "Opt-in only; defaults to strict validation."
+        ),
+    )
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        lengths = parse_lengths(args.lengths)
+        reuse_layers = parse_reuse_layers(args.reuse_layers)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if reuse_layers is not None and args.mode != "phase5":
+        parser.error("--reuse-layers requires --mode phase5")
+    if args.fast_runtime and args.mode != "phase5":
+        parser.error("--fast-runtime requires --mode phase5")
+    if args.prefill_mode != "sparse" and args.mode != "phase5":
+        parser.error(f"--prefill-mode {args.prefill_mode} requires --mode phase5")
+    if args.decode_steps < 1:
+        parser.error("--decode-steps must be >= 1")
+    if args.warmup < 0:
+        parser.error("--warmup must be >= 0")
+    if args.repeats < 1:
+        parser.error("--repeats must be >= 1")
+    if args.token_budget < 0:
+        parser.error("--token-budget must be >= 0")
+    if args.candidate_budget < args.token_budget:
+        parser.error("--candidate-budget must be >= --token-budget")
+    if args.block_size < 1:
+        parser.error("--block-size must be >= 1")
+    if args.group_size < 1:
+        parser.error("--group-size must be >= 1")
+    if args.query_chunk_size <= 0:
+        parser.error("--query-chunk-size must be positive")
+    if args.checkpoint is not None and not args.checkpoint.is_file():
+        parser.error(f"--checkpoint does not exist: {args.checkpoint}")
+    if args.host is not None:
+        if args.model_root is None:
+            parser.error(f"--host {args.host} requires --model-root")
+        pinned = HOSTS[args.host]
+        model_dir = args.model_root / pinned.repo / pinned.revision
+        if not model_dir.is_dir():
+            parser.error(f"Pinned weights missing at {model_dir}")
+    try:
+        device = get_device(args.device)
+    except RuntimeError as exc:
+        parser.error(str(exc))
+    dtype: torch.dtype | None = None
+    if args.dtype == "bfloat16":
+        dtype = torch.bfloat16
+    elif args.dtype == "float32":
+        dtype = torch.float32
+
+    report = run_profile(
+        out=args.out,
+        lengths=lengths,
+        decode_steps=args.decode_steps,
+        warmup=args.warmup,
+        repeats=args.repeats,
+        mode=args.mode,
+        checkpoint=args.checkpoint,
+        host=args.host,
+        model_repo=args.model_repo,
+        model_revision=args.model_revision,
+        model_root=args.model_root,
+        device=device,
+        dtype=dtype,
+        seed=args.seed,
+        query_chunk_size=args.query_chunk_size,
+        token_budget=args.token_budget,
+        candidate_budget=args.candidate_budget,
+        block_size=args.block_size,
+        group_size=args.group_size,
+        follower_mode=args.follower_mode,
+        reuse_layers=reuse_layers,
+        mandatory_sink_blocks=args.mandatory_sink_blocks,
+        fast_runtime=bool(args.fast_runtime),
+        strict_validation=not bool(args.no_strict_validation),
+        prefill_mode=str(args.prefill_mode),
+        indexer_dtype=str(args.indexer_dtype),
+    )
+    for arm, data in report["arms"].items():
+        print(f"[Directive 5.1] {arm}: {data['status']}")
+    print(f"[Directive 5.1] wrote {args.out}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
