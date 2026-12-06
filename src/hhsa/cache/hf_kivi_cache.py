@@ -578,7 +578,11 @@ class HHSAKiviCache:
 
     @torch.no_grad()
     def gather_dequantize_slots(
-        self, layer_idx: int, sel_slots: torch.Tensor
+        self,
+        layer_idx: int,
+        sel_slots: torch.Tensor,
+        *,
+        strict_validation: bool = True,
     ) -> tuple[torch.Tensor, torch.Tensor]:
         """E3: dequantize only the selected physical slots.
 
@@ -587,6 +591,10 @@ class HHSAKiviCache:
         sel_slots:
             `[B, Tq, Ksel]` integer tensor of physical token slots (`0 <= slot < T`). Negative
             entries are padding (conventionally `-1`); their outputs are zeros.
+        strict_validation:
+            When `True` (default), verify `sel_slots < num_tokens` on the device. Pass `False`
+            only from fast runtime callers that already guarantee valid physical slots, to
+            avoid a GPU->CPU synchronization per layer.
 
         Returns
         -------
@@ -598,24 +606,29 @@ class HHSAKiviCache:
         for Keys, and the per-token quantized location for Values.
         """
         state = self._state(layer_idx)
-        if not torch.is_tensor(sel_slots):
-            raise TypeError("sel_slots must be a torch.Tensor")
-        if sel_slots.ndim != 3:
-            raise ValueError(
-                f"sel_slots must be [B, Tq, Ksel], got shape {tuple(sel_slots.shape)}"
-            )
-        if sel_slots.dtype not in (torch.int32, torch.int64):
-            raise ValueError(
-                f"sel_slots must be int32 or int64, got {sel_slots.dtype}"
-            )
+        if strict_validation:
+            if not torch.is_tensor(sel_slots):
+                raise TypeError("sel_slots must be a torch.Tensor")
+            if sel_slots.ndim != 3:
+                raise ValueError(
+                    f"sel_slots must be [B, Tq, Ksel], got shape {tuple(sel_slots.shape)}"
+                )
+            if sel_slots.dtype not in (torch.int32, torch.int64):
+                raise ValueError(
+                    f"sel_slots must be int32 or int64, got {sel_slots.dtype}"
+                )
         b, tq, ksel = (int(x) for x in sel_slots.shape)
-        if b != state.batch_size:
+        if strict_validation and b != state.batch_size:
             raise ValueError(
                 f"sel_slots batch {b} != cache batch {state.batch_size}"
             )
         total = state.num_tokens
-        sel = sel_slots.to(device=state.device, dtype=torch.long)
-        if total > 0 and bool((sel >= total).any()):
+        sel = (
+            sel_slots
+            if (sel_slots.device == state.device and sel_slots.dtype == torch.long)
+            else sel_slots.to(device=state.device, dtype=torch.long)
+        )
+        if strict_validation and total > 0 and bool((sel >= total).any()):
             bad = int(sel[sel >= total].max())
             raise ValueError(f"sel_slots contains slot {bad} >= num_tokens {total}")
 
@@ -638,11 +651,11 @@ class HHSAKiviCache:
         nq = state.num_quantized
         nr = state.num_residual
 
-        # --- sink prefix ------------------------------------------------------------
-        in_sink = valid & (slot < sink)
-        if bool(in_sink.any()):
+        # --- sink prefix (pure-Python presence check; zero GPU->CPU sync) -----------
+        if sink > 0:
             if state.sink_k is None or state.sink_v is None:
-                raise RuntimeError("sink slots selected but the sink prefix is empty")
+                raise RuntimeError("sink slots expected but the sink prefix is empty")
+            in_sink = valid & (slot < sink)
             sink_idx = slot.clamp_max(sink - 1)
             vals_k = _gather_time(state.sink_k, sink_idx).reshape(b, h, tq, ksel, dk)
             vals_v = _gather_time(state.sink_v, sink_idx).reshape(b, h, tq, ksel, dv)
@@ -651,10 +664,10 @@ class HHSAKiviCache:
             out_v = torch.where(mask, vals_v, out_v)
 
         # --- quantized groups (Keys: per channel; Values: per token) -----------------
-        in_quant = valid & (slot >= sink) & (slot < sink + nq)
-        if bool(in_quant.any()):
+        if nq > 0:
             if state.k_quant is None or state.v_quant is None:
-                raise RuntimeError("quantized slots selected but no quantized payload exists")
+                raise RuntimeError("quantized slots expected but no quantized payload exists")
+            in_quant = valid & (slot >= sink) & (slot < sink + nq)
             rel = (slot - sink).clamp(0, nq - 1)
             mask = in_quant.reshape(b, 1, tq, ksel, 1)
 
@@ -726,10 +739,10 @@ class HHSAKiviCache:
             out_v = torch.where(mask, v_vals, out_v)
 
         # --- unquantized residual tail ----------------------------------------------
-        in_residual = valid & (slot >= sink + nq)
-        if bool(in_residual.any()):
+        if nr > 0:
             if state.residual_k is None or state.residual_v is None:
-                raise RuntimeError("residual slots selected but the residual tail is empty")
+                raise RuntimeError("residual slots expected but the residual tail is empty")
+            in_residual = valid & (slot >= sink + nq)
             residual_idx = (slot - (sink + nq)).clamp(0, nr - 1)
             vals_k = _gather_time(state.residual_k, residual_idx).reshape(
                 b, h, tq, ksel, dk
@@ -1040,6 +1053,9 @@ def sparse_attention_from_kivi_slots(
     layer_idx: int,
     sel_slots: torch.Tensor,
     scaling: float,
+    *,
+    unique_slots: bool = False,
+    strict_validation: bool = True,
 ) -> torch.Tensor:
     """Exact GQA sparse attention over E3 on-demand gathered KIVI slots.
 
@@ -1054,9 +1070,16 @@ def sparse_attention_from_kivi_slots(
         Layer whose KIVI history is read.
     sel_slots:
         `[B, Tq, Ksel]` physical slots; negative entries are padding. Duplicate selections are
-        collapsed so the result matches dense boolean-mask attention (set semantics).
+        collapsed so the result matches dense boolean-mask attention (set semantics), unless
+        `unique_slots=True` certifies that non-negative slots are already unique.
     scaling:
         Softmax scale (typically `Dk ** -0.5`).
+    unique_slots:
+        Skip the `O(Ksel^2)` pairwise deduplication pass when the caller guarantees non-negative
+        slots are unique (e.g. `expand_unique_block_slots_decode`).
+    strict_validation:
+        Forwarded to `gather_dequantize_slots` and input checks. `False` avoids host syncs on
+        the verified fast Decode path.
 
     Returns
     -------
@@ -1067,52 +1090,78 @@ def sparse_attention_from_kivi_slots(
     softmax runs in float32, probabilities are cast back to the query dtype and multiplied by V.
     Queries with no valid slot produce zeros (no NaNs).
     """
-    if not isinstance(kivi_cache, HHSAKiviCache):
-        raise TypeError("kivi_cache must be an HHSAKiviCache")
-    if not torch.is_tensor(query):
-        raise TypeError("query must be a torch.Tensor")
-    if query.ndim != 4:
-        raise ValueError(f"query must be [B, Hq, Tq, Dk], got {tuple(query.shape)}")
-    if not query.is_floating_point():
-        raise ValueError(f"query must be floating point, got {query.dtype}")
-    if not torch.is_tensor(sel_slots):
-        raise TypeError("sel_slots must be a torch.Tensor")
-    if sel_slots.ndim != 3:
-        raise ValueError(
-            f"sel_slots must be [B, Tq, Ksel], got shape {tuple(sel_slots.shape)}"
-        )
+    if strict_validation:
+        if not isinstance(kivi_cache, HHSAKiviCache):
+            raise TypeError("kivi_cache must be an HHSAKiviCache")
+        if not torch.is_tensor(query):
+            raise TypeError("query must be a torch.Tensor")
+        if query.ndim != 4:
+            raise ValueError(f"query must be [B, Hq, Tq, Dk], got {tuple(query.shape)}")
+        if not query.is_floating_point():
+            raise ValueError(f"query must be floating point, got {query.dtype}")
+        if not torch.is_tensor(sel_slots):
+            raise TypeError("sel_slots must be a torch.Tensor")
+        if sel_slots.ndim != 3:
+            raise ValueError(
+                f"sel_slots must be [B, Tq, Ksel], got shape {tuple(sel_slots.shape)}"
+            )
     b, hq, tq, dk = (int(x) for x in query.shape)
-    if int(sel_slots.shape[0]) != b or int(sel_slots.shape[1]) != tq:
-        raise ValueError(
-            f"sel_slots shape {tuple(sel_slots.shape)} is incompatible with query "
-            f"{tuple(query.shape)}"
-        )
-    if int(sel_slots.shape[2]) < 0:
-        raise ValueError("sel_slots Ksel must be non-negative")
-    if b != kivi_cache.batch_size(layer_idx):
-        raise ValueError(
-            f"query batch {b} != cache batch {kivi_cache.batch_size(layer_idx)}"
-        )
+    if strict_validation:
+        if int(sel_slots.shape[0]) != b or int(sel_slots.shape[1]) != tq:
+            raise ValueError(
+                f"sel_slots shape {tuple(sel_slots.shape)} is incompatible with query "
+                f"{tuple(query.shape)}"
+            )
+        if int(sel_slots.shape[2]) < 0:
+            raise ValueError("sel_slots Ksel must be non-negative")
+        if b != kivi_cache.batch_size(layer_idx):
+            raise ValueError(
+                f"query batch {b} != cache batch {kivi_cache.batch_size(layer_idx)}"
+            )
     scale = float(scaling.item()) if torch.is_tensor(scaling) else float(scaling)
-    if not math.isfinite(scale):
+    if strict_validation and not math.isfinite(scale):
         raise ValueError(f"scaling must be finite, got {scale}")
 
-    k_gathered, v_gathered = kivi_cache.gather_dequantize_slots(layer_idx, sel_slots)
-    if query.device != k_gathered.device:
+    k_gathered, v_gathered = kivi_cache.gather_dequantize_slots(
+        layer_idx, sel_slots, strict_validation=strict_validation
+    )
+    if strict_validation and query.device != k_gathered.device:
         raise ValueError(
             f"query device {query.device} != cache device {k_gathered.device}"
         )
     hkv = int(k_gathered.shape[1])
-    if hq % hkv != 0:
-        raise ValueError(
-            f"query heads {hq} must be a multiple of KV heads {hkv} (GQA)"
-        )
-    if int(k_gathered.shape[-1]) != dk:
-        raise ValueError(
-            f"query head_dim {dk} != cache Key head_dim {int(k_gathered.shape[-1])}"
-        )
+    if strict_validation:
+        if hq % hkv != 0:
+            raise ValueError(
+                f"query heads {hq} must be a multiple of KV heads {hkv} (GQA)"
+            )
+        if int(k_gathered.shape[-1]) != dk:
+            raise ValueError(
+                f"query head_dim {dk} != cache Key head_dim {int(k_gathered.shape[-1])}"
+            )
 
     n_rep = hq // hkv
+    ksel = int(sel_slots.shape[2])
+    dv = int(v_gathered.shape[-1])
+    effective = (sel_slots >= 0) if unique_slots else _dedupe_valid(sel_slots)  # [B, Tq, Ksel]
+
+    if tq == 1:
+        # Native GQA single-token Decode: zero `repeat_kv` allocation, direct batched matmul
+        # `[B, Hkv, n_rep, Dk] @ [B, Hkv, Dk, Ksel]` -> `[B, Hkv, n_rep, Ksel]`.
+        k_g = k_gathered[:, :, 0, :, :]
+        v_g = v_gathered[:, :, 0, :, :]
+        if k_g.dtype != query.dtype:
+            k_g = k_g.to(query.dtype)
+            v_g = v_g.to(query.dtype)
+        q_g = query[:, :, 0, :].reshape(b, hkv, n_rep, dk)
+        scores = (torch.matmul(q_g, k_g.transpose(-1, -2)) * scale).reshape(b, hq, 1, ksel)
+        scores_fp32 = scores.float().masked_fill(~effective[:, None, :, :], float("-inf"))
+        has_valid = effective.any(dim=-1, keepdim=True)
+        probs = torch.softmax(scores_fp32, dim=-1)
+        probs = torch.where(has_valid[:, None, :, :], probs, torch.zeros_like(probs))
+        probs_g = probs.to(query.dtype).reshape(b, hkv, n_rep, ksel)
+        return torch.matmul(probs_g, v_g).reshape(b, hq, 1, dv)
+
     k_rep = _repeat_kv(k_gathered, n_rep)  # [B, Hq, Tq, Ksel, Dk]
     v_rep = _repeat_kv(v_gathered, n_rep)
     if k_rep.dtype != query.dtype:
@@ -1122,7 +1171,6 @@ def sparse_attention_from_kivi_slots(
 
     # Ksel lives per query row, so the query axis is part of the batch for this product.
     scores = torch.einsum("bhqd,bhqkd->bhqk", query, k_rep) * scale
-    effective = _dedupe_valid(sel_slots)  # [B, Tq, Ksel]
     scores_fp32 = scores.float().masked_fill(~effective[:, None, :, :], float("-inf"))
     has_valid = effective.any(dim=-1, keepdim=True)  # [B, Tq, 1]
     probs = torch.softmax(scores_fp32, dim=-1)

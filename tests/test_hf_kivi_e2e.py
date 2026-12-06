@@ -542,3 +542,42 @@ def test_e2e_benchmark_records_kivi_mode_and_reduced_bytes(scratch_dir: Path) ->
     assert memory["kv_bytes_per_token"] < dense_row["memory"]["kv_bytes_per_token"]
     assert arm["runtime_stats"]["dense_prefill_calls"] > 0
     assert arm["runtime_stats"]["legacy_calls"] == 0
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_e3_fast_decode_zero_sync_and_native_gqa_parity(mode: str) -> None:
+    """Fast decode (`unique_slots=True, strict_validation=False`, native GQA `Tq=1`) matches reference."""
+    from hhsa.cache.hf_kivi_cache import sparse_attention_from_kivi_slots
+
+    set_seed(13)
+    cache = make_kivi_cache_for_mode(
+        mode, group_size=KIVI_GROUP, recent_window=KIVI_RECENT, sink_tokens=KIVI_SINK
+    )
+    b, hq, hkv, tk, d = 1, TINY_HEADS, TINY_KV_HEADS, 28, TINY_HEAD_DIM
+    k = torch.randn((b, hkv, tk, d), dtype=torch.float32)
+    v = torch.randn((b, hkv, tk, d), dtype=torch.float32)
+    cache.update(k, v, 0)
+    assert cache.kivi.sink_tokens(0) == KIVI_SINK
+    assert cache.kivi.quantized_tokens(0) >= 2 * KIVI_GROUP
+    assert cache.kivi.residual_tokens(0) > 0
+
+    q1 = torch.randn((b, hq, 1, d), dtype=torch.float32)
+    slots_1 = torch.tensor([[[0, 1, 5, 11, 18, 25, 27, -1]]], dtype=torch.int32)
+    scale = d**-0.5
+
+    ref_strict = sparse_attention_from_kivi_slots(
+        q1, cache.kivi, 0, slots_1, scale, unique_slots=False, strict_validation=True
+    )
+    fast_decode = sparse_attention_from_kivi_slots(
+        q1, cache.kivi, 0, slots_1, scale, unique_slots=True, strict_validation=False
+    )
+    # Compare against the general Tq > 1 einsum path by stacking a second query row.
+    q2 = torch.cat([q1, q1], dim=2)
+    slots_2 = torch.cat([slots_1, slots_1], dim=1)
+    ref_tq2 = sparse_attention_from_kivi_slots(
+        q2, cache.kivi, 0, slots_2, scale, unique_slots=False, strict_validation=True
+    )[:, :, :1, :]
+
+    torch.testing.assert_close(fast_decode, ref_strict, atol=1e-6, rtol=1e-5)
+    torch.testing.assert_close(fast_decode, ref_tq2, atol=1e-6, rtol=1e-5)
+

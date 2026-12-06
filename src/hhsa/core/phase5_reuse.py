@@ -1310,12 +1310,16 @@ class Phase5ReuseBackend:
         if inputs.kivi_cache is not None:
             # Candidate E3: gather + dequantize only the selected physical slots. The dense
             # BF16 history is never materialized and `dequantize_full` is never called.
+            # `token_slots` comes from `expand_unique_block_slots_decode`, so non-negative
+            # entries are already unique and in-range.
             return sparse_attention_from_kivi_slots(
                 q_chunk,
                 inputs.kivi_cache,
                 int(inputs.layer_idx),
                 token_slots,
                 float(inputs.scaling),
+                unique_slots=True,
+                strict_validation=bool(self.config.strict_validation),
             )
         chunk_out, _teacher, _probs = run_sparse_core_chunk(
             q_chunk=q_chunk,
