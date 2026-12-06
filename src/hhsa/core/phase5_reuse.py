@@ -21,15 +21,20 @@ from hhsa.core.hierarchical_indexer import (
     map_candidate_pool_to_block_slots,
     select_topk_blocks_from_candidates,
 )
-from hhsa.core.indexer import IndexerBank, TokenIndexer, compute_indexer_kl_loss
+from hhsa.core.indexer import IndexerBank, IndexerKVCache, TokenIndexer, compute_indexer_kl_loss
 from hhsa.core.observer import AttentionObserver
 from hhsa.core.selector import (
     _cap_tail_mask,
     _extract_selected_positions,
     select_topk_blocks_from_scores,
 )
-from hhsa.core.sparse_attention import prepare_indexer_block_state, run_sparse_core_chunk
+from hhsa.core.sparse_attention import (
+    expand_block_slots_to_token_slots,
+    prepare_indexer_block_state,
+    run_sparse_core_chunk,
+)
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
+from hhsa.kernels.triton_sparse import triton_available
 
 VALID_LAYER_MODES = ("full", "reindex", "reuse")
 VALID_ADAPTIVE_MODES = (
@@ -38,6 +43,10 @@ VALID_ADAPTIVE_MODES = (
     "query_drift_refresh",
     "cand_score_margin_refresh",
 )
+# Wave 1 Step 1c (K-1) opt-in hybrid prefill modes. `sparse` is the accepted default and is
+# never altered; `dense_sdpa` runs a single-contiguous-chunk Prefill with an exact causal
+# `F.scaled_dot_product_attention` while still populating `IndexerKVCache` for Decode.
+VALID_PREFILL_MODES = ("sparse", "dense_sdpa")
 
 
 @dataclass(frozen=True)
@@ -55,6 +64,25 @@ class Phase5Config:
     adaptive_mode: str = "fixed"
     adaptive_threshold: float = 0.08
     adaptive_min_layer: int = 0
+    follower_to_leader: dict[int, int] | None = None
+    # Opt-in Wave 1 B1/A2 fast runtime. Defaults keep the legacy general path byte-for-byte:
+    # every fast branch is gated on `fast_runtime=True` plus a full set of numerical-safety
+    # preconditions, and falls back to the untouched general path otherwise.
+    fast_runtime: bool = False
+    strict_validation: bool = True
+    # Opt-in Wave 1 Step 1c (K-1) hybrid Prefill runtime. `sparse` keeps the accepted Phase 5
+    # Prefill path byte-for-byte. `dense_sdpa` runs the initial contiguous all-valid causal
+    # Prefill through exact causal `F.scaled_dot_product_attention` (Flash/math SDPA) while
+    # still projecting and caching Indexer keys for the layers that own them, so the following
+    # Decode steps keep using the unchanged sparse Top-K reuse path. It is only reachable from
+    # the Wave 1 fast runtime, so it takes effect together with `fast_runtime=True`; any
+    # precondition failure (batch > 1, padded/packed inputs, non-contiguous positions,
+    # diagnostics/observer/probability capture, training, chunked Prefill with `Tq < Tk`) falls
+    # back to the untouched sparse path. Supported continuation after a Dense Prefill is Decode
+    # (`Tq == 1`) or a fresh full Prefill; a later multi-token Prefill chunk that falls back to
+    # the general path keeps that path's own Indexer bookkeeping rules, and fixed-reuse layers
+    # are intentionally left without Indexer state here.
+    prefill_mode: str = "sparse"
 
     def validate(self) -> None:
         if self.group_size < 1:
@@ -72,6 +100,10 @@ class Phase5Config:
         if self.default_follower_mode not in ("reindex", "reuse"):
             raise ValueError(
                 f"default_follower_mode must be 'reindex' or 'reuse', got {self.default_follower_mode!r}"
+            )
+        if self.prefill_mode not in VALID_PREFILL_MODES:
+            raise ValueError(
+                f"prefill_mode must be one of {VALID_PREFILL_MODES}, got {self.prefill_mode!r}"
             )
         if self.adaptive_mode not in VALID_ADAPTIVE_MODES:
             raise ValueError(
@@ -109,6 +141,7 @@ def build_phase5_schedule(
         sparse_layers,
         config.group_size,
         warmup_full_layers=config.warmup_full_layers,
+        follower_to_leader=config.follower_to_leader,
     )
     overrides = {int(k): str(v) for k, v in (config.layer_mode_overrides or {}).items()}
     plans: dict[int, Phase5LayerPlan] = {}
@@ -271,6 +304,249 @@ def _compute_n_blocks_q(
     tail_mask = _cap_tail_mask(tail_mask, key_positions, token_budget)
     tail_count = tail_mask.sum(dim=-1)
     return (int(token_budget) - tail_count).clamp_min(0) // r
+
+
+@torch.no_grad()
+def _fast_tail_and_budget(
+    query_positions: torch.LongTensor,
+    *,
+    token_budget: int,
+    block_size: int,
+) -> tuple[torch.LongTensor, torch.LongTensor, torch.BoolTensor]:
+    """Return `(q_blk, tail_count, dense_override)` for contiguous all-valid queries.
+
+    `tail_count` is the mandatory causal-tail length `q_pos - q_blk*r + 1` capped at the token
+    budget, exactly matching `_cap_tail_mask`. `dense_override` mirrors the legacy
+    `num_valid <= token_budget` Dense-limit rule; all keys are valid and causal here, so
+    `num_valid == q_pos + 1` (the completed blocks plus the observed tail), never just the tail.
+    """
+    r = max(1, int(block_size))
+    q_blk = torch.div(query_positions, r, rounding_mode="floor")
+    tail_len = query_positions - q_blk * r + 1
+    budget = int(token_budget)
+    dense_override = (query_positions + 1) <= budget
+    tail_count = tail_len.clamp(max=max(0, budget))
+    return q_blk, tail_count, dense_override
+
+
+@torch.no_grad()
+def _fast_n_blocks_q(
+    tail_count: torch.LongTensor, *, token_budget: int, block_size: int
+) -> torch.LongTensor:
+    """`n_blocks_q = (K - tail_count) // r` with the same clamping as the legacy selector."""
+    return (int(token_budget) - tail_count).clamp_min(0) // max(1, int(block_size))
+
+
+@torch.no_grad()
+def _fast_sink_priority_scores(
+    scores: torch.Tensor,
+    block_positions: torch.LongTensor,
+    block_eligible_mask: torch.BoolTensor,
+    *,
+    block_size: int,
+    mandatory_sink_blocks: int,
+) -> torch.Tensor:
+    """Device-side `apply_mandatory_sink_priority` with no `.any().item()` synchronization.
+
+    Dropping the legacy early-out is numerically identical: it only skips the boost when every
+    row's `sink_mask` is empty, in which case `torch.where(sink_mask, boost, scores_fp32)` keeps
+    `scores_fp32` unchanged.
+    """
+    s = int(mandatory_sink_blocks)
+    if s <= 0 or block_eligible_mask.shape[-1] == 0:
+        return scores
+    r = max(1, int(block_size))
+    bpos_exp = block_positions[:, None, :].expand_as(block_eligible_mask)
+    sentinel = 1 << 60
+    min_bpos = torch.where(
+        block_eligible_mask,
+        bpos_exp.clamp_min(0),
+        torch.full_like(bpos_exp, sentinel),
+    ).amin(dim=-1, keepdim=True)
+    sink_span = s * r
+    sink_mask = (
+        block_eligible_mask & (bpos_exp >= min_bpos) & (bpos_exp < (min_bpos + sink_span))
+    )
+    scores_fp32 = scores.detach().to(torch.float32)
+    row_max = (
+        scores_fp32.masked_fill(~block_eligible_mask, 0.0).amax(dim=-1, keepdim=True).clamp_min(0.0)
+    )
+    offset = (bpos_exp - min_bpos).clamp(min=0, max=sink_span)
+    boost = row_max + 1e4 + (sink_span - offset).to(torch.float32)
+    return torch.where(sink_mask, boost, scores_fp32)
+
+
+@torch.no_grad()
+def _fast_select_block_mask(
+    block_scores: torch.Tensor,
+    block_eligible_mask: torch.BoolTensor,
+    block_positions: torch.LongTensor,
+    n_blocks_q: torch.LongTensor,
+    dense_override: torch.BoolTensor,
+    *,
+    k_top: int,
+) -> torch.BoolTensor:
+    """Select completed micro-blocks from full-scan scores without host synchronization.
+
+    Reproduces `select_topk_blocks_from_scores`'s block selection exactly while always using
+    its cutoff-tie resolution. When a row has no cutoff tie the tie branch selects
+    `strictly_above | at_kth`, which is exactly the legacy `topk` scatter result, so skipping
+    the `has_cutoff_ties.item()` decision changes no element.
+    """
+    b, tq_c, num_blks = block_eligible_mask.shape
+    device = block_eligible_mask.device
+    selected = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+    if num_blks == 0 or k_top <= 0:
+        return torch.where(dense_override.unsqueeze(-1), block_eligible_mask, selected)
+
+    masked_scores = (
+        block_scores.detach().to(torch.float32).masked_fill(~block_eligible_mask, float("-inf"))
+    )
+    top_vals, _top_blks = torch.topk(masked_scores, k=k_top, dim=-1)
+    row_k = n_blocks_q.clamp(min=0, max=k_top)
+    kth_slot = (row_k - 1).clamp_min(0).unsqueeze(-1)
+    kth_val = torch.gather(top_vals, dim=-1, index=kth_slot)
+    row_active = (row_k > 0) & torch.isfinite(kth_val.squeeze(-1))
+
+    strictly_above = block_eligible_mask & row_active.unsqueeze(-1) & (masked_scores > kth_val)
+    at_kth = block_eligible_mask & row_active.unsqueeze(-1) & (masked_scores == kth_val)
+    n_above = strictly_above.sum(dim=-1)
+    need = (row_k - n_above).clamp_min(0)
+
+    bpos_fp32 = (
+        block_positions.to(device=device).clamp_min(0).to(torch.float32)
+    )[:, None, :].expand(b, tq_c, num_blks)
+    tie_scores = bpos_fp32.masked_fill(~at_kth, float("-inf"))
+    _, tie_idx = torch.topk(tie_scores, k=k_top, dim=-1)
+    ranks = torch.arange(k_top, device=device, dtype=torch.long).view(1, 1, k_top)
+    tie_keep = (ranks < need.unsqueeze(-1)) & row_active.unsqueeze(-1)
+    tie_mask = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+    tie_mask.scatter_(dim=-1, index=tie_idx, src=tie_keep)
+    selected = strictly_above | (tie_mask & at_kth)
+    return torch.where(dense_override.unsqueeze(-1), block_eligible_mask, selected)
+
+
+@torch.no_grad()
+def _fast_select_candidate_slots(
+    cand_scores: torch.Tensor,
+    cand_slots: torch.LongTensor,
+    cand_elig: torch.BoolTensor,
+    n_blocks_q: torch.LongTensor,
+    dense_override: torch.BoolTensor,
+    *,
+    k_top: int,
+    slot_width: int,
+    q_blk: torch.LongTensor,
+) -> torch.LongTensor:
+    """Select final Top-K block slots from a reranked candidate pool, device-side only.
+
+    Mirrors `select_topk_blocks_from_candidates` (including its cutoff-tie rule keyed on
+    logical block positions, which for contiguous blocks is monotone in the slot id) but never
+    materializes `[B, Tq, Tk]` masks and never reads a scalar back to the host.
+    """
+    b, tq_c, m_cand = cand_elig.shape
+    device = cand_elig.device
+    selected = torch.zeros_like(cand_elig, dtype=torch.bool)
+    width = max(0, int(slot_width))
+
+    if m_cand > 0 and k_top > 0 and width > 0:
+        masked_scores = (
+            cand_scores.detach().to(torch.float32).masked_fill(~cand_elig, float("-inf"))
+        )
+        top_vals, _top_cidx = torch.topk(masked_scores, k=k_top, dim=-1)
+        valid_cand_cnt = cand_elig.sum(dim=-1)
+        row_k = torch.minimum(n_blocks_q, valid_cand_cnt).clamp(min=0, max=k_top)
+        kth_slot = (row_k - 1).clamp_min(0).unsqueeze(-1)
+        kth_val = torch.gather(top_vals, dim=-1, index=kth_slot)
+        row_active = (row_k > 0) & torch.isfinite(kth_val.squeeze(-1))
+
+        strictly_above = cand_elig & row_active.unsqueeze(-1) & (masked_scores > kth_val)
+        at_kth = cand_elig & row_active.unsqueeze(-1) & (masked_scores == kth_val)
+        n_above = strictly_above.sum(dim=-1)
+        need = (row_k - n_above).clamp_min(0)
+
+        cpos_fp32 = cand_slots.to(device=device).clamp_min(0).to(torch.float32)
+        tie_scores = cpos_fp32.masked_fill(~at_kth, float("-inf"))
+        _, tie_idx = torch.topk(tie_scores, k=k_top, dim=-1)
+        ranks = torch.arange(k_top, device=device, dtype=torch.long).view(1, 1, k_top)
+        tie_keep = (ranks < need.unsqueeze(-1)) & row_active.unsqueeze(-1)
+        tie_mask = torch.zeros_like(cand_elig, dtype=torch.bool)
+        tie_mask.scatter_(dim=-1, index=tie_idx, src=tie_keep)
+        selected = strictly_above | (tie_mask & at_kth)
+
+    slots = _fast_slots_from_mask(selected, cand_slots, width=width)
+    if dense_override is not None:
+        slots = torch.where(dense_override.unsqueeze(-1), _fast_dense_slots(width, q_blk), slots)
+    return slots
+
+
+@torch.no_grad()
+def _fast_slots_to_positions(
+    block_slots: torch.LongTensor, block_size: int
+) -> torch.LongTensor:
+    """Convert compact completed-block slot ids into logical block start positions (`-1` kept)."""
+    r = max(1, int(block_size))
+    return torch.where(
+        block_slots >= 0,
+        block_slots * r,
+        torch.full_like(block_slots, -1),
+    )
+
+
+@torch.no_grad()
+def _fast_positions_to_slots(
+    block_positions: torch.LongTensor, block_size: int
+) -> torch.LongTensor:
+    """Inverse of `_fast_slots_to_positions` for legacy-written candidate entries."""
+    r = max(1, int(block_size))
+    slots = torch.div(block_positions.clamp_min(0), r, rounding_mode="floor")
+    return torch.where(block_positions >= 0, slots, torch.full_like(slots, -1))
+
+
+@torch.no_grad()
+def _fast_slots_from_mask(
+    selected: torch.BoolTensor,
+    slot_ids: torch.LongTensor,
+    *,
+    width: int,
+) -> torch.LongTensor:
+    """Pack a compact boolean mask over `slot_ids` into `[B, Tq_c, width]` slots padded with -1."""
+    b, tq_c, n = selected.shape
+    device = selected.device
+    w = int(width)
+    if w <= 0 or n == 0:
+        return torch.full((b, tq_c, max(0, w)), -1, dtype=torch.long, device=device)
+    w = min(w, n)
+    slots_3d = slot_ids.to(device=device)
+    if slots_3d.ndim == 1:
+        slots_3d = slots_3d.view(1, 1, -1).expand(b, tq_c, -1)
+    slot_scores = torch.where(
+        selected,
+        slots_3d.to(torch.float32) + 1.0,
+        torch.full(selected.shape, -1.0, dtype=torch.float32, device=device),
+    ).detach()
+    _, order = torch.topk(slot_scores, k=w, dim=-1)
+    valid = torch.gather(selected, dim=-1, index=order)
+    gathered = torch.gather(slots_3d, dim=-1, index=order)
+    slots = torch.where(valid, gathered, torch.full_like(gathered, -1))
+    if w < int(width):
+        pad = torch.full((b, tq_c, int(width) - w), -1, dtype=torch.long, device=device)
+        slots = torch.cat([slots, pad], dim=-1)
+    return slots
+
+
+@torch.no_grad()
+def _fast_dense_slots(width: int, q_blk: torch.LongTensor) -> torch.LongTensor:
+    """`0..q_blk-1` padded to `width` with -1 (the complete causal-eligible block set)."""
+    b, tq_c = q_blk.shape
+    device = q_blk.device
+    w = max(0, int(width))
+    cols = torch.arange(w, device=device, dtype=torch.long)[None, None, :]
+    return torch.where(
+        cols < q_blk[:, :, None],
+        cols,
+        torch.full((b, tq_c, w), -1, dtype=torch.long, device=device),
+    )
 
 
 @torch.no_grad()
@@ -722,6 +998,12 @@ class Phase5ReuseBackend:
     adaptive gates inspect only causal Indexer candidate scores or unit-normalized query
     hidden states. Uses `CandidateCache` with full per-request/query/doc isolation and
     group release (`candidate_cache_end_bytes == 0`).
+
+    Wave 1 Step 1c adds an opt-in hybrid runtime (`Phase5Config.prefill_mode='dense_sdpa'`
+    together with `fast_runtime=True`): the initial contiguous causal Prefill chunk uses exact
+    causal Dense SDPA while still populating `IndexerKVCache`, and every subsequent Decode step
+    (and every unsupported Prefill shape) keeps the unchanged sparse path. Defaults are the
+    accepted sparse Phase 5 configuration, so no existing caller changes behaviour.
     """
 
     def __init__(
@@ -732,7 +1014,10 @@ class Phase5ReuseBackend:
         diagnostics: Phase5EvalDiagnostics | None = None,
         return_selected_positions: bool = False,
         record_last_scores: bool = False,
+        core_kernel: str = "dense_mask",
     ) -> None:
+        if core_kernel not in ("dense_mask", "triton"):
+            raise ValueError(f"core_kernel must be 'dense_mask' or 'triton', got {core_kernel!r}")
         config.validate()
         self.indexer_bank = indexer_bank
         self.config = config
@@ -740,6 +1025,7 @@ class Phase5ReuseBackend:
         self.diagnostics = diagnostics
         self.return_selected_positions = return_selected_positions
         self.record_last_scores = record_last_scores
+        self.core_kernel = core_kernel
         self._ephemeral_cache: CandidateCache | None = None
         self.last_exec_codes: dict[int, torch.LongTensor] = {}
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
@@ -751,7 +1037,9 @@ class Phase5ReuseBackend:
                 raise TypeError(f"Expected CandidateCache, got {type(inputs.candidate_state)}")
             return inputs.candidate_state, req_id
         if self._ephemeral_cache is None:
-            self._ephemeral_cache = CandidateCache()
+            self._ephemeral_cache = CandidateCache(
+                strict_validation=bool(self.config.strict_validation)
+            )
         sparse_layers = self.indexer_bank.layer_indices
         if sparse_layers and int(inputs.layer_idx) == sparse_layers[0]:
             self._ephemeral_cache.clear()
@@ -836,6 +1124,481 @@ class Phase5ReuseBackend:
     ) -> AttentionOutput:
         return self.__call__(inputs, query_chunk_size=query_chunk_size, observer=observer)
 
+    def _fast_runtime_eligible(
+        self,
+        inputs: AttentionInputs,
+        plan: Phase5LayerPlan,
+        observer: AttentionObserver | None,
+    ) -> bool:
+        """True only when every Wave 1 fast-runtime numerical precondition holds.
+
+        Any failure here (batch > 1, padded/packed inputs, non-contiguous positions,
+        `r == 1`, adaptive sharing, diagnostics, probability/selection capture, training)
+        silently keeps the untouched legacy general path.
+        """
+        cfg = self.config
+        if not cfg.fast_runtime:
+            return False
+        if self.diagnostics is not None or observer is not None:
+            return False
+        if self.return_selected_positions or self.record_last_scores:
+            return False
+        if inputs.training or inputs.return_attn_probs:
+            return False
+        if inputs.doc_ids is not None or not inputs.all_valid_mask:
+            return False
+        if cfg.adaptive_mode != "fixed" or int(cfg.token_budget) <= 0:
+            return False
+        if int(self.indexer_bank.config.block_size) <= 1:
+            return False
+        if int(inputs.query.shape[0]) != 1:
+            return False
+        if inputs.query.shape[2] <= 0 or inputs.hidden_states is None:
+            return False
+        needs_indexer_state = bool(
+            plan.is_leader or plan.base_mode in ("full", "reindex")
+        )
+        if needs_indexer_state and inputs.indexer_state is not None and not isinstance(
+            inputs.indexer_state, IndexerKVCache
+        ):
+            return False
+        if not cfg.strict_validation:
+            return True
+        device = inputs.key_positions.device
+        tk = int(inputs.key.shape[2])
+        tq = int(inputs.query.shape[2])
+        expected_k = torch.arange(tk, device=device, dtype=torch.long)
+        if not bool(torch.equal(inputs.key_positions[0], expected_k)):
+            return False
+        expected_q = torch.arange(max(0, tk - tq), tk, device=device, dtype=torch.long)
+        if not bool(torch.equal(inputs.query_positions[0], expected_q)):
+            return False
+        return True
+
+    @torch.no_grad()
+    def _dense_prefill_active(
+        self,
+        inputs: AttentionInputs,
+        observer: AttentionObserver | None,
+        *,
+        tq: int,
+        tk: int,
+    ) -> bool:
+        """True only for the exact Wave 1 Step 1c (K-1) hybrid Prefill regime.
+
+        The dense Prefill branch is a pure attention-output substitution: it is valid only for
+        one initial, contiguous, all-valid causal Prefill chunk (`Tq == Tk > 1`, positions
+        `0..Tk-1`) with no packing/padding, no diagnostics or observer capture, no probability
+        capture and no training. Everything else keeps the existing sparse fast/general path.
+        """
+        cfg = self.config
+        if cfg.prefill_mode != "dense_sdpa":
+            return False
+        if tq <= 1 or tq != tk:
+            return False
+        if int(inputs.query.shape[0]) != 1:
+            return False
+        if inputs.doc_ids is not None or not inputs.all_valid_mask:
+            return False
+        if inputs.training or inputs.return_attn_probs:
+            return False
+        if self.diagnostics is not None or observer is not None:
+            return False
+        if self.return_selected_positions or self.record_last_scores:
+            return False
+        # `strict_validation=False` skips the upstream position probe, so re-prove the exact
+        # contiguous causal regime here before trusting `is_causal=True`.
+        device = inputs.key_positions.device
+        expected = torch.arange(tk, device=device, dtype=torch.long)
+        if not bool(torch.equal(inputs.key_positions[0], expected)):
+            return False
+        if not bool(torch.equal(inputs.query_positions[0], expected[:tq])):
+            return False
+        return True
+
+    @torch.no_grad()
+    def _forward_dense_prefill(
+        self,
+        inputs: AttentionInputs,
+    ) -> AttentionOutput:
+        """Exact causal Dense SDPA for the hybrid (K-1) Prefill phase.
+
+        The initial Prefill is evaluated as one dense SDPA call, so `query_chunk_size` does not
+        split it (the whole point of the hybrid path is letting optimized SDPA/Flash handle the
+        full Prefill). `enable_gqa=True` lets SDPA consume the unrepeated `[B, Hkv, Tk, D]` K/V
+        directly (no `repeat_kv` materialization). PyTorch builds without the `enable_gqa`
+        keyword raise `TypeError`, so those fall back to the explicit GQA expansion and remain
+        numerically equivalent.
+        """
+        hq = int(inputs.query.shape[1])
+        hkv = int(inputs.key.shape[1])
+        common = dict(
+            attn_mask=None,
+            dropout_p=0.0,
+            is_causal=True,
+            scale=float(inputs.scaling),
+        )
+        if hq != hkv:
+            try:
+                out = F.scaled_dot_product_attention(
+                    inputs.query,
+                    inputs.key,
+                    inputs.value,
+                    enable_gqa=True,
+                    **common,
+                )
+            except TypeError:
+                out = F.scaled_dot_product_attention(
+                    inputs.query,
+                    repeat_kv(inputs.key, hq // hkv),
+                    repeat_kv(inputs.value, hq // hkv),
+                    **common,
+                )
+        else:
+            out = F.scaled_dot_product_attention(
+                inputs.query,
+                inputs.key,
+                inputs.value,
+                **common,
+            )
+        return AttentionOutput(
+            output=out,
+            selected_positions=None,
+            diagnostics={"attn_weights": None},
+        )
+
+    @torch.no_grad()
+    def _forward_fast(
+        self,
+        inputs: AttentionInputs,
+        *,
+        layer_indexer: TokenIndexer,
+        plan: Phase5LayerPlan,
+        query_chunk_size: int | None = None,
+        observer: AttentionObserver | None = None,
+    ) -> AttentionOutput:
+        """Wave 1 B1/A2 fast runtime: compact block slots, no dense masks, no scalar syncs."""
+        cfg = self.config
+        r = max(1, int(self.indexer_bank.config.block_size))
+        token_budget = int(cfg.token_budget)
+        candidate_budget = int(cfg.candidate_budget)
+        b, hq, tq, _d = inputs.query.shape
+        _bk, hkv, tk, _dk = inputs.key.shape
+        dv = inputs.value.shape[-1]
+        n_rep = hq // hkv
+        device = inputs.query.device
+        layer_idx = int(inputs.layer_idx)
+        is_full_layer = bool(plan.is_leader or plan.base_mode == "full")
+        needs_indexer = bool(is_full_layer or plan.base_mode == "reindex")
+
+        n_blk = int(tk) // r
+        blk_keys: torch.Tensor | None = None
+        blk_pos: torch.LongTensor | None = None
+        if needs_indexer:
+            indexer_state = inputs.indexer_state
+            if not isinstance(indexer_state, IndexerKVCache):
+                # Stateless prefill (no KV cache): keep the same pooling/RoPE math through a
+                # per-layer scratch cache instead of materializing a `[B, Tq, Tk]` mask.
+                indexer_state = IndexerKVCache()
+            raw_k = layer_indexer.project_k_raw(inputs.hidden_states)
+            new_pos = inputs.key_positions if tq == tk else inputs.query_positions
+            all_valid_rows = torch.ones(
+                (b, int(new_pos.shape[1])), dtype=torch.bool, device=device
+            )
+            blk_keys, blk_pos, _blk_valid = indexer_state.update_blocks(
+                layer_idx,
+                raw_k,
+                new_pos,
+                all_valid_rows,
+                block_size=r,
+                k_norm=layer_indexer.k_norm,
+                rope_theta=layer_indexer.config.rope_theta,
+                rotary_dim=layer_indexer.config.rotary_dim,
+                pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+                rms_norm_eps=layer_indexer.config.rms_norm_eps,
+                expected_tk=int(tk),
+                assume_all_valid=True,
+            )
+            n_blk = int(blk_keys.shape[2])
+        else:
+            blk_pos = (
+                torch.arange(n_blk, device=device, dtype=torch.long).unsqueeze(0) * r
+            )
+
+        if self._dense_prefill_active(inputs, observer, tq=int(tq), tk=int(tk)):
+            # (K-1) hybrid Prefill: the Indexer keys above are already cached for Decode, but
+            # no Prefill Indexer scoring, Top-K, CandidateCache write, or sparse slot expansion
+            # happens. The following Decode steps keep the unchanged sparse runtime.
+            return self._forward_dense_prefill(inputs)
+
+        cand_cache, request_id = self._resolve_cache_and_req(inputs)
+        use_triton_fast = (
+            self.core_kernel == "triton"
+            and triton_available()
+            and inputs.query.is_cuda
+            and inputs.query.dtype in (torch.float32, torch.bfloat16)
+        )
+        if use_triton_fast:
+            k_rep_t = None
+            v_rep = None
+        else:
+            k_rep = repeat_kv(inputs.key, n_rep)
+            v_rep = repeat_kv(inputs.value, n_rep)
+            k_rep_t = k_rep.transpose(2, 3)
+
+        if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
+            chunk_bounds = [(0, tq)]
+        else:
+            chunk_bounds = [
+                (start, min(start + query_chunk_size, tq))
+                for start in range(0, tq, query_chunk_size)
+            ]
+
+        block_ids = torch.arange(n_blk, device=device, dtype=torch.long)
+        slot_width = min(max(0, token_budget // r), n_blk)
+        pool_width = min(max(0, candidate_budget // r), n_blk)
+        full_pool = candidate_budget >= int(tk)
+        out_full = torch.empty(
+            (b, hq, tq, dv), dtype=inputs.query.dtype, device=device
+        )
+
+        for start, end in chunk_bounds:
+            q_chunk = inputs.query[:, :, start:end, :]
+            h_chunk = inputs.hidden_states[:, start:end, :]
+            q_pos_chunk = inputs.query_positions[:, start:end]
+            tqc = end - start
+
+            q_blk, tail_count, dense_override = _fast_tail_and_budget(
+                q_pos_chunk, token_budget=token_budget, block_size=r
+            )
+            n_blocks_q = _fast_n_blocks_q(
+                tail_count, token_budget=token_budget, block_size=r
+            )
+            pool_tail_count = tail_count.clamp(max=max(0, candidate_budget))
+            dense_pool = (q_pos_chunk + 1) <= candidate_budget
+            n_blocks_q_pool = _fast_n_blocks_q(
+                pool_tail_count, token_budget=candidate_budget, block_size=r
+            )
+            dense_slots = _fast_dense_slots(slot_width, q_blk)
+
+            if is_full_layer:
+                assert blk_keys is not None and blk_pos is not None
+                blk_elig = (
+                    block_ids.view(1, 1, -1) < q_blk[:, :, None]
+                    if n_blk > 0
+                    else torch.zeros((b, tqc, 0), dtype=torch.bool, device=device)
+                )
+                idx_scores = (
+                    layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
+                    if n_blk > 0
+                    else torch.empty((b, tqc, 0), dtype=torch.float32, device=device)
+                )
+                sel_blocks = _fast_select_block_mask(
+                    idx_scores,
+                    blk_elig,
+                    blk_pos,
+                    n_blocks_q,
+                    dense_override,
+                    k_top=slot_width,
+                )
+                sel_slots = _fast_slots_from_mask(
+                    sel_blocks, block_ids, width=slot_width
+                )
+                sel_slots = torch.where(dense_override.unsqueeze(-1), dense_slots, sel_slots)
+
+                if not plan.is_last_in_group:
+                    if start == 0:
+                        cand_cache.release_group(request_id, plan.group_id)
+                    pool_scores = _fast_sink_priority_scores(
+                        idx_scores,
+                        blk_pos,
+                        blk_elig,
+                        block_size=r,
+                        mandatory_sink_blocks=int(cfg.mandatory_sink_blocks),
+                    )
+                    pool_blocks = _fast_select_block_mask(
+                        pool_scores,
+                        blk_elig,
+                        blk_pos,
+                        n_blocks_q_pool,
+                        dense_pool,
+                        k_top=pool_width,
+                    )
+                    pool_slots = _fast_slots_from_mask(
+                        pool_blocks, block_ids, width=pool_width
+                    )
+                    pool_slots = torch.where(
+                        dense_pool.unsqueeze(-1),
+                        _fast_dense_slots(pool_width, q_blk),
+                        pool_slots,
+                    )
+                    cand_cache.put_chunk(
+                        CandidatePoolEntry(
+                            request_id=request_id,
+                            group_id=plan.group_id,
+                            leader_layer=plan.leader_layer,
+                            chunk_start=start,
+                            chunk_end=end,
+                            block_size=r,
+                            candidate_budget=candidate_budget,
+                            is_full_pool=full_pool,
+                            block_positions=_fast_slots_to_positions(pool_slots, r),
+                            block_doc_ids=None,
+                            query_positions=q_pos_chunk,
+                            query_doc_ids=None,
+                            prev_sel_block_positions=_fast_slots_to_positions(sel_slots, r),
+                            prev_sel_block_doc_ids=None,
+                            prev_q_repr=None,
+                            leader_q_repr=None,
+                            block_slots=pool_slots,
+                            prev_sel_block_slots=sel_slots,
+                        )
+                    )
+                elif cfg.release_after_group and not plan.is_leader and end == tq:
+                    cand_cache.release_group(request_id, plan.group_id)
+            else:
+                release_now = bool(cfg.release_after_group and plan.is_last_in_group)
+                entry = cand_cache.get_chunk(
+                    request_id=request_id,
+                    group_id=plan.group_id,
+                    chunk_start=start,
+                    chunk_end=end,
+                    query_positions=q_pos_chunk,
+                    query_doc_ids=None,
+                    release=release_now,
+                )
+                if plan.base_mode == "reuse":
+                    prev_slots = entry.prev_sel_block_slots
+                    if prev_slots is None:
+                        sel_slots = torch.full(
+                            (b, tqc, slot_width),
+                            -1,
+                            dtype=torch.long,
+                            device=device,
+                        )
+                    else:
+                        carried = prev_slots.to(device=device)
+                        reused_ok = (carried >= 0) & (carried < q_blk[:, :, None])
+                        sel_slots = _fast_slots_from_mask(
+                            reused_ok, carried, width=slot_width
+                        )
+                    sel_slots = torch.where(
+                        dense_override.unsqueeze(-1), dense_slots, sel_slots
+                    )
+                    if not plan.is_last_in_group:
+                        cand_cache.put_chunk(
+                            CandidatePoolEntry(
+                                request_id=request_id,
+                                group_id=plan.group_id,
+                                leader_layer=entry.leader_layer,
+                                chunk_start=start,
+                                chunk_end=end,
+                                block_size=r,
+                                candidate_budget=int(entry.candidate_budget),
+                                is_full_pool=bool(entry.is_full_pool),
+                                block_positions=entry.block_positions,
+                                block_doc_ids=None,
+                                query_positions=q_pos_chunk,
+                                query_doc_ids=None,
+                                prev_sel_block_positions=_fast_slots_to_positions(
+                                    sel_slots, r
+                                ),
+                                prev_sel_block_doc_ids=None,
+                                prev_q_repr=None,
+                                leader_q_repr=None,
+                                block_slots=entry.block_slots,
+                                prev_sel_block_slots=sel_slots,
+                            )
+                        )
+                else:
+                    carried = entry.block_slots
+                    if carried is None:
+                        carried = _fast_positions_to_slots(entry.block_positions, r)
+                    cand_slots = carried.to(device=device)
+                    cand_width = int(cand_slots.shape[-1])
+                    cand_elig = (cand_slots >= 0) & (cand_slots < q_blk[:, :, None])
+                    assert blk_keys is not None
+                    if n_blk > 0 and cand_width > 0:
+                        cand_scores = layer_indexer.score_candidates(
+                            h_chunk, q_pos_chunk, blk_keys, cand_slots
+                        )
+                    else:
+                        cand_scores = torch.zeros(
+                            (b, tqc, cand_width), dtype=torch.float32, device=device
+                        )
+                    sel_slots = _fast_select_candidate_slots(
+                        cand_scores,
+                        cand_slots,
+                        cand_elig,
+                        n_blocks_q,
+                        dense_override,
+                        k_top=min(slot_width, cand_width),
+                        slot_width=slot_width,
+                        q_blk=q_blk,
+                    )
+                    if not plan.is_last_in_group:
+                        cand_cache.put_chunk(
+                            CandidatePoolEntry(
+                                request_id=request_id,
+                                group_id=plan.group_id,
+                                leader_layer=entry.leader_layer,
+                                chunk_start=start,
+                                chunk_end=end,
+                                block_size=r,
+                                candidate_budget=int(entry.candidate_budget),
+                                is_full_pool=bool(entry.is_full_pool),
+                                block_positions=entry.block_positions,
+                                block_doc_ids=None,
+                                query_positions=q_pos_chunk,
+                                query_doc_ids=None,
+                                prev_sel_block_positions=_fast_slots_to_positions(
+                                    sel_slots, r
+                                ),
+                                prev_sel_block_doc_ids=None,
+                                prev_q_repr=None,
+                                leader_q_repr=None,
+                                block_slots=entry.block_slots,
+                                prev_sel_block_slots=sel_slots,
+                            )
+                        )
+
+            token_slots = expand_block_slots_to_token_slots(
+                sel_slots,
+                q_pos_chunk,
+                int(tk),
+                r,
+                token_budget,
+            )
+            chunk_out, _teacher, _probs = run_sparse_core_chunk(
+                q_chunk=q_chunk,
+                k_rep_t=k_rep_t,
+                v_rep=v_rep,
+                scaling=inputs.scaling,
+                sel_mask=None,
+                mask_chunk=None,
+                q_pos_chunk=q_pos_chunk,
+                key_positions=inputs.key_positions,
+                layer_idx=layer_idx,
+                out_dtype=inputs.query.dtype,
+                dropout_p=inputs.dropout_p,
+                training=inputs.training,
+                return_attn_probs=inputs.return_attn_probs,
+                observer=None,
+                compute_teacher=False,
+                core_kernel=self.core_kernel,
+                k_raw=inputs.key,
+                v_raw=inputs.value,
+                max_slots=token_budget,
+                sel_slots=token_slots,
+            )
+            out_full[:, :, start:end, :] = chunk_out
+
+        return AttentionOutput(
+            output=out_full,
+            selected_positions=None,
+            diagnostics={"attn_weights": None},
+        )
+
     @torch.no_grad()
     def __call__(
         self,
@@ -861,6 +1624,15 @@ class Phase5ReuseBackend:
         dv = inputs.value.shape[-1]
         n_rep = hq // hkv
 
+        if self._fast_runtime_eligible(inputs, plan, observer):
+            return self._forward_fast(
+                inputs,
+                layer_indexer=layer_indexer,
+                plan=plan,
+                query_chunk_size=query_chunk_size,
+                observer=observer,
+            )
+
         logical_causal = (
             (inputs.query_positions[:, :, None] >= 0)
             & (inputs.key_positions[:, None, :] >= 0)
@@ -880,9 +1652,23 @@ class Phase5ReuseBackend:
         n_blk = prepared.num_blocks
 
         cand_cache, request_id = self._resolve_cache_and_req(inputs)
-        k_rep = repeat_kv(inputs.key, n_rep)
-        v_rep = repeat_kv(inputs.value, n_rep)
-        k_rep_t = k_rep.transpose(2, 3)
+        use_triton_fast = (
+            self.core_kernel == "triton"
+            and self.diagnostics is None
+            and observer is None
+            and not inputs.return_attn_probs
+            and not inputs.training
+            and triton_available()
+            and inputs.query.is_cuda
+            and inputs.query.dtype in (torch.float32, torch.bfloat16)
+        )
+        if use_triton_fast:
+            k_rep_t = None
+            v_rep = None
+        else:
+            k_rep = repeat_kv(inputs.key, n_rep)
+            v_rep = repeat_kv(inputs.value, n_rep)
+            k_rep_t = k_rep.transpose(2, 3)
 
         if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
             chunk_bounds = [(0, tq)]
@@ -1517,6 +2303,10 @@ class Phase5ReuseBackend:
                 return_attn_probs=inputs.return_attn_probs,
                 observer=observer,
                 compute_teacher=(self.diagnostics is not None),
+                core_kernel=self.core_kernel,
+                k_raw=inputs.key,
+                v_raw=inputs.value,
+                max_slots=self.config.token_budget,
             )
 
             if self.diagnostics is not None:

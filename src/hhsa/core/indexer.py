@@ -125,19 +125,138 @@ def apply_rope_from_positions(
     return torch.cat((out_rope, x[..., rd:]), dim=-1)
 
 
+# Initial per-layer completed-block capacity for `IndexerKVCache.update_blocks` (grows by
+# doubling on overflow). Only the active `[:n_blks]` slice is ever exposed or accounted.
+_MIN_BLOCK_CAPACITY = 256
+
+
 class IndexerKVCache:
     """Per-request cache holding projected Indexer keys `[B, Hk, Tk, d_idx]` (r=1)
-    or compressed micro-block keys `[B, Hk, N_blk, d_idx]` plus O(r) pending buffer (r>1)."""
+    or compressed micro-block keys `[B, Hk, N_blk, d_idx]` plus O(r) pending buffer (r>1).
+
+    Stored tensors always use the Indexer projection dtype, so a BF16 `IndexerBank`
+    (Wave 1 Step 1c `J3-BF16`, opt-in) halves `used_bytes()`/`memory_bytes()` versus FP32
+    without changing the RoPE/norm/score math, which is always computed in FP32.
+    """
 
     def __init__(self) -> None:
         self._keys: dict[int, torch.Tensor] = {}
         self._block_keys: dict[int, torch.Tensor] = {}
         self._block_positions: dict[int, torch.LongTensor] = {}
         self._block_valid: dict[int, torch.BoolTensor] = {}
+        self._block_state: dict[int, tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor]] = {}
         self._pending_raw: dict[int, torch.Tensor] = {}
         self._pending_pos: dict[int, torch.LongTensor] = {}
         self._ragged: dict[int, dict[str, Any]] = {}
         self._tokens_seen: dict[int, int] = {}
+        self._chunked_prefill_tk: dict[int, int] = {}
+
+    def _reset_blocks(self, layer_idx: int) -> None:
+        self._block_keys.pop(layer_idx, None)
+        self._block_positions.pop(layer_idx, None)
+        self._block_valid.pop(layer_idx, None)
+        self._block_state.pop(layer_idx, None)
+        self._pending_raw.pop(layer_idx, None)
+        self._pending_pos.pop(layer_idx, None)
+        self._ragged.pop(layer_idx, None)
+
+    def _active_block_state(
+        self, layer_idx: int, batch: int, head_dim: int
+    ) -> tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor] | None:
+        """Return the doubling capacity buffers for `layer_idx` when they still own the active slice."""
+        state = self._block_state.get(layer_idx)
+        if state is None:
+            return None
+        buf_k, _buf_pos, _buf_val = state
+        active = self._block_keys.get(layer_idx)
+        if int(buf_k.shape[0]) != batch or int(buf_k.shape[3]) != head_dim:
+            return None
+        if active is not None and buf_k.data_ptr() != active.data_ptr():
+            return None
+        return state
+
+    def _append_blocks(
+        self,
+        layer_idx: int,
+        new_block_keys: torch.Tensor,
+        new_block_positions: torch.LongTensor,
+    ) -> None:
+        """Append completed blocks in-place into a doubling capacity buffer (no `torch.cat`)."""
+        b, hk, n_new, d = new_block_keys.shape
+        device = new_block_keys.device
+        prev_k = self._block_keys.get(layer_idx)
+        prev_pos = self._block_positions.get(layer_idx)
+        n_prev = 0 if prev_k is None else int(prev_k.shape[2])
+        n_total = n_prev + n_new
+
+        state = self._active_block_state(layer_idx, b, d)
+        capacity = 0 if state is None else int(state[0].shape[2])
+        if state is None or capacity < n_total:
+            new_capacity = max(n_total, 2 * capacity, _MIN_BLOCK_CAPACITY)
+            buf_k = new_block_keys.new_zeros((b, hk, new_capacity, d))
+            buf_pos = torch.zeros((b, new_capacity), dtype=torch.long, device=device)
+            buf_val = torch.ones((b, new_capacity), dtype=torch.bool, device=device)
+            if n_prev > 0:
+                assert prev_pos is not None
+                buf_k[:, :, :n_prev] = prev_k
+                buf_pos[:, :n_prev] = prev_pos
+            state = (buf_k, buf_pos, buf_val)
+            self._block_state[layer_idx] = state
+
+        buf_k, buf_pos, buf_val = state
+        buf_k[:, :, n_prev:n_total] = new_block_keys
+        buf_pos[:, n_prev:n_total] = new_block_positions
+        buf_val[:, n_prev:n_total] = True
+        self._block_keys[layer_idx] = buf_k[:, :, :n_total]
+        self._block_positions[layer_idx] = buf_pos[:, :n_total]
+        self._block_valid[layer_idx] = buf_val[:, :n_total]
+
+    def active_block_count(self, layer_idx: int) -> int:
+        """Number of completed micro-blocks currently exposed for `layer_idx`."""
+        blocks = self._block_keys.get(layer_idx)
+        return 0 if blocks is None else int(blocks.shape[2])
+
+    def used_bytes(self) -> int:
+        """Exact active logical bytes held by the block/token buffers (no capacity slack)."""
+        return self.memory_bytes()
+
+    def allocated_bytes(self) -> int:
+        """Physical bytes allocated, including unused doubling capacity headroom."""
+        total = sum(
+            int(t.numel() * t.element_size())
+            for state in self._block_state.values()
+            for t in state
+        )
+        total += sum(int(t.numel() * t.element_size()) for t in self._keys.values())
+        total += sum(int(t.numel() * t.element_size()) for t in self._pending_raw.values())
+        return total
+
+    def begin_chunked_prefill(self, layer_idx: int, final_tk: int) -> None:
+        """Opt in to accumulating several query chunks that together cover `final_tk` tokens.
+
+        `CompressedKVBackend` evaluates long prefills in causal query chunks while wrapping an
+        Indexer-backed attention backend. In that mode each inner call sees a query chunk whose
+        `Tq` is smaller than the full `Tk`, so the Indexer cache must accept incremental appends
+        that only become complete at `final_tk`. This scope is strictly opt-in: when it is not
+        active, `update`/`update_blocks` keep their original strict single-call length checks.
+        """
+        if final_tk < 1:
+            raise ValueError(f"final_tk must be >= 1, got {final_tk}")
+        key = int(layer_idx)
+        prior = self._chunked_prefill_tk.get(key)
+        if prior is not None and prior != int(final_tk):
+            raise ValueError(
+                f"IndexerKVCache layer {key} already in chunked prefill for Tk {prior}, "
+                f"cannot switch to {final_tk}"
+            )
+        self._chunked_prefill_tk[key] = int(final_tk)
+
+    def end_chunked_prefill(self, layer_idx: int) -> None:
+        """Leave the opt-in chunked prefill scope started by `begin_chunked_prefill`."""
+        self._chunked_prefill_tk.pop(int(layer_idx), None)
+
+    def is_chunked_prefill_active(self, layer_idx: int) -> bool:
+        return int(layer_idx) in self._chunked_prefill_tk
 
     def set_precomputed(self, layer_idx: int, keys: torch.Tensor) -> None:
         self._keys[layer_idx] = keys.detach()
@@ -156,6 +275,35 @@ class IndexerKVCache:
         """Append `new_keys` `[B, Hk, Tq, d_idx]` and validate total cached length == `expected_tk`."""
         prev = self._keys.get(layer_idx)
         tq = new_keys.shape[2]
+        chunk_final = self._chunked_prefill_tk.get(int(layer_idx))
+        if chunk_final is not None:
+            if int(expected_tk) != chunk_final:
+                raise ValueError(
+                    f"IndexerKVCache chunked prefill layer {layer_idx} final Tk {chunk_final} "
+                    f"!= expected_tk {expected_tk}"
+                )
+            if prev is not None and prev.shape[0] != new_keys.shape[0]:
+                raise ValueError(
+                    f"IndexerKVCache batch mismatch on layer {layer_idx}: "
+                    f"prev={prev.shape[0]}, new={new_keys.shape[0]}"
+                )
+            is_restart = prev is not None and prev.shape[2] == chunk_final
+            if prev is None or is_restart:
+                if tq > chunk_final:
+                    raise ValueError(
+                        f"IndexerKVCache chunked prefill len {tq} > final Tk {chunk_final} "
+                        f"on layer {layer_idx}"
+                    )
+                full = new_keys.detach()
+            elif prev.shape[2] + tq <= chunk_final:
+                full = torch.cat([prev, new_keys.detach()], dim=2)
+            else:
+                raise ValueError(
+                    f"IndexerKVCache chunked prefill length mismatch on layer {layer_idx}: "
+                    f"prev={prev.shape[2]}, new={tq}, final_tk={chunk_final}"
+                )
+            self._keys[layer_idx] = full
+            return full
         if prev is None:
             if tq != expected_tk:
                 raise ValueError(
@@ -189,10 +337,18 @@ class IndexerKVCache:
         pre_pool_k_norm: bool = False,
         rms_norm_eps: float = 1e-6,
         expected_tk: int,
+        assume_all_valid: bool = False,
     ) -> tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor]:
         """Buffer pre-RoPE `new_raw_keys` `[B, Hk, Tq, d_idx]` into completed micro-blocks.
 
         Returns `(block_keys [B, Hk, N_blk, d_idx], block_positions [B, N_blk], block_valid [B, N_blk])`.
+        Completed blocks accumulate in a per-layer doubling capacity buffer, so appends are
+        in-place writes and the returned tensors are active slice views of it (no `torch.cat`).
+
+        `assume_all_valid=True` is an opt-in Wave 1 A2 fast-runtime hint: the caller proved
+        every row of `new_valid_mask` is True (uniform contiguous positions), so the
+        `new_valid_mask.all().item()` GPU->CPU synchronization is skipped for `b == 1`.
+        Defaults preserve the exact legacy behavior and syncs.
         """
         r = int(block_size)
         b, hk, tq, d = new_raw_keys.shape
@@ -200,26 +356,48 @@ class IndexerKVCache:
         dtype = new_raw_keys.dtype
 
         prev_seen = self._tokens_seen.get(layer_idx)
-        is_overwrite = prev_seen is not None and prev_seen == expected_tk and tq == expected_tk
-        if prev_seen is None or is_overwrite:
-            if tq != expected_tk:
+        chunk_final = self._chunked_prefill_tk.get(int(layer_idx))
+        if chunk_final is not None:
+            if int(expected_tk) != chunk_final:
                 raise ValueError(
-                    f"Initial IndexerKVCache update_blocks len {tq} != expected Tk {expected_tk}"
+                    f"IndexerKVCache chunked prefill layer {layer_idx} final Tk {chunk_final} "
+                    f"!= expected_tk {expected_tk}"
                 )
-            self._block_keys.pop(layer_idx, None)
-            self._block_positions.pop(layer_idx, None)
-            self._block_valid.pop(layer_idx, None)
-            self._pending_raw.pop(layer_idx, None)
-            self._pending_pos.pop(layer_idx, None)
-            self._ragged.pop(layer_idx, None)
-        elif prev_seen + tq != expected_tk:
-            raise ValueError(
-                f"IndexerKVCache block length mismatch on layer {layer_idx}: "
-                f"prev={prev_seen}, new={tq}, expected_tk={expected_tk}"
-            )
-        self._tokens_seen[layer_idx] = expected_tk
+            is_overwrite = prev_seen is not None and prev_seen == chunk_final
+            is_initial = prev_seen is None or is_overwrite
+            if is_initial:
+                if tq > chunk_final:
+                    raise ValueError(
+                        f"Initial IndexerKVCache update_blocks len {tq} > final Tk {chunk_final}"
+                    )
+            elif prev_seen + tq > chunk_final:
+                raise ValueError(
+                    f"IndexerKVCache chunked prefill block length mismatch on layer {layer_idx}: "
+                    f"prev={prev_seen}, new={tq}, final_tk={chunk_final}"
+                )
+            next_seen = tq if is_initial else prev_seen + tq
+        else:
+            is_overwrite = prev_seen is not None and prev_seen == expected_tk and tq == expected_tk
+            is_initial = prev_seen is None or is_overwrite
+            if is_initial:
+                if tq != expected_tk:
+                    raise ValueError(
+                        f"Initial IndexerKVCache update_blocks len {tq} != expected Tk {expected_tk}"
+                    )
+            elif prev_seen + tq != expected_tk:
+                raise ValueError(
+                    f"IndexerKVCache block length mismatch on layer {layer_idx}: "
+                    f"prev={prev_seen}, new={tq}, expected_tk={expected_tk}"
+                )
+            next_seen = expected_tk
+        if is_initial:
+            self._reset_blocks(layer_idx)
+        self._tokens_seen[layer_idx] = next_seen
 
-        all_valid = bool(new_valid_mask.all().item())
+        if assume_all_valid and b == 1:
+            all_valid = True
+        else:
+            all_valid = bool(new_valid_mask.all().item())
         uniform_pos = bool((new_positions == new_positions[:1, :]).all().item()) if b > 1 else True
 
         if all_valid and uniform_pos and layer_idx not in self._ragged:
@@ -245,21 +423,11 @@ class IndexerKVCache:
                 roped = apply_rope_from_positions(
                     normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
                 ).detach()
-                blk_val = torch.ones((b, n_new_blks), dtype=torch.bool, device=device)
-                if layer_idx in self._block_keys:
-                    self._block_keys[layer_idx] = torch.cat([self._block_keys[layer_idx], roped], dim=2)
-                    self._block_positions[layer_idx] = torch.cat(
-                        [self._block_positions[layer_idx], blk_start_pos], dim=1
-                    )
-                    self._block_valid[layer_idx] = torch.cat([self._block_valid[layer_idx], blk_val], dim=1)
-                else:
-                    self._block_keys[layer_idx] = roped
-                    self._block_positions[layer_idx] = blk_start_pos
-                    self._block_valid[layer_idx] = blk_val
+                self._append_blocks(layer_idx, roped, blk_start_pos)
 
             if used < t_buf:
                 self._pending_raw[layer_idx] = buf_raw[:, :, used:, :]
-                self._pending_pos[layer_idx] = buf_pos[:, used:]
+                self._pending_pos[layer_idx] = buf_pos[:, used:].clone()
             else:
                 self._pending_raw.pop(layer_idx, None)
                 self._pending_pos.pop(layer_idx, None)
@@ -295,6 +463,7 @@ class IndexerKVCache:
                 prev_bk = self._block_keys.pop(layer_idx)
                 prev_bp = self._block_positions.pop(layer_idx)
                 self._block_valid.pop(layer_idx, None)
+                self._block_state.pop(layer_idx, None)
                 for bi in range(b):
                     row_blks[bi] = prev_bk[bi]
                     row_bpos[bi] = prev_bp[bi]
@@ -401,10 +570,12 @@ class IndexerKVCache:
         self._block_keys.clear()
         self._block_positions.clear()
         self._block_valid.clear()
+        self._block_state.clear()
         self._pending_raw.clear()
         self._pending_pos.clear()
         self._ragged.clear()
         self._tokens_seen.clear()
+        self._chunked_prefill_tk.clear()
 
     def memory_bytes(self) -> int:
         total = sum(int(t.numel() * t.element_size()) for t in self._keys.values())
@@ -452,8 +623,17 @@ class TokenIndexer(nn.Module):
             else:
                 nn.init.ones_(self.w_proj.bias)
 
-    def _cast_input(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        target_dtype = self.q_proj.weight.dtype
+    def _cast_input(
+        self, hidden_states: torch.Tensor, weight: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """Cast hidden states to the owning projection's dtype (`q_proj` by default).
+
+        An opt-in BF16 `IndexerBank` (Wave 1 Step 1c `J3-BF16`) can be fed FP32 or BF16 hidden
+        states: both are cast cleanly to the projection weight dtype so no mixed-dtype matmul
+        is attempted. FP32 banks are unaffected (`hidden_states.to(float32)` is a no-op view).
+        """
+        target = self.q_proj.weight if weight is None else weight
+        target_dtype = target.dtype
         if hidden_states.dtype != target_dtype:
             return hidden_states.to(target_dtype)
         return hidden_states
@@ -462,7 +642,7 @@ class TokenIndexer(nn.Module):
         self, hidden_states: torch.Tensor, positions: torch.LongTensor
     ) -> torch.Tensor:
         b, tq, _ = hidden_states.shape
-        x = self._cast_input(hidden_states)
+        x = self._cast_input(hidden_states, self.q_proj.weight)
         q = self.q_proj(x).view(b, tq, self.num_q_heads, self.head_dim).transpose(1, 2)
         if self.q_norm is not None:
             q = self.q_norm(q)
@@ -471,9 +651,13 @@ class TokenIndexer(nn.Module):
         )
 
     def project_k_raw(self, hidden_states: torch.Tensor) -> torch.Tensor:
-        """Project hidden states `[B, Tk, hidden]` -> pre-norm, pre-RoPE `[B, Hk, Tk, D]`."""
+        """Project hidden states `[B, Tk, hidden]` -> pre-norm, pre-RoPE `[B, Hk, Tk, D]`.
+
+        The result keeps the `k_proj` weight dtype, so a BF16 bank stores BF16 Indexer keys
+        (the compressed block cache then halves in bytes) while norm/RoPE/score math stays FP32.
+        """
         b, tk, _ = hidden_states.shape
-        x = self._cast_input(hidden_states)
+        x = self._cast_input(hidden_states, self.k_proj.weight)
         return self.k_proj(x).view(b, tk, self.num_k_heads, self.head_dim).transpose(1, 2)
 
     def finalize_k(
@@ -493,7 +677,7 @@ class TokenIndexer(nn.Module):
     def project_w(self, hidden_states: torch.Tensor) -> torch.Tensor | None:
         if self.w_proj is None:
             return None
-        x = self._cast_input(hidden_states)
+        x = self._cast_input(hidden_states, self.w_proj.weight)
         if self.config.positive_head_weights:
             x_norm = rms_normalize_no_weight(x, eps=self.config.rms_norm_eps)
             raw_w = self.w_proj(x_norm).transpose(1, 2).to(torch.float32)
