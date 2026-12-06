@@ -36,6 +36,12 @@ class AttentionInputs:
         key_positions: [B, Tk] logical absolute positions (>= 0, or -1 for padding)
         valid_mask: [B, Tq, Tk] boolean mask where True permits attention
         hidden_states: optional [B, Tq, hidden_size] for downstream Phase 2+ Indexer projections
+        kivi_cache: optional Phase 6 Step 3b `HHSAKiviCache`-compatible store owned by the
+            adapter for this layer. When set together with `total_kv_len`, `key`/`value` hold
+            only the current incoming slice `[B, Hkv, Tq, D]` while `key_positions` and
+            `valid_mask` still describe the full logical history `Tk = total_kv_len`.
+        total_kv_len: optional logical cached history length `Tk`. Only consulted when
+            `kivi_cache` is not None; `None` keeps the exact pre-Step-3b semantics.
         all_valid_mask: opt-in hint (default False) that every `(query, key)` pair in
             `valid_mask` is True, i.e. `valid_mask` carries no padding information and is
             purely a causal-processed broadcast (Wave 1 B1 fast runtime). Backends must keep
@@ -62,6 +68,8 @@ class AttentionInputs:
     training: bool = False
     return_attn_probs: bool = False
     all_valid_mask: bool = False
+    kivi_cache: Any | None = None
+    total_kv_len: int | None = None
 
 
 @dataclass
@@ -105,16 +113,38 @@ def validate_attention_inputs(inputs: AttentionInputs) -> None:
         raise ValueError(
             f"query_positions shape {tuple(inputs.query_positions.shape)} != expected {(b, tq)}"
         )
-    if inputs.key_positions.shape != (b, tk):
+
+    # Phase 6 Step 3b: a KIVI-backed cache holds the logical history while `key`/`value` may
+    # carry only the current incoming slice. Validation then sizes positions/masks against
+    # `total_kv_len`; with no `kivi_cache`/`total_kv_len` the original `Tk = key.shape[2]`
+    # contract is unchanged.
+    if inputs.kivi_cache is not None and inputs.total_kv_len is not None:
+        tk_logical = int(inputs.total_kv_len)
+        if tk_logical < tq:
+            raise ValueError(
+                f"total_kv_len ({tk_logical}) must be >= query length ({tq})"
+            )
+        if tk not in (tq, tk_logical):
+            raise ValueError(
+                f"KIVI-backed key length must be the incoming query length ({tq}) or the "
+                f"logical history length ({tk_logical}), got {tk}"
+            )
+        expected_key_length = tk_logical
+    else:
+        expected_key_length = tk
+
+    if inputs.key_positions.shape != (b, expected_key_length):
         raise ValueError(
-            f"key_positions shape {tuple(inputs.key_positions.shape)} != expected {(b, tk)}"
+            f"key_positions shape {tuple(inputs.key_positions.shape)} != "
+            f"expected {(b, expected_key_length)}"
         )
     if inputs.query_positions.dtype.is_floating_point or inputs.key_positions.dtype.is_floating_point:
         raise TypeError("query_positions and key_positions must be integer tensors")
 
-    if inputs.valid_mask.shape != (b, tq, tk):
+    if inputs.valid_mask.shape != (b, tq, expected_key_length):
         raise ValueError(
-            f"valid_mask shape {tuple(inputs.valid_mask.shape)} != expected {(b, tq, tk)}"
+            f"valid_mask shape {tuple(inputs.valid_mask.shape)} != "
+            f"expected {(b, tq, expected_key_length)}"
         )
     if inputs.valid_mask.dtype != torch.bool:
         raise TypeError(f"valid_mask must have dtype torch.bool, got {inputs.valid_mask.dtype}")

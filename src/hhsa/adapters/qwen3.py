@@ -14,6 +14,7 @@ from transformers.models.qwen3.modeling_qwen3 import apply_rotary_pos_emb
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
 from hhsa.cache.candidate_cache import CandidateCache
+from hhsa.cache.hf_kivi_cache import HFKiviDynamicCache
 from hhsa.core.contracts import AttentionInputs, ModelSpec
 from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
@@ -207,7 +208,14 @@ class Qwen3AttentionWrapper(nn.Module):
                 key_states, value_states, self.base_attn.layer_idx, kwargs=kwargs
             )
 
-        tk = key_states.shape[2]
+        # Phase 6 Step 3b: a KIVI-backed cache owns the only history copy and returns just
+        # the incoming slice from `update`. The logical key length is therefore the cached
+        # token count, not the returned tensor's sequence dimension.
+        kivi_cache = cache if isinstance(cache, HFKiviDynamicCache) else None
+        if kivi_cache is not None:
+            tk = int(cache.get_seq_length(int(self.base_attn.layer_idx)))
+        else:
+            tk = int(key_states.shape[2])
         q_pos, k_pos = self._resolve_positions(
             batch_size=batch_size,
             tq=tq,
@@ -268,6 +276,8 @@ class Qwen3AttentionWrapper(nn.Module):
             training=bool(self.training and self.base_attn.training),
             return_attn_probs=output_attentions,
             all_valid_mask=all_valid_mask,
+            kivi_cache=(kivi_cache.kivi if kivi_cache is not None else None),
+            total_kv_len=(tk if kivi_cache is not None else None),
         )
 
         core_out = self._adapter.attention_backend(

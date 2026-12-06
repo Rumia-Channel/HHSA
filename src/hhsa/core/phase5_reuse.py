@@ -11,6 +11,7 @@ import torch
 import torch.nn.functional as F
 
 from hhsa.cache.candidate_cache import CandidateCache, CandidatePoolEntry
+from hhsa.cache.hf_kivi_cache import sparse_attention_from_kivi_slots
 from hhsa.core.compressor import aggregate_teacher_to_blocks
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
 from hhsa.core.hierarchical_indexer import (
@@ -48,6 +49,18 @@ VALID_ADAPTIVE_MODES = (
 # never altered; `dense_sdpa` runs a single-contiguous-chunk Prefill with an exact causal
 # `F.scaled_dot_product_attention` while still populating `IndexerKVCache` for Decode.
 VALID_PREFILL_MODES = ("sparse", "dense_sdpa")
+
+
+def _logical_key_len(inputs: AttentionInputs) -> int:
+    """Logical cached Key length for a (possibly KIVI-backed) attention call.
+
+    Phase 6 Step 3b: with `HFKiviDynamicCache` the adapter passes only the current incoming
+    Key/Value slice, so `key.shape[2]` is `Tq`, not the history length. `total_kv_len` carries
+    the full logical length used for selection, positions and masks.
+    """
+    if inputs.total_kv_len is not None:
+        return int(inputs.total_kv_len)
+    return int(inputs.key.shape[2])
 
 
 @dataclass(frozen=True)
@@ -1179,7 +1192,7 @@ class Phase5ReuseBackend:
         if not cfg.strict_validation:
             return True
         device = inputs.key_positions.device
-        tk = int(inputs.key.shape[2])
+        tk = _logical_key_len(inputs)
         tq = int(inputs.query.shape[2])
         expected_k = torch.arange(tk, device=device, dtype=torch.long)
         if not bool(torch.equal(inputs.key_positions[0], expected_k)):
@@ -1294,6 +1307,16 @@ class Phase5ReuseBackend:
         token_slots: torch.IntTensor,
     ) -> torch.Tensor:
         """Run the sparse core for one pre-selected Decode token set (no selection work)."""
+        if inputs.kivi_cache is not None:
+            # Candidate E3: gather + dequantize only the selected physical slots. The dense
+            # BF16 history is never materialized and `dequantize_full` is never called.
+            return sparse_attention_from_kivi_slots(
+                q_chunk,
+                inputs.kivi_cache,
+                int(inputs.layer_idx),
+                token_slots,
+                float(inputs.scaling),
+            )
         chunk_out, _teacher, _probs = run_sparse_core_chunk(
             q_chunk=q_chunk,
             k_rep_t=k_rep_t,
@@ -1347,7 +1370,7 @@ class Phase5ReuseBackend:
         token_budget = int(cfg.token_budget)
         candidate_budget = int(cfg.candidate_budget)
         device = inputs.query.device
-        tk = int(inputs.key.shape[2])
+        tk = _logical_key_len(inputs)
         if r <= 1 or tk <= token_budget:
             return None
         q_pos_int = tk - 1
@@ -1663,7 +1686,8 @@ class Phase5ReuseBackend:
         token_budget = int(cfg.token_budget)
         candidate_budget = int(cfg.candidate_budget)
         b, hq, tq, _d = inputs.query.shape
-        _bk, hkv, tk, _dk = inputs.key.shape
+        _bk, hkv, _incoming_tk, _dk = inputs.key.shape
+        tk = _logical_key_len(inputs)
         dv = inputs.value.shape[-1]
         n_rep = hq // hkv
         device = inputs.query.device
@@ -1709,12 +1733,15 @@ class Phase5ReuseBackend:
 
         cand_cache, request_id = self._resolve_cache_and_req(inputs)
         use_triton_fast = (
-            self.core_kernel == "triton"
+            inputs.kivi_cache is None
+            and self.core_kernel == "triton"
             and triton_available()
             and inputs.query.is_cuda
             and inputs.query.dtype in (torch.float32, torch.bfloat16)
         )
-        if use_triton_fast:
+        if use_triton_fast or inputs.kivi_cache is not None:
+            # E3 reads selected slots straight from the KIVI store; no repeat_kv expansion of
+            # a dense history is built (and for Decode the incoming slice is only 1 token).
             k_rep_t = None
             v_rep = None
         else:
@@ -1963,28 +1990,38 @@ class Phase5ReuseBackend:
                 r,
                 token_budget,
             )
-            chunk_out, _teacher, _probs = run_sparse_core_chunk(
-                q_chunk=q_chunk,
-                k_rep_t=k_rep_t,
-                v_rep=v_rep,
-                scaling=inputs.scaling,
-                sel_mask=None,
-                mask_chunk=None,
-                q_pos_chunk=q_pos_chunk,
-                key_positions=inputs.key_positions,
-                layer_idx=layer_idx,
-                out_dtype=inputs.query.dtype,
-                dropout_p=inputs.dropout_p,
-                training=inputs.training,
-                return_attn_probs=inputs.return_attn_probs,
-                observer=None,
-                compute_teacher=False,
-                core_kernel=self.core_kernel,
-                k_raw=inputs.key,
-                v_raw=inputs.value,
-                max_slots=token_budget,
-                sel_slots=token_slots,
-            )
+            if inputs.kivi_cache is not None:
+                # Candidate E3: exact attention over on-demand dequantized selected slots.
+                chunk_out = sparse_attention_from_kivi_slots(
+                    q_chunk,
+                    inputs.kivi_cache,
+                    layer_idx,
+                    token_slots,
+                    float(inputs.scaling),
+                )
+            else:
+                chunk_out, _teacher, _probs = run_sparse_core_chunk(
+                    q_chunk=q_chunk,
+                    k_rep_t=k_rep_t,
+                    v_rep=v_rep,
+                    scaling=inputs.scaling,
+                    sel_mask=None,
+                    mask_chunk=None,
+                    q_pos_chunk=q_pos_chunk,
+                    key_positions=inputs.key_positions,
+                    layer_idx=layer_idx,
+                    out_dtype=inputs.query.dtype,
+                    dropout_p=inputs.dropout_p,
+                    training=inputs.training,
+                    return_attn_probs=inputs.return_attn_probs,
+                    observer=None,
+                    compute_teacher=False,
+                    core_kernel=self.core_kernel,
+                    k_raw=inputs.key,
+                    v_raw=inputs.value,
+                    max_slots=token_budget,
+                    sel_slots=token_slots,
+                )
             out_full[:, :, start:end, :] = chunk_out
 
         return AttentionOutput(
@@ -2023,7 +2060,8 @@ class Phase5ReuseBackend:
         r = max(1, int(self.indexer_bank.config.block_size))
         idx_block_dim = int(layer_indexer.config.num_q_heads * layer_indexer.config.head_dim)
         b, hq, tq, _d = inputs.query.shape
-        _bk, hkv, _tk, _dk = inputs.key.shape
+        _bk, hkv, _incoming_tk, _dk = inputs.key.shape
+        tk = _logical_key_len(inputs)
         dv = inputs.value.shape[-1]
         n_rep = hq // hkv
 
@@ -2038,6 +2076,12 @@ class Phase5ReuseBackend:
 
         if skip_validation:
             validate_attention_inputs(inputs)
+        if inputs.kivi_cache is not None and int(inputs.key.shape[2]) != tk:
+            # Legacy (non-fast) fallback with a KIVI-backed cache: reconstruct the full
+            # history as the numerical reference. The fast runtime never reaches this branch;
+            # it uses Candidate E3 slot gathers instead of `dequantize_full`.
+            k_full, v_full = inputs.kivi_cache.dequantize_full(layer_idx)
+            inputs = replace(inputs, key=k_full, value=v_full)
         self.runtime_stats["legacy_calls"] += 1
         logical_causal = (
             (inputs.query_positions[:, :, None] >= 0)

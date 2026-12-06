@@ -30,6 +30,11 @@ from transformers import (
 )
 
 from hhsa.adapters.base import BaseModelAdapter
+from hhsa.cache.hf_kivi_cache import (
+    KIVI_CACHE_MODES,
+    HFKiviDynamicCache,
+    make_kivi_cache_for_mode,
+)
 from hhsa.core.hierarchical_indexer import (
     HierarchicalConfig,
     HierarchicalSparseAttentionBackend,
@@ -69,12 +74,18 @@ SPARSE_MODES = ("qsa", "hierarchical", "phase5")
 PREFILL_MODES = ("sparse", "dense_sdpa")
 INDEXER_DTYPES = ("float32", "bfloat16")
 INDEXER_TORCH_DTYPES = {"float32": torch.float32, "bfloat16": torch.bfloat16}
+# Phase 6 Step 3b opt-in real KV replacement (default keeps BF16 `DynamicCache`).
+KV_CACHE_MODES = ("bf16",) + tuple(KIVI_CACHE_MODES)
+DEFAULT_KIVI_GROUP_SIZE = 64
+DEFAULT_KIVI_RECENT_WINDOW = 128
+DEFAULT_KIVI_SINK_TOKENS = 4
 DENSE_ARM = "dense_sdpa"
 DENSE_MASK_ARM = "hhsa_dense_mask"
 TRITON_ARM = "hhsa_triton"
 
 DenseFactory = Callable[[], tuple[torch.nn.Module, Any | None]]
 HhsaFactory = Callable[[], tuple[torch.nn.Module, Any | None, BaseModelAdapter]]
+CacheFactory = Callable[[], Any]
 
 
 def parse_lengths(raw: Sequence[int] | None) -> list[int]:
@@ -169,8 +180,29 @@ def _candidate_cache_peak_bytes(adapter: BaseModelAdapter | None, cache: Dynamic
 
 
 def _memory_breakdown(
-    cache: DynamicCache, adapter: BaseModelAdapter | None
-) -> dict[str, int | float | None]:
+    cache: DynamicCache | HFKiviDynamicCache, adapter: BaseModelAdapter | None
+) -> dict[str, int | float | str | None]:
+    if isinstance(cache, HFKiviDynamicCache):
+        # Phase 6 Step 3b: exact resident KIVI bytes (sink + payload + scales + zero points +
+        # residual) and the exact BF16 counterfactual. There is no dense BF16 history buffer.
+        live = int(cache.live_bytes())
+        uncompressed = int(cache.uncompressed_equivalent_bytes())
+        kv_len = max(
+            (int(cache.kivi.tokens(layer)) for layer in cache.kivi.layers), default=0
+        )
+        per_token = (live / kv_len) if kv_len > 0 else None
+        return {
+            "main_kv_bytes": live,
+            "indexer_kv_bytes": _indexer_cache_bytes(adapter, cache),
+            "candidate_cache_peak_bytes": _candidate_cache_peak_bytes(adapter, cache),
+            "kv_len": kv_len,
+            "main_kv_bytes_per_token": per_token,
+            "kv_bytes_per_token": per_token,
+            "kv_cache_mode": cache.mode_name,
+            "kv_cache_live_bytes": live,
+            "kv_uncompressed_equivalent_bytes": uncompressed,
+            "kv_compression_ratio": (uncompressed / live) if live > 0 else None,
+        }
     main_kv_bytes, kv_len = measure_cache_kv_bytes(cache)
     indexer_kv_bytes = _indexer_cache_bytes(adapter, cache)
     candidate_peak = _candidate_cache_peak_bytes(adapter, cache)
@@ -193,11 +225,17 @@ def run_generation_once(
     gen_tokens: int,
     device: torch.device,
     adapter: BaseModelAdapter | None = None,
+    cache_factory: CacheFactory | None = None,
 ) -> dict[str, Any]:
-    """Run one prefill + greedy generation pass and return synchronized timings."""
+    """Run one prefill + greedy generation pass and return synchronized timings.
+
+    `cache_factory` is opt-in: `None` keeps the accepted BF16 `DynamicCache` path. Phase 6
+    Step 3b passes an `HFKiviDynamicCache` factory so the HHSA arms replace the KV cache
+    instead of holding a second BF16 copy next to a quantized payload.
+    """
     if gen_tokens < 1:
         raise ValueError(f"gen_tokens must be >= 1, got {gen_tokens}")
-    cache = DynamicCache(config=model.config)
+    cache = cache_factory() if cache_factory is not None else DynamicCache(config=model.config)
     synchronize(device)
 
     started = time.perf_counter()
@@ -248,6 +286,8 @@ def benchmark_arm(
     device: torch.device,
     seed: int,
     adapter: BaseModelAdapter | None = None,
+    cache_factory: CacheFactory | None = None,
+    kv_cache_mode: str = "bf16",
 ) -> dict[str, Any]:
     """Measure one arm across lengths; per-length OOM/errors are recorded, never raised."""
     max_positions = getattr(model.config, "max_position_embeddings", None)
@@ -267,7 +307,12 @@ def benchmark_arm(
         try:
             for _ in range(max(0, int(warmup))):
                 run_generation_once(
-                    model, prompt, gen_tokens=gen_tokens, device=device, adapter=adapter
+                    model,
+                    prompt,
+                    gen_tokens=gen_tokens,
+                    device=device,
+                    adapter=adapter,
+                    cache_factory=cache_factory,
                 )
             synchronize(device)
             empty_cache(device)
@@ -280,7 +325,12 @@ def benchmark_arm(
             memory: dict[str, Any] | None = None
             for _ in range(int(repeats)):
                 measured = run_generation_once(
-                    model, prompt, gen_tokens=gen_tokens, device=device, adapter=adapter
+                    model,
+                    prompt,
+                    gen_tokens=gen_tokens,
+                    device=device,
+                    adapter=adapter,
+                    cache_factory=cache_factory,
                 )
                 prefill.append(measured["prefill_ms"])
                 ttft.append(measured["ttft_ms"])
@@ -299,6 +349,26 @@ def benchmark_arm(
                     memory["indexer_kv_bytes"] = _max_or_none(
                         memory["indexer_kv_bytes"], current["indexer_kv_bytes"]
                     )
+                    if "kv_cache_live_bytes" in current:
+                        memory["kv_cache_live_bytes"] = max(
+                            int(memory["kv_cache_live_bytes"]),
+                            int(current["kv_cache_live_bytes"]),
+                        )
+                        memory["kv_uncompressed_equivalent_bytes"] = max(
+                            int(memory["kv_uncompressed_equivalent_bytes"]),
+                            int(current["kv_uncompressed_equivalent_bytes"]),
+                        )
+                        memory["kv_compression_ratio"] = (
+                            int(memory["kv_uncompressed_equivalent_bytes"])
+                            / int(memory["kv_cache_live_bytes"])
+                            if int(memory["kv_cache_live_bytes"]) > 0
+                            else None
+                        )
+                        kv_len = int(memory.get("kv_len", 0))
+                        memory["main_kv_bytes_per_token"] = (
+                            int(memory["main_kv_bytes"]) / kv_len if kv_len > 0 else None
+                        )
+                        memory["kv_bytes_per_token"] = memory["main_kv_bytes_per_token"]
 
             rows[str(length)] = {
                 "requested_seq_len": int(length),
@@ -315,6 +385,11 @@ def benchmark_arm(
                 "peak_reserved_vram_bytes": max_memory_reserved(device),
                 "memory": memory,
             }
+            if kv_cache_mode != "bf16":
+                rows[str(length)]["kv_cache_mode"] = kv_cache_mode
+                rows[str(length)]["peak_vram_bytes"] = rows[str(length)][
+                    "peak_allocated_vram_bytes"
+                ]
         except (torch.OutOfMemoryError, RuntimeError) as exc:
             empty_cache(device)
             message = str(exc)
@@ -607,6 +682,10 @@ def run_e2e_benchmark(
     strict_validation: bool = True,
     prefill_mode: str = "sparse",
     indexer_dtype: str = "float32",
+    kv_cache_mode: str = "bf16",
+    kivi_group_size: int = DEFAULT_KIVI_GROUP_SIZE,
+    kivi_recent_window: int = DEFAULT_KIVI_RECENT_WINDOW,
+    kivi_sink_tokens: int = DEFAULT_KIVI_SINK_TOKENS,
     dense_factory: DenseFactory | None = None,
     hhsa_factory: HhsaFactory | None = None,
     indexer_bank: IndexerBank | None = None,
@@ -625,6 +704,28 @@ def run_e2e_benchmark(
     if indexer_dtype not in INDEXER_DTYPES:
         raise ValueError(
             f"indexer_dtype must be one of {INDEXER_DTYPES}, got {indexer_dtype!r}"
+        )
+    if kv_cache_mode not in KV_CACHE_MODES:
+        raise ValueError(
+            f"kv_cache_mode must be one of {KV_CACHE_MODES}, got {kv_cache_mode!r}"
+        )
+    if kv_cache_mode != "bf16" and mode != "phase5":
+        raise ValueError(
+            f"kv_cache_mode={kv_cache_mode!r} is only supported with mode='phase5' "
+            f"(Candidate E3 is wired through Phase5ReuseBackend), got {mode!r}"
+        )
+    if int(kivi_group_size) < 1:
+        raise ValueError(f"kivi_group_size must be >= 1, got {kivi_group_size}")
+    if int(kivi_recent_window) < 0:
+        raise ValueError(f"kivi_recent_window must be >= 0, got {kivi_recent_window}")
+    if int(kivi_sink_tokens) < 0:
+        raise ValueError(f"kivi_sink_tokens must be >= 0, got {kivi_sink_tokens}")
+    if kv_cache_mode in ("kivi_k8v4", "kivi_k4v4") and (
+        int(kivi_group_size) < 2 or int(kivi_group_size) % 2 != 0
+    ):
+        raise ValueError(
+            "INT4 KIVI modes require an even kivi_group_size >= 2, got "
+            f"{kivi_group_size}"
         )
     bank_dtype = INDEXER_TORCH_DTYPES[str(indexer_dtype)]
     if int(gen_tokens) < 1:
@@ -663,6 +764,17 @@ def run_e2e_benchmark(
         query_chunk_size=query_chunk_size,
         attn_implementation=hhsa_attn_impl,
     )
+    kivi_cache_factory: CacheFactory | None = None
+    if kv_cache_mode != "bf16":
+        def _make_kivi_cache() -> HFKiviDynamicCache:
+            return make_kivi_cache_for_mode(
+                str(kv_cache_mode),
+                group_size=int(kivi_group_size),
+                recent_window=int(kivi_recent_window),
+                sink_tokens=int(kivi_sink_tokens),
+            )
+
+        kivi_cache_factory = _make_kivi_cache
 
     report: dict[str, Any] = {
         "phase": 7,
@@ -695,6 +807,10 @@ def run_e2e_benchmark(
         "follower_mode": follower_mode,
         "prefill_mode": str(prefill_mode),
         "indexer_dtype": str(indexer_dtype),
+        "kv_cache_mode": str(kv_cache_mode),
+        "kivi_group_size": int(kivi_group_size),
+        "kivi_recent_window": int(kivi_recent_window),
+        "kivi_sink_tokens": int(kivi_sink_tokens),
         "fast_runtime": bool(fast_runtime),
         "strict_validation": bool(strict_validation),
         "layer_mode_overrides": (
@@ -723,6 +839,9 @@ def run_e2e_benchmark(
         report["arms"][DENSE_ARM]["attn_implementation"] = str(
             getattr(dense_model.config, "_attn_implementation", "sdpa")
         )
+        if kv_cache_mode != "bf16":
+            # The Dense SDPA reference arm always keeps the standard BF16 DynamicCache.
+            report["arms"][DENSE_ARM]["kv_cache_mode"] = "bf16"
     except Exception as exc:  # Dense SDPA is a comparison arm, not a hard prerequisite.
         report["arms"][DENSE_ARM] = {
             "status": "error",
@@ -803,9 +922,13 @@ def run_e2e_benchmark(
                     device=device,
                     seed=seed,
                     adapter=adapter,
+                    cache_factory=kivi_cache_factory,
+                    kv_cache_mode=kv_cache_mode,
                 )
                 report["arms"][arm]["core_kernel"] = kernel
                 report["arms"][arm]["backend"] = type(backend).__name__
+                if kv_cache_mode != "bf16":
+                    report["arms"][arm]["kv_cache_mode"] = kv_cache_mode
                 report["arms"][arm]["attn_implementation"] = str(
                     getattr(hhsa_model.config, "_attn_implementation", "unknown")
                 )
@@ -885,6 +1008,35 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--kv-cache-mode",
+        choices=KV_CACHE_MODES,
+        default="bf16",
+        help=(
+            "Phase 6 Step 3b opt-in main KV cache: 'bf16' (accepted default, standard "
+            "DynamicCache) or a KIVI mode ('kivi_k8v8', 'kivi_k8v4', 'kivi_k4v4') that "
+            "replaces the HHSA arms' DynamicCache with HFKiviDynamicCache. The Dense SDPA "
+            "reference arm always keeps the BF16 DynamicCache. Requires --mode phase5."
+        ),
+    )
+    parser.add_argument(
+        "--kivi-group-size",
+        type=int,
+        default=DEFAULT_KIVI_GROUP_SIZE,
+        help="KIVI time-group size for Keys / head-dim group for INT4 Values.",
+    )
+    parser.add_argument(
+        "--kivi-recent-window",
+        type=int,
+        default=DEFAULT_KIVI_RECENT_WINDOW,
+        help="Newest tokens kept in their original dtype by the KIVI cache.",
+    )
+    parser.add_argument(
+        "--kivi-sink-tokens",
+        type=int,
+        default=DEFAULT_KIVI_SINK_TOKENS,
+        help="First tokens kept in full precision by the KIVI cache.",
+    )
+    parser.add_argument(
         "--fast-runtime",
         action="store_true",
         default=False,
@@ -935,6 +1087,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         parser.error("--fast-runtime requires --mode phase5")
     if args.prefill_mode != "sparse" and args.mode != "phase5":
         parser.error(f"--prefill-mode {args.prefill_mode} requires --mode phase5")
+    if args.kv_cache_mode != "bf16" and args.mode != "phase5":
+        parser.error("--kv-cache-mode kivi_* requires --mode phase5")
+    if args.kivi_group_size < 1:
+        parser.error("--kivi-group-size must be >= 1")
+    if args.kivi_recent_window < 0:
+        parser.error("--kivi-recent-window must be >= 0")
+    if args.kivi_sink_tokens < 0:
+        parser.error("--kivi-sink-tokens must be >= 0")
+    if args.kv_cache_mode in ("kivi_k8v4", "kivi_k4v4") and (
+        args.kivi_group_size < 2 or args.kivi_group_size % 2 != 0
+    ):
+        parser.error("INT4 KIVI modes require an even --kivi-group-size >= 2")
 
     prefer = args.device
     try:
@@ -990,6 +1154,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         strict_validation=not bool(args.no_strict_validation),
         prefill_mode=str(args.prefill_mode),
         indexer_dtype=str(args.indexer_dtype),
+        kv_cache_mode=str(args.kv_cache_mode),
+        kivi_group_size=int(args.kivi_group_size),
+        kivi_recent_window=int(args.kivi_recent_window),
+        kivi_sink_tokens=int(args.kivi_sink_tokens),
     )
     for arm, data in report["arms"].items():
         print(f"[Phase 7] {arm}: {data['status']}")

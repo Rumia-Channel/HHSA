@@ -11,6 +11,13 @@ This module addresses two items of `docs/hhsa_optimization_roadmap.md` at once:
   `gather_dequantize_slots` reconstructs only the `Ksel` physical slots selected by an
   Indexer, without materialising the dense `[B, Hkv, Tk, D]` dequantized tensor. The dense
   reconstruction remains available as the numerical reference in `dequantize_full`.
+* **HF Cache replacement (Phase 6 Step 3b)**
+  `HFKiviDynamicCache` is a `transformers.cache_utils.Cache` subclass that owns an
+  `HHSAKiviCache` and can replace `DynamicCache` in a real `Qwen3ForCausalLM` generation
+  loop. Its `update` appends the incoming `[B, Hkv, Tq, D]` slice and returns exactly that
+  slice, so no dense `[B, Hkv, Tk, D]` BF16 history is ever kept next to the KIVI payload.
+  `Phase5ReuseBackend` then reads a Decode step's selected slots through
+  `sparse_attention_from_kivi_slots` (E3) instead of the full BF16 key/value tensors.
 
 Per-layer storage layout (KIVI: per-channel Keys, per-token Values)
 -------------------------------------------------------------------
@@ -54,6 +61,7 @@ from dataclasses import dataclass
 from typing import Any, Iterator
 
 import torch
+from transformers.cache_utils import Cache
 
 from hhsa.cache.quantized_kv_cache import (
     QuantizedKVConfig,
@@ -64,7 +72,20 @@ from hhsa.cache.quantized_kv_cache import (
     quantize_kv_tensor,
 )
 
-__all__ = ["HHSAKiviCache", "sparse_attention_from_kivi_slots"]
+__all__ = [
+    "HFKiviDynamicCache",
+    "HHSAKiviCache",
+    "KIVI_CACHE_MODES",
+    "make_kivi_cache_for_mode",
+    "sparse_attention_from_kivi_slots",
+]
+
+#: Supported `--kv-cache-mode` names mapped to `(key_bits, value_bits)`.
+KIVI_CACHE_MODES: dict[str, tuple[int, int]] = {
+    "kivi_k8v8": (8, 8),
+    "kivi_k8v4": (8, 4),
+    "kivi_k4v4": (4, 4),
+}
 
 
 @dataclass
@@ -826,6 +847,191 @@ class HHSAKiviCache:
             "hires_tokens": sink_tokens + residual_tokens,
             "full_length_bf16_retained": False,
         }
+
+
+class HFKiviDynamicCache(Cache):
+    """Hugging Face `Cache` replacement backed by `HHSAKiviCache` (Phase 6 Step 3b).
+
+    The class implements the subset of the `transformers.cache_utils.Cache` contract that a
+    Qwen3 decoder uses during Prefill and single-token Decode:
+
+    * `update` appends the *incoming* `[B, Hkv, Tq, D]` Key/Value slice to the KIVI store and
+      returns that same slice. Unlike `DynamicCache`, it never returns (or keeps) the dense
+      `[B, Hkv, Tk, D]` history, so generation has zero BF16 history duplication.
+    * `get_seq_length` exposes the logical cached length for mask sizing.
+    * `get_mask_sizes` handles both the `int` query length used by transformers 5.x and the
+      `cache_position` `torch.Tensor` used by 4.5x, without forcing a GPU synchronization
+      beyond the Python integer the model itself needs.
+    * `is_initialized`, `batch_size`, `reset`, `__len__` and the accounting helpers delegate
+      to the KIVI store.
+
+    Notes
+    -----
+    * `layers` stays empty: the KIVI store is the single source of truth and `Cache.layers`
+      placeholders would be a second (dense) representation the class exists to avoid.
+    * `is_sliding`, `is_linear` and `is_dummy` follow the transformers 5.x convention of
+      returning one flag per cached layer (an all-`False` list), which is what
+      `find_first_full_attention_index` iterates over; there are no sliding/linear/dummy
+      layers in this cache. `is_compileable` is `False` because the KIVI store reshapes and
+      flushes on every append.
+    * `has_previous_state` is exposed as a property (`get_seq_length(0) > 0`), matching the
+      transformers 4.5x contract. Qwen3 generation never calls the 5.x linear-attention
+      helper of the same name, so the property is safe here.
+    """
+
+    def __init__(self, config: QuantizedKVConfig) -> None:
+        # `Cache.__init__` requires a layer list or a replication class; this cache owns its
+        # storage directly instead, so the base attributes are initialized explicitly.
+        self.config = config
+        self.kivi = HHSAKiviCache(config)
+        self.layers: list[Any] = []
+        self.layer_class_to_replicate = None
+        self.offloading = False
+
+    # ------------------------------------------------------------------ HF Cache contract
+
+    @torch.no_grad()
+    def update(
+        self,
+        key_states: torch.Tensor,
+        value_states: torch.Tensor,
+        layer_idx: int,
+        cache_kwargs: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Append the incoming slice and return it unchanged (no dense history buffer).
+
+        `cache_kwargs` is the transformers 4.5x keyword form; transformers 5.x passes its
+        decoder kwargs directly (`kwargs=...`), captured by `**kwargs`. Neither is used for
+        the KIVI append, which only needs the Key/Value values and the layer index.
+        """
+        if key_states is None or value_states is None:
+            raise ValueError("HFKiviDynamicCache.update requires Key and Value states")
+        self.kivi.append(int(layer_idx), key_states, value_states)
+        return key_states, value_states
+
+    def get_seq_length(self, layer_idx: int = 0) -> int:
+        """Logical cached length for `layer_idx`; 0 before that layer has seen a token."""
+        try:
+            return int(self.kivi.tokens(int(layer_idx)))
+        except KeyError:
+            return 0
+
+    def get_mask_sizes(
+        self, query_length: int | torch.Tensor, layer_idx: int
+    ) -> tuple[int, int]:
+        """Return `(kv_length, kv_offset)` for mask construction.
+
+        transformers 4.5x passes `cache_position` (a tensor) here while 5.x passes the query
+        length as an `int`; both are normalized without reading tensor values one by one.
+        """
+        if torch.is_tensor(query_length):
+            if query_length.ndim == 0:
+                q_len = int(query_length.item())
+            else:
+                q_len = int(query_length.shape[0])
+        else:
+            q_len = int(query_length)
+        if q_len < 0:
+            raise ValueError(f"query_length must be >= 0, got {q_len}")
+        return self.get_seq_length(int(layer_idx)) + q_len, 0
+
+    def get_max_length(self, layer_idx: int | None = None) -> None:
+        """No fixed maximum: the KIVI store grows with the sequence."""
+        return None
+
+    def reset(self) -> None:
+        """Drop every layer so the instance can be reused for a new sequence."""
+        self.kivi.clear()
+
+    def __len__(self) -> int:
+        """Number of layers that currently hold KIVI state."""
+        return len(self.kivi.layers)
+
+    # ------------------------------------------------------------------ flags / shape
+
+    @property
+    def is_initialized(self) -> bool:
+        return len(self.kivi.layers) > 0
+
+    @property
+    def is_sliding(self) -> list[bool]:
+        return [False] * len(self.kivi.layers)
+
+    @property
+    def is_linear(self) -> list[bool]:
+        return [False] * len(self.kivi.layers)
+
+    @property
+    def is_dummy(self) -> list[bool]:
+        return [False] * len(self.kivi.layers)
+
+    @property
+    def is_compileable(self) -> bool:
+        return False
+
+    @property
+    def has_previous_state(self) -> bool:  # type: ignore[override]
+        """Whether any token has been appended (0 before the first layer update)."""
+        return self.get_seq_length(0) > 0
+
+    @property
+    def batch_size(self) -> int:
+        layers = self.kivi.layers
+        if not layers:
+            return 0
+        return int(self.kivi.batch_size(layers[0]))
+
+    @property
+    def mode_name(self) -> str:
+        """`kivi_k{key_bits}v{value_bits}`, matching `KIVI_CACHE_MODES`."""
+        return f"kivi_k{self.kivi.key_bits}v{self.kivi.value_bits}"
+
+    # ------------------------------------------------------------------ accounting
+
+    def live_bytes(self) -> int:
+        """Exact resident bytes of the KIVI payload, scales, zero points and residual."""
+        return self.kivi.live_bytes()
+
+    def uncompressed_equivalent_bytes(self) -> int:
+        """BF16 (original dtype) size of the same token history, all layers included."""
+        return self.kivi.uncompressed_equivalent_bytes()
+
+    def summary(self) -> dict[str, Any]:
+        """KIVI accounting summary (payload, metadata, ratio, no full-length BF16)."""
+        return self.kivi.summary()
+
+
+def make_kivi_cache_for_mode(
+    mode: str,
+    *,
+    group_size: int = 64,
+    recent_window: int = 128,
+    sink_tokens: int = 4,
+) -> HFKiviDynamicCache:
+    """Build an `HFKiviDynamicCache` for a `--kv-cache-mode` name.
+
+    `mode` must be one of `KIVI_CACHE_MODES` (`kivi_k8v8`, `kivi_k8v4`, `kivi_k4v4`).
+    `group_size` is the KIVI time-group size for Keys and the head-dim group size for INT4
+    Values, `recent_window` keeps the newest tokens in the original dtype, and `sink_tokens`
+    keeps the first tokens exact.
+    """
+    if mode not in KIVI_CACHE_MODES:
+        raise ValueError(
+            f"Unknown kv cache mode {mode!r}; expected one of {tuple(KIVI_CACHE_MODES)}"
+        )
+    key_bits, value_bits = KIVI_CACHE_MODES[mode]
+    config = QuantizedKVConfig(
+        bits=8,
+        group_size=int(group_size),
+        key_bits=int(key_bits),
+        value_bits=int(value_bits),
+        key_quant_axis="per_channel",
+        value_quant_axis="per_token",
+        quantize_recent_window=int(recent_window),
+        sink_tokens=int(sink_tokens),
+    )
+    return HFKiviDynamicCache(config)
 
 
 def sparse_attention_from_kivi_slots(
