@@ -686,6 +686,7 @@ def run_e2e_benchmark(
     kivi_group_size: int = DEFAULT_KIVI_GROUP_SIZE,
     kivi_recent_window: int = DEFAULT_KIVI_RECENT_WINDOW,
     kivi_sink_tokens: int = DEFAULT_KIVI_SINK_TOKENS,
+    skip_dense_mask: bool = False,
     dense_factory: DenseFactory | None = None,
     hhsa_factory: HhsaFactory | None = None,
     indexer_bank: IndexerBank | None = None,
@@ -890,7 +891,12 @@ def run_e2e_benchmark(
             }
             report["block_size"] = int(bank.config.block_size)
 
-            for arm, kernel in ((DENSE_MASK_ARM, "dense_mask"), (TRITON_ARM, "triton")):
+            arm_specs = (
+                ((TRITON_ARM, "triton"),)
+                if skip_dense_mask
+                else ((DENSE_MASK_ARM, "dense_mask"), (TRITON_ARM, "triton"))
+            )
+            for arm, kernel in arm_specs:
                 if kernel == "triton" and not triton_ok:
                     report["arms"][arm] = {
                         "status": "unavailable",
@@ -1057,6 +1063,12 @@ def build_parser() -> argparse.ArgumentParser:
             "Opt-in only; defaults to strict validation."
         ),
     )
+    parser.add_argument(
+        "--skip-dense-mask",
+        action="store_true",
+        default=False,
+        help="Skip the reference hhsa_dense_mask arm and benchmark only dense_sdpa vs hhsa_triton.",
+    )
     return parser
 
 
@@ -1158,6 +1170,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         kivi_group_size=int(args.kivi_group_size),
         kivi_recent_window=int(args.kivi_recent_window),
         kivi_sink_tokens=int(args.kivi_sink_tokens),
+        skip_dense_mask=bool(args.skip_dense_mask),
     )
     for arm, data in report["arms"].items():
         print(f"[Phase 7] {arm}: {data['status']}")
