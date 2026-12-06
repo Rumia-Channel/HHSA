@@ -1,0 +1,64 @@
+# G2 Long-context recall-specialized distillation matched ablation config
+# Strictly follows docs/long_context_indexer_training.md §5 (one variable changed per arm).
+
+model:
+  repo: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+corpus:
+  train_dir: data/train_corpus_v1
+  recall_train_file: data/recall_grid/train_en_8k_s42.jsonl.gz
+
+training:
+  seq_len: 8192
+  target_tokens: 1048576  # 1M tokens screen (128 steps at 8K)
+  lr: 5.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 256
+
+arms:
+  # Arm B: General text KL continuation only (control)
+  arm_B_general_kl:
+    synthetic_ratio: 0.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm C: General + synthetic recall mix, KL only
+  arm_C_mix_kl:
+    synthetic_ratio: 0.5
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm D: Arm C + Answer Mass Loss
+  arm_D_mix_answer:
+    synthetic_ratio: 0.5
+    lambda_answer: 0.3
+    mu_margin: 0.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm E: Arm D + Decoy Margin Loss
+  arm_E_mix_answer_margin:
+    synthetic_ratio: 0.5
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm F: Arm E + Restricted KL over current Top-K blocks
+  arm_F_mix_answer_margin_rkl:
+    synthetic_ratio: 0.5
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_topk_blocks: 128
+    teacher_pool: sum

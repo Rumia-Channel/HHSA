@@ -34,11 +34,21 @@ from hhsa.eval.dataset_builder import load_corpus_split
 from hhsa.eval.nll import compute_document_nll
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
 from hhsa.training.distillation import (
+    CHECKPOINT_ARTIFACT_NAMES,
+    TRAINER_STATE_FILENAME,
     _append_jsonl,
     _cosine_warmup_lr_multiplier,
     _select_screen_docs,
     build_train_token_windows,
+    build_trainer_state,
     compute_backbone_fingerprint,
+    fingerprint_token_windows,
+    resolve_resume_inputs,
+    restore_pending_gradients,
+    restore_rng_state,
+    save_trainer_state,
+    strict_resume_batch_index,
+    validate_strict_resume_state,
 )
 from hhsa.utils.batch_tuner import probe_optimal_batch_size
 from hhsa.utils.device import (
@@ -122,6 +132,7 @@ class HierarchicalDistillationBackend:
             indexer_bank.layer_indices,
             group_size=config.group_size,
             warmup_full_layers=config.warmup_full_layers,
+            follower_to_leader=config.follower_to_leader,
         )
         self._cand_cache = CandidateCache()
         self._group_states: dict[int, _GroupDistillState] = {}
@@ -762,7 +773,11 @@ def run_hierarchical_distillation(
     *,
     config_path: Path,
     run_id: str,
-    resume_checkpoint: Path,
+    resume_checkpoint: Path | None = None,
+    resume_state: Path | None = None,
+    resume_dir: Path | None = None,
+    expect_checkpoint_sha256: str | None = None,
+    max_opt_steps: int | None = None,
     max_tokens: int,
     seed: int,
     group_size: int = 4,
@@ -791,13 +806,29 @@ def run_hierarchical_distillation(
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
+    if max_opt_steps is not None and int(max_opt_steps) < 1:
+        raise ValueError(f"max_opt_steps must be >= 1 when provided, got {max_opt_steps}")
+    resume = resolve_resume_inputs(
+        resume_checkpoint=resume_checkpoint,
+        resume_state=resume_state,
+        resume_dir=resume_dir,
+        expect_checkpoint_sha256=expect_checkpoint_sha256,
+    )
+    if resume["indexer_path"] is None:
+        raise ValueError(
+            "Hierarchical distillation requires a parent Indexer checkpoint: pass resume_checkpoint, "
+            "resume_state, or resume_dir"
+        )
+    strict_state = resume["state"]
+    resume_source_path = resume["indexer_path"]
+
     set_seed(seed)
     device = get_device(prefer_device)
     env_info = get_environment_info(device)
     run_dir = out_dir if out_dir is not None else Path("runs/phase4_hierarchical") / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     curve_path = run_dir / "train_curve.jsonl"
-    if curve_path.exists():
+    if curve_path.exists() and not resume["strict"]:
         curve_path.unlink()
 
     model_repo = cfg["model"]["repo_id"]
@@ -838,6 +869,10 @@ def run_hierarchical_distillation(
     qc = int(query_chunk_size) if query_chunk_size is not None else chunk_map.get(str(seq_len), 128)
     vram_total = env_info.get("vram_total_bytes")
 
+    raw_f2l = cfg.get("hierarchical", {}).get("follower_to_leader")
+    follower_to_leader = (
+        {int(k): int(v) for k, v in raw_f2l.items()} if raw_f2l is not None else None
+    )
     hcfg = HierarchicalConfig(
         group_size=group_size,
         candidate_budget=candidate_budget,
@@ -845,6 +880,7 @@ def run_hierarchical_distillation(
         release_after_group=bool(cfg.get("hierarchical", {}).get("release_after_group", True)),
         warmup_full_layers=warmup_full_layers,
         mandatory_sink_blocks=mandatory_sink_blocks,
+        follower_to_leader=follower_to_leader,
     )
     hcfg.validate()
 
@@ -866,10 +902,33 @@ def run_hierarchical_distillation(
         p.requires_grad_(False)
     backbone_sha_before = compute_backbone_fingerprint(model)
 
-    indexer_bank, prev_meta = IndexerBank.load_checkpoint(resume_checkpoint, map_location=device)
+    indexer_bank, prev_meta = IndexerBank.load_checkpoint(
+        resume_source_path, map_location=device
+    )
     indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
     prev_tokens_seen = int(prev_meta.get("tokens_seen", 0))
     indexer_bank.train()
+    if strict_state is not None:
+        validate_strict_resume_state(
+            strict_state,
+            trainer="hierarchical_distillation",
+            seed=seed,
+            run_config={
+                "seq_len": int(seq_len),
+                "block_size": int(indexer_bank.config.block_size),
+                "group_size": int(group_size),
+                "candidate_budget": int(candidate_budget),
+                "model_sha": str(model_sha),
+                "grad_accum_steps": int(grad_accum_steps),
+            },
+        )
+        prev_tokens_seen = int(strict_state["tokens_seen"]) - int(
+            strict_state.get("stage_tokens_seen", 0)
+        )
+        if prev_tokens_seen < 0:
+            raise ValueError(
+                "trainer_state.pt tokens_seen is smaller than stage_tokens_seen; cannot resume"
+            )
 
     adapter = host_bb.adapter
     distill_backend = HierarchicalDistillationBackend(
@@ -956,15 +1015,85 @@ def run_hierarchical_distillation(
     ]
     total_opt_steps = math.ceil(len(train_batches) / grad_accum_steps)
     warmup_steps = max(1, int(round(total_opt_steps * 0.05)))
+    data_fingerprint = fingerprint_token_windows(train_seqs)
+
+    scheduler_state = {
+        "total_opt_steps": int(total_opt_steps),
+        "warmup_steps": int(warmup_steps),
+        "min_lr_ratio": 0.1,
+        "base_lr": float(eff_lr),
+    }
+    if strict_state is not None:
+        validate_strict_resume_state(
+            strict_state,
+            trainer="hierarchical_distillation",
+            seed=seed,
+            run_config={"batch_size": int(eff_b)},
+        )
+        stored_scheduler = dict(strict_state.get("scheduler") or {})
+        if stored_scheduler:
+            scheduler_state = {
+                "total_opt_steps": int(stored_scheduler.get("total_opt_steps", total_opt_steps)),
+                "warmup_steps": int(stored_scheduler.get("warmup_steps", warmup_steps)),
+                "min_lr_ratio": float(stored_scheduler.get("min_lr_ratio", 0.1)),
+                "base_lr": float(stored_scheduler.get("base_lr", eff_lr)),
+            }
+    sched_total = scheduler_state["total_opt_steps"]
+    sched_warmup = scheduler_state["warmup_steps"]
+    sched_min_ratio = scheduler_state["min_lr_ratio"]
+    sched_base_lr = scheduler_state["base_lr"]
+
+    batch_sizes = [len(batch) for batch in train_batches]
+    if strict_state is not None:
+        start_batch_index, start_sample_index = strict_resume_batch_index(strict_state, batch_sizes)
+        validate_strict_resume_state(
+            strict_state,
+            trainer="hierarchical_distillation",
+            seed=seed,
+            run_config={},
+            extra={"data_fingerprint": data_fingerprint},
+        )
+        stage_tokens_seen = int(strict_state.get("stage_tokens_seen", 0))
+        opt_step = int(strict_state["opt_step"])
+        tokens_seen = int(strict_state["tokens_seen"])
+        if tokens_seen != prev_tokens_seen + stage_tokens_seen:
+            raise ValueError(
+                f"trainer_state.pt token accounting is inconsistent: tokens_seen={tokens_seen}, "
+                f"parent={prev_tokens_seen}, stage={stage_tokens_seen}"
+            )
+        stored_extra = dict(strict_state.get("extra") or {})
+        next_val_tokens = int(stored_extra.get("next_val_tokens", eval_every_tokens))
+        accum_kl_vals = [float(value) for value in stored_extra.get("accum_kl_vals", [])]
+        stored_best = strict_state.get("best_metric")
+        best_pool_mr = float(stored_best) if stored_best is not None else -1.0
+        try:
+            optimizer.load_state_dict(strict_state["optimizer"])
+        except (KeyError, ValueError) as exc:
+            raise ValueError(
+                "trainer_state.pt optimizer state is incompatible with the current IndexerBank"
+            ) from exc
+        optimizer.zero_grad(set_to_none=True)
+        restore_pending_gradients(
+            indexer_bank.named_parameters(),
+            strict_state.get("pending_gradients"),
+            device=device,
+        )
+    else:
+        start_batch_index, start_sample_index = 0, 0
+        stage_tokens_seen = 0
+        tokens_seen = prev_tokens_seen
+        opt_step = 0
+        next_val_tokens = eval_every_tokens
+        accum_kl_vals = []
+        best_pool_mr = -1.0
+
+    if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+        raise ValueError(
+            f"max_opt_steps={max_opt_steps} is not greater than the resumed opt_step={opt_step}"
+        )
 
     reset_peak_memory_stats(device)
-    stage_tokens_seen = 0
-    tokens_seen = prev_tokens_seen
-    opt_step = 0
-    next_val_tokens = eval_every_tokens
-    accum_kl_vals: list[float] = []
     step_times: list[float] = []
-    best_pool_mr = -1.0
     status = "ok"
     abort_reason: str | None = None
     last_val_metrics: dict[str, Any] | None = None
@@ -975,9 +1104,70 @@ def run_hierarchical_distillation(
         with train_manifest_path.open("r", encoding="utf-8") as f:
             train_dataset_sha = yaml.safe_load(f).get("train_dataset_sha")
 
+    run_config = {
+        "model_repo": model_repo,
+        "model_revision": model_rev,
+        "model_sha": str(model_sha),
+        "seq_len": int(seq_len),
+        "grad_accum_steps": int(grad_accum_steps),
+        "batch_size": int(eff_b),
+        "block_size": int(indexer_bank.config.block_size),
+        "group_size": int(group_size),
+        "candidate_budget": int(candidate_budget),
+        "warmup_full_layers": int(warmup_full_layers),
+        "mandatory_sink_blocks": int(mandatory_sink_blocks),
+        "leader_self_weight": float(leader_self_weight),
+        "group_teacher_reduce": group_teacher_reduce,
+        "follower_train_on_pool": bool(follower_train_on_pool),
+        "max_tokens": int(max_tokens),
+        "parent_tokens_seen": int(prev_tokens_seen),
+    }
+
+    def _cursor(batch_index: int) -> dict[str, Any]:
+        clamped = max(0, min(int(batch_index), len(train_batches)))
+        return {
+            "kind": "batch",
+            "next_batch_index": clamped,
+            "next_sample_index": int(sum(batch_sizes[:clamped])),
+        }
+
+    current_lr: list[float] = [float(sched_base_lr)]
+    next_batch_index = start_batch_index
+
+    def _save_state(next_index: int) -> Path:
+        state = build_trainer_state(
+            trainer="hierarchical_distillation",
+            run_id=run_id,
+            seed=seed,
+            config=run_config,
+            optimizer=optimizer,
+            lr=float(current_lr[0]),
+            opt_step=opt_step,
+            tokens_seen=tokens_seen,
+            stage_tokens_seen=stage_tokens_seen,
+            data_cursor=_cursor(next_index),
+            indexer_checkpoint=run_dir / "indexer.pt",
+            scheduler=scheduler_state,
+            best_metric=best_pool_mr,
+            best_metric_name="val_pool_mr",
+            extra={
+                "data_fingerprint": data_fingerprint,
+                "next_val_tokens": int(next_val_tokens),
+                "accum_kl_vals": list(accum_kl_vals),
+            },
+            named_parameters=indexer_bank.named_parameters(),
+        )
+        return save_trainer_state(run_dir / TRAINER_STATE_FILENAME, state)
+
+    if strict_state is not None:
+        restore_rng_state(strict_state["rng"])
+        current_lr[0] = float(strict_state.get("lr", sched_base_lr))
+
     try:
         t_run_start = time.perf_counter()
         for batch_idx, batch_seqs in enumerate(train_batches):
+            if batch_idx < start_batch_index:
+                continue
             t_seq0 = time.perf_counter()
             input_ids = torch.tensor(batch_seqs, dtype=torch.long, device=device)
             distill_backend.reset_step_stats()
@@ -990,6 +1180,7 @@ def run_hierarchical_distillation(
             step_times.append(dt_seq)
             stage_tokens_seen += sum(len(s) for s in batch_seqs)
             tokens_seen = prev_tokens_seen + stage_tokens_seen
+            next_batch_index = batch_idx + 1
 
             layer_kls = list(distill_backend.last_layer_kl.values())
             mean_seq_kl = float(sum(layer_kls) / max(1, len(layer_kls)))
@@ -1018,8 +1209,11 @@ def run_hierarchical_distillation(
                     )
                     grad_norms.append(float(gn.detach().item()))
 
-                lr_mult = _cosine_warmup_lr_multiplier(opt_step, total_opt_steps, warmup_steps, 0.1)
-                cur_lr = eff_lr * lr_mult
+                lr_mult = _cosine_warmup_lr_multiplier(
+                    opt_step, sched_total, sched_warmup, sched_min_ratio
+                )
+                cur_lr = sched_base_lr * lr_mult
+                current_lr[0] = float(cur_lr)
                 for pg in optimizer.param_groups:
                     pg["lr"] = cur_lr
 
@@ -1044,12 +1238,15 @@ def run_hierarchical_distillation(
                     }
                     _append_jsonl(curve_path, log_row)
                     print(
-                        f"[{run_id} B={eff_b}] step={opt_step}/{total_opt_steps} tok={tokens_seen:,} "
+                        f"[{run_id} B={eff_b}] step={opt_step}/{sched_total} tok={tokens_seen:,} "
                         f"(stage={stage_tokens_seen:,}) kl={log_row['train_kl_mean']:.4f} "
                         f"gn={log_row['grad_norm_mean']:.3f} lr={cur_lr:.2e} ({dt_seq:.2f}s/batch)",
                         flush=True,
                     )
                 accum_kl_vals.clear()
+
+                if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+                    break
 
             if step_cooldown_s > 0.0:
                 time.sleep(step_cooldown_s)
@@ -1110,6 +1307,7 @@ def run_hierarchical_distillation(
                 if pmr > best_pool_mr:
                     best_pool_mr = pmr
                     indexer_bank.save_checkpoint(run_dir / "indexer_best.pt", metadata=val_ckpt_meta)
+                _save_state(next_batch_index)
                 while next_val_tokens <= stage_tokens_seen:
                     next_val_tokens += eval_every_tokens
     finally:
@@ -1148,11 +1346,23 @@ def run_hierarchical_distillation(
         "backbone_sha": backbone_sha_after,
     }
     indexer_bank.save_checkpoint(run_dir / "indexer.pt", metadata=ckpt_meta)
-    ckpt_artifacts = checkpoint_artifacts(run_dir)
+    trainer_state_path = _save_state(next_batch_index)
+    ckpt_artifacts = checkpoint_artifacts(run_dir, CHECKPOINT_ARTIFACT_NAMES)
+    artifact_paths = [
+        str(curve_path.as_posix()),
+        str((run_dir / "train_summary.json").as_posix()),
+        *[entry["path"] for entry in ckpt_artifacts],
+    ]
 
     summary = {
         "run_id": run_id,
         "checkpoint_artifacts": ckpt_artifacts,
+        "checkpoint_files": ckpt_artifacts,
+        "artifact_paths": artifact_paths,
+        "trainer_state_path": str(trainer_state_path.as_posix()),
+        "resumed_from": str(resume_source_path.as_posix()) if resume_source_path else None,
+        "resumed_from_sha256": resume["resumed_from_sha256"],
+        "strict_resume": bool(resume["strict"]),
         "phase": 4,
         "status": status,
         "failure_reason": abort_reason,
@@ -1183,14 +1393,13 @@ def run_hierarchical_distillation(
         "peak_vram_allocated_bytes": peak_alloc,
         "peak_vram_reserved_bytes": peak_resv,
         "last_val_metrics": last_val_metrics,
-        "resumed_from": str(resume_checkpoint.as_posix()),
     }
     save_json(run_dir / "train_summary.json", summary)
 
     manifest = make_run_record(
         run_id=run_id,
         phase=4,
-        parent_run=resume_checkpoint.parent.name,
+        parent_run=resume_source_path.parent.name if resume_source_path else None,
         status="passed" if status == "ok" and backbone_preserved else status,
         seed=seed,
         environment=env_info,
@@ -1225,13 +1434,11 @@ def run_hierarchical_distillation(
             "kv_bytes_per_token": None,
         },
         failure_reason=abort_reason,
-        artifact_paths=[
-            str(curve_path.as_posix()),
-            str((run_dir / "train_summary.json").as_posix()),
-            *[entry["path"] for entry in ckpt_artifacts],
-        ],
+        artifact_paths=artifact_paths,
         checkpoint_files=ckpt_artifacts,
     )
+    manifest["resumed_from_sha256"] = resume["resumed_from_sha256"]
+    manifest["strict_resume"] = bool(resume["strict"])
     save_run_manifest(run_dir, manifest, "train_manifest.yaml")
 
     del model, indexer_bank
@@ -1243,7 +1450,21 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Group-aware CSA2 hierarchical distillation.")
     parser.add_argument("--config", type=Path, default=Path("configs/phase4.yaml"))
     parser.add_argument("--run-id", type=str, required=True)
-    parser.add_argument("--resume-checkpoint", type=Path, required=True)
+    resume_group = parser.add_mutually_exclusive_group(required=True)
+    resume_group.add_argument(
+        "--resume-checkpoint", type=Path, default=None,
+        help="Weights-only warm start (legacy behaviour)",
+    )
+    resume_group.add_argument(
+        "--resume-state", type=Path, default=None,
+        help="Strict training resume from a trainer_state.pt",
+    )
+    resume_group.add_argument(
+        "--resume-dir", type=Path, default=None,
+        help="Strict resume from DIR/trainer_state.pt, or weights-only if only indexer.pt exists",
+    )
+    parser.add_argument("--expect-checkpoint-sha256", type=str, default=None)
+    parser.add_argument("--max-opt-steps", type=int, default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--max-tokens", type=int, default=2_000_000)
     parser.add_argument("--seq-len", type=int, default=4096)
@@ -1276,6 +1497,10 @@ def main() -> None:
         config_path=args.config,
         run_id=args.run_id,
         resume_checkpoint=args.resume_checkpoint,
+        resume_state=args.resume_state,
+        resume_dir=args.resume_dir,
+        expect_checkpoint_sha256=args.expect_checkpoint_sha256,
+        max_opt_steps=args.max_opt_steps,
         out_dir=args.out_dir,
         max_tokens=args.max_tokens,
         seed=args.seed,

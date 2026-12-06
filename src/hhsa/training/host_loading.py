@@ -47,10 +47,21 @@ def load_host_backbone(
     weights only - training never downloads weights implicitly.
     """
     if host_key is None:
-        tokenizer = AutoTokenizer.from_pretrained(model_repo, revision=model_rev)
-        model = AutoModelForCausalLM.from_pretrained(
-            model_repo, revision=model_rev, dtype=dtype, attn_implementation="eager"
-        ).to(device)
+        local_dir = (
+            (model_root / model_repo / model_rev)
+            if (model_root is not None and model_rev is not None)
+            else None
+        )
+        if local_dir is not None and local_dir.is_dir():
+            tokenizer = AutoTokenizer.from_pretrained(local_dir, local_files_only=True)
+            model = AutoModelForCausalLM.from_pretrained(
+                local_dir, local_files_only=True, dtype=dtype, attn_implementation="eager"
+            ).to(device)
+        else:
+            tokenizer = AutoTokenizer.from_pretrained(model_repo, revision=model_rev)
+            model = AutoModelForCausalLM.from_pretrained(
+                model_repo, revision=model_rev, dtype=dtype, attn_implementation="eager"
+            ).to(device)
         adapter: BaseModelAdapter = Qwen3Adapter(query_chunk_size=query_chunk_size)
         return HostBackbone(model=model, tokenizer=tokenizer, adapter=adapter, model_sha=model_rev)
 

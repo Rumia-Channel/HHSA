@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import array
 import hashlib
 import json
 import math
 import random
 import time
+from collections.abc import Iterable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -38,7 +40,429 @@ from hhsa.utils.device import (
     set_seed,
     synchronize,
 )
-from hhsa.utils.run_log import checkpoint_artifacts, make_run_record, save_json, save_run_manifest
+from hhsa.utils.run_log import (
+    checkpoint_artifacts,
+    hash_file_sha256,
+    make_run_record,
+    save_json,
+    save_run_manifest,
+)
+
+
+# ---------------------------------------------------------------------------
+# Strict training resume (Wave 2 Step 2a / Candidate D1)
+#
+# `trainer_state.pt` is paired with `indexer.pt` and captures everything needed
+# to continue a run bit-exactly: optimizer state, LR/step/token counters, the
+# consumed data cursor, Python/NumPy/PyTorch RNG states, and the SHA-256 of the
+# paired weights. Weights-only warm starts (`--resume-checkpoint`) deliberately
+# keep the legacy behaviour and do NOT consume this state.
+# ---------------------------------------------------------------------------
+TRAINER_STATE_FILENAME = "trainer_state.pt"
+TRAINER_STATE_FORMAT = "hhsa.training.trainer_state"
+TRAINER_STATE_VERSION = 1
+CHECKPOINT_ARTIFACT_NAMES: tuple[str, ...] = ("indexer.pt", "indexer_best.pt", TRAINER_STATE_FILENAME)
+_TRAINER_STATE_REQUIRED_KEYS = (
+    "optimizer",
+    "opt_step",
+    "tokens_seen",
+    "data_cursor",
+    "rng",
+    "indexer_sha256",
+    "seed",
+    "config",
+)
+
+
+def _cpu_tree(value: Any) -> Any:
+    """Recursively move tensors inside a checkpoint payload to CPU."""
+    if isinstance(value, torch.Tensor):
+        return value.detach().to("cpu")
+    if isinstance(value, dict):
+        return {key: _cpu_tree(item) for key, item in value.items()}
+    if isinstance(value, tuple):
+        return tuple(_cpu_tree(item) for item in value)
+    if isinstance(value, list):
+        return [_cpu_tree(item) for item in value]
+    return value
+
+
+def _capture_numpy_rng_state() -> dict[str, Any] | None:
+    try:
+        import numpy as np
+    except Exception:  # pragma: no cover - numpy is a declared project dependency
+        return None
+    name, keys, pos, has_gauss, cached = np.random.get_state()
+    return {
+        "name": str(name),
+        "keys": [int(key) for key in np.asarray(keys).tolist()],
+        "pos": int(pos),
+        "has_gauss": int(has_gauss),
+        "cached_gaussian": float(cached),
+    }
+
+
+def _restore_numpy_rng_state(payload: dict[str, Any]) -> None:
+    try:
+        import numpy as np
+    except Exception:  # pragma: no cover
+        return
+    keys = np.asarray(payload["keys"], dtype=np.uint32)
+    np.random.set_state(
+        (
+            str(payload.get("name", "MT19937")),
+            keys,
+            int(payload["pos"]),
+            int(payload["has_gauss"]),
+            float(payload["cached_gaussian"]),
+        )
+    )
+
+
+def _capture_torch_device_rng_states() -> dict[str, list[torch.Tensor]]:
+    states: dict[str, list[torch.Tensor]] = {}
+    if torch.cuda.is_available():
+        states["cuda"] = [state.detach().to("cpu") for state in torch.cuda.get_rng_state_all()]
+    xpu = getattr(torch, "xpu", None)
+    if xpu is not None and getattr(xpu, "is_available", lambda: False)():
+        states["xpu"] = [state.detach().to("cpu") for state in xpu.get_rng_state_all()]
+    return states
+
+
+def capture_rng_state() -> dict[str, Any]:
+    """Capture Python, NumPy, PyTorch CPU, and CUDA/XPU RNG states for exact resume."""
+    state: dict[str, Any] = {
+        "python": random.getstate(),
+        "torch_cpu": torch.get_rng_state().detach().to("cpu"),
+    }
+    numpy_state = _capture_numpy_rng_state()
+    if numpy_state is not None:
+        state["numpy"] = numpy_state
+    state.update(_capture_torch_device_rng_states())
+    return state
+
+
+def restore_rng_state(state: dict[str, Any]) -> None:
+    """Restore RNG state captured by :func:`capture_rng_state`."""
+    if "python" not in state or "torch_cpu" not in state:
+        raise ValueError("trainer_state.pt 'rng' payload is missing python/torch_cpu entries")
+    random.setstate(state["python"])
+    torch.set_rng_state(state["torch_cpu"].detach().to("cpu"))
+    if state.get("numpy") is not None:
+        _restore_numpy_rng_state(state["numpy"])
+    if "cuda" in state and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all([item.detach().to("cpu") for item in state["cuda"]])
+    xpu = getattr(torch, "xpu", None)
+    if "xpu" in state and xpu is not None and getattr(xpu, "is_available", lambda: False)():
+        xpu.set_rng_state_all([item.detach().to("cpu") for item in state["xpu"]])
+
+
+def fingerprint_token_windows(windows: Sequence[Sequence[int]]) -> str:
+    """Deterministic SHA-256 over token windows used to reject corpus drift on strict resume."""
+    digest = hashlib.sha256()
+    for window in windows:
+        digest.update(len(window).to_bytes(8, "little", signed=False))
+        digest.update(array.array("q", (int(token) for token in window)).tobytes())
+    return digest.hexdigest()
+
+
+def capture_pending_gradients(
+    named_parameters: Iterable[tuple[str, torch.nn.Parameter]],
+) -> dict[str, torch.Tensor]:
+    """Capture not-yet-stepped gradients so a mid-accumulation checkpoint resumes exactly."""
+    return {
+        name: param.grad.detach().to("cpu").clone()
+        for name, param in named_parameters
+        if param.grad is not None
+    }
+
+
+def restore_pending_gradients(
+    named_parameters: Iterable[tuple[str, torch.nn.Parameter]],
+    pending: dict[str, torch.Tensor] | None,
+    *,
+    device: torch.device,
+) -> None:
+    if not pending:
+        return
+    params = {name: param for name, param in named_parameters}
+    unknown = sorted(set(pending) - set(params))
+    if unknown:
+        raise ValueError(f"trainer_state.pt pending_gradients references unknown parameters: {unknown[:3]}")
+    for name, grad in pending.items():
+        param = params[name]
+        param.grad = grad.to(device=device, dtype=param.dtype).clone()
+
+
+def build_trainer_state(
+    *,
+    trainer: str,
+    run_id: str,
+    seed: int,
+    config: dict[str, Any],
+    optimizer: torch.optim.Optimizer,
+    lr: float,
+    opt_step: int,
+    tokens_seen: int,
+    stage_tokens_seen: int,
+    data_cursor: dict[str, Any],
+    indexer_checkpoint: Path,
+    scheduler: dict[str, Any] | None = None,
+    best_metric: float | None = None,
+    best_metric_name: str | None = None,
+    extra: dict[str, Any] | None = None,
+    named_parameters: Iterable[tuple[str, torch.nn.Parameter]] | None = None,
+) -> dict[str, Any]:
+    """Build a portable strict-resume state payload paired with `indexer_checkpoint`."""
+    checkpoint = Path(indexer_checkpoint)
+    if not checkpoint.is_file():
+        raise ValueError(f"Cannot capture trainer_state: paired checkpoint not found: {checkpoint}")
+    state: dict[str, Any] = {
+        "format": TRAINER_STATE_FORMAT,
+        "state_version": TRAINER_STATE_VERSION,
+        "trainer": str(trainer),
+        "run_id": str(run_id),
+        "created_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "seed": int(seed),
+        "config": _cpu_tree(config),
+        "optimizer_name": type(optimizer).__name__,
+        "optimizer": _cpu_tree(optimizer.state_dict()),
+        "lr": float(lr),
+        "opt_step": int(opt_step),
+        "tokens_seen": int(tokens_seen),
+        "stage_tokens_seen": int(stage_tokens_seen),
+        "data_cursor": _cpu_tree(data_cursor),
+        "rng": capture_rng_state(),
+        "indexer_checkpoint": checkpoint.name,
+        "indexer_sha256": hash_file_sha256(checkpoint),
+        "indexer_bytes": int(checkpoint.stat().st_size),
+        "scheduler": scheduler or {},
+        "best_metric": best_metric,
+        "best_metric_name": best_metric_name,
+        "extra": _cpu_tree(extra or {}),
+        "pending_gradients": {},
+    }
+    if named_parameters is not None:
+        state["pending_gradients"] = capture_pending_gradients(named_parameters)
+    return state
+
+
+def save_trainer_state(path: Path, state: dict[str, Any]) -> Path:
+    """Atomically write `trainer_state.pt`."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = path.with_name(path.name + ".tmp")
+    torch.save(state, tmp_path)
+    tmp_path.replace(path)
+    return path
+
+
+def load_trainer_state(path: Path) -> dict[str, Any]:
+    """Load and validate a `trainer_state.pt` payload (weights-only, no arbitrary pickle)."""
+    state_path = Path(path)
+    if not state_path.is_file():
+        raise ValueError(f"trainer_state.pt not found: {state_path}")
+    payload = torch.load(state_path, map_location="cpu", weights_only=True)
+    if not isinstance(payload, dict):
+        raise ValueError(f"trainer_state.pt at {state_path} did not contain a mapping")
+    if payload.get("format") != TRAINER_STATE_FORMAT:
+        raise ValueError(
+            f"{state_path} is not an HHSA trainer_state.pt (format={payload.get('format')!r})"
+        )
+    version = int(payload.get("state_version", -1))
+    if version != TRAINER_STATE_VERSION:
+        raise ValueError(
+            f"Unsupported trainer_state.pt version {version} at {state_path}; expected {TRAINER_STATE_VERSION}"
+        )
+    missing = [key for key in _TRAINER_STATE_REQUIRED_KEYS if key not in payload]
+    if missing:
+        raise ValueError(f"trainer_state.pt at {state_path} is missing required keys: {missing}")
+    return payload
+
+
+def normalize_sha256(value: str) -> str:
+    """Validate and normalize a SHA-256 hex digest."""
+    text = str(value).strip().lower()
+    if len(text) != 64 or any(ch not in "0123456789abcdef" for ch in text):
+        raise ValueError(f"Invalid SHA-256 digest {value!r}; expected 64 hexadecimal characters")
+    return text
+
+
+def verify_checkpoint_sha256(path: Path, expected: str | None, *, context: str) -> str:
+    """Return the checkpoint SHA-256 and raise `ValueError` on a mismatch."""
+    checkpoint = Path(path)
+    if not checkpoint.is_file():
+        raise ValueError(f"{context}: checkpoint not found: {checkpoint}")
+    actual = hash_file_sha256(checkpoint)
+    if expected is not None:
+        expected_norm = normalize_sha256(expected)
+        if actual != expected_norm:
+            raise ValueError(
+                f"SHA-256 mismatch for {context} {checkpoint}: expected {expected_norm}, actual {actual}"
+            )
+    return actual
+
+
+def _indexer_path_from_state(state: dict[str, Any], state_path: Path) -> Path:
+    name = str(state.get("indexer_checkpoint") or "indexer.pt")
+    recorded = Path(name)
+    if recorded.is_absolute() and recorded.is_file():
+        return recorded
+    sibling = state_path.parent / recorded.name
+    if sibling.is_file():
+        return sibling
+    raise ValueError(
+        f"Paired indexer checkpoint {name!r} recorded in {state_path} was not found next to it"
+    )
+
+
+def resolve_resume_inputs(
+    *,
+    resume_checkpoint: Path | None = None,
+    resume_state: Path | None = None,
+    resume_dir: Path | None = None,
+    expect_checkpoint_sha256: str | None = None,
+) -> dict[str, Any]:
+    """Resolve weights-only warm start vs. strict `trainer_state.pt` resume sources.
+
+    Exactly one of `resume_checkpoint`, `resume_state`, or `resume_dir` may be
+    supplied. A `resume_dir` without `trainer_state.pt` falls back to a legacy
+    weights-only warm start from its `indexer.pt`.
+    """
+    provided = [
+        name
+        for name, value in (
+            ("resume_checkpoint", resume_checkpoint),
+            ("resume_state", resume_state),
+            ("resume_dir", resume_dir),
+        )
+        if value is not None
+    ]
+    if len(provided) > 1:
+        raise ValueError(f"Resume sources are mutually exclusive; got {', '.join(provided)}")
+    expected = normalize_sha256(expect_checkpoint_sha256) if expect_checkpoint_sha256 is not None else None
+
+    state_path: Path | None = None
+    state: dict[str, Any] | None = None
+    indexer_path: Path | None = None
+    if resume_dir is not None:
+        directory = Path(resume_dir)
+        if not directory.is_dir():
+            raise ValueError(f"resume_dir is not a directory: {directory}")
+        candidate_state = directory / TRAINER_STATE_FILENAME
+        candidate_indexer = directory / "indexer.pt"
+        if candidate_state.is_file():
+            state_path = candidate_state
+            state = load_trainer_state(candidate_state)
+        if candidate_indexer.is_file():
+            indexer_path = candidate_indexer
+        elif state is not None:
+            assert state_path is not None
+            indexer_path = _indexer_path_from_state(state, state_path)
+        else:
+            raise ValueError(
+                f"No {TRAINER_STATE_FILENAME} or indexer.pt found in resume_dir {directory}"
+            )
+    elif resume_state is not None:
+        state_path = Path(resume_state)
+        state = load_trainer_state(state_path)
+        indexer_path = _indexer_path_from_state(state, state_path)
+    elif resume_checkpoint is not None:
+        indexer_path = Path(resume_checkpoint)
+
+    if indexer_path is not None and not indexer_path.is_file():
+        raise ValueError(f"Resume checkpoint not found: {indexer_path}")
+
+    resumed_sha: str | None = None
+    strict = False
+    if state is not None:
+        assert state_path is not None and indexer_path is not None
+        stored_sha = state.get("indexer_sha256")
+        if not stored_sha:
+            raise ValueError(
+                f"{state_path} is missing 'indexer_sha256'; strict resume cannot verify {indexer_path}"
+            )
+        resumed_sha = verify_checkpoint_sha256(
+            indexer_path, str(stored_sha), context="strict-resume indexer checkpoint"
+        )
+        if expected is not None and expected != resumed_sha:
+            raise ValueError(
+                f"--expect-checkpoint-sha256 mismatch for strict resume: expected {expected}, actual {resumed_sha}"
+            )
+        strict = True
+    elif indexer_path is not None:
+        resumed_sha = verify_checkpoint_sha256(
+            indexer_path, expected, context="resume checkpoint"
+        )
+    elif expected is not None:
+        raise ValueError(
+            "--expect-checkpoint-sha256 requires --resume-checkpoint, --resume-state, or --resume-dir"
+        )
+
+    return {
+        "strict": strict,
+        "state": state,
+        "state_path": state_path,
+        "indexer_path": indexer_path,
+        "resumed_from_sha256": resumed_sha,
+    }
+
+
+def validate_strict_resume_state(
+    state: dict[str, Any],
+    *,
+    trainer: str,
+    seed: int,
+    run_config: dict[str, Any],
+    extra: dict[str, Any] | None = None,
+) -> None:
+    """Reject strict resume when the run identity would silently diverge."""
+    if state.get("trainer") != trainer:
+        raise ValueError(
+            f"trainer_state.pt belongs to trainer {state.get('trainer')!r}, not {trainer!r}"
+        )
+    if int(state.get("seed", -1)) != int(seed):
+        raise ValueError(
+            f"Strict resume seed mismatch: trainer_state.pt seed={state.get('seed')} != requested {seed}"
+        )
+    stored_config = dict(state.get("config") or {})
+    for key, value in run_config.items():
+        if key not in stored_config:
+            continue
+        if stored_config[key] != value:
+            raise ValueError(
+                f"Strict resume config mismatch for {key!r}: trainer_state.pt has "
+                f"{stored_config[key]!r}, current run has {value!r}"
+            )
+    stored_extra = dict(state.get("extra") or {})
+    for key, value in (extra or {}).items():
+        if key in stored_extra and stored_extra[key] != value:
+            raise ValueError(
+                f"Strict resume integrity mismatch for {key!r}: trainer_state.pt has "
+                f"{stored_extra[key]!r}, current run has {value!r}"
+            )
+
+
+def strict_resume_batch_index(
+    state: dict[str, Any], batch_sizes: Sequence[int]
+) -> tuple[int, int]:
+    """Validate `data_cursor` against the current batch plan and return `(batch, sample)`."""
+    cursor = dict(state.get("data_cursor") or {})
+    if cursor.get("kind", "batch") != "batch":
+        raise ValueError(f"Unsupported trainer_state data_cursor kind: {cursor.get('kind')!r}")
+    next_batch = int(cursor.get("next_batch_index", 0))
+    if next_batch < 0 or next_batch > len(batch_sizes):
+        raise ValueError(
+            f"trainer_state data_cursor next_batch_index={next_batch} is outside the current "
+            f"batch plan [0, {len(batch_sizes)}]"
+        )
+    next_sample = int(sum(int(size) for size in batch_sizes[:next_batch]))
+    stored_sample = cursor.get("next_sample_index")
+    if stored_sample is not None and int(stored_sample) != next_sample:
+        raise ValueError(
+            f"trainer_state data_cursor next_sample_index={int(stored_sample)} is inconsistent "
+            f"with batch plan position {next_batch} (expected {next_sample})"
+        )
+    return next_batch, next_sample
 
 
 class DenseDistillationBackend:
@@ -416,6 +840,10 @@ def run_distillation(
     teacher_pool: str | None = None,
     out_dir: Path | None = None,
     resume_checkpoint: Path | None = None,
+    resume_state: Path | None = None,
+    resume_dir: Path | None = None,
+    expect_checkpoint_sha256: str | None = None,
+    max_opt_steps: int | None = None,
     no_val_during_train: bool = False,
     batch_size: int | str = "auto",
     lr_scale: bool = True,
@@ -427,6 +855,17 @@ def run_distillation(
     with config_path.open("r", encoding="utf-8") as f:
         cfg = yaml.safe_load(f)
 
+    if max_opt_steps is not None and int(max_opt_steps) < 1:
+        raise ValueError(f"max_opt_steps must be >= 1 when provided, got {max_opt_steps}")
+    resume = resolve_resume_inputs(
+        resume_checkpoint=resume_checkpoint,
+        resume_state=resume_state,
+        resume_dir=resume_dir,
+        expect_checkpoint_sha256=expect_checkpoint_sha256,
+    )
+    strict_state = resume["state"]
+    resume_source_path = resume["indexer_path"]
+
     phase = int(cfg.get("phase", 2))
     set_seed(seed)
     device = get_device(prefer_device)
@@ -435,7 +874,7 @@ def run_distillation(
     run_dir = out_dir if out_dir is not None else Path(default_root) / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
     curve_path = run_dir / "train_curve.jsonl"
-    if curve_path.exists():
+    if curve_path.exists() and not resume["strict"]:
         curve_path.unlink()
 
     model_repo = cfg["model"]["repo_id"]
@@ -514,8 +953,8 @@ def run_distillation(
     spec = adapter.get_model_spec(model)
 
     prev_tokens_seen = 0
-    if resume_checkpoint is not None:
-        indexer_bank, _meta = IndexerBank.load_checkpoint(resume_checkpoint, map_location=device)
+    if resume_source_path is not None:
+        indexer_bank, _meta = IndexerBank.load_checkpoint(resume_source_path, map_location=device)
         indexer_bank = indexer_bank.to(device=device, dtype=torch.float32)
         if indexer_bank.config.block_size != eff_block_size:
             raise ValueError(
@@ -534,6 +973,27 @@ def run_distillation(
         eff_partial_rotary = indexer_bank.config.partial_rotary_factor
         eff_pre_pool_k_norm = indexer_bank.config.pre_pool_k_norm
         prev_tokens_seen = int(_meta.get("tokens_seen", 0))
+        if strict_state is not None:
+            validate_strict_resume_state(
+                strict_state,
+                trainer="distillation",
+                seed=seed,
+                run_config={
+                    "seq_len": int(seq_len),
+                    "block_size": int(eff_block_size),
+                    "head_dim": int(eff_head_dim),
+                    "teacher_pool": str(eff_teacher_pool),
+                    "grad_accum_steps": int(grad_accum),
+                    "model_sha": str(model_sha),
+                },
+            )
+            prev_tokens_seen = int(strict_state["tokens_seen"]) - int(
+                strict_state.get("stage_tokens_seen", 0)
+            )
+            if prev_tokens_seen < 0:
+                raise ValueError(
+                    "trainer_state.pt tokens_seen is smaller than stage_tokens_seen; cannot resume"
+                )
     else:
         idx_cfg = IndexerConfig(
             num_q_heads=int(i_cfg["num_q_heads"]),
@@ -635,15 +1095,91 @@ def run_distillation(
     ]
     total_opt_steps = math.ceil(len(train_batches) / grad_accum)
     warmup_steps = max(1, int(round(total_opt_steps * warmup_ratio)))
+    data_fingerprint = fingerprint_token_windows(train_seqs)
+
+    scheduler_state = {
+        "total_opt_steps": int(total_opt_steps),
+        "warmup_steps": int(warmup_steps),
+        "min_lr_ratio": float(min_lr_ratio),
+        "base_lr": float(eff_lr),
+    }
+    if strict_state is not None:
+        validate_strict_resume_state(
+            strict_state,
+            trainer="distillation",
+            seed=seed,
+            run_config={"batch_size": int(eff_b)},
+        )
+        stored_scheduler = dict(strict_state.get("scheduler") or {})
+        if stored_scheduler:
+            scheduler_state = {
+                "total_opt_steps": int(stored_scheduler.get("total_opt_steps", total_opt_steps)),
+                "warmup_steps": int(stored_scheduler.get("warmup_steps", warmup_steps)),
+                "min_lr_ratio": float(stored_scheduler.get("min_lr_ratio", min_lr_ratio)),
+                "base_lr": float(stored_scheduler.get("base_lr", eff_lr)),
+            }
+        sched_total = scheduler_state["total_opt_steps"]
+        sched_warmup = scheduler_state["warmup_steps"]
+        sched_min_ratio = scheduler_state["min_lr_ratio"]
+        sched_base_lr = scheduler_state["base_lr"]
+    else:
+        sched_total = total_opt_steps
+        sched_warmup = warmup_steps
+        sched_min_ratio = min_lr_ratio
+        sched_base_lr = eff_lr
+
+    batch_sizes = [len(batch) for batch in train_batches]
+    if strict_state is not None:
+        start_batch_index, start_sample_index = strict_resume_batch_index(strict_state, batch_sizes)
+        validate_strict_resume_state(
+            strict_state,
+            trainer="distillation",
+            seed=seed,
+            run_config={},
+            extra={"data_fingerprint": data_fingerprint},
+        )
+        stage_tokens_seen = int(strict_state.get("stage_tokens_seen", 0))
+        opt_step = int(strict_state["opt_step"])
+        tokens_seen = int(strict_state["tokens_seen"])
+        if tokens_seen != prev_tokens_seen + stage_tokens_seen:
+            raise ValueError(
+                f"trainer_state.pt token accounting is inconsistent: tokens_seen={tokens_seen}, "
+                f"parent={prev_tokens_seen}, stage={stage_tokens_seen}"
+            )
+        stored_extra = dict(strict_state.get("extra") or {})
+        next_val_tokens = int(stored_extra.get("next_val_tokens", eval_every_tokens))
+        accum_kl_vals = [float(value) for value in stored_extra.get("accum_kl_vals", [])]
+        stored_best = strict_state.get("best_metric")
+        best_cand_rec = float(stored_best) if stored_best is not None else -1.0
+        try:
+            optimizer.load_state_dict(strict_state["optimizer"])
+        except (KeyError, ValueError) as exc:
+            raise ValueError(
+                "trainer_state.pt optimizer state is incompatible with the current IndexerBank"
+            ) from exc
+        optimizer.zero_grad(set_to_none=True)
+        if strict_state.get("pending_gradients"):
+            restore_pending_gradients(
+                indexer_bank.named_parameters(),
+                strict_state.get("pending_gradients"),
+                device=device,
+            )
+    else:
+        start_batch_index, start_sample_index = 0, 0
+        stage_tokens_seen = 0
+        tokens_seen = prev_tokens_seen
+        opt_step = 0
+        next_val_tokens = eval_every_tokens
+        accum_kl_vals = []
+        best_cand_rec = -1.0
+
+    if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+        raise ValueError(
+            f"max_opt_steps={max_opt_steps} is not greater than the resumed opt_step={opt_step}"
+        )
 
     reset_peak_memory_stats(device)
-    stage_tokens_seen = 0
-    tokens_seen = prev_tokens_seen
-    opt_step = 0
-    next_val_tokens = eval_every_tokens
-    accum_kl_vals: list[float] = []
     step_times: list[float] = []
-    best_cand_rec = -1.0
     status = "ok"
     abort_reason: str | None = None
     last_val_metrics: dict[str, Any] | None = None
@@ -654,9 +1190,67 @@ def run_distillation(
         with train_manifest_path.open("r", encoding="utf-8") as f:
             train_dataset_sha = yaml.safe_load(f).get("train_dataset_sha")
 
+    run_config = {
+        "model_repo": model_repo,
+        "model_revision": model_rev,
+        "model_sha": str(model_sha),
+        "phase": phase,
+        "seq_len": int(seq_len),
+        "grad_accum_steps": int(grad_accum),
+        "batch_size": int(eff_b),
+        "block_size": int(eff_block_size),
+        "head_dim": int(eff_head_dim),
+        "teacher_pool": str(eff_teacher_pool),
+        "partial_rotary_factor": float(eff_partial_rotary),
+        "pre_pool_k_norm": bool(eff_pre_pool_k_norm),
+        "max_tokens": int(max_tokens),
+        "parent_tokens_seen": int(prev_tokens_seen),
+    }
+
+    def _cursor(batch_index: int) -> dict[str, Any]:
+        clamped = max(0, min(int(batch_index), len(train_batches)))
+        return {
+            "kind": "batch",
+            "next_batch_index": clamped,
+            "next_sample_index": int(sum(batch_sizes[:clamped])),
+        }
+
+    def _save_state(next_batch_index: int, *, best_metric: float | None = None) -> Path:
+        state = build_trainer_state(
+            trainer="distillation",
+            run_id=run_id,
+            seed=seed,
+            config=run_config,
+            optimizer=optimizer,
+            lr=float(current_lr[0]),
+            opt_step=opt_step,
+            tokens_seen=tokens_seen,
+            stage_tokens_seen=stage_tokens_seen,
+            data_cursor=_cursor(next_batch_index),
+            indexer_checkpoint=run_dir / "indexer.pt",
+            scheduler=scheduler_state,
+            best_metric=best_metric if best_metric is not None else best_cand_rec,
+            best_metric_name="val_candidate_recall_eligible",
+            extra={
+                "data_fingerprint": data_fingerprint,
+                "next_val_tokens": int(next_val_tokens),
+                "accum_kl_vals": list(accum_kl_vals),
+            },
+            named_parameters=indexer_bank.named_parameters(),
+        )
+        return save_trainer_state(run_dir / TRAINER_STATE_FILENAME, state)
+
+    current_lr: list[float] = [float(sched_base_lr)]
+    next_batch_index = start_batch_index
+    if strict_state is not None:
+        restore_rng_state(strict_state["rng"])
+        current_lr[0] = float(strict_state.get("lr", sched_base_lr))
+
     try:
         t_run_start = time.perf_counter()
         for batch_idx, batch_seqs in enumerate(train_batches):
+            if batch_idx < start_batch_index:
+                continue
             t_seq0 = time.perf_counter()
             input_ids = torch.tensor(batch_seqs, dtype=torch.long, device=device)
             distill_backend.reset_step_stats()
@@ -669,6 +1263,7 @@ def run_distillation(
             step_times.append(dt_seq)
             stage_tokens_seen += sum(len(s) for s in batch_seqs)
             tokens_seen = prev_tokens_seen + stage_tokens_seen
+            next_batch_index = batch_idx + 1
 
             layer_kls = list(distill_backend.last_layer_kl.values())
             mean_seq_kl = float(sum(layer_kls) / max(1, len(layer_kls)))
@@ -698,8 +1293,11 @@ def run_distillation(
                     )
                     grad_norms.append(float(gn.detach().item()))
 
-                lr_mult = _cosine_warmup_lr_multiplier(opt_step, total_opt_steps, warmup_steps, min_lr_ratio)
-                cur_lr = eff_lr * lr_mult
+                lr_mult = _cosine_warmup_lr_multiplier(
+                    opt_step, sched_total, sched_warmup, sched_min_ratio
+                )
+                cur_lr = sched_base_lr * lr_mult
+                current_lr[0] = float(cur_lr)
                 for pg in optimizer.param_groups:
                     pg["lr"] = cur_lr
 
@@ -727,12 +1325,15 @@ def run_distillation(
                     }
                     _append_jsonl(curve_path, log_row)
                     print(
-                        f"[{run_id} B={eff_b}] step={opt_step}/{total_opt_steps} tok={tokens_seen:,} "
+                        f"[{run_id} B={eff_b}] step={opt_step}/{sched_total} tok={tokens_seen:,} "
                         f"(stage={stage_tokens_seen:,}) kl={log_row['train_kl_mean']:.4f} "
                         f"gn={log_row['grad_norm_mean']:.3f} lr={cur_lr:.2e} ({dt_seq:.2f}s/batch)",
                         flush=True,
                     )
                 accum_kl_vals.clear()
+
+                if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+                    break
 
             if step_cooldown_s > 0.0:
                 time.sleep(step_cooldown_s)
@@ -800,6 +1401,7 @@ def run_distillation(
                         run_dir / "indexer_best.pt",
                         metadata=val_ckpt_meta,
                     )
+                _save_state(next_batch_index)
                 while next_val_tokens <= stage_tokens_seen:
                     next_val_tokens += eval_every_tokens
     finally:
@@ -830,11 +1432,23 @@ def run_distillation(
         "backbone_sha": backbone_sha_after,
     }
     indexer_bank.save_checkpoint(run_dir / "indexer.pt", metadata=ckpt_meta)
-    ckpt_artifacts = checkpoint_artifacts(run_dir)
+    trainer_state_path = _save_state(next_batch_index)
+    ckpt_artifacts = checkpoint_artifacts(run_dir, CHECKPOINT_ARTIFACT_NAMES)
+    artifact_paths = [
+        str(curve_path.as_posix()),
+        str((run_dir / "train_summary.json").as_posix()),
+        *[entry["path"] for entry in ckpt_artifacts],
+    ]
 
     summary = {
         "run_id": run_id,
         "checkpoint_artifacts": ckpt_artifacts,
+        "checkpoint_files": ckpt_artifacts,
+        "artifact_paths": artifact_paths,
+        "trainer_state_path": str(trainer_state_path.as_posix()),
+        "resumed_from": str(resume_source_path.as_posix()) if resume_source_path else None,
+        "resumed_from_sha256": resume["resumed_from_sha256"],
+        "strict_resume": bool(resume["strict"]),
         "phase": phase,
         "status": status,
         "failure_reason": abort_reason,
@@ -862,7 +1476,6 @@ def run_distillation(
         "peak_vram_allocated_bytes": peak_alloc,
         "peak_vram_reserved_bytes": peak_resv,
         "last_val_metrics": last_val_metrics,
-        "resumed_from": str(resume_checkpoint.as_posix()) if resume_checkpoint else None,
     }
     save_json(run_dir / "train_summary.json", summary)
 
@@ -904,11 +1517,7 @@ def run_distillation(
             "kv_bytes_per_token": None,
         },
         failure_reason=abort_reason,
-        artifact_paths=[
-            str(curve_path.as_posix()),
-            str((run_dir / "train_summary.json").as_posix()),
-            *[entry["path"] for entry in ckpt_artifacts],
-        ],
+        artifact_paths=artifact_paths,
         checkpoint_files=ckpt_artifacts,
         command=(
             f"uv run python -m hhsa.training.distillation --config {config_path.as_posix()} "
@@ -916,6 +1525,8 @@ def run_distillation(
             f"--max-tokens {max_tokens} --seq-len {seq_len} --seed {seed} --run-id {run_id}"
         ),
     )
+    manifest["resumed_from_sha256"] = resume["resumed_from_sha256"]
+    manifest["strict_resume"] = bool(resume["strict"])
     save_run_manifest(run_dir, manifest, "train_manifest.yaml")
 
     del model
@@ -938,7 +1549,27 @@ def main() -> None:
     parser.add_argument("--head-dim", type=int, default=None)
     parser.add_argument("--teacher-pool", choices=["sum", "max"], default=None)
     parser.add_argument("--out-dir", type=Path, default=None)
-    parser.add_argument("--resume-checkpoint", type=Path, default=None)
+    resume_group = parser.add_mutually_exclusive_group()
+    resume_group.add_argument(
+        "--resume-checkpoint", type=Path, default=None,
+        help="Weights-only warm start (legacy behaviour; optimizer/RNG/cursor are NOT restored)",
+    )
+    resume_group.add_argument(
+        "--resume-state", type=Path, default=None,
+        help="Strict training resume from a trainer_state.pt (optimizer/RNG/cursor restored)",
+    )
+    resume_group.add_argument(
+        "--resume-dir", type=Path, default=None,
+        help="Strict resume from DIR/trainer_state.pt, or weights-only warm start if only indexer.pt exists",
+    )
+    parser.add_argument(
+        "--expect-checkpoint-sha256", type=str, default=None,
+        help="Fail with ValueError unless the loaded indexer checkpoint matches this SHA-256",
+    )
+    parser.add_argument(
+        "--max-opt-steps", type=int, default=None,
+        help="Stop after this many total optimizer steps (bounded smoke runs / resume tests)",
+    )
     parser.add_argument("--no-val-during-train", action="store_true")
     parser.add_argument("--batch-size", type=str, default="auto")
     parser.add_argument("--no-lr-scale", action="store_true")
@@ -965,6 +1596,10 @@ def main() -> None:
         teacher_pool=args.teacher_pool,
         out_dir=args.out_dir,
         resume_checkpoint=args.resume_checkpoint,
+        resume_state=args.resume_state,
+        resume_dir=args.resume_dir,
+        expect_checkpoint_sha256=args.expect_checkpoint_sha256,
+        max_opt_steps=args.max_opt_steps,
         no_val_during_train=args.no_val_during_train,
         batch_size=parse_batch_size_arg(args.batch_size),
         lr_scale=not args.no_lr_scale,
