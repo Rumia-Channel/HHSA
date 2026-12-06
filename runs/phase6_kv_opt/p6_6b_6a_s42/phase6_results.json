@@ -1,0 +1,984 @@
+{
+  "phase": 6,
+  "base_mode": "phase5",
+  "checkpoint": "/workspace/HHSA/runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt",
+  "split": "dev",
+  "seed": 42,
+  "dataset_sha": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812",
+  "model_sha": "da87bfb608c14b7cf20ba1ce41287e8de496c0cd",
+  "environment": {
+    "gpu": "AMD Instinct MI300X VF",
+    "device_type": "cuda",
+    "backend": "rocm",
+    "vram_total_bytes": 205822885888,
+    "torch": "2.15.0+rocm10.2.0",
+    "transformers": "5.24.0",
+    "datasets": "5.2.0",
+    "accelerate": "1.16.0",
+    "huggingface_hub": "2.4.0",
+    "cuda": null,
+    "hip": "7.17.26434",
+    "python": "3.12.3",
+    "os": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39"
+  },
+  "eval_lengths": [
+    2048,
+    4096,
+    8192
+  ],
+  "gate6_criteria": {
+    "max_delta_nll_vs_dense": 0.03,
+    "max_delta_nll_vs_phase5": 0.03,
+    "max_retrieval_drop_pp": 2.0,
+    "min_kv_compression_ratio": 1.05
+  },
+  "arms_requested": [
+    "p6b_compress_r2_w512",
+    "p6b_compress_r4_w512",
+    "p6b_compress_r4_w256",
+    "p6a_shared_g2",
+    "p6a_shared_w12_g2"
+  ],
+  "baselines": {
+    "dense": {
+      "2048": {
+        "seq_len": 2048,
+        "num_docs": 40,
+        "total_tokens": 81880,
+        "nll": 2.441297417264714,
+        "ppl": 11.48793572434703,
+        "elapsed_s": 5.421981118997792,
+        "peak_vram_alloc_bytes": 2048140800,
+        "peak_vram_reserved_bytes": 2503999488,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "4096": {
+        "seq_len": 4096,
+        "num_docs": 32,
+        "total_tokens": 131040,
+        "nll": 2.482354952447726,
+        "ppl": 11.969418665664778,
+        "elapsed_s": 6.15965598099865,
+        "peak_vram_alloc_bytes": 2052351488,
+        "peak_vram_reserved_bytes": 2833252352,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "8192": {
+        "seq_len": 8192,
+        "num_docs": 16,
+        "total_tokens": 131056,
+        "nll": 2.372713650878191,
+        "ppl": 10.726460694998476,
+        "elapsed_s": 9.895266723997338,
+        "peak_vram_alloc_bytes": 2497242624,
+        "peak_vram_reserved_bytes": 3634364416,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      }
+    },
+    "phase5": {
+      "2048": {
+        "seq_len": 2048,
+        "num_docs": 40,
+        "total_tokens": 81880,
+        "nll": 2.444231225830436,
+        "ppl": 11.52168861662992,
+        "elapsed_s": 18.712951478999457,
+        "peak_vram_alloc_bytes": 2048140800,
+        "peak_vram_reserved_bytes": 2434793472,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "4096": {
+        "seq_len": 4096,
+        "num_docs": 32,
+        "total_tokens": 131040,
+        "nll": 2.490552781353067,
+        "ppl": 12.067945212083218,
+        "elapsed_s": 25.086070138997457,
+        "peak_vram_alloc_bytes": 2052351488,
+        "peak_vram_reserved_bytes": 2782920704,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      },
+      "8192": {
+        "seq_len": 8192,
+        "num_docs": 16,
+        "total_tokens": 131056,
+        "nll": 2.3875724020319797,
+        "ppl": 10.88703249919079,
+        "elapsed_s": 28.14829383599863,
+        "peak_vram_alloc_bytes": 2492350976,
+        "peak_vram_reserved_bytes": 3468689408,
+        "kv_summary": null,
+        "retrieval": {
+          "em": 1.0,
+          "num_trials": 15
+        }
+      }
+    }
+  },
+  "arms": {
+    "p6b_compress_r2_w512": {
+      "arm": "p6b_compress_r2_w512",
+      "config": {
+        "family": "6b_compressed",
+        "compress_block_size": 2,
+        "recent_window": 512,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.4619035945383585,
+          "ppl": 11.727113975963817,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.020606177273644555,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.020606177273644565,
+            "ci_low": 0.015178145859144836,
+            "ci_high": 0.027428084710311725
+          },
+          "delta_nll_vs_phase5": 0.017672368707922548,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.017672368707922437,
+            "ci_low": 0.012485906491934174,
+            "ci_high": 0.024487424532727762
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r2_w512",
+            "compress_block_size": 2,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "compressed_blocks": 21420,
+            "compression_active": true,
+            "total_bytes": 147187544,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 71868.91796875,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.5957941658432726,
+            "peak_total_bytes": 150319454
+          },
+          "retrieval": {
+            "em": 0.2,
+            "num_trials": 15,
+            "delta_em_vs_dense": -0.8,
+            "delta_em_vs_phase5": -0.8
+          },
+          "peak_vram_alloc_bytes": 2233263616,
+          "peak_vram_reserved_bytes": 2690646016,
+          "elapsed_s": 26.10652364800262
+        },
+        "4096": {
+          "nll": 2.5197124793270422,
+          "ppl": 12.425023698776148,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.03735752687931626,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.037357526879316455,
+            "ci_low": 0.029954368675148117,
+            "ci_high": 0.04660968284467204
+          },
+          "delta_nll_vs_phase5": 0.02915969797397544,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.02915969797397562,
+            "ci_low": 0.022349164389865315,
+            "ci_high": 0.037547521457276176
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r2_w512",
+            "compress_block_size": 2,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "compressed_blocks": 50092,
+            "compression_active": true,
+            "total_bytes": 264685400,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 64620.458984375,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.7747939553900594,
+            "peak_total_bytes": 272009566
+          },
+          "retrieval": {
+            "em": 0.2,
+            "num_trials": 15,
+            "delta_em_vs_dense": -0.8,
+            "delta_em_vs_phase5": -0.8
+          },
+          "peak_vram_alloc_bytes": 2529033728,
+          "peak_vram_reserved_bytes": 3288334336,
+          "elapsed_s": 43.439914894999674
+        },
+        "8192": {
+          "nll": 2.4218883232644823,
+          "ppl": 11.267115195325886,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.04917467238629136,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.04917467238629146,
+            "ci_low": 0.037242228771475615,
+            "ci_high": 0.06054527239403058
+          },
+          "delta_nll_vs_phase5": 0.0343159212325026,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.034315921232502766,
+            "ci_low": 0.025761255299909754,
+            "ci_high": 0.04290719736104141
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r2_w512",
+            "compress_block_size": 2,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "compressed_blocks": 107436,
+            "compression_active": true,
+            "total_bytes": 499681112,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 60996.2294921875,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.8802473686457855,
+            "peak_total_bytes": 515389790
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 3215101440,
+          "peak_vram_reserved_bytes": 4326424576,
+          "elapsed_s": 47.5432294079983
+        }
+      },
+      "gate6_passed": false,
+      "gate6_failure_reasons": [
+        "N=2048: delta_em_vs_dense=-0.8000 < -0.0200",
+        "N=4096: delta_dense=+0.0374 > 0.03",
+        "N=4096: delta_em_vs_dense=-0.8000 < -0.0200",
+        "N=8192: delta_dense=+0.0492 > 0.03",
+        "N=8192: delta_p5=+0.0343 > 0.03",
+        "N=8192: delta_em_vs_dense=-1.0000 < -0.0200"
+      ]
+    },
+    "p6b_compress_r4_w512": {
+      "arm": "p6b_compress_r4_w512",
+      "config": {
+        "family": "6b_compressed",
+        "compress_block_size": 4,
+        "recent_window": 512,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.4685456660298177,
+          "ppl": 11.805265562274057,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.02724824876510379,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.02724824876510401,
+            "ci_low": 0.020181591386147453,
+            "ci_high": 0.036703837860137166
+          },
+          "delta_nll_vs_phase5": 0.02431444019938178,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.024314440199381882,
+            "ci_low": 0.017274203549726527,
+            "ci_high": 0.033621435803672835
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w512",
+            "compress_block_size": 4,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "compressed_blocks": 10696,
+            "compression_active": true,
+            "total_bytes": 103469968,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 50522.4453125,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.270040559015153,
+            "peak_total_bytes": 108163220
+          },
+          "retrieval": {
+            "em": 0.2,
+            "num_trials": 15,
+            "delta_em_vs_dense": -0.8,
+            "delta_em_vs_phase5": -0.8
+          },
+          "peak_vram_alloc_bytes": 2701241856,
+          "peak_vram_reserved_bytes": 4200595456,
+          "elapsed_s": 25.439424333002535
+        },
+        "4096": {
+          "nll": 2.5306744180756175,
+          "ppl": 12.561975303677825,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.04831946562789158,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.0483194656278916,
+            "ci_low": 0.03866409085172445,
+            "ci_high": 0.060327051812475926
+          },
+          "delta_nll_vs_phase5": 0.04012163672255076,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.040121636722550764,
+            "ci_low": 0.03104725652561962,
+            "ci_high": 0.051003258068191906
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w512",
+            "compress_block_size": 4,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "compressed_blocks": 25032,
+            "compression_active": true,
+            "total_bytes": 162218896,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 39604.22265625,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.895852823458988,
+            "peak_total_bytes": 173202580
+          },
+          "retrieval": {
+            "em": 0.2,
+            "num_trials": 15,
+            "delta_em_vs_dense": -0.8,
+            "delta_em_vs_phase5": -0.8
+          },
+          "peak_vram_alloc_bytes": 2371481088,
+          "peak_vram_reserved_bytes": 3349151744,
+          "elapsed_s": 42.84313136199853
+        },
+        "8192": {
+          "nll": 2.433619660694307,
+          "ppl": 11.400071880576586,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.06090600981611605,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.06090600981611627,
+            "ci_low": 0.04651319737574686,
+            "ci_high": 0.07472027014964167
+          },
+          "delta_nll_vs_phase5": 0.046047258662327284,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.046047258662327575,
+            "ci_low": 0.034754044755505566,
+            "ci_high": 0.05730155577605472
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w512",
+            "compress_block_size": 4,
+            "recent_window": 512,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "compressed_blocks": 53704,
+            "compression_active": true,
+            "total_bytes": 279716752,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 34145.111328125,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 3.3588410035592005,
+            "peak_total_bytes": 303281300
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 2911142400,
+          "peak_vram_reserved_bytes": 3965714432,
+          "elapsed_s": 47.52932785599842
+        }
+      },
+      "gate6_passed": false,
+      "gate6_failure_reasons": [
+        "N=2048: delta_em_vs_dense=-0.8000 < -0.0200",
+        "N=4096: delta_dense=+0.0483 > 0.03",
+        "N=4096: delta_p5=+0.0401 > 0.03",
+        "N=4096: delta_em_vs_dense=-0.8000 < -0.0200",
+        "N=8192: delta_dense=+0.0609 > 0.03",
+        "N=8192: delta_p5=+0.0460 > 0.03",
+        "N=8192: delta_em_vs_dense=-1.0000 < -0.0200"
+      ]
+    },
+    "p6b_compress_r4_w256": {
+      "arm": "p6b_compress_r4_w256",
+      "config": {
+        "family": "6b_compressed",
+        "compress_block_size": 4,
+        "recent_window": 256,
+        "sink_tokens": 4
+      },
+      "lengths": {
+        "2048": {
+          "nll": 2.48956923640875,
+          "ppl": 12.056081680696098,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 0.04827181914403589,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.0482718191440361,
+            "ci_low": 0.037106446320683405,
+            "ci_high": 0.06270961975783448
+          },
+          "delta_nll_vs_phase5": 0.04533801057831388,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.04533801057831398,
+            "ci_low": 0.034397622571087104,
+            "ci_high": 0.05964440631353982
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w256",
+            "compress_block_size": 4,
+            "recent_window": 256,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 2048,
+            "compressed_blocks": 12488,
+            "compression_active": true,
+            "total_bytes": 81453456,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 39772.1953125,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.883622568451853,
+            "peak_total_bytes": 86933012
+          },
+          "retrieval": {
+            "em": 0.2,
+            "num_trials": 15,
+            "delta_em_vs_dense": -0.8,
+            "delta_em_vs_phase5": -0.8
+          },
+          "peak_vram_alloc_bytes": 2435216896,
+          "peak_vram_reserved_bytes": 3395289088,
+          "elapsed_s": 26.6475595539996
+        },
+        "4096": {
+          "nll": 2.553407692356133,
+          "ppl": 12.850820897261112,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 0.07105273990840688,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.07105273990840706,
+            "ci_low": 0.05746904843601708,
+            "ci_high": 0.08891385022537185
+          },
+          "delta_nll_vs_phase5": 0.06285491100306606,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.06285491100306623,
+            "ci_low": 0.050001473589840105,
+            "ci_high": 0.08002323610587582
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w256",
+            "compress_block_size": 4,
+            "recent_window": 256,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 4096,
+            "compressed_blocks": 26824,
+            "compression_active": true,
+            "total_bytes": 140202384,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 34229.09765625,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 3.3505995732568996,
+            "peak_total_bytes": 151972372
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 2284684800,
+          "peak_vram_reserved_bytes": 3001024512,
+          "elapsed_s": 44.3183241480001
+        },
+        "8192": {
+          "nll": 2.4544386851483395,
+          "ppl": 11.639898067162678,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 0.08172503427014854,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 0.0817250342701485,
+            "ci_low": 0.06373094934317494,
+            "ci_high": 0.09957002277208925
+          },
+          "delta_nll_vs_phase5": 0.06686628311635978,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 0.06686628311635981,
+            "ci_low": 0.05197518166714483,
+            "ci_high": 0.08169613937044473
+          },
+          "kv_summary": {
+            "kv_mode": "compressed_r4_w256",
+            "compress_block_size": 4,
+            "recent_window": 256,
+            "sink_tokens": 4,
+            "num_layers": 28,
+            "tokens_cached": 8192,
+            "compressed_blocks": 55496,
+            "compression_active": true,
+            "total_bytes": 257700240,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 31457.548828125,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 3.6458021769789584,
+            "peak_total_bytes": 282051092
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 2809743360,
+          "peak_vram_reserved_bytes": 3919577088,
+          "elapsed_s": 48.30754147499829
+        }
+      },
+      "gate6_passed": false,
+      "gate6_failure_reasons": [
+        "N=2048: delta_dense=+0.0483 > 0.03",
+        "N=2048: delta_p5=+0.0453 > 0.03",
+        "N=2048: delta_em_vs_dense=-0.8000 < -0.0200",
+        "N=4096: delta_dense=+0.0711 > 0.03",
+        "N=4096: delta_p5=+0.0629 > 0.03",
+        "N=4096: delta_em_vs_dense=-1.0000 < -0.0200",
+        "N=8192: delta_dense=+0.0817 > 0.03",
+        "N=8192: delta_p5=+0.0669 > 0.03",
+        "N=8192: delta_em_vs_dense=-1.0000 < -0.0200"
+      ]
+    },
+    "p6a_shared_g2": {
+      "arm": "p6a_shared_g2",
+      "config": {
+        "family": "6a_shared",
+        "share_group_size": 2,
+        "warmup_independent_layers": 0
+      },
+      "lengths": {
+        "2048": {
+          "nll": 14.049812344475146,
+          "ppl": 1264025.9006191262,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 11.608514927210432,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 11.608514927210432,
+            "ci_low": 11.06543131858591,
+            "ci_high": 12.151415044358723
+          },
+          "delta_nll_vs_phase5": 11.60558111864471,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 11.60558111864471,
+            "ci_low": 11.062853041063244,
+            "ci_high": 12.147994667746465
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 14,
+            "donor_layers": [
+              0,
+              2,
+              4,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 2048,
+            "total_bytes": 117440512,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 57344.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.0,
+            "peak_total_bytes": 117440512
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 2429861376,
+          "peak_vram_reserved_bytes": 3586129920,
+          "elapsed_s": 16.74013832499986
+        },
+        "4096": {
+          "nll": 14.339632068303333,
+          "ppl": 1688974.4498683803,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 11.857277115855606,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 11.857277115855606,
+            "ci_low": 11.200300807987816,
+            "ci_high": 12.593251626826321
+          },
+          "delta_nll_vs_phase5": 11.849079286950266,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 11.849079286950266,
+            "ci_low": 11.191195178864495,
+            "ci_high": 12.585451977395604
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 14,
+            "donor_layers": [
+              0,
+              2,
+              4,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 4096,
+            "total_bytes": 234881024,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 57344.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.0,
+            "peak_total_bytes": 234881024
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 2757721600,
+          "peak_vram_reserved_bytes": 3598712832,
+          "elapsed_s": 25.560216221998417
+        },
+        "8192": {
+          "nll": 15.193991809053715,
+          "ppl": 3968869.3319090926,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 12.821278158175524,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 12.821278158175524,
+            "ci_low": 11.844271697073596,
+            "ci_high": 13.851750546132756
+          },
+          "delta_nll_vs_phase5": 12.806419407021735,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 12.806419407021737,
+            "ci_low": 11.831267785892107,
+            "ci_high": 13.839418376244522
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 14,
+            "donor_layers": [
+              0,
+              2,
+              4,
+              6,
+              8,
+              10,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 8192,
+            "total_bytes": 469762048,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 57344.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 2.0,
+            "peak_total_bytes": 469762048
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 5075947008,
+          "peak_vram_reserved_bytes": 6455033856,
+          "elapsed_s": 28.44358979200115
+        }
+      },
+      "gate6_passed": false,
+      "gate6_failure_reasons": [
+        "N=2048: delta_dense=+11.6085 > 0.03",
+        "N=2048: delta_p5=+11.6056 > 0.03",
+        "N=2048: delta_em_vs_dense=-1.0000 < -0.0200",
+        "N=4096: delta_dense=+11.8573 > 0.03",
+        "N=4096: delta_p5=+11.8491 > 0.03",
+        "N=4096: delta_em_vs_dense=-1.0000 < -0.0200",
+        "N=8192: delta_dense=+12.8213 > 0.03",
+        "N=8192: delta_p5=+12.8064 > 0.03",
+        "N=8192: delta_em_vs_dense=-1.0000 < -0.0200"
+      ]
+    },
+    "p6a_shared_w12_g2": {
+      "arm": "p6a_shared_w12_g2",
+      "config": {
+        "family": "6a_shared",
+        "share_group_size": 2,
+        "warmup_independent_layers": 12
+      },
+      "lengths": {
+        "2048": {
+          "nll": 6.218220561017743,
+          "ppl": 501.80949770134595,
+          "num_docs": 40,
+          "total_tokens": 81880,
+          "delta_nll_vs_dense": 3.776923143753029,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 3.7769231437530295,
+            "ci_low": 3.595190149418132,
+            "ci_high": 3.9499515015565305
+          },
+          "delta_nll_vs_phase5": 3.773989335187307,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 3.773989335187308,
+            "ci_low": 3.5922185925966827,
+            "ci_high": 3.945983711190496
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 20,
+            "donor_layers": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 2048,
+            "total_bytes": 167772160,
+            "baseline_bytes": 234881024,
+            "kv_bytes_per_token": 81920.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.4,
+            "peak_total_bytes": 167772160
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 4099225088,
+          "peak_vram_reserved_bytes": 5255462912,
+          "elapsed_s": 16.734662784998363
+        },
+        "4096": {
+          "nll": 6.177080859136523,
+          "ppl": 481.58409067512724,
+          "num_docs": 32,
+          "total_tokens": 131040,
+          "delta_nll_vs_dense": 3.694725906688797,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 3.6947259066887974,
+            "ci_low": 3.540564988919958,
+            "ci_high": 3.8651934378254835
+          },
+          "delta_nll_vs_phase5": 3.686528077783456,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 3.6865280777834566,
+            "ci_low": 3.5327234928191653,
+            "ci_high": 3.856280853733766
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 20,
+            "donor_layers": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 4096,
+            "total_bytes": 335544320,
+            "baseline_bytes": 469762048,
+            "kv_bytes_per_token": 81920.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.4,
+            "peak_total_bytes": 335544320
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 3062564352,
+          "peak_vram_reserved_bytes": 3995074560,
+          "elapsed_s": 26.40875803399831
+        },
+        "8192": {
+          "nll": 5.919466044989832,
+          "ppl": 372.2129158550358,
+          "num_docs": 16,
+          "total_tokens": 131056,
+          "delta_nll_vs_dense": 3.5467523941116412,
+          "delta_nll_vs_dense_ci95": {
+            "mean": 3.5467523941116417,
+            "ci_low": 3.3942761234101355,
+            "ci_high": 3.7105190398186325
+          },
+          "delta_nll_vs_phase5": 3.5318936429578525,
+          "delta_nll_vs_phase5_ci95": {
+            "mean": 3.5318936429578534,
+            "ci_low": 3.3800367639784037,
+            "ci_high": 3.694336398642457
+          },
+          "kv_summary": {
+            "kv_mode": "shared_kv",
+            "total_layers": 28,
+            "num_donor_layers": 20,
+            "donor_layers": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              14,
+              16,
+              18,
+              20,
+              22,
+              24,
+              26
+            ],
+            "tokens_cached": 8192,
+            "total_bytes": 671088640,
+            "baseline_bytes": 939524096,
+            "kv_bytes_per_token": 81920.0,
+            "baseline_kv_bytes_per_token": 114688.0,
+            "compression_ratio": 1.4,
+            "peak_total_bytes": 671088640
+          },
+          "retrieval": {
+            "em": 0.0,
+            "num_trials": 15,
+            "delta_em_vs_dense": -1.0,
+            "delta_em_vs_phase5": -1.0
+          },
+          "peak_vram_alloc_bytes": 5177333248,
+          "peak_vram_reserved_bytes": 6325010432,
+          "elapsed_s": 28.444785137002327
+        }
+      },
+      "gate6_passed": false,
+      "gate6_failure_reasons": [
+        "N=2048: delta_dense=+3.7769 > 0.03",
+        "N=2048: delta_p5=+3.7740 > 0.03",
+        "N=2048: delta_em_vs_dense=-1.0000 < -0.0200",
+        "N=4096: delta_dense=+3.6947 > 0.03",
+        "N=4096: delta_p5=+3.6865 > 0.03",
+        "N=4096: delta_em_vs_dense=-1.0000 < -0.0200",
+        "N=8192: delta_dense=+3.5468 > 0.03",
+        "N=8192: delta_p5=+3.5319 > 0.03",
+        "N=8192: delta_em_vs_dense=-1.0000 < -0.0200"
+      ]
+    }
+  },
+  "passing_arms": []
+}
