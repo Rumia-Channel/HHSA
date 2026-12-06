@@ -212,16 +212,18 @@ def sample_kl_query_rows(
     kl_rows: int | None,
     seed: int,
     step: int,
+    device: torch.device | None = None,
 ) -> torch.BoolTensor:
     """Deterministic KL row selector keeping all question rows + random context rows up to `kl_rows`."""
-    device = question_row_mask.device if question_row_mask is not None else torch.device("cpu")
+    if device is None:
+        device = question_row_mask.device if question_row_mask is not None else torch.device("cpu")
     if kl_rows is None or kl_rows >= seq_len:
         return torch.ones((seq_len,), dtype=torch.bool, device=device)
 
     selected = torch.zeros((seq_len,), dtype=torch.bool, device=device)
     if question_row_mask is not None:
         q_1d = question_row_mask[0] if question_row_mask.ndim == 2 else question_row_mask
-        selected = selected | q_1d.to(torch.bool)
+        selected = selected | q_1d.to(device=device, dtype=torch.bool)
     n_q = int(selected.sum().item())
     remaining = max(0, int(kl_rows) - n_q)
     if remaining > 0:
@@ -436,6 +438,7 @@ class RecallDistillationBackend:
             kl_rows=lcfg.kl_rows,
             seed=self._current_seed,
             step=self._current_step,
+            device=device,
         )
 
         with torch.enable_grad():

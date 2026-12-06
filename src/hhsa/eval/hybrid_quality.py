@@ -225,7 +225,17 @@ def _build_backends(args, host, spec, layers, device):
     bank, provenance = None, None
     if args.checkpoint is not None:
         bank, metadata = IndexerBank.load_checkpoint(args.checkpoint)
-        if metadata.get("model_sha") != host.revision:
+        ckpt_model_sha = metadata.get("model_sha")
+        if ckpt_model_sha is None:
+            for manifest_name in ("train_manifest.yaml", "manifest.yaml"):
+                mpath = Path(args.checkpoint).parent / manifest_name
+                if mpath.is_file():
+                    with mpath.open("r", encoding="utf-8") as fh:
+                        mdata = yaml.safe_load(fh) or {}
+                    if isinstance(mdata, dict) and mdata.get("model_sha"):
+                        ckpt_model_sha = mdata["model_sha"]
+                        break
+        if ckpt_model_sha != host.revision:
             raise ValueError("Checkpoint metadata.model_sha must match this host's pinned revision")
         if (bank.hidden_size != spec.hidden_size or bank.num_layers != spec.num_layers
                 or not bank.layer_indices or not set(bank.layer_indices).issubset(layers)):

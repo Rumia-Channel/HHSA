@@ -1390,6 +1390,7 @@ def run_distillation(
                     "stage_tokens_seen": stage_tokens_seen,
                     "opt_steps": opt_step,
                     "status": "ok",
+                    "model_sha": model_sha,
                     "backbone_sha": backbone_sha_before,
                     **val_res,
                 }
@@ -1429,6 +1430,7 @@ def run_distillation(
         "prev_tokens_seen": prev_tokens_seen,
         "opt_steps": opt_step,
         "status": status,
+        "model_sha": model_sha,
         "backbone_sha": backbone_sha_after,
     }
     indexer_bank.save_checkpoint(run_dir / "indexer.pt", metadata=ckpt_meta)
