@@ -92,6 +92,26 @@ def _rotate_half(x: torch.Tensor) -> torch.Tensor:
     return torch.cat((-x[..., half:], x[..., :half]), dim=-1)
 
 
+# Wave 1 Step 1d: the RoPE inverse-frequency table only depends on `(device, rotary_dim,
+# rope_theta)`, so cache it per device instead of rebuilding it on every Indexer call. This
+# is a plain module-level dict, deliberately *not* a `nn.Module` buffer, so existing
+# `indexer.pt` checkpoints keep loading with `strict=True` unchanged.
+_ROPE_INV_FREQ_CACHE: dict[tuple[str, int | None, int, float], torch.Tensor] = {}
+
+
+def _get_rope_inv_freq(
+    device: torch.device, rotary_dim: int, rope_theta: float
+) -> torch.Tensor:
+    """Cached FP32 `1 / theta^(2i/rd)` table for `apply_rope_from_positions`."""
+    key = (device.type, device.index, int(rotary_dim), float(rope_theta))
+    inv_freq = _ROPE_INV_FREQ_CACHE.get(key)
+    if inv_freq is None:
+        inv_idx = torch.arange(0, rotary_dim, 2, device=device, dtype=torch.float32)
+        inv_freq = 1.0 / (float(rope_theta) ** (inv_idx / float(rotary_dim)))
+        _ROPE_INV_FREQ_CACHE[key] = inv_freq
+    return inv_freq
+
+
 def apply_rope_from_positions(
     x: torch.Tensor,
     positions: torch.LongTensor,
@@ -109,8 +129,7 @@ def apply_rope_from_positions(
 
     x_rope = x if rd == head_dim else x[..., :rd]
     orig_dtype = x.dtype
-    inv_idx = torch.arange(0, rd, 2, device=x.device, dtype=torch.float32)
-    inv_freq = 1.0 / (float(rope_theta) ** (inv_idx / float(rd)))
+    inv_freq = _get_rope_inv_freq(x.device, rd, rope_theta)
 
     # Clamp -1 padding sentinels to >=0; masked out keys will be excluded downstream.
     pos_fp32 = positions.to(device=x.device, dtype=torch.float32).clamp_min(0.0)
@@ -147,6 +166,13 @@ class IndexerKVCache:
         self._block_state: dict[int, tuple[torch.Tensor, torch.LongTensor, torch.BoolTensor]] = {}
         self._pending_raw: dict[int, torch.Tensor] = {}
         self._pending_pos: dict[int, torch.LongTensor] = {}
+        # Wave 1 Step 1d single-token Decode pending state: a preallocated `[1, Hk, r, D]`
+        # raw-key buffer plus a `[1, r]` position buffer, and the number of active slots.
+        # `_pending_raw`/`_pending_pos` always view exactly the active prefix so
+        # `used_bytes()`/`memory_bytes()` never count capacity slack.
+        self._pending_buf: dict[int, torch.Tensor] = {}
+        self._pending_pos_buf: dict[int, torch.LongTensor] = {}
+        self._pending_count: dict[int, int] = {}
         self._ragged: dict[int, dict[str, Any]] = {}
         self._tokens_seen: dict[int, int] = {}
         self._chunked_prefill_tk: dict[int, int] = {}
@@ -158,6 +184,9 @@ class IndexerKVCache:
         self._block_state.pop(layer_idx, None)
         self._pending_raw.pop(layer_idx, None)
         self._pending_pos.pop(layer_idx, None)
+        self._pending_buf.pop(layer_idx, None)
+        self._pending_pos_buf.pop(layer_idx, None)
+        self._pending_count.pop(layer_idx, None)
         self._ragged.pop(layer_idx, None)
 
     def _active_block_state(
@@ -228,8 +257,74 @@ class IndexerKVCache:
             for t in state
         )
         total += sum(int(t.numel() * t.element_size()) for t in self._keys.values())
-        total += sum(int(t.numel() * t.element_size()) for t in self._pending_raw.values())
+        total += sum(
+            int(t.numel() * t.element_size())
+            for layer, t in self._pending_raw.items()
+            if layer not in self._pending_buf
+        )
+        total += sum(int(t.numel() * t.element_size()) for t in self._pending_buf.values())
+        total += sum(
+            int(t.numel() * t.element_size()) for t in self._pending_pos_buf.values()
+        )
         return total
+
+    def _ensure_pending_buffer(
+        self,
+        layer_idx: int,
+        *,
+        heads: int,
+        head_dim: int,
+        block_size: int,
+        dtype: torch.dtype,
+        device: torch.device,
+    ) -> tuple[torch.Tensor, torch.LongTensor] | None:
+        """Return the `[1, Hk, r, D]` preallocated pending buffers for `layer_idx`.
+
+        A buffer is reusable only for the same shape/dtype/device. When it is missing but a
+        generic `_pending_raw` view exists (e.g. left by a multi-token Prefill chunk), the
+        active tokens are copied into the fresh buffer so the following Decode steps can keep
+        appending in place with zero `torch.cat`. Returns `None` when the existing pending
+        state cannot be represented (the caller then takes the generic `torch.cat` path).
+        """
+        pending_raw = self._pending_raw.get(layer_idx)
+        pending_pos = self._pending_pos.get(layer_idx)
+        pending_len = 0 if pending_raw is None else int(pending_raw.shape[2])
+        if pending_len >= int(block_size):
+            return None
+        if pending_pos is not None and int(pending_pos.shape[1]) != pending_len:
+            return None
+
+        buf = self._pending_buf.get(layer_idx)
+        pos_buf = self._pending_pos_buf.get(layer_idx)
+        reusable = (
+            buf is not None
+            and pos_buf is not None
+            and int(buf.shape[1]) == int(heads)
+            and int(buf.shape[2]) == int(block_size)
+            and int(buf.shape[3]) == int(head_dim)
+            and buf.dtype == dtype
+            and buf.device == device
+        )
+        count = self._pending_count.get(layer_idx)
+        if not reusable:
+            buf = torch.empty(
+                (1, int(heads), int(block_size), int(head_dim)),
+                dtype=dtype,
+                device=device,
+            )
+            pos_buf = torch.empty((1, int(block_size)), dtype=torch.long, device=device)
+            self._pending_buf[layer_idx] = buf
+            self._pending_pos_buf[layer_idx] = pos_buf
+            count = None
+        if count is None or int(count) != pending_len:
+            if pending_len > 0:
+                assert pending_raw is not None and pending_pos is not None
+                buf[:, :, :pending_len, :] = pending_raw
+                pos_buf[:, :pending_len] = pending_pos
+            count = pending_len
+        self._pending_count[layer_idx] = int(count)
+        assert buf is not None and pos_buf is not None
+        return buf, pos_buf
 
     def begin_chunked_prefill(self, layer_idx: int, final_tk: int) -> None:
         """Opt in to accumulating several query chunks that together cover `final_tk` tokens.
@@ -349,6 +444,12 @@ class IndexerKVCache:
         every row of `new_valid_mask` is True (uniform contiguous positions), so the
         `new_valid_mask.all().item()` GPU->CPU synchronization is skipped for `b == 1`.
         Defaults preserve the exact legacy behavior and syncs.
+
+        Wave 1 Step 1d additionally turns `assume_all_valid=True` with a single new token
+        (`b == 1, Tq == 1`) into an in-place append into a preallocated `[1, Hk, r, D]`
+        buffer (no `torch.cat` per Decode step); the completed block is pooled/RoPE'd and
+        appended once per `r` tokens. `used_bytes()`/`memory_bytes()` still count only the
+        active logical pending tokens, never the buffer's capacity slack.
         """
         r = int(block_size)
         b, hk, tq, d = new_raw_keys.shape
@@ -400,6 +501,70 @@ class IndexerKVCache:
             all_valid = bool(new_valid_mask.all().item())
         uniform_pos = bool((new_positions == new_positions[:1, :]).all().item()) if b > 1 else True
 
+        # Wave 1 Step 1d: uniform single-token Decode appends in place into a preallocated
+        # `[1, Hk, r, D]` buffer (zero `torch.cat`) and flushes exactly on token `r - 1`.
+        # Opt-in only (`assume_all_valid=True`), so the generic path is byte-for-byte the
+        # same for every other caller/shape.
+        if (
+            assume_all_valid
+            and b == 1
+            and tq == 1
+            and r > 1
+            and chunk_final is None
+            and layer_idx not in self._ragged
+        ):
+            expected_blocks = 0 if prev_seen is None else int(prev_seen) // r
+            if self.active_block_count(layer_idx) == expected_blocks:
+                pending = self._ensure_pending_buffer(
+                    layer_idx,
+                    heads=hk,
+                    head_dim=d,
+                    block_size=r,
+                    dtype=dtype,
+                    device=device,
+                )
+                if pending is not None:
+                    pending_buf, pending_pos_buf = pending
+                    count = int(self._pending_count.get(layer_idx, 0))
+                    expected_count = 0 if prev_seen is None else int(prev_seen) % r
+                    if count == expected_count and count < r:
+                        pending_buf[:, :, count : count + 1, :] = new_raw_keys
+                        pending_pos_buf[:, count : count + 1] = new_positions
+                        count += 1
+                        if count == r:
+                            blk_slice = pending_buf.view(1, hk, 1, r, d).to(torch.float32)
+                            if pre_pool_k_norm:
+                                blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
+                            pooled = blk_slice.mean(dim=3).to(dtype)
+                            normed = k_norm(pooled) if k_norm is not None else pooled
+                            blk_start_pos = pending_pos_buf[:, 0:1].clone()
+                            roped = apply_rope_from_positions(
+                                normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
+                            ).detach()
+                            self._append_blocks(layer_idx, roped, blk_start_pos)
+                            self._pending_raw.pop(layer_idx, None)
+                            self._pending_pos.pop(layer_idx, None)
+                            self._pending_count[layer_idx] = 0
+                            return (
+                                self._block_keys[layer_idx],
+                                self._block_positions[layer_idx],
+                                self._block_valid[layer_idx],
+                            )
+                        self._pending_raw[layer_idx] = pending_buf[:, :, :count, :]
+                        self._pending_pos[layer_idx] = pending_pos_buf[:, :count]
+                        self._pending_count[layer_idx] = count
+                        if layer_idx in self._block_keys:
+                            return (
+                                self._block_keys[layer_idx],
+                                self._block_positions[layer_idx],
+                                self._block_valid[layer_idx],
+                            )
+                        return (
+                            new_raw_keys.new_empty((b, hk, 0, d)),
+                            torch.empty((b, 0), dtype=torch.long, device=device),
+                            torch.empty((b, 0), dtype=torch.bool, device=device),
+                        )
+
         if all_valid and uniform_pos and layer_idx not in self._ragged:
             raw_det = new_raw_keys.detach()
             pos_det = new_positions.detach()
@@ -431,6 +596,23 @@ class IndexerKVCache:
             else:
                 self._pending_raw.pop(layer_idx, None)
                 self._pending_pos.pop(layer_idx, None)
+
+            # Keep the Wave 1 Step 1d in-place Decode buffer consistent with the pending
+            # tokens just written by the generic `torch.cat` path (or invalidate it when the
+            # state cannot be represented, so the next call falls back safely).
+            if layer_idx in self._pending_buf:
+                synced = self._ensure_pending_buffer(
+                    layer_idx,
+                    heads=hk,
+                    head_dim=d,
+                    block_size=r,
+                    dtype=dtype,
+                    device=device,
+                )
+                if synced is None:
+                    self._pending_buf.pop(layer_idx, None)
+                    self._pending_pos_buf.pop(layer_idx, None)
+                    self._pending_count.pop(layer_idx, None)
 
             if layer_idx in self._block_keys:
                 return (
@@ -573,6 +755,9 @@ class IndexerKVCache:
         self._block_state.clear()
         self._pending_raw.clear()
         self._pending_pos.clear()
+        self._pending_buf.clear()
+        self._pending_pos_buf.clear()
+        self._pending_count.clear()
         self._ragged.clear()
         self._tokens_seen.clear()
         self._chunked_prefill_tk.clear()
@@ -692,13 +877,20 @@ class TokenIndexer(nn.Module):
     ) -> torch.Tensor:
         """Compute FP32 ReLU-aggregated Indexer relevance scores [B, Tq, Tk]."""
         if self.n_rep > 1:
+            # Wave 1 Step 1d: view the GQA-expanded query as [B, Hkv, n_rep*Tq, D] and
+            # matmul straight against [B, Hkv, D, Tk] instead of materializing a
+            # `k_idx.expand(...).reshape(...)` copy of shape [B, Hq, Tk, D] (same head/
+            # position grouping: q head = hkv * n_rep + rep). Results are reshaped back
+            # to [B, Hq, Tq, Tk] without any further copy.
             b, hkv, tk, d = k_idx.shape
-            k_rep = k_idx[:, :, None, :, :].expand(b, hkv, self.n_rep, tk, d).reshape(
-                b, self.num_q_heads, tk, d
-            )
+            tq = int(q_idx.shape[2])
+            q_grp = q_idx.to(torch.float32).reshape(b, hkv, self.n_rep * tq, d)
+            dots = torch.matmul(q_grp, k_idx.to(torch.float32).transpose(-1, -2))
+            dots = dots.reshape(b, self.num_q_heads, tq, tk)
         else:
-            k_rep = k_idx
-        dots = torch.matmul(q_idx.to(torch.float32), k_rep.transpose(2, 3).to(torch.float32))
+            dots = torch.matmul(
+                q_idx.to(torch.float32), k_idx.transpose(2, 3).to(torch.float32)
+            )
         relu_dots = F.relu(dots * self.scaling)
         if w_idx is not None:
             return (relu_dots * w_idx.to(torch.float32).unsqueeze(-1)).sum(dim=1)
@@ -732,18 +924,27 @@ class TokenIndexer(nn.Module):
 
         hk = k_idx_all.shape[1]
         d = k_idx_all.shape[3]
-        idx_exp = cand_slot_idx.clamp_min(0).view(b, 1, tq_c * m, 1).expand(b, hk, tq_c * m, d)
-        k_cand = (
-            torch.gather(k_idx_all, dim=2, index=idx_exp)
-            .to(torch.float32)
-            .view(b, hk, tq_c, m, d)
-            .permute(0, 2, 1, 3, 4)
-        )  # [B, Tq_c, Hk, M, D]
+        if b == 1 and tq_c == 1 and hk == 1:
+            # Wave 1 Step 1d single-token Decode: index-select the `[M, D]` candidate keys
+            # from the `[Tk, D]` key matrix and run one direct `[Hq, D] @ [D, M]` matmul,
+            # avoiding the 5D view/expand/gather/permute/reshape chain.
+            slots = cand_slot_idx[0, 0].to(device=k_idx_all.device).clamp_min(0)
+            k_cand = torch.index_select(k_idx_all[0, 0].to(torch.float32), 0, slots)
+            dots = torch.matmul(q_idx[0, :, 0, :], k_cand.transpose(0, 1))
+            dots = dots.unsqueeze(0).unsqueeze(0)
+        else:
+            idx_exp = cand_slot_idx.clamp_min(0).view(b, 1, tq_c * m, 1).expand(b, hk, tq_c * m, d)
+            k_cand = (
+                torch.gather(k_idx_all, dim=2, index=idx_exp)
+                .to(torch.float32)
+                .view(b, hk, tq_c, m, d)
+                .permute(0, 2, 1, 3, 4)
+            )  # [B, Tq_c, Hk, M, D]
 
-        q_grp = q_idx.permute(0, 2, 1, 3).reshape(b, tq_c, hk, self.n_rep, d)
-        dots = torch.matmul(q_grp, k_cand.transpose(-1, -2)).reshape(
-            b, tq_c, self.num_q_heads, m
-        )
+            q_grp = q_idx.permute(0, 2, 1, 3).reshape(b, tq_c, hk, self.n_rep, d)
+            dots = torch.matmul(q_grp, k_cand.transpose(-1, -2)).reshape(
+                b, tq_c, self.num_q_heads, m
+            )
         relu_dots = F.relu(dots * self.scaling)
         if w_idx is not None:
             w_exp = w_idx.permute(0, 2, 1).to(torch.float32).unsqueeze(-1)

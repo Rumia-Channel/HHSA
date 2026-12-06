@@ -627,6 +627,7 @@ _PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
     (_phase5, "_fast_slots_from_mask", _BUCKET_INDEXER_SCORE),
     (_phase5, "_fast_sink_priority_scores", _BUCKET_INDEXER_SCORE),
     (_phase5, "expand_block_slots_to_token_slots", _BUCKET_INDEXER_SCORE),
+    (_phase5, "expand_unique_block_slots_decode", _BUCKET_INDEXER_SCORE),
 )
 _CLASS_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
     (_indexer.TokenIndexer, "project_k_raw", _BUCKET_INDEXER_PROJ),

@@ -22,6 +22,20 @@ from hhsa.kernels.torch_reference import dense_attention_reference
 # Smallest per-`(cache, layer)` key-position capacity buffer (grows by doubling on overflow).
 _MIN_POSITION_CAPACITY = 32
 
+# Wave 1 Step 1d: one shared 1-byte all-True broadcast source per device so the 28
+# per-layer Decode attention calls with no padding do not each allocate a fresh GPU tensor.
+_ALL_TRUE_MASK_SOURCES: dict[torch.device, torch.Tensor] = {}
+
+
+def _all_true_mask_source(device: torch.device) -> torch.Tensor:
+    """Return the per-device cached `[1, 1, 1]` bool all-True source tensor."""
+    key = torch.device(device.type, device.index)
+    source = _ALL_TRUE_MASK_SOURCES.get(key)
+    if source is None:
+        source = torch.ones((1, 1, 1), dtype=torch.bool, device=key)
+        _ALL_TRUE_MASK_SOURCES[key] = source
+    return source
+
 
 def _resolve_layers(model: nn.Module) -> nn.ModuleList:
     if hasattr(model, "model") and hasattr(model.model, "layers"):
@@ -46,9 +60,7 @@ def _to_valid_mask(
     the view is interchangeable with the former dense tensor.
     """
     if attention_mask is None:
-        return torch.ones((1, 1, 1), dtype=torch.bool, device=device).expand(
-            batch_size, tq, tk
-        )
+        return _all_true_mask_source(device).expand(batch_size, tq, tk)
 
     if attention_mask.ndim == 4:
         mask_3d = (

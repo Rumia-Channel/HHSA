@@ -240,6 +240,76 @@ def extract_unique_slot_indices(
 
 
 @torch.no_grad()
+def expand_unique_block_slots_decode(
+    sel_slots: torch.IntTensor,
+    *,
+    q_blk_int: int,
+    tail_len_int: int,
+    tk: int,
+    block_size: int,
+    sort_blocks: bool = True,
+) -> torch.IntTensor:
+    """Expand unique completed-block slots for a single-token Decode into token slots.
+
+    Wave 1 Step 1d ultra-low-launch Decode fast path. The caller has already reduced a B=1,
+    Tq=1 query to *unique valid* completed block slots in `[0, q_blk_int)` (no `-1` padding)
+    and knows the mandatory causal tail length as pure Python ints, so this path needs no
+    host-visible reduction, no `argsort`, no `where`, and no `[B, Tq, Tk]` tensor. It only
+    sorts the small block-id vector (ascending), expands each block by `block_size`, and
+    concatenates the ascending causal tail `q_blk_int * r .. tk - 1`.
+
+    Args:
+        sel_slots: `[1, 1, M]` unique completed block slots, every one in `[0, q_blk_int)`.
+        q_blk_int: `(tk - 1) // block_size`, the query's own (incomplete) micro-block.
+        tail_len_int: `tk - q_blk_int * block_size`, the mandatory tail length `>= 1`.
+        tk: total key length.
+        block_size: micro-block size `r >= 2`.
+        sort_blocks: sort the selected block ids before expansion (ascending output).
+
+    Returns:
+        `[1, 1, M*r + tail_len_int]` int32 token slots. They are strictly ascending when
+        `sort_blocks=True`; otherwise completed blocks follow the input block order and the
+        causal tail remains ascending.
+
+    The caller must guarantee the preconditions (they are enforced for the fast runtime by
+    `Phase5ReuseBackend._forward_fast_decode`); malformed inputs raise `ValueError` using only
+    Python-level checks so no GPU synchronization is introduced.
+    """
+    r = max(1, int(block_size))
+    tk_int = int(tk)
+    q_blk = int(q_blk_int)
+    tail_len = int(tail_len_int)
+    if q_blk < 0:
+        raise ValueError(f"q_blk_int must be >= 0, got {q_blk_int}")
+    if tail_len != tk_int - q_blk * r:
+        raise ValueError(
+            f"tail_len_int must equal tk - q_blk*r = {tk_int - q_blk * r}, got {tail_len_int}"
+        )
+    if tk_int <= 0:
+        raise ValueError(f"tk must be >= 1, got {tk}")
+    if sel_slots.ndim != 3 or int(sel_slots.shape[0]) != 1 or int(sel_slots.shape[1]) != 1:
+        raise ValueError(
+            f"expected sel_slots [1, 1, M], got {tuple(sel_slots.shape)}"
+        )
+
+    device = sel_slots.device
+    blocks = sel_slots.to(torch.int32)
+    if sort_blocks and int(blocks.shape[-1]) > 1:
+        blocks = blocks.sort(dim=-1).values
+    tail_start = q_blk * r
+    tail = torch.arange(tail_start, tk_int, dtype=torch.int32, device=device).view(
+        1, 1, -1
+    )
+    if int(blocks.shape[-1]) == 0:
+        return tail
+    offsets = torch.arange(r, dtype=torch.int32, device=device)
+    expanded = (blocks.unsqueeze(-1) * r + offsets).reshape(
+        1, 1, int(blocks.shape[-1]) * r
+    )
+    return torch.cat((expanded, tail), dim=-1)
+
+
+@torch.no_grad()
 def expand_block_slots_to_token_slots(
     block_slots: torch.LongTensor,
     query_positions: torch.LongTensor,
@@ -357,18 +427,12 @@ def run_sparse_core_chunk(
     `core_kernel == "dense_mask"` and `sel_mask` is None it is scattered into a chunk-local
     `[B, Tq_c, Tk]` mask, never a full-prefill `[B, Tq, Tk]` one.
     """
-    if sel_mask is None:
-        if sel_slots is None:
-            raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
-        slots = sel_slots.to(torch.long)
-        b_s, tq_s = int(slots.shape[0]), int(slots.shape[1])
-        tk_s = int(key_positions.shape[1])
-        build = torch.zeros((b_s, tq_s, tk_s + 1), dtype=torch.bool, device=slots.device)
-        safe_idx = torch.where(
-            slots >= 0, slots, torch.full_like(slots, tk_s)
-        )
-        build.scatter_(dim=-1, index=safe_idx, src=slots >= 0)
-        sel_mask = build[..., :tk_s]
+    if sel_mask is None and sel_slots is None:
+        raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
+
+    # The Triton gather branch runs *before* the dense-mask fallback below so a Decode call
+    # passing compact `sel_slots` never allocates or scatters into a `[B, Tq, Tk + 1]` mask
+    # (Wave 1 Step 1d: the ~3 ms wasted scatter observed on MI300X).
     if (
         core_kernel == "triton"
         and k_raw is not None
@@ -386,6 +450,8 @@ def run_sparse_core_chunk(
             if sel_slots is not None
             else extract_unique_slot_indices(sel_mask, max_slots=max_slots)
         )
+        if slots is None:
+            raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
         tq_c = int(q_chunk.shape[2])
         n_rep_c = int(q_chunk.shape[1]) // int(k_raw.shape[1])
         use_split_k = tq_c == 1 and slots.shape[-1] >= 64
@@ -401,6 +467,19 @@ def run_sparse_core_chunk(
             split_k=use_split_k,
         ).to(out_dtype)
         return chunk_out, None, None
+
+    if sel_mask is None:
+        if sel_slots is None:
+            raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
+        slots = sel_slots.to(torch.long)
+        b_s, tq_s = int(slots.shape[0]), int(slots.shape[1])
+        tk_s = int(key_positions.shape[1])
+        build = torch.zeros((b_s, tq_s, tk_s + 1), dtype=torch.bool, device=slots.device)
+        safe_idx = torch.where(
+            slots >= 0, slots, torch.full_like(slots, tk_s)
+        )
+        build.scatter_(dim=-1, index=safe_idx, src=slots >= 0)
+        sel_mask = build[..., :tk_s]
 
     assert k_rep_t is not None and v_rep is not None
     scores = torch.matmul(q_chunk, k_rep_t) * scaling

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -30,6 +30,7 @@ from hhsa.core.selector import (
 )
 from hhsa.core.sparse_attention import (
     expand_block_slots_to_token_slots,
+    expand_unique_block_slots_decode,
     prepare_indexer_block_state,
     run_sparse_core_chunk,
 )
@@ -1031,6 +1032,7 @@ class Phase5ReuseBackend:
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
         self.runtime_stats: dict[str, int] = {
             "fast_calls": 0,
+            "fast_decode_calls": 0,
             "dense_prefill_calls": 0,
             "legacy_calls": 0,
         }
@@ -1038,6 +1040,7 @@ class Phase5ReuseBackend:
     def reset_runtime_stats(self) -> None:
         """Reset dispatch counters used to verify fast-path vs legacy execution."""
         self.runtime_stats["fast_calls"] = 0
+        self.runtime_stats["fast_decode_calls"] = 0
         self.runtime_stats["dense_prefill_calls"] = 0
         self.runtime_stats["legacy_calls"] = 0
 
@@ -1280,6 +1283,370 @@ class Phase5ReuseBackend:
         )
 
     @torch.no_grad()
+    def _run_fast_decode_core(
+        self,
+        inputs: AttentionInputs,
+        *,
+        q_chunk: torch.Tensor,
+        q_pos_chunk: torch.LongTensor,
+        k_rep_t: torch.Tensor | None,
+        v_rep: torch.Tensor | None,
+        token_slots: torch.IntTensor,
+    ) -> torch.Tensor:
+        """Run the sparse core for one pre-selected Decode token set (no selection work)."""
+        chunk_out, _teacher, _probs = run_sparse_core_chunk(
+            q_chunk=q_chunk,
+            k_rep_t=k_rep_t,
+            v_rep=v_rep,
+            scaling=inputs.scaling,
+            sel_mask=None,
+            mask_chunk=None,
+            q_pos_chunk=q_pos_chunk,
+            key_positions=inputs.key_positions,
+            layer_idx=int(inputs.layer_idx),
+            out_dtype=inputs.query.dtype,
+            dropout_p=inputs.dropout_p,
+            training=inputs.training,
+            return_attn_probs=inputs.return_attn_probs,
+            observer=None,
+            compute_teacher=False,
+            core_kernel=self.core_kernel,
+            k_raw=inputs.key,
+            v_raw=inputs.value,
+            max_slots=int(self.config.token_budget),
+            sel_slots=token_slots,
+        )
+        return chunk_out
+
+    @torch.no_grad()
+    def _forward_fast_decode(
+        self,
+        inputs: AttentionInputs,
+        *,
+        layer_indexer: TokenIndexer,
+        plan: Phase5LayerPlan,
+        cand_cache: CandidateCache,
+        request_id: str,
+        blk_keys: torch.Tensor | None,
+        blk_pos: torch.LongTensor | None,
+        n_blk: int,
+        k_rep_t: torch.Tensor | None,
+        v_rep: torch.Tensor | None,
+    ) -> AttentionOutput | None:
+        """Wave 1 Step 1d ultra-low-launch single-token Decode fast path.
+
+        Every selection quantity is a pure Python int derived from `Tk`, `r`, the token
+        budget and the candidate budget, so a Decode step runs no host-visible reduction,
+        no O(Tk) mask, no `argsort` slot expansion and (for fixed-reuse followers) no
+        Indexer projection, scoring, Top-K or CandidateCache write at all. Returns `None`
+        when the call is not eligible for this path so `_forward_fast` keeps its accepted
+        behaviour unchanged.
+        """
+        cfg = self.config
+        r = max(1, int(self.indexer_bank.config.block_size))
+        token_budget = int(cfg.token_budget)
+        candidate_budget = int(cfg.candidate_budget)
+        device = inputs.query.device
+        tk = int(inputs.key.shape[2])
+        if r <= 1 or tk <= token_budget:
+            return None
+        q_pos_int = tk - 1
+        q_blk_int = q_pos_int // r
+        tail_len_int = q_pos_int - q_blk_int * r + 1
+        if tail_len_int > token_budget:
+            # Degenerate `token_budget < block_size`: keep the accepted fast/general path,
+            # whose `_cap_tail_mask` truncation rule this decode expansion does not cover.
+            return None
+        n_blks_take = min(q_blk_int, max(0, (token_budget - tail_len_int) // r))
+        n_pool_take = min(q_blk_int, max(0, (candidate_budget - tail_len_int) // r))
+        start, end = 0, 1
+        q_chunk = inputs.query[:, :, :1, :]
+        h_chunk = inputs.hidden_states[:, :1, :]
+        q_pos_chunk = inputs.query_positions[:, :1]
+        is_full_layer = bool(plan.is_leader or plan.base_mode == "full")
+        is_last = bool(plan.is_last_in_group)
+        strict = bool(cfg.strict_validation)
+        slot_width = min(max(0, token_budget // r), int(n_blk))
+        pool_width = min(max(0, candidate_budget // r), int(n_blk))
+        release_now = bool(cfg.release_after_group and is_last)
+
+        # ------------------------------------------------------------------
+        # Fixed-reuse follower: consume the leader's expanded token slots as-is.
+        # ------------------------------------------------------------------
+        if plan.base_mode == "reuse" and not is_full_layer:
+            entry = cand_cache.get_chunk(
+                request_id=request_id,
+                group_id=plan.group_id,
+                chunk_start=start,
+                chunk_end=end,
+                query_positions=q_pos_chunk,
+                query_doc_ids=None,
+                release=release_now,
+            )
+            prev_tokens = entry.prev_token_slots
+            if prev_tokens is None:
+                if release_now:
+                    # Restore the entry for the caller's unchanged fast/general fallback.
+                    cand_cache.put_chunk(entry)
+                return None
+            self.runtime_stats["fast_decode_calls"] += 1
+            chunk_out = self._run_fast_decode_core(
+                inputs,
+                q_chunk=q_chunk,
+                q_pos_chunk=q_pos_chunk,
+                k_rep_t=k_rep_t,
+                v_rep=v_rep,
+                token_slots=prev_tokens.to(device=device),
+            )
+            return AttentionOutput(
+                output=chunk_out,
+                selected_positions=None,
+                diagnostics={"attn_weights": None},
+            )
+
+        if blk_keys is None:
+            return None
+
+        if is_full_layer:
+            if strict:
+                n_blocks_q_t = torch.full(
+                    (1, 1), n_blks_take, dtype=torch.long, device=device
+                )
+                dense_false = q_pos_chunk < 0  # all-False `[1, 1]` bool, no scalar read
+                q_blk_t = q_pos_chunk // r
+
+                # Bit-exact reproduction of the accepted fast selection: full-key scoring,
+                # explicit eligibility mask, cutoff-tie resolution keyed on block positions.
+                block_ids = torch.arange(int(n_blk), device=device, dtype=torch.long)
+                blk_elig = (
+                    block_ids.view(1, 1, -1) < q_blk_int
+                    if n_blk > 0
+                    else torch.zeros((1, 1, 0), dtype=torch.bool, device=device)
+                )
+                idx_scores = (
+                    layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
+                    if n_blk > 0
+                    else torch.empty((1, 1, 0), dtype=torch.float32, device=device)
+                )
+                sel_blocks = _fast_select_block_mask(
+                    idx_scores,
+                    blk_elig,
+                    blk_pos,
+                    n_blocks_q_t,
+                    dense_false,
+                    k_top=slot_width,
+                )
+                sel_slots = _fast_slots_from_mask(sel_blocks, block_ids, width=slot_width)
+            else:
+                keys_prefix = blk_keys[:, :, :q_blk_int, :]
+                idx_scores = (
+                    layer_indexer.score_chunk(h_chunk, q_pos_chunk, keys_prefix)
+                    if q_blk_int > 0
+                    else torch.empty((1, 1, 0), dtype=torch.float32, device=device)
+                )
+                if n_blks_take <= 0:
+                    sel_slots = torch.empty((1, 1, 0), dtype=torch.long, device=device)
+                elif n_blks_take >= q_blk_int:
+                    sel_slots = torch.arange(
+                        q_blk_int, device=device, dtype=torch.long
+                    ).view(1, 1, q_blk_int)
+                else:
+                    sel_slots = torch.topk(
+                        idx_scores, k=n_blks_take, dim=-1, sorted=False
+                    ).indices
+
+            if not is_last:
+                if start == 0:
+                    cand_cache.release_group(request_id, plan.group_id)
+                if strict:
+                    pool_scores = _fast_sink_priority_scores(
+                        idx_scores,
+                        blk_pos,
+                        blk_elig,
+                        block_size=r,
+                        mandatory_sink_blocks=int(cfg.mandatory_sink_blocks),
+                    )
+                    pool_blocks = _fast_select_block_mask(
+                        pool_scores,
+                        blk_elig,
+                        blk_pos,
+                        torch.full(
+                            (1, 1), n_pool_take, dtype=torch.long, device=device
+                        ),
+                        (q_pos_chunk + 1) <= candidate_budget,
+                        k_top=pool_width,
+                    )
+                    pool_slots = _fast_slots_from_mask(
+                        pool_blocks, block_ids, width=pool_width
+                    )
+                    pool_slots = torch.where(
+                        ((q_pos_chunk + 1) <= candidate_budget).unsqueeze(-1),
+                        _fast_dense_slots(pool_width, q_blk_t),
+                        pool_slots,
+                    )
+                elif n_pool_take <= 0:
+                    pool_slots = torch.empty((1, 1, 0), dtype=torch.long, device=device)
+                elif n_pool_take >= q_blk_int:
+                    pool_slots = torch.arange(
+                        q_blk_int, device=device, dtype=torch.long
+                    ).view(1, 1, q_blk_int)
+                elif int(cfg.mandatory_sink_blocks) > 0:
+                    sink_scores = idx_scores.clone()
+                    sink_n = min(int(cfg.mandatory_sink_blocks), q_blk_int)
+                    sink_scores[:, :, :sink_n] = float("inf")
+                    pool_slots = torch.topk(
+                        sink_scores, k=n_pool_take, dim=-1, sorted=False
+                    ).indices
+                else:
+                    # One sorted Top-K serves both the pool and the final Top-K prefix.
+                    pooled = torch.topk(
+                        idx_scores, k=n_pool_take, dim=-1, sorted=True
+                    ).indices
+                    pool_slots = pooled
+                    sel_slots = pooled[..., :n_blks_take]
+        else:
+            entry = cand_cache.get_chunk(
+                request_id=request_id,
+                group_id=plan.group_id,
+                chunk_start=start,
+                chunk_end=end,
+                query_positions=q_pos_chunk,
+                query_doc_ids=None,
+                release=release_now,
+            )
+            carried = entry.block_slots
+            if carried is None:
+                carried = _fast_positions_to_slots(entry.block_positions, r)
+            cand_slots = carried.to(device=device)
+            cand_width = int(cand_slots.shape[-1])
+            cand_elig = (
+                (cand_slots >= 0) & (cand_slots < q_blk_int) if strict else None
+            )
+            if strict:
+                keys_for_cand = blk_keys
+            else:
+                keys_for_cand = blk_keys[:, :, :q_blk_int, :]
+            if n_blk > 0 and cand_width > 0:
+                cand_scores = layer_indexer.score_candidates(
+                    h_chunk, q_pos_chunk, keys_for_cand, cand_slots
+                )
+            else:
+                cand_scores = torch.zeros(
+                    (1, 1, cand_width), dtype=torch.float32, device=device
+                )
+            if strict:
+                n_blocks_q_t = torch.full(
+                    (1, 1), n_blks_take, dtype=torch.long, device=device
+                )
+                dense_false = q_pos_chunk < 0  # all-False `[1, 1]` bool, no scalar read
+                q_blk_t = q_pos_chunk // r
+
+                assert cand_elig is not None
+                sel_slots = _fast_select_candidate_slots(
+                    cand_scores,
+                    cand_slots,
+                    cand_elig,
+                    n_blocks_q_t,
+                    dense_false,
+                    k_top=min(slot_width, cand_width),
+                    slot_width=slot_width,
+                    q_blk=q_blk_t,
+                )
+            elif cand_width > 0 and n_blks_take > 0:
+                take = min(n_blks_take, cand_width)
+                if take >= cand_width:
+                    # Internally generated Decode pools contain exactly `cand_width` unique
+                    # valid completed blocks, so selecting all of them needs no Top-K.
+                    sel_slots = cand_slots
+                else:
+                    picked = torch.topk(
+                        cand_scores, k=take, dim=-1, sorted=False
+                    ).indices
+                    sel_slots = torch.gather(cand_slots, dim=-1, index=picked)
+            else:
+                sel_slots = torch.empty((1, 1, 0), dtype=torch.long, device=device)
+            pool_slots = None
+            if not is_last:
+                pool_slots = cand_slots
+
+        valid_sel = (
+            sel_slots[sel_slots >= 0].reshape(1, 1, -1).to(torch.int32)
+            if strict
+            else sel_slots.to(torch.int32)
+        )
+        token_slots = expand_unique_block_slots_decode(
+            valid_sel,
+            q_blk_int=q_blk_int,
+            tail_len_int=tail_len_int,
+            tk=tk,
+            block_size=r,
+        )
+
+        if is_full_layer:
+            if not is_last:
+                cand_cache.put_chunk(
+                    CandidatePoolEntry(
+                        request_id=request_id,
+                        group_id=plan.group_id,
+                        leader_layer=plan.leader_layer,
+                        chunk_start=start,
+                        chunk_end=end,
+                        block_size=r,
+                        candidate_budget=candidate_budget,
+                        is_full_pool=bool(candidate_budget >= tk),
+                        block_positions=(
+                            _fast_slots_to_positions(pool_slots, r)
+                            if strict
+                            else pool_slots * r
+                        ),
+                        block_doc_ids=None,
+                        query_positions=q_pos_chunk,
+                        query_doc_ids=None,
+                        prev_sel_block_positions=None,
+                        prev_sel_block_doc_ids=None,
+                        prev_q_repr=None,
+                        leader_q_repr=None,
+                        block_slots=pool_slots,
+                        prev_sel_block_slots=sel_slots,
+                        prev_token_slots=token_slots,
+                    )
+                )
+        elif not is_last:
+            assert pool_slots is not None
+            cand_cache.put_chunk(
+                replace(
+                    entry,
+                    chunk_start=start,
+                    chunk_end=end,
+                    block_positions=(
+                        _fast_slots_to_positions(pool_slots, r)
+                        if strict
+                        else pool_slots * r
+                    ),
+                    query_positions=q_pos_chunk,
+                    prev_sel_block_positions=None,
+                    prev_sel_block_slots=sel_slots,
+                    prev_token_slots=token_slots,
+                    block_slots=pool_slots,
+                )
+            )
+
+        self.runtime_stats["fast_decode_calls"] += 1
+        chunk_out = self._run_fast_decode_core(
+            inputs,
+            q_chunk=q_chunk,
+            q_pos_chunk=q_pos_chunk,
+            k_rep_t=k_rep_t,
+            v_rep=v_rep,
+            token_slots=token_slots,
+        )
+        return AttentionOutput(
+            output=chunk_out,
+            selected_positions=None,
+            diagnostics={"attn_weights": None},
+        )
+
+    @torch.no_grad()
     def _forward_fast(
         self,
         inputs: AttentionInputs,
@@ -1333,10 +1700,6 @@ class Phase5ReuseBackend:
                 assume_all_valid=True,
             )
             n_blk = int(blk_keys.shape[2])
-        else:
-            blk_pos = (
-                torch.arange(n_blk, device=device, dtype=torch.long).unsqueeze(0) * r
-            )
 
         if self._dense_prefill_active(inputs, observer, tq=int(tq), tk=int(tk)):
             # (K-1) hybrid Prefill: the Indexer keys above are already cached for Decode, but
@@ -1358,6 +1721,24 @@ class Phase5ReuseBackend:
             k_rep = repeat_kv(inputs.key, n_rep)
             v_rep = repeat_kv(inputs.value, n_rep)
             k_rep_t = k_rep.transpose(2, 3)
+
+        # Wave 1 Step 1d: single-token Decode above the token budget takes the ultra-low-
+        # launch path when it can reproduce the accepted selection exactly.
+        if tq == 1 and b == 1 and int(tk) > token_budget and r > 1:
+            fast_decode = self._forward_fast_decode(
+                inputs,
+                layer_indexer=layer_indexer,
+                plan=plan,
+                cand_cache=cand_cache,
+                request_id=request_id,
+                blk_keys=blk_keys,
+                blk_pos=blk_pos,
+                n_blk=n_blk,
+                k_rep_t=k_rep_t,
+                v_rep=v_rep,
+            )
+            if fast_decode is not None:
+                return fast_decode
 
         if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
             chunk_bounds = [(0, tq)]
@@ -1619,9 +2000,18 @@ class Phase5ReuseBackend:
         query_chunk_size: int | None = None,
         observer: AttentionObserver | None = None,
     ) -> AttentionOutput:
-        validate_attention_inputs(inputs)
+        cfg = self.config
         layer_idx = int(inputs.layer_idx)
-        if not self.indexer_bank.has_layer(layer_idx):
+        has_layer = self.indexer_bank.has_layer(layer_idx)
+        # Wave 1 Step 1d: the opt-in fast runtime with `strict_validation=False` is allowed to
+        # skip the full `validate_attention_inputs` pass on the fast path. Every fallback to
+        # the legacy general path still runs the complete validation first.
+        skip_validation = bool(
+            cfg.fast_runtime and not cfg.strict_validation and has_layer
+        )
+        if not skip_validation:
+            validate_attention_inputs(inputs)
+        if not has_layer:
             return dense_attention_reference(
                 inputs, query_chunk_size=query_chunk_size, observer=observer
             )
@@ -1646,6 +2036,8 @@ class Phase5ReuseBackend:
                 observer=observer,
             )
 
+        if skip_validation:
+            validate_attention_inputs(inputs)
         self.runtime_stats["legacy_calls"] += 1
         logical_causal = (
             (inputs.query_positions[:, :, None] >= 0)

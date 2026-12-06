@@ -36,6 +36,10 @@ class CandidatePoolEntry:
     # logical block positions back to slots (no `[B, Tq_c, Tk]` tensors, no `.item()` syncs).
     block_slots: torch.LongTensor | None = None
     prev_sel_block_slots: torch.LongTensor | None = None
+    # Expanded physical token slots (`[B, Tq_c, Ksel]`, `-1` padded) for a single-token
+    # Decode. Written by the Wave 1 Step 1d leader so fixed-reuse followers can reuse the
+    # leader's final Top-K tokens directly, without block masks, Top-K, or slot expansion.
+    prev_token_slots: torch.IntTensor | None = None
 
     def memory_bytes(self) -> int:
         total = int(self.block_positions.numel() * self.block_positions.element_size())
@@ -46,6 +50,10 @@ class CandidatePoolEntry:
             total += int(
                 self.prev_sel_block_slots.numel()
                 * self.prev_sel_block_slots.element_size()
+            )
+        if self.prev_token_slots is not None:
+            total += int(
+                self.prev_token_slots.numel() * self.prev_token_slots.element_size()
             )
         if self.block_doc_ids is not None:
             total += int(self.block_doc_ids.numel() * self.block_doc_ids.element_size())
@@ -144,6 +152,7 @@ class CandidateCache:
         for name, slots in (
             ("block_slots", entry.block_slots),
             ("prev_sel_block_slots", entry.prev_sel_block_slots),
+            ("prev_token_slots", entry.prev_token_slots),
         ):
             if slots is None:
                 continue
@@ -185,6 +194,11 @@ class CandidateCache:
             prev_sel_block_slots=(
                 entry.prev_sel_block_slots.detach()
                 if entry.prev_sel_block_slots is not None
+                else None
+            ),
+            prev_token_slots=(
+                entry.prev_token_slots.detach()
+                if entry.prev_token_slots is not None
                 else None
             ),
         )
@@ -286,6 +300,7 @@ class CandidateCache:
         lq_slices: list[torch.Tensor] = []
         slot_slices: list[torch.Tensor] = []
         psel_slot_slices: list[torch.Tensor] = []
+        ptok_slices: list[torch.Tensor] = []
         used_keys: list[tuple[str, int, int, int]] = []
         has_bdoc: bool | None = None
         has_qdoc: bool | None = None
@@ -335,6 +350,8 @@ class CandidateCache:
                 slot_slices.append(sub.block_slots[:, lo:hi, :])
             if sub.prev_sel_block_slots is not None:
                 psel_slot_slices.append(sub.prev_sel_block_slots[:, lo:hi, :])
+            if sub.prev_token_slots is not None:
+                ptok_slices.append(sub.prev_token_slots[:, lo:hi, :])
 
             all_full = all_full and sub.is_full_pool
             used_keys.append(gk)
@@ -387,6 +404,11 @@ class CandidateCache:
             prev_sel_block_slots=(
                 _pad_or_slice_last_dim(psel_slot_slices, pad_value=-1)
                 if len(psel_slot_slices) == len(used_keys)
+                else None
+            ),
+            prev_token_slots=(
+                _pad_or_slice_last_dim(ptok_slices, pad_value=-1)
+                if len(ptok_slices) == len(used_keys)
                 else None
             ),
         )
