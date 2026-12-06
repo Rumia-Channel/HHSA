@@ -1,0 +1,149 @@
+# Phase 6 independent KV optimization ablations (AGENTS.md §11)
+# Common reference baseline: Phase 5 accepted p5_selective_reuse_g4 (g=4, C=2048, K=512, sink=1)
+# Each arm (6a, 6b, 6c) is evaluated strictly independently before any combination.
+
+model:
+  repo: Qwen/Qwen3-0.6B-Base
+  revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+
+corpus:
+  eval_dir: data/eval_corpus_v1
+  split: dev
+
+baseline_phase5:
+  group_size: 4
+  candidate_budget: 2048
+  token_budget: 512
+  mandatory_sink_blocks: 1
+  default_follower_mode: reindex
+  # Accepted selective reuse layers from Phase 5 Gate 5 (p5_selective_reuse_g4)
+  layer_mode_overrides:
+    1: reuse
+    5: reuse
+    7: reuse
+    9: reuse
+    10: reuse
+    13: reuse
+    14: reuse
+    15: reuse
+    17: reuse
+    19: reuse
+    21: reuse
+    22: reuse
+    23: reuse
+    27: reuse
+
+eval:
+  lengths: [2048, 4096, 8192]
+  long_lengths: [16384]
+  max_docs:
+    2048: 40
+    4096: 32
+    8192: 16
+    16384: 8
+  retrieval_depths: [0.1, 0.3, 0.5, 0.7, 0.9]
+  retrieval_seeds: [42, 43, 44]
+  bootstrap_resamples: 1000
+  query_chunk_size: 256
+
+gate6_criteria:
+  max_delta_nll_vs_dense: 0.03
+  max_delta_nll_vs_phase5: 0.03
+  max_retrieval_drop_pp: 2.0
+  min_kv_compression_ratio: 1.05
+
+arms:
+  # 6c: KV Quantization (BF16 -> INT8 / INT4 groupwise)
+  p6c_int8:
+    family: 6c_quantized
+    bits: 8
+    group_size: 128
+    scale_dtype: float16
+    quantize_recent_window: 0
+  p6c_int4_g64:
+    family: 6c_quantized
+    bits: 4
+    group_size: 64
+    scale_dtype: float16
+    quantize_recent_window: 0
+  p6c_int4_g32:
+    family: 6c_quantized
+    bits: 4
+    group_size: 32
+    scale_dtype: float16
+    quantize_recent_window: 0
+  p6c_int4_g32_w64:
+    family: 6c_quantized
+    bits: 4
+    group_size: 32
+    scale_dtype: float16
+    quantize_recent_window: 64
+
+  # 6b: Main KV Block Compression (discards fine-grained history beyond recent_window)
+  p6b_compress_r2_w512:
+    family: 6b_compressed
+    compress_block_size: 2
+    recent_window: 512
+    sink_tokens: 4
+  p6b_compress_r4_w512:
+    family: 6b_compressed
+    compress_block_size: 4
+    recent_window: 512
+    sink_tokens: 4
+  p6b_compress_r4_w256:
+    family: 6b_compressed
+    compress_block_size: 4
+    recent_window: 256
+    sink_tokens: 4
+
+  # 6a: Cross-Layer Main KV Sharing (zero-shot donor->follower KV reuse)
+  p6a_shared_g2:
+    family: 6a_shared
+    share_group_size: 2
+    warmup_independent_layers: 0
+  p6a_shared_w12_g2:
+    family: 6a_shared
+    share_group_size: 2
+    warmup_independent_layers: 12
+
+  # 6c: KIVI-style asymmetric quantization (per-channel Key, per-token Value)
+  # Key scales aggregate along the time axis in complete groups of `group_size`; the first
+  # `sink_tokens` and the newest `quantize_recent_window` tokens stay in the original dtype.
+  p6c_kivi_k8v8_g64_w128:
+    family: 6c_quantized
+    key_bits: 8
+    value_bits: 8
+    key_quant_axis: per_channel
+    group_size: 64
+    quantize_recent_window: 128
+    sink_tokens: 4
+  p6c_kivi_k8v4_g64_w128:
+    family: 6c_quantized
+    key_bits: 8
+    value_bits: 4
+    key_quant_axis: per_channel
+    group_size: 64
+    quantize_recent_window: 128
+    sink_tokens: 4
+  p6c_kivi_k4v4_g64_w128:
+    family: 6c_quantized
+    key_bits: 4
+    value_bits: 4
+    key_quant_axis: per_channel
+    group_size: 64
+    quantize_recent_window: 128
+    sink_tokens: 4
+
+  # 6a: K/V-independent cross-layer sharing (V-only keeps every layer's own K)
+  p6a_vonly_g2:
+    family: 6a_shared
+    share_group_size: 2
+    warmup_independent_layers: 0
+    share_keys: false
+    share_values: true
+  p6a_vonly_w12_g2:
+    family: 6a_shared
+    share_group_size: 2
+    warmup_independent_layers: 12
+    share_keys: false
+    share_values: true
