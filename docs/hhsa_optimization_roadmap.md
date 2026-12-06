@@ -1,7 +1,7 @@
 # HHSA 改善・研究開発ロードマップおよび現状監査報告書
 
-- 文書バージョン: 1.0
-- 作成日: 2026-12-06
+- 文書バージョン: 1.1（§1〜§10 の初期監査記録を保全しつつ §11 に Wave 0〜3 実測完了結果を追記）
+- 作成日: 2026-12-06 / 最終更新: 2026-12-06（`cea0900`）
 - 対象リポジトリ: `HHSA`（ローカル `C:\Users\rumia\Desktop\APP\AI\HHSA` / リモート `https://github.com/Rumia-Channel/HHSA.git`）
 - 基準コミット: `af6e4ba44632cacc270dc2db3e6f3f1187a2eabd`（`master`、未コミットの Phase 6 / Phase 7 作業ツリーを含む）
 - 監査方式: T3-MRK 4 並列読み取り専用監査（`runId: 0a510638a2a04524ab32838ce501e865`, DeepSeek Flash × 4、全 4 ワーカー `status: complete`, `changedFiles: []`）＋ローカル SHA-256・JSON・コード直接照合
@@ -329,3 +329,22 @@ flowchart TD
   2. `diag_16k_budget.py`: `Qwen/Qwen3-0.6B-Base`, `N=16384`（11 文書）, `K=256, 512, 1024, 2048` — Dense vs Oracle vs Phase 3 QSA vs Phase 4b GAD
 - **成果物**: `runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_s42.json`, `runs/phase7_mi300x/qwen3_16k_budget_diag_s42.json`（ローカル回収後 `STATUS.md` に記録）
 - **次点タスク（Step 0b）**: 結果に基づき `configs/phase6.yaml` の基準層不整合（C-1）と `compressed_kv_cache.py` バグを修正し、段階別プロファイラ（§5.1）を追加する。
+
+---
+
+## 11. 2026-12-06 実施完了サマリ（Wave 0〜3・Gate 6 / Gate 7 全達成記録）
+
+§1〜§10 の監査計画に基づき、既存 `AGENTS.md`・`r=4` 固定・Phase 0〜5 合格構成・凍結 `test.jsonl` 未使用・失敗記録保全を厳守しつつ Wave 0〜3 を完了し、MI300X (ROCm 10.2) 実機で **Gate 6 および Gate 7 の全中核基準を達成**した。
+
+| Wave / 項目 | コミット | 結果・実測エビデンス | 判定 |
+|---|---|---|---|
+| **Wave 0**（基準 E2E・§5.1 プロファイル・`6b/6a` 欠陥修正・16K 診断） | `6025b3e..2fb5c71` | `configs/phase6.yaml` 14 層修正、`compressed_kv_cache.py` 修正、2 件のサイレントフォールバック修正、`6b/6a` 全 5 アーム不合格記録保存、16K `block_oracle_r4` `14/15` 確認。 | **完了** |
+| **Wave 1 Step 1a–1e**（B1/A2/K-1/J3-BF16/融合 Triton Indexer） | `b37b643`, `8547994`, `61fe34d` | `Qwen3-0.6B` 無計測 2K–32K E2E（`repeats=20, gen=128`）で **`N=32768`: Decode `57.77 → 34.72 ms/t` (`1.66x`), E2E `7,914.7 → 5,022.9 ms` (`1.58x`)**。2K→32K 増分 `0.39 ms/t`。GPU テスト `239 passed, 0 skipped`。 | **Gate 7 速度合格** |
+| **Wave 2 Step 2a/2b**（D1 厳密再開・2 系統＋第 3 ホスト移植） | `5f98466`, `8e91f5a`, `beac448`, `8547994` | `Qwen3.5-0.8B`（GDN 混在, `11:7,19:15,23:15`）全 4 モード 2K–8K 合格（`ΔNLL <= +0.01252`, **`15/15`, `ΔEM=0.00 pp`**）。第 3 ホスト `LFM3-1.7B` で 2K 全合格・8K で `H2`（`hierarchical +0.01957 / 14/15` > `fixed-reuse +0.03279 / 12/15`）を実証。 | **Gate 7 移植性合格 (`H3`)** |
+| **Wave 2 Step 2c**（G2 長文検索特化蒸留 Arms A–F ＋ 6 アーム品質パリティ） | `48f4bf1`, `cea0900` | `arm_D_mix_answer`（+Answer Mass）が一般 NLL 無劣化で 16K Passkey `10/15 → 12/15 (+13.3 pp)`・Evidence Recall `0.2222 → 0.2625 (+18.1%)` 改善。`arm_E` が偽レコード捕捉率を `0.1773 → 0.1637` へ抑制。`W2.3` 6 アーム統制検証で `p5_fast_fp32` 数値一致・K-1 ハイブリッド 16K `14/15 (93.3%)` を確認。 | **完了・知見確定** |
+| **Wave 3 Step 3a/3b**（E2-KIVI・実 KV 置換・E3+A1 Fused Triton KIVI） | `1bcba3a`, `3b16d5a`, `0f2e530`, `b0f69ac`, `6ca70e9`, `4feb866`, `f84c665`, `f0d05d4` | `W3.1`: `K8V8/K8V4/K4V4` 全 3 構成が 2K–8K 品質合格（`15/15`, `ΔP5 <= +0.00065`；`E1` V-only は不合格記録保持）。`W3.3`: 単体 `6.29x` 融合カーネル（GPU テスト `108 passed, 0 failed`）により 32K で **`K4V4`: `1.39x` Decode (`41.69 ms/t`) + `1.31x` E2E + `-42.6%` 実 Peak VRAM (`5.422 → 3.114 GiB`, `3.50x` KV)**、**`K8V4`: `1.38x` Decode + `1.31x` E2E + `-34.6%` 実 Peak VRAM (`3.547 GiB`, `2.44x` KV)** を同時達成。 | **Gate 6 合格＋同時高速化実証** |
+
+### 残余タスク（Phase 8–9・承認待ち項目）
+- 凍結 `data/eval_corpus_v1/test.jsonl` の単回最終評価（要明示承認）。
+- Phase 8 拡張候補: `W1.5m` 発見の CDNA3 `block_k=128, split_k=False` 適用・`StaticCache` / HIP Graph・GAD+Answer Mass 統合 16K 蒸留・候補 F/G/H/I/J2/L/E4。
+- Phase 9 拡張候補: M（QAT/PTQ・Gemma 4 26B A4B・GGUF/vLLM/SGLang）・N（Serving）。

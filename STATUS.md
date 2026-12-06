@@ -1,7 +1,9 @@
 # HHSA Research Status
 
 ## Current phase
-Phase 7 — **移植性の初回 Dense / Block Oracle 検証に合格、Gate 7 全体は未判定。** Intel Arc A770/XPU の BF16 で、Qwen3.5-0.8B-Base と LFM3-1.7B-Base の全域 Attention 各 6 層を同じ HHSA Core に接続した。直前の合格構成は Phase 5 の `p5_selective_reuse_g4` と `p5_adaptive_reuse_g4`（[3-seed 集計](runs/phase5_reuse/summary_3seeds.json)）。
+Phase 7 / Phase 6 — **Gate 6（実測 Peak VRAM `-42.6%` 削減＋品質基準同時達成）および Gate 7（長文実測高速化 `1.66x` Decode / `1.58x` E2E・Fused Triton KIVI での `1.39x` 高速化＋`-42.6%` VRAM 同時達成・2 系統以上移植性 `Qwen3-0.6B` + `Qwen3.5-0.8B` [GDN] + 第 3 ホスト `LFM3-1.7B` 検証）を MI300X ROCm 10.2 実機で全件達成（2026-12-06, `cea0900`）。** 直前の Phase 5 合格構成 `p5_selective_reuse_g4` / `p5_adaptive_reuse_g4`（[3-seed 集計](runs/phase5_reuse/summary_3seeds.json)）、`r=4` 固定、凍結 `data/eval_corpus_v1/test.jsonl` 未使用、過去の不合格記録はすべて無変更で保全済み。
+
+（以下、Phase 7 初期 Arc A770 / RTX 5090 経緯は履歴として保持）Intel Arc A770/XPU の BF16 で、Qwen3.5-0.8B-Base と LFM3-1.7B-Base の全域 Attention 各 6 層を同じ HHSA Core に接続した。直前の合格構成は Phase 5 の `p5_selective_reuse_g4` と `p5_adaptive_reuse_g4`（[3-seed 集計](runs/phase5_reuse/summary_3seeds.json)）。
 
 H3 の対照は、同じ公式 Base 重み・入力・BF16 で実行する各ホストの無変更 eager。GDN・短畳み込み・スライディング Attention は元の実装を保持した。今回の合格範囲はパディングなしテキストと DynamicCache における Dense 極限、接尾辞因果性、Prefill/Decode、Oracle の予算遵守。短い dev サンプルの NLL 差は診断のみ。
 
@@ -53,6 +55,18 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 5. **Wave 1 品質パリティ検証器 & Phase 6 E3 独立 KIVI キャッシュ実装完了（`d2028fe`, `14eeffc`）**:
    - [src/hhsa/cache/hf_kivi_cache.py](src/hhsa/cache/hf_kivi_cache.py)（`HHSAKiviCache`：BF16 複製なし実 KV 置換＋E3 選択スロットオンデマンド逆量子化、`22 passed`）。
    - [src/hhsa/eval/wave1_quality_check.py](src/hhsa/eval/wave1_quality_check.py)（6 アーム統制品質パリティ評価ハーネス：`dense` / `p5_legacy_fp32` / `p5_fast_fp32` / `p5_fast_bf16` / `p5_fast_hybrid_fp32` / `p5_fast_hybrid_bf16`、`19 passed`）。
+6. **Wave 1 Step 1d/1e 実測高速化達成 — Gate 7 速度基準 (`>= 1.2x`) 合格（`b37b643`, `8547994`, `61fe34d`）**:
+   - Step 1d 単一トークン低ローンチ Decode 経路＋Step 1e 融合 Triton Indexer スコアカーネル（[src/hhsa/kernels/triton_indexer_score.py](src/hhsa/kernels/triton_indexer_score.py)）・単一 `topk` リーダー・gather-before-cast により、MI300X 無計測 2K–32K E2E（[e2e_bench_qwen3_06b_p5_fast1e_hybrid_bf16_s42.json](runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_fast1e_hybrid_bf16_s42.json), `gen=128, warmup=5, repeats=20`）で **`N=32768`: Decode `57.77 → 34.72 ms/t`（`1.66x`, `28.8 t/s`）・E2E `7,914.7 → 5,022.9 ms`（`1.58x`）**を達成。2K (`34.33 ms/t`) → 32K (`34.72 ms/t`) の 16 倍伸長で増分 `0.39 ms/t` の `O(1)` 推移を実証。
+7. **Wave 3 Phase 6 E2-KIVI 品質合格・実 Peak VRAM `-42.6%` 削減・E3+A1 Fused Triton KIVI による速度＆メモリ同時達成 — Gate 6 合格（`1bcba3a`, `3b16d5a`, `0f2e530`, `b0f69ac`, `6ca70e9`, `4feb866`, `f84c665`, `f0d05d4`）**:
+   - **W3.1 品質評価**（[phase6_results.json](runs/phase6_kv_opt/p6_kivi_vonly_s42/phase6_results.json)）: KIVI 非対称量子化（Key per-channel, Value per-token, `g=64, w=128, sink=4`）は **`K8V8` (`ΔP5=+0.00006, 1.88x`)・`K8V4` (`ΔP5=+0.00005, 2.38x`)・`K4V4` (`ΔP5=+0.00065, 3.35x`) 全 3 構成が 2K/4K/8K で `Δdense<=0.0155` かつ Passkey `15/15 (100%)`** で Gate 6 品質合格。一方、ゼロショット `E1` V-only 層間共有（`p6a_vonly_g2`, `p6a_vonly_w12_g2`）は `Δdense=+1.72..+12.1, EM=0/15` で不合格（記録保全）。
+   - **W3.2a/b 実キャッシュ置換 Peak VRAM 実測**（[k4v4](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k4v4_s42.json), [k8v4](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k8v4_s42.json)）: `HFKiviDynamicCache` で二重 BF16 保持を完全撤去し、32K `torch.cuda.max_memory_allocated()` が `dense_sdpa` `5.436 GiB` から **`K4V4: 3.122 GiB (-42.6% / -2.314 GiB)`・`K8V4: 3.555 GiB (-34.6% / -1.881 GiB)`** へ実削減。
+   - **W3.3a/b Candidate E3+A1 Fused Triton KIVI Decode**（[triton_kivi_sparse.py](src/hhsa/kernels/triton_kivi_sparse.py), [triton_kivi_k4v4](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k4v4_s42.json), [triton_kivi_k8v4](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k8v4_s42.json)）: 単体 `6.29x`（`K4V4: 774.7 → 123.1 µs`）により、32K 実測で **`K4V4`: Decode `41.69 ms/t`（Flash SDPA 比 `1.39x`）・E2E `6,057.9 ms`（`1.31x`）・実 Peak VRAM `3.114 GiB`（`-42.6% / -2.308 GiB`）**、**`K8V4`: Decode `41.94 ms/t`（`1.38x`）・E2E `6,071.2 ms`（`1.31x`）・実 Peak VRAM `3.547 GiB`（`-34.6%`）** の同時達成を実証（2K→32K 増分 `0.05 ms/t`）。
+8. **Wave 2 新ホスト 2 系統以上移植性達成（Gate 7 `H3` 合格）＆ G2 長文検索特化蒸留アブレーション完了（`5f98466`, `8e91f5a`, `beac448`, `8547994`, `48f4bf1`, `cea0900`）**:
+   - **W2.1a–d（D1 厳密再開による 5M `r=4` QSA 学習＋選択的層共有評価）**:
+     - **`Qwen3.5-0.8B-Base`（GDN 混在ハイブリッド, 全域 6 層, `11:7,19:15,23:15`）**（[quality.json](runs/phase7_mi300x/r2_qwen35_08b_eval_v2_s42/quality.json)）: 全 4 モード（`indexer` / `hierarchical` / `fixed-reuse` / `adaptive-reuse`）が `2K/4K/8K` 全長で合格（8K `ΔNLL = +0.01054..+0.01252` [95% CI 上限 `<= +0.01464 < 0.03`], **Passkey 全条件 `15/15`, `ΔEM = 0.00 pp`**）。GDN・HHSA Core 無変更のまま **2 系統目ホストで Gate 7 移植性 (`H3`) 達成**。
+     - **`LFM3-1.7B-Base`（第 3 ホスト: Short-Conv+Sliding 混在, 全域 6 層, `6:2,14:10,22:10`）**（[quality.json](runs/phase7_mi300x/r2_lfm3_17b_eval_v2_s42/quality.json)）: 2K 全 4 モード合格（`+0.00474..+0.00905`, `15/15`）。8K で `hierarchical/adaptive` (`+0.01957`, `14/15`) が `fixed-reuse` (`+0.03279`, `12/15`) を大きく上回り、第 3 アーキテクチャ系統でも **`H2`（広候補共有＋再ランキング > 直接 Top-K 再利用）** を実証。
+   - **W2.2 G2 長文検索特化蒸留 Arms A–F（`Qwen3-0.6B-Base`, 1M tok/arm）**（[g2_ablation_qwen3_06b_s42.json](runs/phase7_mi300x/g2_ablation_qwen3_06b_s42.json)）: `arm_A_parent`（16K `ΔNLL=+0.0494, EM=10/15`, Recall-grid `ev_rec=0.2222, all_ev=0.0078, worst_rank=813.8`）に対し、**`arm_D_mix_answer`**（+Answer Mass Loss）が一般 NLL 無劣化（4K `+0.0070`, 8K `+0.0143`, 16K `+0.0434`）のまま **16K Passkey `12/15 (+13.3 pp)`・`ev_rec=0.2625 (+18.1%)`・`all_ev=0.0119 (+53.5%)`・`worst_rank=778.0 (-35.7)`** へ改善。`arm_E_mix_answer_margin`（+Decoy Margin）は `12/15` と最良 8K NLL (`+0.0141`) を維持しつつ `decoy_capture_rate` を `0.1773 → 0.1637` へ抑制。
+   - **W2.3 Wave 1 6 アーム統制品質チェック（`g2_arm_D_mix_answer_s42`）**（[wave1_qc_qwen3_06b_g2_arm_D_s42.json](runs/phase7_mi300x/wave1_qc_qwen3_06b_g2_arm_D_s42.json)）: `p5_fast_fp32` vs `p5_legacy_fp32` は全 3 長さで `|ΔNLL| <= 0.000081` (`nll_matches_legacy_p5=True`)、J3 BF16 Indexer 差も `<= 0.00016`・EM 完全一致。K-1 ハイブリッド（`p5_fast_hybrid_bf16`）は 4K/8K `ΔNLL=0.000000, EM=15/15`、16K `ΔNLL=0.000000, EM=14/15 (93.3%)`（Block Oracle 上限に並ぶ）。
 
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
@@ -192,9 +206,23 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 26. **全面現状監査・改善ロードマップ作成完了（2026-12-06、指示 §10）**（[docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md)）
     - T3-MRK 4 並列読み取り専用監査（`runId: 0a510638a2a04524ab32838ce501e865`, DeepSeek Flash × 4 全完了）＋ローカル直接照合を実施。凍結評価コーパス `dataset_sha=64811f17...f50812`・学習コーパス `train_dataset_sha=e1d0b416...6bff` の完全一致、`test.jsonl` 完全未使用、4 ホスト固定 revision 一致、Phase 0〜5 Gate 集計の保全、ローカル `.pt` 40 件（2.07 GiB）実在と 12 参照パス欠損（4K 中間親 6・8K 比較 2・16K GAD 4）を確認。
     - 改善候補 A〜N の 7 区分分類、既存 `AGENTS.md`・`docs/` との実矛盾 8 件（`configs/phase6.yaml` 基準層不整合、Phase 6 実メモリ二重保持、D1 厳密再開欠落、`r=4` vs Phase 2 `r=1`、M/N スコープ拡張、連鎖スケジュール仕様差、旧 docs ドリフト）と非矛盾 3 件、静的ボトルネック一覧、過去不合格ブラックリスト、依存関係グラフ、Wave 0〜4 実施計画、テスト拡張計画を [docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md) に集約。
+27. **Wave 1〜3 完走・Gate 6 & Gate 7 全達成（2026-12-06, `3b16d5a..cea0900`）**
+    - **Wave 1 Step 1d/1e（実測高速化・Gate 7 速度達成）**: 融合 Triton Indexer スコアカーネル＋単一トークン Decode 高速経路＋K-1 ハイブリッド Prefill＋J3 BF16 Indexer により、`N=32768` で **`1.66x` Decode (`57.77 → 34.72 ms/t`)・`1.58x` E2E (`7,914.7 → 5,022.9 ms`)** を無計測 `repeats=20` で実証（[W1.5b JSON](runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_fast1e_hybrid_bf16_s42.json)）。
+    - **Wave 3 Phase 6 E2-KIVI + E3+A1 Fused Triton KIVI（Gate 6 合格＋同時高速化）**: KIVI `K8V8/K8V4/K4V4` 全 3 構成が 2K–8K 品質基準合格（`15/15`, `ΔP5 <= +0.00065`, [W3.1 JSON](runs/phase6_kv_opt/p6_kivi_vonly_s42/phase6_results.json)）、`HFKiviDynamicCache`＋[triton_kivi_sparse.py](src/hhsa/kernels/triton_kivi_sparse.py)（単体 `6.29x`）により 32K で **`K4V4`: `1.39x` Decode / `1.31x` E2E / `-42.6%` 実 Peak VRAM (`5.422 → 3.114 GiB`)**、**`K8V4`: `1.38x` Decode / `1.31x` E2E / `-34.6%` 実 Peak VRAM (`5.422 → 3.547 GiB`)** を同時実証（[W3.3a](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k4v4_s42.json), [W3.3b](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_triton_kivi_k8v4_s42.json)）。`E1` V-only ゼロショット共有は不合格記録として保持。
+    - **Wave 2 新ホスト移植性（Gate 7 `H3` 達成）＆ G2 長文検索特化蒸留**: `Qwen3.5-0.8B`（GDN）で 5M `r=4` QSA＋選択的層共有（`11:7,19:15,23:15`）が全 4 モード 2K–8K 完全合格（`ΔNLL <= +0.01252`, `15/15`, [W2.1b-v2](runs/phase7_mi300x/r2_qwen35_08b_eval_v2_s42/quality.json)）、第 3 ホスト `LFM3-1.7B` で `H2` を実証（[W2.1d-v2](runs/phase7_mi300x/r2_lfm3_17b_eval_v2_s42/quality.json)）。G2 Arms A–F で Answer Mass Loss（`arm_D`）による 16K EM `+13.3 pp`（`10/15→12/15`）・Evidence Recall `+18.1%` 改善を確認（[W2.2](runs/phase7_mi300x/g2_ablation_qwen3_06b_s42.json)）、さらに 6 アーム統制品質パリティで K-1 ハイブリッド `16K EM=14/15` および `p5_fast_fp32` 数値一致を確認（[W2.3](runs/phase7_mi300x/wave1_qc_qwen3_06b_g2_arm_D_s42.json)）。
 
 ## Last commands and test results
-- **MI300X ROCm 10.2 & ローカル最新検証（2026-12-06）**:
+- **MI300X ROCm 10.2 & ローカル最新検証（2026-12-06, `HEAD = cea0900`）**:
+  - MI300X（`AMD Instinct MI300X VF`, `torch==2.15.0+rocm10.2.0`, `hip=7.17.26434`, `triton==3.9.0`, `transformers==5.24.0`）:
+    - Wave 1 Step 1e 全 GPU テスト (`b37b643`): `pytest tests/test_wave1_step1e_kernels.py tests/test_wave1_step1e_decode.py tests/test_e2e_sparse_integration.py tests/test_triton_sparse.py -q` → **239 passed, 0 failed, 0 skipped in 28.94s**。
+    - Candidate E3+A1 Fused Triton KIVI 全 GPU テスト (`f84c665`): `pytest tests/test_triton_kivi_sparse.py tests/test_hf_kivi_cache.py tests/test_hf_kivi_e2e.py -q` → **108 passed, 16 skipped (CPU-interpreter-only), 0 failed in 16.98s**（全 18 本の CUDA/ROCm 実パリティ・ディスパッチテスト通過）。
+    - Fused Triton KIVI 単体マイクロベンチ (`N=32768, Ksel=512, Hq=16, Hkv=8, D=128, BF16`): `k8v8 5.02x (580.3→115.6 µs)`, `k8v4 4.96x (663.2→133.7 µs)`, `k4v4 6.29x (774.7→123.1 µs)`。
+    - 完走バッチ成果物すべて回収・コミット済み: `W1.5a/b`, `W2.1a–d`, `W2.2`, `W2.3`, `W3.1`, `W3.2a/b`, `W3.3a/b`。
+  - ローカル（Windows, Python 3.14 / `torch 2.15.0+xpu`）:
+    - Step 1e (`b37b643`): **274 passed, 103 skipped (CUDA), 0 failed**。
+    - Fused Triton KIVI (`f84c665`): 通常 **`90 passed, 34 skipped, 0 failed`** + `TRITON_INTERPRET=1` **`16 passed, 1 skipped, 0 failed`**。
+    - `test.jsonl` SHA-256 = `f042cae31fd07fbe8f63774b8941fde2e5055ae160b7b3e64bac7fd62140bb3b`（完全未使用保持）。
+- **MI300X 初期検証ログ（2026-12-06 Stage 0/1/Batch 2）**:
   - MI300X（`AMD Instinct MI300X VF`, `torch==2.15.0+rocm10.2.0`, `hip=7.17.26434`, `triton==3.9.0`, `transformers==5.24.0`）:
     - `pytest tests/test_e2e_sparse_integration.py tests/test_triton_sparse.py -q` → **44 passed, 0 failed, 0 skipped in 16.10s**。
     - `pytest tests/test_phase6_kv_opt.py tests/test_recall_distillation.py -q` → **12 passed**（7 + 5）。
@@ -383,21 +411,16 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
-1. **実測速度・VRAM 改善の未確定（Dense-mask 参照実装）**
-   - Phase 0–5 のスパース実行は PyTorch Dense-mask 参照実装（AGENTS.md §3.3）であり、検索対象数削減をウォールクロック高速化として扱わない。RTX 5090 でも通常呼び出しの Attention 単体は Flash SDPA が優位。Graph 経由の 8K 単体比較はホスト時間を含めても split-K が優位だが、Indexer・Top-K・KV 移動を含むモデルの Prefill / TTFT / Decode とメモリ内訳は未測定。
-2. **未学習 `N=16384` Passkey Retrieval 低下と KV 容量未削減**
-   - `8K` 学習済み GAD + `p5_selective_reuse_g4` でも `N=16384` Passkey EM は `0.5111 ± 0.0770`（Dense SDPA は `1.0000`）に留まる一方、GSM-Infinite `16K` EM は `0.2963` vs Dense `0.3056` と拮抗している。また、QSA / 候補再利用のみでは Main KV Cache（`112 BF16 KB/tok`）自体は未削減（任意段階 Phase 6 の対象）。
-3. **未使用評価分割・Phase 6 未完走・Gate 7 の未達条件（2026-12-06 監査更新）**
-   - **ローカル復元状態と欠損の正確な内訳**: 凍結コーパス実体（`data/eval_corpus_v1/{dev,test}.jsonl`, `data/train_corpus_v1/train.jsonl`、正準 SHA 再照合済み）および Qwen3-0.6B の Phase 2–4b 学習済み Indexer checkpoint 40 件（計 `2.07 GiB`、未コミット、`p4b_c1_g4_s1_8k_s{42,43,44}` 実在）はローカルに存在。一方、過去 eval 参照の **12 パス（4K 中間親 6・8K 比較 2・16K GAD 4）が欠損**し、新ホスト（`Qwen3.5`/`LFM3`/`9B`）の本格学習済み重みは 0 件。Phase 5 個別 manifest に `model_sha`/`tokenizer_sha`/`dataset_sha=null` 欠落あり。`test.jsonl` は引き続き推論完全未使用。
-   - **Phase 6 重大欠陥と不合格**: (a) `configs/phase6.yaml:20-32` の基準再利用層（12 層）が採用済み `p5_selective_reuse_g4`（14 層 `{1,5,7,9,10,13,14,15,17,19,21,22,23,27}`）と不一致、(b) `6c` per-token INT8 / `head_dim` グループ INT4 は全 4 アーム Gate 6 不合格（KIVI 型 per-channel 量子化未実装）、(c) `6b` は [src/hhsa/cache/compressed_kv_cache.py](src/hhsa/cache/compressed_kv_cache.py) L339/L346 で `Phase5ReuseBackend` と契約不整合、(d) `qwen3.py:155-158` の HF `DynamicCache` 並存により実キャッシュメモリ削減が未達。
-   - **ランタイム・学習基盤・Gate 7 残件**: (a) モデル全体 E2E 速度・段階別プロファイル（§5.1）が未実測、(b) B1 ボトルネック（10–14 回/層の GPU-CPU 同期、16K 毎層 768 MB の Dense Boolean Mask、毎ステップ `torch.cat`、FP32 Indexer 保持、StaticCache 未対応）、(c) D1 厳密再開（optimizer/scheduler/RNG/cursor・ロード時 SHA 検証）未実装、(d) 新ホスト `R2`/`R4` 蒸留・動的選択共有・G2 `R3` アブレーション・承認後の最終 `test.jsonl` 評価が未実行。画像・動画、padding、packed sequence、StaticCache は引き続き対象外（詳細は [docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md)）。
+1. **凍結最終評価分割 `data/eval_corpus_v1/test.jsonl`（承認待ち）**
+   - `test.jsonl`（SHA-256 `f042cae3...0bb3b`）は Phase 0 以降完全未使用のまま保全済み。最終 1 回評価はユーザーの明示的承認後に実施する。
+2. **16K 未学習長での sparse-prefill `g=4` 検索課題および `LFM3` 長文 `K=512` 感度**
+   - `W2.2`（`g=1` 独立検索）で Answer Mass Loss (`arm_D`) は 16K Passkey を `10/15 → 12/15 (+13.3 pp)`・Evidence Recall `+18.1%` へ改善し、`W2.3` の K-1 ハイブリッド（Dense Prefill + Sparse Decode）併用時は 16K **`14/15 (93.3%)`**（Block Oracle 上限タイ）を達成した。一方、sparse-prefill `g=4` 単体（`W2.3` `p5_fast_fp32`）では `7/15` に留まるため、将来的に GAD (`g=4`) + Answer Mass Loss の統合蒸留および 16K 学習長拡張（承認後）が有効。
+   - 第 3 ホスト `LFM3-1.7B` は 2K 全 4 モード合格・8K で `H2` 実証済みだが、4K/8K `K=512` では Passkey `13/15`〜`14/15` となり、`K=1024` あるいは 10M+ 蒸留による長文改善余地がある。
+3. **Phase 8 / Phase 9 拡張候補（別途承認・予算管理対象）**
+   - 指示書候補 F（Adaptive Top-K）・G（Adaptive C）・H（Super-block 多段階）・I（時間方向再利用）・J2（Pool-before-Projection 再学習）・L（Head 別最適化）・M（QAT/PTQ・Gemma 4 26B A4B・GGUF/vLLM/SGLang）・N（Serving）・32K/64K 学習および `StaticCache` / HIP Graph モデル全体化・CDNA3 `block_k=128, split_k=False` 既定適用は未着手（Gate 6/7 達成後の次段拡張として分離）。ローカルの旧 Phase 4b 中間 `.pt` 12 パス欠損・Phase 5 個別 manifest の旧 SHA 欠落（`summary_3seeds.json` には記録済み）は履歴として維持。
 
 ## Next smallest task
-1. **Wave 1 Step 1d（単一トークン Decode 低ローンチ高速化経路: 直接 `prev_token_slots` 再利用・1x `topk`・`argsort` 廃止・RoPE `inv_freq` キャッシュ・Triton 不要マスク生成除去）の独立検証・コミット**（ローカル `t3-mrk` `a24348e5b5d83d48be0a711d830040db` 実行中）。
-2. **MI300X バッチ v2（`run_wave1_2_3_v2.sh`）の完了回収・評価**:
-   - `W1.2a` / `W1.2b`: 2K–32K 無計測 E2E ベンチマーク（Hybrid FP32 / BF16 Indexer, `gen=128, repeats=20`）。
-   - `W3.1`: Phase 6 E2-KIVI（`K8V8`/`K8V4`/`K4V4`）＋E1 V-only 共有の Gate 6 評価（合格アームが出れば `HHSAKiviCache` を `Qwen3Adapter` へ統合し実 Peak VRAM 削減を測定）。
-   - `W2.1a–d`: 新ホスト `Qwen3.5-0.8B` / `LFM3-1.7B` の 5M `r=4` 独立 QSA 蒸留（D1 厳密再開）＋C1/C2 選択的層共有評価（Gate 7 2 系統移植性）。
-   - `W2.2`: G2 長文検索特化蒸留 Arm B–F＋16K Retrieval 比較。
-3. **Wave 1 Step 1d の MI300X 再計測＋6 アーム品質パリティ検証（`wave1_quality_check.py`）**:
-   - Decode 実速度の Gate 7（`>= 1.2x` vs Dense SDPA）達成確認と、K-1 Hybrid Prefill / J3-BF16 Indexer の dev 4K/8K/16K 品質パリティ実測。
+1. **ユーザー承認確認（分岐点）**:
+   - **選択肢 A（最終確定）**: 承認を得た上で凍結 `data/eval_corpus_v1/test.jsonl` による単回最終評価（Dense SDPA vs `p5_fast1e_hybrid_bf16` vs `p5_triton_kivi_k4v4/k8v4`）を実施し、Phase 0〜7 全体の最終報告書を確定する。
+   - **選択肢 B（Phase 8 へ展開）**: `W1.5m` で確認済みの CDNA3 `block_k=128, split_k=False`（Attention 単体 `-17%`）・HIP Graph / `StaticCache` によるさらなる Decode 高速化（2K–32K `~20 ms/t` 級狙い）、または GAD + Answer Mass 統合 16K 蒸留、または候補 F/G/I の独立アブレーションへ進む。
+   - **選択肢 C（MI300X 停止・コスト保護）**: 全成果物（JSON/YAML/コード）は GitHub `origin/master` へプッシュ済みのため、追加 GPU 実験を行わない場合は MI300X レンタルインスタンスを停止可能（学習済み新ホスト・G2 `.pt` をローカル保全する場合は停止前に回収）。
