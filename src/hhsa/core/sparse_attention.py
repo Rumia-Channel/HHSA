@@ -19,6 +19,7 @@ from hhsa.core.indexer import IndexerBank, IndexerKVCache, TokenIndexer, compute
 from hhsa.core.observer import AttentionObserver
 from hhsa.core.selector import select_topk_blocks_from_scores, select_topk_tokens_from_scores
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
+from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ def prepare_indexer_block_state(
     effective_mask: torch.BoolTensor,
     *,
     block_size: int,
+    assume_all_valid: bool = False,
 ) -> PreparedIndexerState:
     """Prepare Indexer keys (r=1 tokens or r>1 micro-blocks) using cache or stateless compression."""
     assert inputs.hidden_states is not None
@@ -122,6 +124,7 @@ def prepare_indexer_block_state(
         pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
         rms_norm_eps=layer_indexer.config.rms_norm_eps,
         expected_tk=tk,
+        assume_all_valid=assume_all_valid,
     )
     n_blk = blk_keys.shape[2]
     q_blk = torch.div(inputs.query_positions, r, rounding_mode="floor")
@@ -201,14 +204,135 @@ def prepare_indexer_block_state(
     )
 
 
+def extract_unique_slot_indices(
+    sel_mask: torch.BoolTensor,
+    *,
+    max_slots: int | None = None,
+) -> torch.IntTensor:
+    """Pack boolean selection mask `[B, Tq, Tk]` into unique physical slot indices `[B, Tq, Ksel]` padded with -1."""
+    b, tq, tk = sel_mask.shape
+    device = sel_mask.device
+    if tk == 0 or tq == 0 or b == 0:
+        return torch.empty((b, tq, 0), dtype=torch.int32, device=device)
+
+    counts = sel_mask.sum(dim=-1)
+    k_actual = int(counts.max().item())
+    if k_actual == 0:
+        return torch.full((b, tq, 1), -1, dtype=torch.int32, device=device)
+    ksel = min(k_actual, int(max_slots)) if (max_slots is not None and max_slots > 0) else k_actual
+
+    # Fast exact decode path (B==1, Tq==1) avoiding O(Tk) sort/topk overhead.
+    if b == 1 and tq == 1:
+        idx = torch.nonzero(sel_mask[0, 0], as_tuple=False).squeeze(-1).to(torch.int32)
+        if idx.numel() > ksel:
+            idx = idx[:ksel]
+        if idx.numel() < ksel:
+            pad = torch.full((ksel - idx.numel(),), -1, dtype=torch.int32, device=device)
+            idx = torch.cat((idx, pad), dim=0)
+        return idx.view(1, 1, ksel)
+
+    # Vectorized pack preserving ascending slot order: True entries get small key (pos), False get (Tk + pos).
+    pos = torch.arange(tk, device=device, dtype=torch.int32)[None, None, :].expand(b, tq, tk)
+    rank_key = torch.where(sel_mask, pos, pos + tk)
+    _, top_idx = torch.topk(rank_key, k=ksel, dim=-1, largest=False, sorted=True)
+    valid = torch.gather(sel_mask, dim=-1, index=top_idx)
+    return torch.where(valid, top_idx.to(torch.int32), torch.full_like(top_idx, -1, dtype=torch.int32))
+
+
+@torch.no_grad()
+def expand_block_slots_to_token_slots(
+    block_slots: torch.LongTensor,
+    query_positions: torch.LongTensor,
+    tk: int,
+    block_size: int,
+    token_budget: int,
+) -> torch.IntTensor:
+    """Expand compact completed-block slots into compact physical token slots.
+
+    Args:
+        block_slots: `[B, Tq_c, M]` unique selected *completed* micro-block slot ids
+            (`s` covers logical tokens `s*r .. s*r+r-1`), `-1` for padding. Every valid slot
+            must satisfy `s < q_pos // r` (the caller's causal guard is re-applied here).
+        query_positions: `[B, Tq_c]` logical absolute query positions.
+        tk: total key length.
+        block_size: micro-block size `r >= 2`.
+        token_budget: total key token budget `K`.
+
+    Returns:
+        `[B, Tq_c, Ksel]` int32 physical key slots, ascending, `-1` padded, `Ksel <= K`.
+
+    The mandatory causal tail `q_blk*r .. q_pos` is always appended (deduplicated by
+    construction because `q_blk` is never a completed block), and queries in the dense limit
+    (`q + 1 <= K`) select exactly `0..q`. Purely device-side: allocates no `[B, Tq, Tk]`
+    tensor and never calls `.item()` / `.any()` / `torch.equal`.
+    """
+    b, tq_c, m = block_slots.shape
+    r = max(1, int(block_size))
+    device = block_slots.device
+    budget = int(token_budget)
+    empty = torch.empty((b, tq_c, 0), dtype=torch.int32, device=device)
+    if budget <= 0 or tk <= 0 or tq_c <= 0 or b <= 0:
+        return empty
+
+    positions = query_positions.to(device=device, dtype=torch.long)
+    q_blk = torch.div(positions, r, rounding_mode="floor")
+
+    tail_len = positions - q_blk * r + 1
+    # Dense limit: every causal key `0..q` fits the budget (`num_valid == q_pos + 1`).
+    num_valid = positions + 1
+    dense = num_valid <= budget
+    width = min(budget, m * r + r)
+    if width <= 0:
+        return empty
+
+    if m > 0:
+        valid_blk = block_slots >= 0
+        causal_blk = valid_blk & (block_slots < q_blk[:, :, None])
+        base = torch.where(
+            valid_blk, block_slots.clamp_min(0) * r, torch.zeros_like(block_slots)
+        )
+        offsets = torch.arange(r, device=device, dtype=torch.long)
+        blk_tokens = base[:, :, :, None] + offsets
+        blk_tokens = torch.where(
+            causal_blk[:, :, :, None],
+            blk_tokens,
+            torch.full_like(blk_tokens, -1),
+        ).reshape(b, tq_c, m * r)
+    else:
+        blk_tokens = torch.empty((b, tq_c, 0), dtype=torch.long, device=device)
+
+    offsets = torch.arange(r, device=device, dtype=torch.long)
+    tail = q_blk[:, :, None] * r + offsets
+    tail_ok = (offsets[None, None, :] < tail_len[:, :, None]) & (tail < int(tk))
+    tail = torch.where(tail_ok, tail, torch.full_like(tail, -1))
+
+    candidates = torch.cat([blk_tokens, tail], dim=-1)
+    # Sort ascending by slot; the `tk` sentinel pushes `-1` padding past every real slot.
+    order_key = torch.where(
+        candidates >= 0, candidates, torch.full_like(candidates, int(tk))
+    )
+    order = torch.argsort(order_key, dim=-1, stable=True)[..., :width]
+    picked = torch.gather(candidates, dim=-1, index=order)
+    picked = torch.where(picked >= 0, picked, torch.full_like(picked, -1))
+
+    dense_slots = torch.where(
+        torch.arange(width, device=device, dtype=torch.long)[None, None, :]
+        < num_valid[:, :, None],
+        torch.arange(width, device=device, dtype=torch.long)[None, None, :],
+        torch.full((b, tq_c, width), -1, dtype=torch.long, device=device),
+    )
+    picked = torch.where(dense[:, :, None], dense_slots, picked)
+    return picked.to(torch.int32)
+
+
 def run_sparse_core_chunk(
     *,
     q_chunk: torch.Tensor,
-    k_rep_t: torch.Tensor,
-    v_rep: torch.Tensor,
+    k_rep_t: torch.Tensor | None,
+    v_rep: torch.Tensor | None,
     scaling: float,
-    sel_mask: torch.BoolTensor,
-    mask_chunk: torch.BoolTensor,
+    sel_mask: torch.BoolTensor | None,
+    mask_chunk: torch.BoolTensor | None,
     q_pos_chunk: torch.LongTensor,
     key_positions: torch.LongTensor,
     layer_idx: int,
@@ -218,8 +342,67 @@ def run_sparse_core_chunk(
     return_attn_probs: bool,
     observer: AttentionObserver | None,
     compute_teacher: bool,
+    core_kernel: str = "dense_mask",
+    k_raw: torch.Tensor | None = None,
+    v_raw: torch.Tensor | None = None,
+    max_slots: int | None = None,
+    sel_slots: torch.IntTensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
-    """Execute reference dense-mask softmax, observer hooks, optional teacher probs, and V matmul."""
+    """Execute reference dense-mask softmax OR real Triton sparse gather/split-K kernel.
+
+    `sel_slots` is an opt-in Wave 1 B1 fast-runtime input: compact `[B, Tq_c, Ksel]` physical
+    key slots padded with `-1`. When `core_kernel == "triton"` it is forwarded to
+    `triton_sparse_attention` directly, skipping the `[B, Tq_c, Tk]` -> slot extraction
+    (`extract_unique_slot_indices`, which needs a host-visible maximum count). When
+    `core_kernel == "dense_mask"` and `sel_mask` is None it is scattered into a chunk-local
+    `[B, Tq_c, Tk]` mask, never a full-prefill `[B, Tq, Tk]` one.
+    """
+    if sel_mask is None:
+        if sel_slots is None:
+            raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
+        slots = sel_slots.to(torch.long)
+        b_s, tq_s = int(slots.shape[0]), int(slots.shape[1])
+        tk_s = int(key_positions.shape[1])
+        build = torch.zeros((b_s, tq_s, tk_s + 1), dtype=torch.bool, device=slots.device)
+        safe_idx = torch.where(
+            slots >= 0, slots, torch.full_like(slots, tk_s)
+        )
+        build.scatter_(dim=-1, index=safe_idx, src=slots >= 0)
+        sel_mask = build[..., :tk_s]
+    if (
+        core_kernel == "triton"
+        and k_raw is not None
+        and v_raw is not None
+        and observer is None
+        and not compute_teacher
+        and not return_attn_probs
+        and not training
+        and triton_available()
+        and q_chunk.is_cuda
+        and q_chunk.dtype in (torch.float32, torch.bfloat16)
+    ):
+        slots = (
+            sel_slots
+            if sel_slots is not None
+            else extract_unique_slot_indices(sel_mask, max_slots=max_slots)
+        )
+        tq_c = int(q_chunk.shape[2])
+        n_rep_c = int(q_chunk.shape[1]) // int(k_raw.shape[1])
+        use_split_k = tq_c == 1 and slots.shape[-1] >= 64
+        # Empirically verified on MI300X (CDNA3): avoid grouped=True on D=256 or n_rep>=4 to prevent VGPR spills.
+        use_grouped = (not use_split_k) and (n_rep_c <= 2) and (int(q_chunk.shape[-1]) <= 128)
+        chunk_out = triton_sparse_attention(
+            q_chunk,
+            k_raw,
+            v_raw,
+            slots,
+            scaling,
+            grouped=use_grouped,
+            split_k=use_split_k,
+        ).to(out_dtype)
+        return chunk_out, None, None
+
+    assert k_rep_t is not None and v_rep is not None
     scores = torch.matmul(q_chunk, k_rep_t) * scaling
     sparse_scores_fp32 = scores.to(torch.float32).masked_fill(
         ~sel_mask[:, None, :, :], float("-inf")
@@ -233,6 +416,8 @@ def run_sparse_core_chunk(
 
     teacher_a: torch.Tensor | None = None
     if compute_teacher:
+        if mask_chunk is None:
+            raise ValueError("compute_teacher=True requires mask_chunk")
         dense_scores_fp32 = scores.to(torch.float32).masked_fill(
             ~mask_chunk[:, None, :, :], float("-inf")
         )
@@ -608,12 +793,16 @@ class IndexedSparseAttentionBackend:
         diagnostics: SparseEvalDiagnostics | None = None,
         return_selected_positions: bool = False,
         record_last_scores: bool = False,
+        core_kernel: str = "dense_mask",
     ) -> None:
+        if core_kernel not in ("dense_mask", "triton"):
+            raise ValueError(f"core_kernel must be 'dense_mask' or 'triton', got {core_kernel!r}")
         self.indexer_bank = indexer_bank
         self.token_budget = int(token_budget)
         self.diagnostics = diagnostics
         self.return_selected_positions = return_selected_positions
         self.record_last_scores = record_last_scores
+        self.core_kernel = core_kernel
         self.last_scores: dict[int, torch.Tensor] = {}
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
 
@@ -657,9 +846,23 @@ class IndexedSparseAttentionBackend:
         is_contig = prepared.is_contiguous_blocks
         n_blk = prepared.num_blocks
 
-        k_rep = repeat_kv(inputs.key, n_rep)
-        v_rep = repeat_kv(inputs.value, n_rep)
-        k_rep_t = k_rep.transpose(2, 3)
+        use_triton_fast = (
+            self.core_kernel == "triton"
+            and self.diagnostics is None
+            and observer is None
+            and not inputs.return_attn_probs
+            and not inputs.training
+            and triton_available()
+            and inputs.query.is_cuda
+            and inputs.query.dtype in (torch.float32, torch.bfloat16)
+        )
+        if use_triton_fast:
+            k_rep_t = None
+            v_rep = None
+        else:
+            k_rep = repeat_kv(inputs.key, n_rep)
+            v_rep = repeat_kv(inputs.value, n_rep)
+            k_rep_t = k_rep.transpose(2, 3)
 
         if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
             chunk_bounds = [(0, tq)]
@@ -730,6 +933,10 @@ class IndexedSparseAttentionBackend:
                 return_attn_probs=inputs.return_attn_probs,
                 observer=observer,
                 compute_teacher=(self.diagnostics is not None),
+                core_kernel=self.core_kernel,
+                k_raw=inputs.key,
+                v_raw=inputs.value,
+                max_slots=self.token_budget,
             )
 
             if self.diagnostics is not None:

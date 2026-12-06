@@ -19,6 +19,9 @@ from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
 from hhsa.kernels.torch_reference import dense_attention_reference
 
+# Smallest per-`(cache, layer)` key-position capacity buffer (grows by doubling on overflow).
+_MIN_POSITION_CAPACITY = 32
+
 
 def _resolve_layers(model: nn.Module) -> nn.ModuleList:
     if hasattr(model, "model") and hasattr(model.model, "layers"):
@@ -35,9 +38,17 @@ def _to_valid_mask(
     tk: int,
     device: torch.device,
 ) -> torch.BoolTensor:
-    """Normalize Hugging Face attention_mask (None, 2D, 4D float, 4D bool) to [B, Tq, Tk] bool."""
+    """Normalize Hugging Face attention_mask (None, 2D, 4D float, 4D bool) to [B, Tq, Tk] bool.
+
+    When `attention_mask is None` the result is a zero-stride all-True broadcast view
+    (`[1, 1, 1]` expanded to `[B, Tq, Tk]`, one logical byte) instead of a materialized
+    `B*Tq*Tk` byte allocation. Every consumer already treats `valid_mask` as read-only, so
+    the view is interchangeable with the former dense tensor.
+    """
     if attention_mask is None:
-        return torch.ones((batch_size, tq, tk), dtype=torch.bool, device=device)
+        return torch.ones((1, 1, 1), dtype=torch.bool, device=device).expand(
+            batch_size, tq, tk
+        )
 
     if attention_mask.ndim == 4:
         mask_3d = (
@@ -69,6 +80,10 @@ class Qwen3AttentionWrapper(nn.Module):
         super().__init__()
         self.base_attn = base_attn
         self._adapter = adapter
+        # Preserve the wrapped module's eval/train state when adapter.install(model)
+        # is called after model.eval(); otherwise nn.Module defaults to training=True,
+        # which silently disables inference fast paths (Triton & Wave 1 fast_runtime).
+        self.training = bool(base_attn.training)
 
     def _resolve_positions(
         self,
@@ -108,19 +123,42 @@ class Qwen3AttentionWrapper(nn.Module):
 
         layer_idx = int(self.base_attn.layer_idx)
         cache_map = self._adapter._cache_positions.setdefault(cache, {})
+        buffer_map = self._adapter._position_buffers.setdefault(cache, {})
         prev = cache_map.get(layer_idx)
 
+        def _buffer(min_capacity: int, seed: torch.LongTensor | None) -> torch.LongTensor:
+            """Return a per-`(cache, layer)` doubling capacity buffer of at least `min_capacity`."""
+            buf = buffer_map.get(layer_idx)
+            capacity = 0 if buf is None else int(buf.shape[1])
+            seed_len = 0 if seed is None else int(seed.shape[1])
+            if buf is None or int(buf.shape[0]) != batch_size or capacity < min_capacity:
+                new_capacity = max(int(min_capacity), 2 * capacity, _MIN_POSITION_CAPACITY)
+                grown = torch.empty(
+                    (batch_size, new_capacity), dtype=torch.long, device=device
+                )
+                if seed is not None and seed_len > 0:
+                    grown[:, :seed_len] = seed
+                buf = grown
+                buffer_map[layer_idx] = buf
+            elif seed is not None and seed_len > 0 and seed.data_ptr() != buf.data_ptr():
+                buf[:, :seed_len] = seed
+            return buf
+
         if prev is not None and prev.shape[0] == batch_size and prev.shape[1] + tq == tk:
-            k_pos = torch.cat([prev.to(device=device), q_pos], dim=1)
+            start = int(prev.shape[1])
+            buf = _buffer(tk, prev)
+            buf[:, start:tk] = q_pos
+            k_pos = buf[:, :tk]
         elif tk == tq:
-            k_pos = q_pos.clone()
+            buf = _buffer(tk, None)
+            buf[:, :tk] = q_pos
+            k_pos = buf[:, :tk]
         else:
-            k_pos = (
-                torch.arange(tk, device=device, dtype=torch.long)
-                .unsqueeze(0)
-                .expand(batch_size, tk)
-                .clone()
+            buf = _buffer(tk, None)
+            buf[:, :] = (
+                torch.arange(tk, device=device, dtype=torch.long).unsqueeze(0)
             )
+            k_pos = buf[:, :tk]
         cache_map[layer_idx] = k_pos.detach()
         return q_pos, k_pos
 
@@ -174,10 +212,12 @@ class Qwen3AttentionWrapper(nn.Module):
             tk=tk,
             device=query_states.device,
         )
+        all_valid_mask = attention_mask is None and self.base_attn.sliding_window is None
         if self.base_attn.sliding_window is not None:
             valid_mask = valid_mask & (
                 (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window
             )
+            all_valid_mask = False
 
         indexer_state = (
             self._adapter._indexer_caches.setdefault(cache, IndexerKVCache())
@@ -185,7 +225,9 @@ class Qwen3AttentionWrapper(nn.Module):
             else None
         )
         if cache is not None:
-            candidate_state = self._adapter._candidate_caches.setdefault(cache, CandidateCache())
+            candidate_state = self._adapter._candidate_caches.setdefault(
+                cache, self._adapter._make_candidate_cache()
+            )
             request_id = self._adapter._active_request_id or f"cache_{id(cache)}"
         else:
             if int(self.base_attn.layer_idx) == 0:
@@ -208,9 +250,12 @@ class Qwen3AttentionWrapper(nn.Module):
             indexer_state=indexer_state,
             candidate_state=candidate_state,
             request_id=request_id,
-            dropout_p=float(self.base_attn.attention_dropout if self.training else 0.0),
-            training=bool(self.training),
+            dropout_p=float(
+                self.base_attn.attention_dropout if (self.training and self.base_attn.training) else 0.0
+            ),
+            training=bool(self.training and self.base_attn.training),
             return_attn_probs=output_attentions,
+            all_valid_mask=all_valid_mask,
         )
 
         core_out = self._adapter.attention_backend(
@@ -238,11 +283,16 @@ class Qwen3Adapter(BaseModelAdapter):
         observer: AttentionObserver | None = None,
         query_chunk_size: int | None = None,
         attention_backend: AttentionBackendFn = dense_attention_reference,
+        strict_validation: bool = True,
     ) -> None:
         self.observer = observer
         self.query_chunk_size = query_chunk_size
         self.attention_backend: AttentionBackendFn = attention_backend
+        self.strict_validation = bool(strict_validation)
         self._cache_positions: weakref.WeakKeyDictionary[Any, dict[int, torch.LongTensor]] = (
+            weakref.WeakKeyDictionary()
+        )
+        self._position_buffers: weakref.WeakKeyDictionary[Any, dict[int, torch.LongTensor]] = (
             weakref.WeakKeyDictionary()
         )
         self._indexer_caches: weakref.WeakKeyDictionary[Any, IndexerKVCache] = (
@@ -255,6 +305,26 @@ class Qwen3Adapter(BaseModelAdapter):
         self._active_request_id: str | None = None
         self._active_doc_ids: torch.LongTensor | None = None
         self._installed_models: weakref.WeakSet[nn.Module] = weakref.WeakSet()
+
+    def _make_candidate_cache(self) -> CandidateCache:
+        return CandidateCache(strict_validation=self.strict_validation)
+
+    def set_strict_validation(self, strict_validation: bool) -> None:
+        """Toggle CandidateCache GPU-CPU validation syncs (opt-in Wave 1 A2 fast runtime)."""
+        self.strict_validation = bool(strict_validation)
+        self._ephemeral_candidate_cache = CandidateCache(
+            strict_validation=self.strict_validation
+        )
+        for cache in list(self._candidate_caches.keys()):
+            existing = self._candidate_caches[cache]
+            replacement = CandidateCache(strict_validation=self.strict_validation)
+            replacement._entries = existing._entries
+            replacement._current_bytes = existing._current_bytes
+            replacement._peak_bytes = existing._peak_bytes
+            replacement._write_count = existing._write_count
+            replacement._hit_count = existing._hit_count
+            replacement._evict_count = existing._evict_count
+            self._candidate_caches[cache] = replacement
 
     @contextmanager
     def request_context(
@@ -283,7 +353,11 @@ class Qwen3Adapter(BaseModelAdapter):
         layers = _resolve_layers(model)
         for layer in layers:
             if not isinstance(layer.self_attn, Qwen3AttentionWrapper):
-                layer.self_attn = Qwen3AttentionWrapper(layer.self_attn, self)
+                wrapper = Qwen3AttentionWrapper(layer.self_attn, self)
+                # Match the module being replaced so `training` (and therefore dropout)
+                # reflects the model's actual mode when `install` runs after `.eval()`.
+                wrapper.train(model.training)
+                layer.self_attn = wrapper
         self._installed_models.add(model)
         return model
 
@@ -325,6 +399,7 @@ class Qwen3Adapter(BaseModelAdapter):
 
     def reset_state(self) -> None:
         self._cache_positions.clear()
+        self._position_buffers.clear()
         self._indexer_caches.clear()
         self._candidate_caches.clear()
         self._ephemeral_candidate_cache.clear()

@@ -31,10 +31,22 @@ class CandidatePoolEntry:
     prev_sel_block_doc_ids: torch.LongTensor | None = None
     prev_q_repr: torch.Tensor | None = None
     leader_q_repr: torch.Tensor | None = None
+    # Compact physical completed-block slots (`[B, Tq_c, M]`, `-1` padded) produced by the
+    # opt-in Wave 1 fast runtime. They let followers reuse/rerank block sets without mapping
+    # logical block positions back to slots (no `[B, Tq_c, Tk]` tensors, no `.item()` syncs).
+    block_slots: torch.LongTensor | None = None
+    prev_sel_block_slots: torch.LongTensor | None = None
 
     def memory_bytes(self) -> int:
         total = int(self.block_positions.numel() * self.block_positions.element_size())
         total += int(self.query_positions.numel() * self.query_positions.element_size())
+        if self.block_slots is not None:
+            total += int(self.block_slots.numel() * self.block_slots.element_size())
+        if self.prev_sel_block_slots is not None:
+            total += int(
+                self.prev_sel_block_slots.numel()
+                * self.prev_sel_block_slots.element_size()
+            )
         if self.block_doc_ids is not None:
             total += int(self.block_doc_ids.numel() * self.block_doc_ids.element_size())
         if self.query_doc_ids is not None:
@@ -81,9 +93,16 @@ class CandidateCache:
 
     Enforces strict isolation across `request_id`, logical `query_positions`, and optional
     `query_doc_ids`, and releases group chunks once consumed by the final group follower.
+
+    `strict_validation=False` is an opt-in Wave 1 A2 fast-runtime mode: it keeps every
+    shape/range/presence check (request id, chunk span, query position shape, document-id
+    shape and presence) but skips the GPU->CPU `torch.equal` value comparisons, so a
+    per-step decode call issues no host synchronization. Defaults to strict validation so
+    all existing isolation guarantees and tests are unchanged.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, strict_validation: bool = True) -> None:
+        self.strict_validation = bool(strict_validation)
         self._entries: dict[tuple[str, int, int, int], CandidatePoolEntry] = {}
         self._current_bytes: int = 0
         self._peak_bytes: int = 0
@@ -122,6 +141,16 @@ class CandidateCache:
             raise ValueError(
                 f"query_doc_ids shape {tuple(entry.query_doc_ids.shape)} != {(b, tq_c)}"
             )
+        for name, slots in (
+            ("block_slots", entry.block_slots),
+            ("prev_sel_block_slots", entry.prev_sel_block_slots),
+        ):
+            if slots is None:
+                continue
+            if slots.ndim != 3 or slots.shape[:2] != (b, tq_c):
+                raise ValueError(
+                    f"{name} shape {tuple(slots.shape)} must be [B={b}, Tq_c={tq_c}, M]"
+                )
 
         detached = CandidatePoolEntry(
             request_id=str(entry.request_id),
@@ -152,6 +181,12 @@ class CandidateCache:
             ),
             prev_q_repr=entry.prev_q_repr.detach() if entry.prev_q_repr is not None else None,
             leader_q_repr=entry.leader_q_repr.detach() if entry.leader_q_repr is not None else None,
+            block_slots=entry.block_slots.detach() if entry.block_slots is not None else None,
+            prev_sel_block_slots=(
+                entry.prev_sel_block_slots.detach()
+                if entry.prev_sel_block_slots is not None
+                else None
+            ),
         )
 
         key = (detached.request_id, detached.group_id, detached.chunk_start, detached.chunk_end)
@@ -175,9 +210,9 @@ class CandidateCache:
                 f"Request isolation violation: entry={entry.request_id!r} != caller={request_id!r}"
             )
         qpos_ref = entry.query_positions.to(device=query_positions.device)
-        if qpos_ref.shape != query_positions.shape or not bool(torch.equal(qpos_ref, query_positions)):
+        if qpos_ref.shape != query_positions.shape:
             raise ValueError(
-                "Query position isolation violation: cached query_positions do not match caller"
+                "Query position isolation violation: cached query_positions shape mismatch"
             )
         if (entry.query_doc_ids is None) != (query_doc_ids is None):
             raise ValueError(
@@ -185,12 +220,18 @@ class CandidateCache:
             )
         if entry.query_doc_ids is not None and query_doc_ids is not None:
             qdoc_ref = entry.query_doc_ids.to(device=query_doc_ids.device)
-            if qdoc_ref.shape != query_doc_ids.shape or not bool(
-                torch.equal(qdoc_ref, query_doc_ids)
-            ):
+            if qdoc_ref.shape != query_doc_ids.shape:
+                raise ValueError(
+                    "Document ID isolation violation: cached query_doc_ids shape mismatch"
+                )
+            if self.strict_validation and not bool(torch.equal(qdoc_ref, query_doc_ids)):
                 raise ValueError(
                     "Document ID isolation violation: cached query_doc_ids do not match caller"
                 )
+        if self.strict_validation and not bool(torch.equal(qpos_ref, query_positions)):
+            raise ValueError(
+                "Query position isolation violation: cached query_positions do not match caller"
+            )
 
     def get_chunk(
         self,
@@ -243,6 +284,8 @@ class CandidateCache:
         psel_doc_slices: list[torch.Tensor] = []
         pq_slices: list[torch.Tensor] = []
         lq_slices: list[torch.Tensor] = []
+        slot_slices: list[torch.Tensor] = []
+        psel_slot_slices: list[torch.Tensor] = []
         used_keys: list[tuple[str, int, int, int]] = []
         has_bdoc: bool | None = None
         has_qdoc: bool | None = None
@@ -288,6 +331,10 @@ class CandidateCache:
                 pq_slices.append(sub.prev_q_repr[:, lo:hi, :])
             if sub.leader_q_repr is not None:
                 lq_slices.append(sub.leader_q_repr[:, lo:hi, :])
+            if sub.block_slots is not None:
+                slot_slices.append(sub.block_slots[:, lo:hi, :])
+            if sub.prev_sel_block_slots is not None:
+                psel_slot_slices.append(sub.prev_sel_block_slots[:, lo:hi, :])
 
             all_full = all_full and sub.is_full_pool
             used_keys.append(gk)
@@ -331,6 +378,16 @@ class CandidateCache:
             ),
             leader_q_repr=(
                 torch.cat(lq_slices, dim=1) if len(lq_slices) == len(used_keys) else None
+            ),
+            block_slots=(
+                _pad_or_slice_last_dim(slot_slices, pad_value=-1)
+                if len(slot_slices) == len(used_keys)
+                else None
+            ),
+            prev_sel_block_slots=(
+                _pad_or_slice_last_dim(psel_slot_slices, pad_value=-1)
+                if len(psel_slot_slices) == len(used_keys)
+                else None
             ),
         )
         self._validate_entry(

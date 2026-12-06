@@ -36,6 +36,13 @@ class AttentionInputs:
         key_positions: [B, Tk] logical absolute positions (>= 0, or -1 for padding)
         valid_mask: [B, Tq, Tk] boolean mask where True permits attention
         hidden_states: optional [B, Tq, hidden_size] for downstream Phase 2+ Indexer projections
+        all_valid_mask: opt-in hint (default False) that every `(query, key)` pair in
+            `valid_mask` is True, i.e. `valid_mask` carries no padding information and is
+            purely a causal-processed broadcast (Wave 1 B1 fast runtime). Backends must keep
+            consuming `valid_mask` unchanged when this is False. It is only ever set by an
+            adapter that proved the mask is an all-True broadcast view, so a backend may use
+            it to skip materializing `[B, Tq, Tk]` logical/causal masks without changing
+            results.
     """
 
     query: torch.Tensor
@@ -54,6 +61,7 @@ class AttentionInputs:
     dropout_p: float = 0.0
     training: bool = False
     return_attn_probs: bool = False
+    all_valid_mask: bool = False
 
 
 @dataclass

@@ -83,6 +83,7 @@ def _attention_forward(
         training=module.training,
         dropout_p=dropout,
         return_attn_probs=bool(kwargs.get("output_attentions", False)),
+        all_valid_mask=(attention_mask is None),
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")
