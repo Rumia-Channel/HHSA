@@ -244,7 +244,8 @@ def _build_backends(args, host, spec, layers, device):
             backends[mode] = IndexedSparseAttentionBackend(bank, args.budget)
         else:
             config = dict(group_size=args.group_size, candidate_budget=args.candidate_budget,
-                          token_budget=args.budget, mandatory_sink_blocks=args.sink_blocks)
+                          token_budget=args.budget, mandatory_sink_blocks=args.sink_blocks,
+                          follower_to_leader=getattr(args, "follower_to_leader", None))
             if bank.config.block_size == 1:
                 raise ValueError(f"{mode} requires a block Indexer checkpoint (block_size > 1)")
             if mode == "hierarchical":
@@ -316,6 +317,8 @@ def main() -> None:
     parser.add_argument("--candidate-budget", type=int, default=2048)
     parser.add_argument("--group-size", type=int, default=4)
     parser.add_argument("--sink-blocks", type=int, default=1)
+    parser.add_argument("--follower-to-leader", type=str, default=None,
+                        help="Explicit selective follower:leader map (e.g. '11:7,19:15,23:15')")
     parser.add_argument("--adaptive-threshold", type=float, default=0.08)
     parser.add_argument("--depth", type=float, action="append")
     parser.add_argument("--retrieval-seed", type=int, action="append")
@@ -334,6 +337,18 @@ def main() -> None:
         parser.error("length must be >= 2 and Passkey depths must be in [0, 1]")
     if min(args.budget, args.block_size, args.query_chunk, args.lm_head_chunk, args.max_new_tokens, args.bootstrap) < 1:
         parser.error("budgets, chunk sizes and bootstrap count must be positive")
+    if args.follower_to_leader is not None:
+        parsed_f2l: dict[int, int] = {}
+        for tok in args.follower_to_leader.split(","):
+            tok = tok.strip()
+            if not tok:
+                continue
+            try:
+                f_s, l_s = tok.split(":")
+                parsed_f2l[int(f_s)] = int(l_s)
+            except ValueError:
+                parser.error(f"--follower-to-leader item must be 'follower:leader', got {tok!r}")
+        args.follower_to_leader = parsed_f2l
     if args.max_docs is not None and args.max_docs < 1:
         parser.error("--max-docs must be positive")
     if args.split == "test" and (args.diagnostic_only or args.max_docs is not None):

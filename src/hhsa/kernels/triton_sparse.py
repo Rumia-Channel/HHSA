@@ -93,10 +93,11 @@ if TRITON_AVAILABLE:
             maxima, totals, accumulators = next_maxima, next_totals, next_accumulators
 
         if SPLIT_K:
-            ptr = OUT + b * sob + h0 * soh + tl.program_id(1) * som
-            tl.store(ptr + v_offs * sod, accumulators[0], mask=v_offs < Dv)
-            tl.store(ptr + Dv * sod, maxima[0])
-            tl.store(ptr + (Dv + 1) * sod, totals[0])
+            for g in tl.static_range(GROUP):
+                ptr = OUT + b * sob + (h0 + g) * soh + tl.program_id(1) * som
+                tl.store(ptr + v_offs * sod, accumulators[g], mask=v_offs < Dv)
+                tl.store(ptr + Dv * sod, maxima[g])
+                tl.store(ptr + (Dv + 1) * sod, totals[g])
         else:
             for g in tl.static_range(GROUP):
                 out = accumulators[g] / tl.where(totals[g] > 0.0, totals[g], 1.0)
@@ -160,8 +161,8 @@ def triton_sparse_attention(
         raise ValueError("Hq and Hkv must be positive, and Hq divisible by Hkv")
     if sel_idx.ndim != 3 or sel_idx.shape[:2] != (b, tq) or sel_idx.dtype not in (torch.int32, torch.int64):
         raise ValueError("selections must be an int32/int64 [B, Tq, K] tensor")
-    if split_k and (tq != 1 or grouped):
-        raise ValueError("split_k requires one query token and grouped=False")
+    if split_k and tq != 1:
+        raise ValueError("split_k requires one query token (tq == 1)")
 
     ksel = sel_idx.shape[2]
     shape = (b, hq, tq, dv)

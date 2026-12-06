@@ -21,11 +21,12 @@ from hhsa.core.selector import (
 )
 from hhsa.core.sparse_attention import prepare_indexer_block_state, run_sparse_core_chunk
 from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
+from hhsa.kernels.triton_sparse import triton_available
 
 
 @dataclass(frozen=True)
 class HierarchicalConfig:
-    """Configuration for fixed-interval group candidate sharing + per-layer reranking."""
+    """Configuration for fixed-interval or explicit selective group candidate sharing + reranking."""
 
     group_size: int = 2
     candidate_budget: int = 2048
@@ -33,6 +34,7 @@ class HierarchicalConfig:
     release_after_group: bool = True
     warmup_full_layers: int = 0
     mandatory_sink_blocks: int = 0
+    follower_to_leader: dict[int, int] | None = None
 
     def validate(self) -> None:
         if self.group_size < 1:
@@ -51,6 +53,21 @@ class HierarchicalConfig:
             raise ValueError(
                 f"mandatory_sink_blocks must be >= 0, got {self.mandatory_sink_blocks}"
             )
+        if self.follower_to_leader is not None:
+            norm = {int(f): int(l) for f, l in self.follower_to_leader.items()}
+            for follower, leader in norm.items():
+                if leader < 0 or follower < 0:
+                    raise ValueError(
+                        f"follower_to_leader layer indices must be non-negative, got {follower}<-{leader}"
+                    )
+                if leader >= follower:
+                    raise ValueError(
+                        f"follower_to_leader must be strictly causal (leader < follower), got {follower}<-{leader}"
+                    )
+                if leader in norm:
+                    raise ValueError(
+                        f"leader layer {leader} cannot itself be a follower (no chained reindex pools)"
+                    )
 
 
 @dataclass(frozen=True)
@@ -69,8 +86,9 @@ def build_layer_search_schedule(
     group_size: int,
     *,
     warmup_full_layers: int = 0,
+    follower_to_leader: dict[int, int] | None = None,
 ) -> dict[int, LayerSearchPlan]:
-    """Partition `sparse_layers` dynamically with optional standalone warmup full layers."""
+    """Partition `sparse_layers` dynamically via uniform grouping or explicit selective mapping."""
     g = int(group_size)
     if g < 1:
         raise ValueError(f"group_size must be >= 1, got {group_size}")
@@ -78,7 +96,42 @@ def build_layer_search_schedule(
     if w_req < 0:
         raise ValueError(f"warmup_full_layers must be >= 0, got {warmup_full_layers}")
     ordered = sorted({int(i) for i in sparse_layers})
+    ordered_set = set(ordered)
     schedule: dict[int, LayerSearchPlan] = {}
+
+    if follower_to_leader is not None:
+        mapping = {int(f): int(l) for f, l in follower_to_leader.items()}
+        for follower, leader in mapping.items():
+            if follower not in ordered_set or leader not in ordered_set:
+                raise ValueError(
+                    f"follower_to_leader pair ({follower}<-{leader}) references layer outside sparse_layers={ordered}"
+                )
+            if leader >= follower:
+                raise ValueError(
+                    f"follower_to_leader must be strictly causal (leader < follower), got {follower}<-{leader}"
+                )
+            if leader in mapping:
+                raise ValueError(
+                    f"leader layer {leader} cannot itself be a follower (no chained reindex pools)"
+                )
+        leaders = [lid for lid in ordered if lid not in mapping]
+        leader_gid = {lid: idx for idx, lid in enumerate(leaders)}
+        group_members: dict[int, list[int]] = {lid: [lid] for lid in leaders}
+        for follower in ordered:
+            if follower in mapping:
+                group_members[mapping[follower]].append(follower)
+        for lid in ordered:
+            leader = mapping.get(lid, lid)
+            members = group_members[leader]
+            schedule[lid] = LayerSearchPlan(
+                layer_idx=lid,
+                group_id=leader_gid[leader],
+                mode="full" if lid == leader else "reindex",
+                leader_layer=leader,
+                is_last_in_group=(lid == members[-1]),
+            )
+        return schedule
+
     n = len(ordered)
     w = min(w_req, n)
     for pos, lid in enumerate(ordered):
@@ -914,17 +967,22 @@ class HierarchicalSparseAttentionBackend:
         diagnostics: HierarchicalEvalDiagnostics | None = None,
         return_selected_positions: bool = False,
         record_last_scores: bool = False,
+        core_kernel: str = "dense_mask",
     ) -> None:
+        if core_kernel not in ("dense_mask", "triton"):
+            raise ValueError(f"core_kernel must be 'dense_mask' or 'triton', got {core_kernel!r}")
         config.validate()
         self.indexer_bank = indexer_bank
         self.config = config
         self.diagnostics = diagnostics
         self.return_selected_positions = return_selected_positions
         self.record_last_scores = record_last_scores
+        self.core_kernel = core_kernel
         self.schedule = build_layer_search_schedule(
             indexer_bank.layer_indices,
             group_size=config.group_size,
             warmup_full_layers=config.warmup_full_layers,
+            follower_to_leader=config.follower_to_leader,
         )
         self._ephemeral_cache = CandidateCache()
         self.last_scores: dict[int, torch.Tensor] = {}
@@ -987,9 +1045,23 @@ class HierarchicalSparseAttentionBackend:
         n_blk = prepared.num_blocks
 
         cand_cache, request_id = self._resolve_cache_and_req(inputs)
-        k_rep = repeat_kv(inputs.key, n_rep)
-        v_rep = repeat_kv(inputs.value, n_rep)
-        k_rep_t = k_rep.transpose(2, 3)
+        use_triton_fast = (
+            self.core_kernel == "triton"
+            and self.diagnostics is None
+            and observer is None
+            and not inputs.return_attn_probs
+            and not inputs.training
+            and triton_available()
+            and inputs.query.is_cuda
+            and inputs.query.dtype in (torch.float32, torch.bfloat16)
+        )
+        if use_triton_fast:
+            k_rep_t = None
+            v_rep = None
+        else:
+            k_rep = repeat_kv(inputs.key, n_rep)
+            v_rep = repeat_kv(inputs.value, n_rep)
+            k_rep_t = k_rep.transpose(2, 3)
 
         if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
             chunk_bounds = [(0, tq)]
@@ -1172,6 +1244,10 @@ class HierarchicalSparseAttentionBackend:
                 return_attn_probs=inputs.return_attn_probs,
                 observer=observer,
                 compute_teacher=(self.diagnostics is not None),
+                core_kernel=self.core_kernel,
+                k_raw=inputs.key,
+                v_raw=inputs.value,
+                max_slots=self.config.token_budget,
             )
 
             if self.diagnostics is not None:

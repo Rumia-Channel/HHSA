@@ -168,12 +168,24 @@ def _pkg_version(name: str) -> str | None:
         return None
 
 
+def is_rocm(device: torch.device | str | None = None) -> bool:
+    """Return True when running on AMD ROCm (HIP backend exposed as torch.cuda)."""
+    hip_ver = getattr(torch.version, "hip", None)
+    if not hip_ver:
+        return False
+    if device is None:
+        return bool(torch.cuda.is_available())
+    dev = torch.device(device)
+    return dev.type == "cuda" and bool(torch.cuda.is_available())
+
+
 def get_environment_info(device: torch.device | str | None = None) -> dict[str, Any]:
     """Collect hardware, driver/runtime, and package versions for run manifests."""
     dev = get_device() if device is None else torch.device(device)
     gpu_name: str | None = None
     vram_total_bytes: int | None = None
     cuda_version: str | None = None
+    hip_version: str | None = None
 
     if dev.type == "xpu" and _has_xpu():
         idx = dev.index if dev.index is not None else 0
@@ -186,10 +198,13 @@ def get_environment_info(device: torch.device | str | None = None) -> dict[str, 
         props = torch.cuda.get_device_properties(idx)
         vram_total_bytes = int(props.total_memory)
         cuda_version = torch.version.cuda
+        hip_version = getattr(torch.version, "hip", None)
 
+    backend = "rocm" if hip_version else dev.type
     return {
         "gpu": gpu_name,
         "device_type": dev.type,
+        "backend": backend,
         "vram_total_bytes": vram_total_bytes,
         "torch": str(torch.__version__),
         "transformers": _pkg_version("transformers"),
@@ -197,6 +212,7 @@ def get_environment_info(device: torch.device | str | None = None) -> dict[str, 
         "accelerate": _pkg_version("accelerate"),
         "huggingface_hub": _pkg_version("huggingface_hub"),
         "cuda": cuda_version,
+        "hip": hip_version,
         "python": platform.python_version(),
         "os": platform.platform(),
     }

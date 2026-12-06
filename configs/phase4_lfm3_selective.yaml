@@ -1,0 +1,49 @@
+phase: 7
+description: R4 Selective Group-Aware Distillation on LFM3-1.7B-Base (G4-validated schedule 6<-2, 14<-10, 22<-10; layer 18 independent)
+
+model:
+  repo_id: LiquidAI/LFM3-1.7B-Base
+  revision: 7bca5038823c0d0f14efe06439109354a10e014c
+
+train_corpus:
+  output_dir: data/train_corpus_v1
+  exclude_eval_dir: data/eval_corpus_v1
+
+eval_corpus:
+  dir: data/eval_corpus_v1
+  dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+  split: dev
+  screen_docs_per_domain: 4
+
+hierarchical:
+  group_size: 2
+  candidate_budget: 2048
+  token_budget: 512
+  mandatory_sink_blocks: 1
+  release_after_group: true
+  follower_to_leader:
+    6: 2
+    14: 10
+    22: 10
+
+training:
+  seq_len: 4096
+  lr: 3.0e-4
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  betas: [0.9, 0.95]
+  grad_clip_norm: 1.0
+  log_every_steps: 20
+
+indexer:
+  token_budget: 512
+
+eval:
+  lm_head_chunk_size: 512
+
+gpu_safety:
+  chunk_sizes:
+    "2048": 256
+    "4096": 256
+    "8192": 256
