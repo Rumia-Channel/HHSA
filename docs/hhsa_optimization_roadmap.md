@@ -1,7 +1,7 @@
 # HHSA 改善・研究開発ロードマップおよび現状監査報告書
 
-- 文書バージョン: 1.1（§1〜§10 の初期監査記録を保全しつつ §11 に Wave 0〜3 実測完了結果を追記）
-- 作成日: 2026-12-06 / 最終更新: 2026-12-06（`cea0900`）
+- 文書バージョン: 1.2（Phase 0〜7 完結・凍結 `test.jsonl` 最終評価および MI300X 全回収記録を追記）
+- 作成日: 2026-12-06 / 最終更新: 2026-12-06（Phase 7 Closed）
 - 対象リポジトリ: `HHSA`（ローカル `C:\Users\rumia\Desktop\APP\AI\HHSA` / リモート `https://github.com/Rumia-Channel/HHSA.git`）
 - 基準コミット: `af6e4ba44632cacc270dc2db3e6f3f1187a2eabd`（`master`、未コミットの Phase 6 / Phase 7 作業ツリーを含む）
 - 監査方式: T3-MRK 4 並列読み取り専用監査（`runId: 0a510638a2a04524ab32838ce501e865`, DeepSeek Flash × 4、全 4 ワーカー `status: complete`, `changedFiles: []`）＋ローカル SHA-256・JSON・コード直接照合
@@ -343,8 +343,9 @@ flowchart TD
 | **Wave 2 Step 2a/2b**（D1 厳密再開・2 系統＋第 3 ホスト移植） | `5f98466`, `8e91f5a`, `beac448`, `8547994` | `Qwen3.5-0.8B`（GDN 混在, `11:7,19:15,23:15`）全 4 モード 2K–8K 合格（`ΔNLL <= +0.01252`, **`15/15`, `ΔEM=0.00 pp`**）。第 3 ホスト `LFM3-1.7B` で 2K 全合格・8K で `H2`（`hierarchical +0.01957 / 14/15` > `fixed-reuse +0.03279 / 12/15`）を実証。 | **Gate 7 移植性合格 (`H3`)** |
 | **Wave 2 Step 2c**（G2 長文検索特化蒸留 Arms A–F ＋ 6 アーム品質パリティ） | `48f4bf1`, `cea0900` | `arm_D_mix_answer`（+Answer Mass）が一般 NLL 無劣化で 16K Passkey `10/15 → 12/15 (+13.3 pp)`・Evidence Recall `0.2222 → 0.2625 (+18.1%)` 改善。`arm_E` が偽レコード捕捉率を `0.1773 → 0.1637` へ抑制。`W2.3` 6 アーム統制検証で `p5_fast_fp32` 数値一致・K-1 ハイブリッド 16K `14/15 (93.3%)` を確認。 | **完了・知見確定** |
 | **Wave 3 Step 3a/3b**（E2-KIVI・実 KV 置換・E3+A1 Fused Triton KIVI） | `1bcba3a`, `3b16d5a`, `0f2e530`, `b0f69ac`, `6ca70e9`, `4feb866`, `f84c665`, `f0d05d4` | `W3.1`: `K8V8/K8V4/K4V4` 全 3 構成が 2K–8K 品質合格（`15/15`, `ΔP5 <= +0.00065`；`E1` V-only は不合格記録保持）。`W3.3`: 単体 `6.29x` 融合カーネル（GPU テスト `108 passed, 0 failed`）により 32K で **`K4V4`: `1.39x` Decode (`41.69 ms/t`) + `1.31x` E2E + `-42.6%` 実 Peak VRAM (`5.422 → 3.114 GiB`, `3.50x` KV)**、**`K8V4`: `1.38x` Decode + `1.31x` E2E + `-34.6%` 実 Peak VRAM (`3.547 GiB`, `2.44x` KV)** を同時達成。 | **Gate 6 合格＋同時高速化実証** |
+| **最終単回 `test.jsonl` 評価 (`[T1]–[T4]`)** | `runs/phase7_final_test/` | 凍結 `test.jsonl`（SHA `f042cae3...0bb3b`）で全 3 系統ホストを一括最終検証: **`[T1]` `Qwen3-0.6B` 全 5 疎アーム `quality_parity=True`, 全長 `15/15`**（`p5_fast_bf16` 8K `+0.01878`, `hybrid_bf16` `0.00000`）、**`[T2]` Phase 6 KIVI `K8V8/K8V4/K4V4` 全 3 構成 `gate6_passed=True`, 全長 `15/15`**（8K `Δdense=+0.01257..+0.01330, ΔP5=-0.00018..+0.00055`）、**`[T3]` `Qwen3.5-0.8B` (GDN) 全適格文書 全 4 モード 2K/4K/8K 完全合格（8K `+0.00928..+0.01095`, `15/15`）**、**`[T4]` `LFM3-1.7B` 全適格文書 2K/4K 階層 `15/15` 合格＋`H2` 実証**。新規学習済み重み 10 本（`700.18 MiB`）と全ログ回収済み。 | **Phase 0〜7 完結** |
 
-### 残余タスク（Phase 8–9・承認待ち項目）
-- 凍結 `data/eval_corpus_v1/test.jsonl` の単回最終評価（要明示承認）。
+### 残余タスク（Phase 8–9・今後の別途承認対象）
+- MI300X レンタルインスタンスは全回収完了につき停止可能。
 - Phase 8 拡張候補: `W1.5m` 発見の CDNA3 `block_k=128, split_k=False` 適用・`StaticCache` / HIP Graph・GAD+Answer Mass 統合 16K 蒸留・候補 F/G/H/I/J2/L/E4。
 - Phase 9 拡張候補: M（QAT/PTQ・Gemma 4 26B A4B・GGUF/vLLM/SGLang）・N（Serving）。
