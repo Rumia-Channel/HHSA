@@ -1257,45 +1257,46 @@ def test_cuda_dispatch_uses_fused_kernel(key_bits: int, value_bits: int) -> None
         calls.append(1)
         return fused(*args, **kwargs)
 
-    with pytest.MonkeyPatch.context() as scoped:
-        scoped.setattr(hf_kivi_module, "triton_kivi_sparse_attention", _counting)
-        out = hf_kivi_module.sparse_attention_from_kivi_slots(
-            query, cache, 0, sel, 128**-0.5, unique_slots=True, strict_validation=False
-        )
-        assert len(calls) == 1
-        torch.testing.assert_close(out, expected, **_BF16_TOL)
-
-        # CPU-resident slots are valid input for the reference (it copies them to the cache
-        # device), so they must fall back rather than fail the kernel's same-device contract.
-        cpu_slots_out = hf_kivi_module.sparse_attention_from_kivi_slots(
-            query, cache, 0, sel.cpu(), 128**-0.5, unique_slots=True
-        )
-        torch.testing.assert_close(cpu_slots_out, expected, **_BF16_TOL)
-        assert len(calls) == 1
-
-        # Duplicates, a multi-token query and a grad-enabled caller must all fall back.
-        duplicated = sel.clone()
-        duplicated[0, 0, 1] = duplicated[0, 0, 0]
-        hf_kivi_module.sparse_attention_from_kivi_slots(query, cache, 0, duplicated, 0.1)
-        stacked = torch.cat([query, query], dim=2)
-        stacked_sel = torch.cat([sel, sel], dim=1)
-        hf_kivi_module.sparse_attention_from_kivi_slots(stacked, cache, 0, stacked_sel, 0.1)
-        with torch.enable_grad():
-            hf_kivi_module.sparse_attention_from_kivi_slots(
-                query, cache, 0, sel, 0.1, unique_slots=True
+    with torch.no_grad():
+        with pytest.MonkeyPatch.context() as scoped:
+            scoped.setattr(hf_kivi_module, "triton_kivi_sparse_attention", _counting)
+            out = hf_kivi_module.sparse_attention_from_kivi_slots(
+                query, cache, 0, sel, 128**-0.5, unique_slots=True, strict_validation=False
             )
-        assert len(calls) == 1
+            assert len(calls) == 1
+            torch.testing.assert_close(out, expected, **_BF16_TOL)
 
-    # The fused path must not reach the gather either.
-    def _explode(*_args, **_kwargs):
-        raise AssertionError("dispatched Decode must not call gather_dequantize_slots")
+            # CPU-resident slots are valid input for the reference (it copies them to the cache
+            # device), so they must fall back rather than fail the kernel's same-device contract.
+            cpu_slots_out = hf_kivi_module.sparse_attention_from_kivi_slots(
+                query, cache, 0, sel.cpu(), 128**-0.5, unique_slots=True
+            )
+            torch.testing.assert_close(cpu_slots_out, expected, **_BF16_TOL)
+            assert len(calls) == 1
 
-    with pytest.MonkeyPatch.context() as scoped:
-        scoped.setattr(HHSAKiviCache, "gather_dequantize_slots", _explode)
-        fused_out = hf_kivi_module.sparse_attention_from_kivi_slots(
-            query, cache, 0, sel, 128**-0.5, unique_slots=True
-        )
-    torch.testing.assert_close(fused_out, expected, **_BF16_TOL)
+            # Duplicates, a multi-token query and a grad-enabled caller must all fall back.
+            duplicated = sel.clone()
+            duplicated[0, 0, 1] = duplicated[0, 0, 0]
+            hf_kivi_module.sparse_attention_from_kivi_slots(query, cache, 0, duplicated, 0.1)
+            stacked = torch.cat([query, query], dim=2)
+            stacked_sel = torch.cat([sel, sel], dim=1)
+            hf_kivi_module.sparse_attention_from_kivi_slots(stacked, cache, 0, stacked_sel, 0.1)
+            with torch.enable_grad():
+                hf_kivi_module.sparse_attention_from_kivi_slots(
+                    query, cache, 0, sel, 0.1, unique_slots=True
+                )
+            assert len(calls) == 1
+
+        # The fused path must not reach the gather either.
+        def _explode(*_args, **_kwargs):
+            raise AssertionError("dispatched Decode must not call gather_dequantize_slots")
+
+        with pytest.MonkeyPatch.context() as scoped:
+            scoped.setattr(HHSAKiviCache, "gather_dequantize_slots", _explode)
+            fused_out = hf_kivi_module.sparse_attention_from_kivi_slots(
+                query, cache, 0, sel, 128**-0.5, unique_slots=True
+            )
+        torch.testing.assert_close(fused_out, expected, **_BF16_TOL)
 
 
 @requires_cuda
