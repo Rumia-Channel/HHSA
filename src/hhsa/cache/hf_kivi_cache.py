@@ -1290,7 +1290,12 @@ def sparse_attention_from_kivi_slots(
     n_rep = hq // hkv
     ksel = int(sel_slots.shape[2])
     dv = int(v_gathered.shape[-1])
-    effective = (sel_slots >= 0) if unique_slots else _dedupe_valid(sel_slots)  # [B, Tq, Ksel]
+    sel_slots_dev = (
+        sel_slots if sel_slots.device == query.device else sel_slots.to(query.device)
+    )
+    effective = (
+        (sel_slots_dev >= 0) if unique_slots else _dedupe_valid(sel_slots_dev)
+    )  # [B, Tq, Ksel]
 
     if tq == 1:
         # Native GQA single-token Decode: zero `repeat_kv` allocation, direct batched matmul
