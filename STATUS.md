@@ -35,14 +35,24 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
 
 公式 config と Transformers の meta device 構築で相互確認: 0.8B の 24 層（全域 6）、Q/KV head `8/2`、hidden `1024` に対し、9B は 32 層（全域 8、0始まり `3,7,11,15,19,23,27,31`）、Q/KV head `16/4`、hidden `4096`。head dim は両方 256。9B は LM head 非共有、残り 24 層は linear attention。公式固定重み 4 shard の合計は `19,306,310,872 bytes`、RTX 5090 ホストへの取得は承認済み。
 
-**2026-12-06 現状監査・Wave 0 基準実測・Wave 1/2/3 実装進捗**: T3-MRK 4 並列監査により [docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md) を確定。以降、承認済み範囲で以下を完了・検証した（既存 `AGENTS.md` および Phase 0〜5 Gate 基準は未変更）：
-1. **Wave 0 準備・欠陥修正（完了・独立検証済み）**: `configs/phase6.yaml` の基準層リストを正確な 14 層 `p5_selective_reuse_g4` へ修正し、`compressed_kv_cache.py` の `Phase5ReuseBackend` 連携バグを修正、`phase6_eval.py` 逐次保存・§5.1 段階別プロファイラ [src/hhsa/eval/profile_stages.py](src/hhsa/eval/profile_stages.py) を追加（MI300X ROCm 10.2 上で `24 passed`）。
-2. **MI300X Wave 0 W0.1（§5.1 段階別プロファイル）& W0.2（無改造 E2E ベンチ）完了・重大不具合発見＆修正**:
-   - [runs/phase7_mi300x/stage_profile_qwen3_06b_p5_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_s42.json): 16K Decode で HHSA が全体の `70.1%`（`63.47 / 90.56 ms`, Amdahl 上限 `3.34x`, 最大ボトルネックは Indexer score/select `30.65 ms`）、16K Prefill は `4,895.2 ms` vs Dense `189.2 ms`（`98.3%` が HHSA）。
-   - [runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_s42.json](runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_s42.json): 無改造 `dense_sdpa` Decode median `2K=15.34 / 4K=15.29 / 8K=19.96 / 16K=32.37 ms/tok`（Peak `3.275 GiB`）、旧 `hhsa_dense_mask` は全長さ `74.35–74.90 ms/tok`（16K Peak `5.859 GiB`）。
-   - **重大不具合の発見・修正**: W0.1/W0.2 で `hhsa_triton` と `hhsa_dense_mask` の Peak VRAM が全長さ `0 B` 差だった原因を追跡し、`Qwen3AttentionWrapper.__init__`（`src/hhsa/adapters/qwen3.py`）が `base_attn.training` を継承せず `model.eval(); adapter.install(model)` 後に `training=True` 残留→Triton・高速経路をサイレント無効化していた不具合を修正（旧 W0.1/W0.2 の `hhsa_triton` 行は実質 `dense_mask` フォールバックであり、修正後に真の Triton および Wave 1 を A/B 計測する）。
-3. **Wave 1a（B1/A2 ゼロ同期・コンパクトスロット `fast_runtime`）・Wave 2a（D1 厳密学習再開・SHA-256 検証）・Wave 3a（Phase 6 E2-KIVI per-channel Key＋V-only 共有）ローカル独立検証完了**: それぞれ `190 passed`（9 CUDA-only skipped）、`19 passed`、`31 passed`。
-4. **MI300X W0.3（Phase 6 `6b`/`6a`）実行中**: `p6b_compress_r2_w512` は `N=2048/4096 EM=0.2000`, `N=8192 EM=0.0000` で Gate 6 不合格（Main KV 平均プーリングによる細粒度検索破壊を確認）。残アーム完了後、Wave 1–3 バッチを投入する。
+**2026-12-06 現状監査・Wave 0 基準実測・Wave 1/2/3 実装および MI300X 実測進捗**: T3-MRK 4 並列監査により [docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md) を確定。既存 `AGENTS.md` および Phase 0〜5 Gate 基準を維持したまま以下を完了・検証・プッシュ済み（`6025b3e..e50fa52`）：
+1. **Wave 0 準備・欠陥修正（完了・独立検証済み）**: `configs/phase6.yaml` の基準層リストを正確な 14 層 `p5_selective_reuse_g4` へ修正し、`compressed_kv_cache.py` の `Phase5ReuseBackend` 連携バグを修正、`phase6_eval.py` 逐次保存・§5.1 段階別プロファイラ [src/hhsa/eval/profile_stages.py](src/hhsa/eval/profile_stages.py) を追加。
+2. **MI300X Wave 0 基準実測（W0.1–W0.4 すべて完了・回収済み）**:
+   - **W0.1/W0.2（旧基準）**: [stage_profile_qwen3_06b_p5_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_s42.json) および [e2e_bench_qwen3_06b_p5_s42.json](runs/phase7_mi300x/e2e_bench_qwen3_06b_p5_s42.json)。無改造 `dense_sdpa` Decode median `2K=15.34 / 4K=15.29 / 8K=19.96 / 16K=32.37 ms/tok`（Peak `3.275 GiB`）、旧 `hhsa_dense_mask` は全長さ `74.35–74.90 ms/tok`（16K Peak `5.859 GiB`）。
+   - **W0.3（Phase 6 `6b`/`6a` ゼロショット評価, 全 5 アーム Gate 6 不合格）**: [runs/phase6_kv_opt/p6_6b_6a_s42/phase6_results.json](runs/phase6_kv_opt/p6_6b_6a_s42/phase6_results.json)。`p6b_compress_r2_w512` / `r4_w512` / `r4_w256` はいずれも `EM=0.00–0.20`（窓内 `depth=0.9` のみ正解）、`p6a_shared_g2` / `w12_g2`（K+V 共有）は `Δdense=+3.55..+12.82, EM=0.00` で全滅。失敗記録を保存し、E2-KIVI および E1 V-only 共有を独立評価中。
+   - **W0.4（16K 予算診断, 11 文書 + 15 Passkey 試行）**: [runs/phase7_mi300x/qwen3_16k_budget_diag_s42.json](runs/phase7_mi300x/qwen3_16k_budget_diag_s42.json)。Dense `NLL=2.2314, EM=15/15` に対し、`K=512` で `block_oracle_r4` は既に **`14/15 (93.3%)`** を達成（`p3_qsa_r4` `9/15`, `p5_selective_reuse_g4` `7/15`）。`K=2048 (C=4096)` で `p3=14/15, p5=12/15`。16K 検索劣化の主因が予算不足ではなく Indexer の選択・長さ外挿誤差であることを実証（G2 検索特化蒸留の直接根拠）。
+3. **2 件のサイレントフォールバック不具合の発見・修正**:
+   - **不具合 1 (`134b8e0`)**: `Qwen3AttentionWrapper.__init__` が `base_attn.training` を継承せず `training=True` 残留→Triton・`fast_runtime` を無効化していた欠陥を修正。
+   - **不具合 2 (`2fb5c71`)**: `load_host_backbone` が Qwen3 に `attn_implementation="eager"` を固定していたため HF `Qwen3Model` が 4D 因果マスクを生成→`all_valid_mask=False` となり `fast_runtime` が 100% 旧経路へフォールバックしていた欠陥を発見・修正（Qwen3 ベンチ既定を `"sdpa"` 化し、`runtime_stats` テレメトリと高速経路サブステージ計測を追加）。
+4. **MI300X Wave 1 A/B 段階別プロファイル完了（`W1.1a -> W1.1b -> W1.1c -> W1.1d`, `runtime_stats.legacy_calls == 0` 検証済み）**:
+   - **W1.1a（修正後真 Triton 旧経路）**: [stage_profile_qwen3_06b_p5_triton_fixed_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_triton_fixed_s42.json) — 16K Prefill コアカーネル `2,226.4 -> 769.6 ms` (`2.89x`)、壁時計 `4,959 -> 3,562 ms`。
+   - **W1.1b（+ Wave 1a B1/A2 `fast_runtime`）**: [stage_profile_qwen3_06b_p5_fast_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_s42.json) — 16K Prefill `idx_p` `93.6 -> 3.43 ms` (`27.3x`)、Decode `idx_p` `12.00 -> 1.98 ms` (`6.1x`)、Decode 壁時計 `95.9 -> 85.4 ms`。
+   - **W1.1c（+ Wave 1c K-1 `prefill_mode="dense_sdpa"`）**: [stage_profile_qwen3_06b_p5_fast_hybrid_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_s42.json) — **16K Prefill 壁時計 `4,959 -> 195.33 ms`（`25.4x` 高速化、無改造 Flash SDPA `189.65 ms` の `+3.0%` 以内に到達）**。
+   - **W1.1d（+ Wave 1c J3-BF16 `indexer_dtype="bfloat16"`）**: [stage_profile_qwen3_06b_p5_fast_hybrid_bf16_s42.json](runs/phase7_mi300x/stage_profile_qwen3_06b_p5_fast_hybrid_bf16_s42.json) — 16K Prefill **`195.08 ms`**（`idx_p=3.01 ms`, `31x` 削減）、Decode `idx_p=1.56 ms`、Indexer KV 容量は FP32 比さらに半減（固定再利用 14 層スキップ含め基準比 `4x` 削減）。
+   - **残存 Decode ボトルネックの特定**: `W1.1c/d` の 16K Decode（`82.35–83.37 ms` vs Dense SDPA `34.01 ms`）では `hhsa=52.2–53.0 ms` のうち `idx_s=30.5–31.4 ms`＋`h_oth=12.5 ms`（合計 `82%`）が Python ディスパッチ由来の小カーネル乱発（約 2,100 launches/tok）であることを特定。Wave 1 Step 1d（単一トークン Decode 専用低ローンチ経路）を実装中。
+5. **Wave 1 品質パリティ検証器 & Phase 6 E3 独立 KIVI キャッシュ実装完了（`d2028fe`, `14eeffc`）**:
+   - [src/hhsa/cache/hf_kivi_cache.py](src/hhsa/cache/hf_kivi_cache.py)（`HHSAKiviCache`：BF16 複製なし実 KV 置換＋E3 選択スロットオンデマンド逆量子化、`22 passed`）。
+   - [src/hhsa/eval/wave1_quality_check.py](src/hhsa/eval/wave1_quality_check.py)（6 アーム統制品質パリティ評価ハーネス：`dense` / `p5_legacy_fp32` / `p5_fast_fp32` / `p5_fast_bf16` / `p5_fast_hybrid_fp32` / `p5_fast_hybrid_bf16`、`19 passed`）。
 
 ## Completed tasks (with evidence)
 1. **Phase 0 基盤・基準モデル完了**（`1fab371`, `177667c`, `99b80dd`, `5f96f39`, `79041b2`）
@@ -383,8 +393,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
    - **ランタイム・学習基盤・Gate 7 残件**: (a) モデル全体 E2E 速度・段階別プロファイル（§5.1）が未実測、(b) B1 ボトルネック（10–14 回/層の GPU-CPU 同期、16K 毎層 768 MB の Dense Boolean Mask、毎ステップ `torch.cat`、FP32 Indexer 保持、StaticCache 未対応）、(c) D1 厳密再開（optimizer/scheduler/RNG/cursor・ロード時 SHA 検証）未実装、(d) 新ホスト `R2`/`R4` 蒸留・動的選択共有・G2 `R3` アブレーション・承認後の最終 `test.jsonl` 評価が未実行。画像・動画、padding、packed sequence、StaticCache は引き続き対象外（詳細は [docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md)）。
 
 ## Next smallest task
-1. **Wave 1 Step 1c（K-1 ハイブリッドランタイム `prefill_mode="dense_sdpa"`＋J3-BF16）の独立検証・コミット**（ローカル `t3-mrk` `a62d74c38446c329a88b9a9384d67cef` 完了待ち）。
-2. **MI300X Wave 0（W0.3 Phase 6 `6b`/`6a`・W0.4 16K 予算診断完全版）の回収完了後、修正済み Wave 1–3 バッチを投入**:
-   - Wave 1 `fast_runtime`＋真の Triton＋ハイブリッドランタイムの段階別プロファイル & 2K–32K E2E A/B 計測（Gate 7 `>= 1.2x` 検証）。
-   - Phase 6 E2-KIVI（`K8V8`/`K8V4`/`K4V4`）＋E1 V-only 共有の Gate 6 評価。
-   - Wave 2 新ホスト `Qwen3.5-0.8B` / `LFM3-1.7B` の 5M `r=4` 独立 QSA 蒸留（D1 厳密再開）＋C1/C2 選択的層共有評価（Gate 7 2 系統移植性完成）および G2 長文検索特化蒸留 Arm A–F 比較。
+1. **Wave 1 Step 1d（単一トークン Decode 低ローンチ高速化経路: 直接 `prev_token_slots` 再利用・1x `topk`・`argsort` 廃止・RoPE `inv_freq` キャッシュ・Triton 不要マスク生成除去）の独立検証・コミット**（ローカル `t3-mrk` `a24348e5b5d83d48be0a711d830040db` 実行中）。
+2. **MI300X バッチ v2（`run_wave1_2_3_v2.sh`）の完了回収・評価**:
+   - `W1.2a` / `W1.2b`: 2K–32K 無計測 E2E ベンチマーク（Hybrid FP32 / BF16 Indexer, `gen=128, repeats=20`）。
+   - `W3.1`: Phase 6 E2-KIVI（`K8V8`/`K8V4`/`K4V4`）＋E1 V-only 共有の Gate 6 評価（合格アームが出れば `HHSAKiviCache` を `Qwen3Adapter` へ統合し実 Peak VRAM 削減を測定）。
+   - `W2.1a–d`: 新ホスト `Qwen3.5-0.8B` / `LFM3-1.7B` の 5M `r=4` 独立 QSA 蒸留（D1 厳密再開）＋C1/C2 選択的層共有評価（Gate 7 2 系統移植性）。
+   - `W2.2`: G2 長文検索特化蒸留 Arm B–F＋16K Retrieval 比較。
+3. **Wave 1 Step 1d の MI300X 再計測＋6 アーム品質パリティ検証（`wave1_quality_check.py`）**:
+   - Decode 実速度の Gate 7（`>= 1.2x` vs Dense SDPA）達成確認と、K-1 Hybrid Prefill / J3-BF16 Indexer の dev 4K/8K/16K 品質パリティ実測。
