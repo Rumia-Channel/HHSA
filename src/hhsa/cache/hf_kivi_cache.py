@@ -1,6 +1,6 @@
 """Phase 6 Step 3a/3b: KIVI quantized history with Candidate E3 on-demand dequantization.
 
-This module addresses two items of `docs/hhsa_optimization_roadmap.md` at once:
+This module addresses several items of `docs/hhsa_optimization_roadmap.md` at once:
 
 * **Contradiction C-2 (real KV replacement without a duplicate BF16 cache)**
   The existing Phase 6c path (`QuantizedKVCache`) receives the full BF16 K/V tensor from the
@@ -18,6 +18,12 @@ This module addresses two items of `docs/hhsa_optimization_roadmap.md` at once:
   slice, so no dense `[B, Hkv, Tk, D]` BF16 history is ever kept next to the KIVI payload.
   `Phase5ReuseBackend` then reads a Decode step's selected slots through
   `sparse_attention_from_kivi_slots` (E3) instead of the full BF16 key/value tensors.
+* **Fused E3 + A1 Decode (optional)**
+  For one batch element, one query token and certified-unique slots, `Tq == 1` dispatch goes
+  to the single fused kernel in `hhsa.kernels.triton_kivi_sparse` when Triton and a GPU are
+  present. That kernel reads the resident sink / quantized / residual tensors directly with
+  native GQA, so it needs neither the `[B, Hkv, Tq, Ksel, D]` gather nor `repeat_kv`. Every
+  other case keeps the PyTorch path, and neither path calls `dequantize_full`.
 
 Per-layer storage layout (KIVI: per-channel Keys, per-token Values)
 -------------------------------------------------------------------
@@ -72,10 +78,20 @@ from hhsa.cache.quantized_kv_cache import (
     quantize_kv_tensor,
 )
 
+try:  # The fused Decode kernel is optional: it needs Triton plus a GPU at call time.
+    from hhsa.kernels.triton_kivi_sparse import (
+        triton_kivi_sparse_attention,
+        triton_kivi_sparse_available,
+    )
+except ImportError:  # pragma: no cover - Triton is optional on non-GPU platforms
+    triton_kivi_sparse_attention = None  # type: ignore[assignment]
+    triton_kivi_sparse_available = None  # type: ignore[assignment]
+
 __all__ = [
     "HFKiviDynamicCache",
     "HHSAKiviCache",
     "KIVI_CACHE_MODES",
+    "KiviLayerGeometry",
     "make_kivi_cache_for_mode",
     "sparse_attention_from_kivi_slots",
 ]
@@ -86,6 +102,27 @@ KIVI_CACHE_MODES: dict[str, tuple[int, int]] = {
     "kivi_k8v4": (8, 4),
     "kivi_k4v4": (4, 4),
 }
+
+#: Activation/cache dtypes the fused E3 + A1 Decode kernel reproduces exactly.
+_TRITON_KIVI_DTYPES = (torch.float32, torch.bfloat16)
+#: Largest head dimension the fused Decode kernel tiles over (CDNA3 register budget).
+_TRITON_KIVI_MAX_HEAD_DIM = 256
+
+
+@dataclass(frozen=True)
+class KiviLayerGeometry:
+    """Physical shape and stored dtype of one layer's KIVI history.
+
+    Returned by `HHSAKiviCache.layer_geometry` so kernels and reporting code can read a
+    layer's `(B, Hkv, Dk, Dv)` layout and stored dtype without touching the private
+    `_LayerKiviState` or materialising a dense reconstruction.
+    """
+
+    batch_size: int
+    num_kv_heads: int
+    head_dim_k: int
+    head_dim_v: int
+    orig_dtype: torch.dtype
 
 
 @dataclass
@@ -298,6 +335,21 @@ class HHSAKiviCache:
 
     def batch_size(self, layer_idx: int) -> int:
         return self._state(layer_idx).batch_size
+
+    def layer_geometry(self, layer_idx: int) -> KiviLayerGeometry:
+        """Physical `(B, Hkv, Dk, Dv)` and stored dtype of `layer_idx`'s history.
+
+        Kernel and reporting callers need the layer's shape and stored dtype without a dense
+        reconstruction; this is a pure metadata read (no tensor is materialised).
+        """
+        state = self._state(layer_idx)
+        return KiviLayerGeometry(
+            batch_size=int(state.batch_size),
+            num_kv_heads=int(state.num_kv_heads),
+            head_dim_k=int(state.head_dim_k),
+            head_dim_v=int(state.head_dim_v),
+            orig_dtype=state.orig_dtype,
+        )
 
     def live_tensors(self, layer_idx: int | None = None) -> dict[str, torch.Tensor]:
         """Every live tensor by name, for auditing memory claims.
@@ -1047,6 +1099,76 @@ def make_kivi_cache_for_mode(
     return HFKiviDynamicCache(config)
 
 
+def _triton_kivi_decode(
+    query: torch.Tensor,
+    kivi_cache: HHSAKiviCache,
+    layer_idx: int,
+    sel_slots: torch.Tensor,
+    scale: float,
+    *,
+    unique_slots: bool,
+    strict_validation: bool,
+) -> torch.Tensor | None:
+    """Try the fused E3 + A1 Decode kernel; `None` means "keep the reference path".
+
+    The fused kernel is used only for the exact contract it implements: one batch element,
+    one query token, certified-unique slots, FP32/BF16 activations *and* cache, GQA-compatible
+    head counts, matching Key head dims and `Dk, Dv <= 256`. Every other case (including an
+    FP16 cache, a cached batch other than 1, duplicates and training mode) falls back to the
+    unchanged PyTorch native-GQA path, so the fused path can never raise where the reference
+    would have succeeded. Slots on another device or in another integer representation also
+    fall back: the reference accepts them by copying/converting them itself.
+    """
+    if not torch.is_tensor(sel_slots):
+        return None
+    if (
+        sel_slots.ndim != 3
+        or int(sel_slots.shape[0]) != 1
+        or int(sel_slots.shape[1]) != 1
+        or sel_slots.dtype not in (torch.int32, torch.int64)
+        or sel_slots.device != query.device
+    ):
+        return None
+    if not unique_slots or torch.is_grad_enabled():
+        return None
+    if query.dtype not in _TRITON_KIVI_DTYPES or not query.is_cuda:
+        return None
+    if triton_kivi_sparse_available is None or not triton_kivi_sparse_available():
+        return None
+    if int(query.shape[0]) != 1 or int(query.shape[2]) != 1:
+        return None
+    hq = int(query.shape[1])
+    dk = int(query.shape[3])
+    ksel = int(sel_slots.shape[2])
+    if ksel <= 0 or not 1 <= dk <= _TRITON_KIVI_MAX_HEAD_DIM:
+        return None
+    geometry = kivi_cache.layer_geometry(layer_idx)
+    if (
+        int(geometry.batch_size) != 1
+        or geometry.orig_dtype not in _TRITON_KIVI_DTYPES
+        or int(geometry.head_dim_k) != dk
+        or not 1 <= int(geometry.head_dim_v) <= _TRITON_KIVI_MAX_HEAD_DIM
+    ):
+        return None
+    if hq % int(geometry.num_kv_heads) != 0:
+        return None
+    total = int(kivi_cache.tokens(layer_idx))
+    if total <= 0:
+        return None
+    if strict_validation and bool((sel_slots >= total).any()):
+        # Strict callers own the reference helper's validation semantics even when the fused
+        # kernel runs. This is the same device probe `gather_dequantize_slots` performs on
+        # the fallback path; the zero-sync fast Decode path passes strict_validation=False.
+        bad = int(sel_slots[sel_slots >= total].max())
+        raise ValueError(f"sel_slots contains slot {bad} >= num_tokens {total}")
+    kernel = triton_kivi_sparse_attention
+    if kernel is None:  # pragma: no cover - excluded by the availability check above
+        return None
+    return kernel(
+        query, kivi_cache, layer_idx, sel_slots, float(scale), unique_slots=True
+    )
+
+
 def sparse_attention_from_kivi_slots(
     query: torch.Tensor,
     kivi_cache: HHSAKiviCache,
@@ -1089,6 +1211,15 @@ def sparse_attention_from_kivi_slots(
     Math mirrors `dense_attention_reference`: scores are computed in the query/promoted dtype,
     softmax runs in float32, probabilities are cast back to the query dtype and multiplied by V.
     Queries with no valid slot produce zeros (no NaNs).
+
+    Notes
+    -----
+    A single-token Decode (`Tq == 1`, `B == 1`) with `unique_slots=True`, FP32/BF16
+    activations and cache, `Hq % Hkv == 0` and `Dk, Dv <= 256` dispatches to the fused
+    `hhsa.kernels.triton_kivi_sparse` kernel when Triton and a GPU are available. That kernel
+    reads the resident KIVI tensors directly (one launch, no `[B, Hkv, Tq, Ksel, D]` gather);
+    every other call keeps the PyTorch path below unchanged. Neither path ever calls
+    `dequantize_full`.
     """
     if strict_validation:
         if not isinstance(kivi_cache, HHSAKiviCache):
@@ -1121,6 +1252,22 @@ def sparse_attention_from_kivi_slots(
     scale = float(scaling.item()) if torch.is_tensor(scaling) else float(scaling)
     if strict_validation and not math.isfinite(scale):
         raise ValueError(f"scaling must be finite, got {scale}")
+
+    if tq == 1 and b == 1:
+        # Candidate E3 + A1: one fused kernel reads the layer's resident KIVI tensors directly
+        # (native GQA, no `[B, Hkv, Tq, Ksel, D]` gather). The helper returns None for any
+        # input outside that exact contract, so the PyTorch path below stays the fallback.
+        fused = _triton_kivi_decode(
+            query,
+            kivi_cache,
+            layer_idx,
+            sel_slots,
+            scale,
+            unique_slots=unique_slots,
+            strict_validation=strict_validation,
+        )
+        if fused is not None:
+            return fused
 
     k_gathered, v_gathered = kivi_cache.gather_dequantize_slots(
         layer_idx, sel_slots, strict_validation=strict_validation
