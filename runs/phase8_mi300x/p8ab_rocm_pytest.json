@@ -1,0 +1,42 @@
+{
+  "step_id": "p8ab_rocm_pytest",
+  "timestamp_utc": "2026-12-08T10:25:57.946066+00:00",
+  "returncode": 0,
+  "deployed_files": {
+    "src/hhsa/core/sparse_attention.py": "26b11fe2dff79d4608992413512192c2f66cdbe2221909ef2c2e1107a4c19234",
+    "src/hhsa/cache/hf_kivi_cache.py": "1a1124890258d55b6332536f47793fcfd77ed6b0a1169c325a5ff87b34896de1",
+    "src/hhsa/kernels/triton_kivi_sparse.py": "58e776c3a53bd3c95a4e9f898e00707db624260a811adbe160b5a1399ad0f867",
+    "src/hhsa/cache/static_decode_graph.py": "668302ca8d922c2af96aa0c7f4b70354f7e4d2962db7d23a6b113e99fb37ae24",
+    "tests/test_phase8_runtime_graph.py": "f95c7bc892e9f669584e2f468fe76b7bc265831041ddf3f7e6f74ee4992a88e2",
+    "src/hhsa/training/gad_recall_distillation.py": "44a4ac4609d786f444a438d34ba7376e81d5e721378a384dc14a200905c95006",
+    "configs/gad_recall_distill.yaml": "27c1467ecdd240e4093c5caacc9953370d3c411a3da5018bd1f20beb4c1a4555",
+    "tests/test_gad_recall_distillation.py": "983384702ffbff131a9c2ac5cd1cc9478ad9f472a7105826a7b9e7f2b2f78495"
+  },
+  "tail_lines": [
+    "tests/test_phase8_runtime_graph.py::test_cuda_graph_runner_matches_eager_reference PASSED [ 72%]",
+    "tests/test_gad_recall_distillation.py::test_cli_help_lists_every_required_flag PASSED [ 73%]",
+    "tests/test_gad_recall_distillation.py::test_yaml_config_exposes_five_preregistered_arms PASSED [ 75%]",
+    "tests/test_gad_recall_distillation.py::test_config_loader_rejects_missing_or_armless_yaml PASSED [ 76%]",
+    "tests/test_gad_recall_distillation.py::test_staged_length_curriculum_resolution_and_validation PASSED [ 77%]",
+    "tests/test_gad_recall_distillation.py::test_gad_schedule_is_g4_and_optional_reuse_filter_is_checked PASSED [ 78%]",
+    "tests/test_gad_recall_distillation.py::test_mandatory_sinks_and_leader_pool_preserve_causal_sinks PASSED [ 80%]",
+    "tests/test_gad_recall_distillation.py::test_leader_gold_pool_recall_matches_hand_computed_fraction PASSED [ 81%]",
+    "tests/test_gad_recall_distillation.py::test_renormalize_teacher_to_candidates_empty_and_zero_mass PASSED [ 82%]",
+    "tests/test_gad_recall_distillation.py::test_leader_and_follower_objectives_send_gradients_into_indexer_bank PASSED [ 83%]",
+    "tests/test_gad_recall_distillation.py::test_model_forward_trains_both_roles_without_mutating_frozen_backbone PASSED [ 85%]",
+    "tests/test_gad_recall_distillation.py::test_frozen_backbone_fingerprint_detects_mutation PASSED [ 86%]",
+    "tests/test_gad_recall_distillation.py::test_follower_restriction_empty_partial_and_full_gold_intersections PASSED [ 87%]",
+    "tests/test_gad_recall_distillation.py::test_restricted_kl_path_is_finite_for_leaders_and_followers PASSED [ 88%]",
+    "tests/test_gad_recall_distillation.py::test_future_suffix_edit_preserves_prefix_leader_pools_and_follower_losses PASSED [ 90%]",
+    "tests/test_gad_recall_distillation.py::test_init_checkpoint_is_weights_only_warm_start_and_backbone_stays_frozen PASSED [ 91%]",
+    "tests/test_gad_recall_distillation.py::test_strict_resume_matches_uninterrupted_run_exactly PASSED [ 92%]",
+    "tests/test_gad_recall_distillation.py::test_chunked_vs_unchunked_gradient_and_metric_parity[False] PASSED [ 93%]",
+    "tests/test_gad_recall_distillation.py::test_chunked_vs_unchunked_gradient_and_metric_parity[True] PASSED [ 95%]",
+    "tests/test_gad_recall_distillation.py::test_skip_reuse_last_follower_recomputes_group_release_and_leader_recall PASSED [ 96%]",
+    "tests/test_gad_recall_distillation.py::test_select_leader_candidate_pool_defaults_and_follower_zero_teacher_mass PASSED [ 97%]",
+    "tests/test_gad_recall_distillation.py::test_multifile_synthetic_interleaving_and_split_guard PASSED [ 98%]",
+    "tests/test_gad_recall_distillation.py::test_two_stage_curriculum_midstage_resume_and_flag_conflicts PASSED [100%]",
+    "",
+    "============================= 80 passed in 15.20s =============================="
+  ]
+}

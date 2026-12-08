@@ -1,0 +1,70 @@
+run_id: r2_qwen35_9b_5m_s42
+phase: 7
+parent_run: phase1_oracle_all_block_oracle_sum_r4_K512_n4096
+status: passed
+git_sha: d0e64aae8a39ebc5f36646b96112b3f7838f1b00
+git_dirty: true
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: e1d0b416d3dfedbdb2a0c404a0e4bb0bb2265d0c5443c657b10b95faaa0b6bff
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 4096
+  block_size: 4
+  token_budget: 512
+  candidate_budget: null
+  group_size: null
+  sparse_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  kv_mode: independent
+  train_tokens: 5001216
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 34000264192
+  kv_bytes_per_token: null
+failure_reason: null
+artifact_paths:
+- runs/phase8_mi300x/r2_qwen35_9b_5m_s42/train_curve.jsonl
+- runs/phase8_mi300x/r2_qwen35_9b_5m_s42/train_summary.json
+- runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+- runs/phase8_mi300x/r2_qwen35_9b_5m_s42/trainer_state.pt
+checkpoint_files:
+- path: runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+  sha256: a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98
+  bytes: 84433811
+- path: runs/phase8_mi300x/r2_qwen35_9b_5m_s42/trainer_state.pt
+  sha256: 7d7fa3839ec443d7901f130425d2628b80066f6817bd89a52a48ce5001d32098
+  bytes: 168892595
+command: uv run python -m hhsa.training.distillation --config configs/phase3_qwen35_9b.yaml
+  --block-size 4 --head-dim 128 --teacher-pool sum --max-tokens 5000000 --seq-len
+  4096 --seed 42 --run-id r2_qwen35_9b_5m_s42
+resumed_from_sha256: null
+strict_resume: false

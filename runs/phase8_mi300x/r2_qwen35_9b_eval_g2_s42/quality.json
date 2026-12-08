@@ -1,0 +1,5112 @@
+{
+  "split": "dev",
+  "corpus": {
+    "file": "data/eval_corpus_v1/dev.jsonl",
+    "file_sha256": "ee63eac3b39e5a6e065fa7c0f956a85393fade92bc42f582f626b5c6d9ad1693",
+    "frozen_dataset_sha256": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812"
+  },
+  "checkpoint": {
+    "path": "runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+    "kind": null,
+    "layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "block_size": 4
+  },
+  "diagnostic_only": false,
+  "baseline": "native eager",
+  "quality_gate": "not_evaluated",
+  "full_attention_layers": [
+    3,
+    7,
+    11,
+    15,
+    19,
+    23,
+    27,
+    31
+  ],
+  "lengths": {
+    "2048": {
+      "nll_documents": 20,
+      "available_documents": 100,
+      "eval_tokens": 40940,
+      "arms": {
+        "indexer": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.7442769182444668,
+            "sparse_nll": 1.7448317638186637,
+            "dense_ppl": 5.7217626770555725,
+            "sparse_ppl": 5.724938252649105,
+            "delta_nll": 0.0005548455741968495,
+            "delta_nll_ci95_by_document": [
+              -0.00011397123919150236,
+              0.0012582374748860534
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.7442769182444668,
+              "sparse_nll": 1.7448317638186637,
+              "dense_ppl": 5.7217626770555725,
+              "sparse_ppl": 5.724938252649105,
+              "delta_nll": 0.0005548455741968495,
+              "delta_nll_ci95_by_document": [
+                -0.00011397123919150236,
+                0.0012582374748860534
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8267540160655742,
+              "sparse_nll": 1.8316450617519542
+            },
+            {
+              "doc_id": "en_0049_f65ad4118b05",
+              "domain": "en",
+              "text_sha256": "f65ad4118b05887b0d27c7f7308187c606b76e6b608906c84fb6766bddce65c8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9505122212240855,
+              "sparse_nll": 1.9524394353541388
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9990235344048646,
+              "sparse_nll": 1.9992574031142183
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 2047,
+              "dense_nll": 1.7391816527306538,
+              "sparse_nll": 1.7393052586125466
+            },
+            {
+              "doc_id": "en_0007_e2b17a1c2b00",
+              "domain": "en",
+              "text_sha256": "e2b17a1c2b00ba5ae317546f835a71c8ae397422b642021aae23e3a5702c108a",
+              "eval_tokens": 2047,
+              "dense_nll": 1.975646167600452,
+              "sparse_nll": 1.976546197620088
+            },
+            {
+              "doc_id": "en_0057_7b8f3550b409",
+              "domain": "en",
+              "text_sha256": "7b8f3550b4093a44a1a5bf62a1983d2e190ec4d4c590be5447ea298394c999ba",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3941297638282348,
+              "sparse_nll": 1.3945025363432004
+            },
+            {
+              "doc_id": "en_0044_0b8f855163db",
+              "domain": "en",
+              "text_sha256": "0b8f855163db9ae5f3aeaecec3dffbc8de6efc07519d40d7ad70dc7546d05684",
+              "eval_tokens": 2047,
+              "dense_nll": 1.577571755219624,
+              "sparse_nll": 1.5804616446371595
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5706482529931378,
+              "sparse_nll": 1.5686511853641572
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6834679600315439,
+              "sparse_nll": 1.6840887586838686
+            },
+            {
+              "doc_id": "en_0050_4a330091ece8",
+              "domain": "en",
+              "text_sha256": "4a330091ece88c2a317ed2485e63f8513d43a8636b25d3a5c9bfa1af8b158267",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9332294697055714,
+              "sparse_nll": 1.9336722243047657
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 2047,
+              "dense_nll": 2.2511073915214146,
+              "sparse_nll": 2.2517344852628276
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 2047,
+              "dense_nll": 2.138781332771663,
+              "sparse_nll": 2.1395819607628925
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2310063744616264,
+              "sparse_nll": 1.232058997962553
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 2047,
+              "dense_nll": 1.607141767761797,
+              "sparse_nll": 1.6040183376206034
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6868883141320568,
+              "sparse_nll": 1.686999933627622
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6734321493606306,
+              "sparse_nll": 1.6740907520914754
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9118055558868543,
+              "sparse_nll": 1.9109460581903872
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5446655318162823,
+              "sparse_nll": 1.5437138067784983
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2934772023702752,
+              "sparse_nll": 1.2948945701908472
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8970679510029922,
+              "sparse_nll": 1.8980266680994673
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "951246",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "951246.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "951246.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "956592",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "956592.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "956592.\n is found in small colonies, and the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "484245",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "484245.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "484245.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "982919",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982919.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982919.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "586462",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "586462.\n with their peers.\n\nFor adults\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "586462.\n.\n\nFor children with cerebral palsy",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "867136",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "867136.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "867136.\nAgassi won his first Masters title in",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "100284",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "100284.\nhigh lexical similarity between the Vietic and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "100284.\nhigh lexical similarity in the Vietic languages",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "720573",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "413224",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "413224.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "413224.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "529760",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "529760.\n\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "529760.\n\nAlaska was organized as a territory on",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "376184",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "376184.\n mission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "376184.\n spacecraft have led to the use of the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "219144",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "623687",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "623687.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "623687.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "829514",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "829514.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "829514.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "392434",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "hierarchical": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.7442769182444668,
+            "sparse_nll": 1.7448317638186637,
+            "dense_ppl": 5.7217626770555725,
+            "sparse_ppl": 5.724938252649105,
+            "delta_nll": 0.0005548455741968495,
+            "delta_nll_ci95_by_document": [
+              -0.00011397123919150236,
+              0.0012582374748860534
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.7442769182444668,
+              "sparse_nll": 1.7448317638186637,
+              "dense_ppl": 5.7217626770555725,
+              "sparse_ppl": 5.724938252649105,
+              "delta_nll": 0.0005548455741968495,
+              "delta_nll_ci95_by_document": [
+                -0.00011397123919150236,
+                0.0012582374748860534
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8267540160655742,
+              "sparse_nll": 1.8316450617519542
+            },
+            {
+              "doc_id": "en_0049_f65ad4118b05",
+              "domain": "en",
+              "text_sha256": "f65ad4118b05887b0d27c7f7308187c606b76e6b608906c84fb6766bddce65c8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9505122212240855,
+              "sparse_nll": 1.9524394353541388
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9990235344048646,
+              "sparse_nll": 1.9992574031142183
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 2047,
+              "dense_nll": 1.7391816527306538,
+              "sparse_nll": 1.7393052586125466
+            },
+            {
+              "doc_id": "en_0007_e2b17a1c2b00",
+              "domain": "en",
+              "text_sha256": "e2b17a1c2b00ba5ae317546f835a71c8ae397422b642021aae23e3a5702c108a",
+              "eval_tokens": 2047,
+              "dense_nll": 1.975646167600452,
+              "sparse_nll": 1.976546197620088
+            },
+            {
+              "doc_id": "en_0057_7b8f3550b409",
+              "domain": "en",
+              "text_sha256": "7b8f3550b4093a44a1a5bf62a1983d2e190ec4d4c590be5447ea298394c999ba",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3941297638282348,
+              "sparse_nll": 1.3945025363432004
+            },
+            {
+              "doc_id": "en_0044_0b8f855163db",
+              "domain": "en",
+              "text_sha256": "0b8f855163db9ae5f3aeaecec3dffbc8de6efc07519d40d7ad70dc7546d05684",
+              "eval_tokens": 2047,
+              "dense_nll": 1.577571755219624,
+              "sparse_nll": 1.5804616446371595
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5706482529931378,
+              "sparse_nll": 1.5686511853641572
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6834679600315439,
+              "sparse_nll": 1.6840887586838686
+            },
+            {
+              "doc_id": "en_0050_4a330091ece8",
+              "domain": "en",
+              "text_sha256": "4a330091ece88c2a317ed2485e63f8513d43a8636b25d3a5c9bfa1af8b158267",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9332294697055714,
+              "sparse_nll": 1.9336722243047657
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 2047,
+              "dense_nll": 2.2511073915214146,
+              "sparse_nll": 2.2517344852628276
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 2047,
+              "dense_nll": 2.138781332771663,
+              "sparse_nll": 2.1395819607628925
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2310063744616264,
+              "sparse_nll": 1.232058997962553
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 2047,
+              "dense_nll": 1.607141767761797,
+              "sparse_nll": 1.6040183376206034
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6868883141320568,
+              "sparse_nll": 1.686999933627622
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6734321493606306,
+              "sparse_nll": 1.6740907520914754
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9118055558868543,
+              "sparse_nll": 1.9109460581903872
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5446655318162823,
+              "sparse_nll": 1.5437138067784983
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2934772023702752,
+              "sparse_nll": 1.2948945701908472
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8970679510029922,
+              "sparse_nll": 1.8980266680994673
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "951246",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "951246.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "951246.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "956592",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "956592.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "956592.\n is found in small colonies, and the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "484245",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "484245.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "484245.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "982919",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982919.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982919.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "586462",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "586462.\n with their peers.\n\nFor adults\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "586462.\n.\n\nFor children with cerebral palsy",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "867136",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "867136.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "867136.\nAgassi won his first Masters title in",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "100284",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "100284.\nhigh lexical similarity between the Vietic and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "100284.\nhigh lexical similarity in the Vietic languages",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "720573",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "413224",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "413224.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "413224.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "529760",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "529760.\n\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "529760.\n\nAlaska was organized as a territory on",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "376184",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "376184.\n mission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "376184.\n spacecraft have led to the use of the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "219144",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "623687",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "623687.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "623687.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "829514",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "829514.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "829514.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "392434",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "fixed-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.7442769182444668,
+            "sparse_nll": 1.7453508460935176,
+            "dense_ppl": 5.7217626770555725,
+            "sparse_ppl": 5.727910738036184,
+            "delta_nll": 0.0010739278490507042,
+            "delta_nll_ci95_by_document": [
+              0.0005140865355744007,
+              0.001669224844831422
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.7442769182444668,
+              "sparse_nll": 1.7453508460935176,
+              "dense_ppl": 5.7217626770555725,
+              "sparse_ppl": 5.727910738036184,
+              "delta_nll": 0.0010739278490507042,
+              "delta_nll_ci95_by_document": [
+                0.0005140865355744007,
+                0.001669224844831422
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8267540160655742,
+              "sparse_nll": 1.8306740191021253
+            },
+            {
+              "doc_id": "en_0049_f65ad4118b05",
+              "domain": "en",
+              "text_sha256": "f65ad4118b05887b0d27c7f7308187c606b76e6b608906c84fb6766bddce65c8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9505122212240855,
+              "sparse_nll": 1.9524438855236894
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9990235344048646,
+              "sparse_nll": 2.0005910973113283
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 2047,
+              "dense_nll": 1.7391816527306538,
+              "sparse_nll": 1.7400498308667218
+            },
+            {
+              "doc_id": "en_0007_e2b17a1c2b00",
+              "domain": "en",
+              "text_sha256": "e2b17a1c2b00ba5ae317546f835a71c8ae397422b642021aae23e3a5702c108a",
+              "eval_tokens": 2047,
+              "dense_nll": 1.975646167600452,
+              "sparse_nll": 1.9778550767176433
+            },
+            {
+              "doc_id": "en_0057_7b8f3550b409",
+              "domain": "en",
+              "text_sha256": "7b8f3550b4093a44a1a5bf62a1983d2e190ec4d4c590be5447ea298394c999ba",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3941297638282348,
+              "sparse_nll": 1.3939133044505154
+            },
+            {
+              "doc_id": "en_0044_0b8f855163db",
+              "domain": "en",
+              "text_sha256": "0b8f855163db9ae5f3aeaecec3dffbc8de6efc07519d40d7ad70dc7546d05684",
+              "eval_tokens": 2047,
+              "dense_nll": 1.577571755219624,
+              "sparse_nll": 1.580885439426886
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5706482529931378,
+              "sparse_nll": 1.5692531770185314
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6834679600315439,
+              "sparse_nll": 1.6855237520084652
+            },
+            {
+              "doc_id": "en_0050_4a330091ece8",
+              "domain": "en",
+              "text_sha256": "4a330091ece88c2a317ed2485e63f8513d43a8636b25d3a5c9bfa1af8b158267",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9332294697055714,
+              "sparse_nll": 1.9342630346286105
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 2047,
+              "dense_nll": 2.2511073915214146,
+              "sparse_nll": 2.25310646433567
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 2047,
+              "dense_nll": 2.138781332771663,
+              "sparse_nll": 2.1393817553126526
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2310063744616264,
+              "sparse_nll": 1.231999843133387
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 2047,
+              "dense_nll": 1.607141767761797,
+              "sparse_nll": 1.6062341568000618
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6868883141320568,
+              "sparse_nll": 1.6878737471542768
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6734321493606306,
+              "sparse_nll": 1.6747763912795401
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9118055558868543,
+              "sparse_nll": 1.9122614000969884
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5446655318162823,
+              "sparse_nll": 1.5435408614120893
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2934772023702752,
+              "sparse_nll": 1.2932955802913753
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8970679510029922,
+              "sparse_nll": 1.89909410499979
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "951246",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "951246.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "951246.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "956592",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "956592.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "956592.\n is found in small, scattered colonies,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "484245",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "484245.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "484245.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "982919",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982919.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982919.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "586462",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "586462.\n with their peers.\n\nFor adults\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "586462.\n.\n\nFor children with cerebral palsy",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "867136",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "867136.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "867136.\nAgassi won his first Masters title in",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "100284",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "100284.\nhigh lexical similarity between the Vietic and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "100284.\nhigh lexical similarity in the Southwestern Mon",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "720573",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "413224",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "413224.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "413224.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "529760",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "529760.\n\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "529760.\n\nAlaska was organized as a territory on",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "376184",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "376184.\n mission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "376184.\n spacecraft in 2022 led",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "219144",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "219144.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "623687",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "623687.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "623687.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "829514",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "829514.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "829514.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "392434",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "adaptive-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.7442769182444668,
+            "sparse_nll": 1.7447660912055762,
+            "dense_ppl": 5.7217626770555725,
+            "sparse_ppl": 5.72456229333954,
+            "delta_nll": 0.0004891729611097073,
+            "delta_nll_ci95_by_document": [
+              -0.00023339379165717127,
+              0.0012829125469116455
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.7442769182444668,
+              "sparse_nll": 1.7447660912055762,
+              "dense_ppl": 5.7217626770555725,
+              "sparse_ppl": 5.72456229333954,
+              "delta_nll": 0.0004891729611097073,
+              "delta_nll_ci95_by_document": [
+                -0.00023339379165717127,
+                0.0012829125469116455
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8267540160655742,
+              "sparse_nll": 1.8308452649062938
+            },
+            {
+              "doc_id": "en_0049_f65ad4118b05",
+              "domain": "en",
+              "text_sha256": "f65ad4118b05887b0d27c7f7308187c606b76e6b608906c84fb6766bddce65c8",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9505122212240855,
+              "sparse_nll": 1.95229331772678
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9990235344048646,
+              "sparse_nll": 1.9988747108955178
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 2047,
+              "dense_nll": 1.7391816527306538,
+              "sparse_nll": 1.738019644136713
+            },
+            {
+              "doc_id": "en_0007_e2b17a1c2b00",
+              "domain": "en",
+              "text_sha256": "e2b17a1c2b00ba5ae317546f835a71c8ae397422b642021aae23e3a5702c108a",
+              "eval_tokens": 2047,
+              "dense_nll": 1.975646167600452,
+              "sparse_nll": 1.9764841188729887
+            },
+            {
+              "doc_id": "en_0057_7b8f3550b409",
+              "domain": "en",
+              "text_sha256": "7b8f3550b4093a44a1a5bf62a1983d2e190ec4d4c590be5447ea298394c999ba",
+              "eval_tokens": 2047,
+              "dense_nll": 1.3941297638282348,
+              "sparse_nll": 1.393672954296565
+            },
+            {
+              "doc_id": "en_0044_0b8f855163db",
+              "domain": "en",
+              "text_sha256": "0b8f855163db9ae5f3aeaecec3dffbc8de6efc07519d40d7ad70dc7546d05684",
+              "eval_tokens": 2047,
+              "dense_nll": 1.577571755219624,
+              "sparse_nll": 1.581024445728028
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5706482529931378,
+              "sparse_nll": 1.569181090980608
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6834679600315439,
+              "sparse_nll": 1.6866416148459207
+            },
+            {
+              "doc_id": "en_0050_4a330091ece8",
+              "domain": "en",
+              "text_sha256": "4a330091ece88c2a317ed2485e63f8513d43a8636b25d3a5c9bfa1af8b158267",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9332294697055714,
+              "sparse_nll": 1.9329440401540363
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 2047,
+              "dense_nll": 2.2511073915214146,
+              "sparse_nll": 2.25273602685523
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 2047,
+              "dense_nll": 2.138781332771663,
+              "sparse_nll": 2.1398757763123246
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2310063744616264,
+              "sparse_nll": 1.2314941208713162
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 2047,
+              "dense_nll": 1.607141767761797,
+              "sparse_nll": 1.6035241079027616
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6868883141320568,
+              "sparse_nll": 1.687109480849929
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 2047,
+              "dense_nll": 1.6734321493606306,
+              "sparse_nll": 1.6744335642312873
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 2047,
+              "dense_nll": 1.9118055558868543,
+              "sparse_nll": 1.9108603272021079
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 2047,
+              "dense_nll": 1.5446655318162823,
+              "sparse_nll": 1.543877620724975
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 2047,
+              "dense_nll": 1.2934772023702752,
+              "sparse_nll": 1.293838933321343
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 2047,
+              "dense_nll": 1.8970679510029922,
+              "sparse_nll": 1.8975906632968025
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "951246",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "951246.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "951246.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "956592",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "956592.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "956592.\n is found in small colonies, and the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "484245",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "484245.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "484245.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "982919",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "982919.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "982919.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "586462",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "586462.\n with their peers.\n\nFor adults\n",
+                "correct": true
+              },
+              "sparse": {
+                "text": "586462.\n.\n\nFor children with cerebral palsy",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "867136",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "867136.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "867136.\nAgassi's 1994",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "100284",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "100284.\nhigh lexical similarity between the Vietic and",
+                "correct": true
+              },
+              "sparse": {
+                "text": "100284.\nhigh lexical similarity in the Vietic languages",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "720573",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "720573.\nmission in 2022 have",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "413224",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "413224.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "413224.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "529760",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "529760.\n\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "529760.\n\nAlaska was organized as a territory on",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "376184",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "376184.\n mission in 2022 have",
+                "correct": true
+              },
+              "sparse": {
+                "text": "376184.\n spacecraft in 2022 led",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "219144",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "219144.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "219144.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "623687",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "623687.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "623687.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "829514",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "829514.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "829514.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "392434",
+              "prompt_tokens": 2016,
+              "dense": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "392434.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "4096": {
+      "nll_documents": 20,
+      "available_documents": 100,
+      "eval_tokens": 81900,
+      "arms": {
+        "indexer": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8293036044240725,
+            "sparse_nll": 1.8323037688519637,
+            "dense_ppl": 6.229546918698081,
+            "sparse_ppl": 6.2482646478582025,
+            "delta_nll": 0.0030001644278911943,
+            "delta_nll_ci95_by_document": [
+              0.002008693799867765,
+              0.0039148465297452134
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.8293036044240725,
+              "sparse_nll": 1.8323037688519637,
+              "dense_ppl": 6.229546918698081,
+              "sparse_ppl": 6.2482646478582025,
+              "delta_nll": 0.0030001644278911943,
+              "delta_nll_ci95_by_document": [
+                0.002008693799867765,
+                0.0039148465297452134
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.0119410457774105
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0248837257916237
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.843517306261447
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7440870832319806
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.9678243904905588
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19474851727049,
+              "sparse_nll": 2.1971106896033654
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 4095,
+              "dense_nll": 2.100233897301158,
+              "sparse_nll": 2.102474636501736
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3082338065309256,
+              "sparse_nll": 1.310132601671603
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 4095,
+              "dense_nll": 1.702407471746461,
+              "sparse_nll": 1.700071524409293
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7285807887858669,
+              "sparse_nll": 1.7298475328382554
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 4095,
+              "dense_nll": 1.727965839092548,
+              "sparse_nll": 1.7281136071434533
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.008994609008342,
+              "sparse_nll": 2.013816852127094
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7070961604042658,
+              "sparse_nll": 1.713572027744391
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4173202235183435,
+              "sparse_nll": 1.4203693021930326
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 4095,
+              "dense_nll": 2.041226822290665,
+              "sparse_nll": 2.0457041161692042
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 4095,
+              "dense_nll": 1.6440047453902433,
+              "sparse_nll": 1.6478675665290656
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.0404702993539665,
+              "sparse_nll": 2.0478153326572515
+            },
+            {
+              "doc_id": "en_0040_07ab4237f9f5",
+              "domain": "en",
+              "text_sha256": "07ab4237f9f51ee34d2fa190acaaa2e63c6c0d16c375e8824581e6e640364b96",
+              "eval_tokens": 4095,
+              "dense_nll": 1.597966817592672,
+              "sparse_nll": 1.6005130120395012
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19639639196524,
+              "sparse_nll": 2.1978779849843084
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 4095,
+              "dense_nll": 1.5953302218072727,
+              "sparse_nll": 1.5985350388746995
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "724875",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "724875.\nQuestion: What is the current political regime",
+                "correct": true
+              },
+              "sparse": {
+                "text": "724875.\n of the order Caudata.\n\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "640295",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "541603",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "469167",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              },
+              "sparse": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "462361",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "462361.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "462361.\nwell-being.\n\nAltruism is",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "525005",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "525005.\nQuestion: What is the name of the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "525005.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "476726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476726.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476726.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "212689",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "212689.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "212689.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "777085",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "777085.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "777085.\n battlefield.\n\nIn the Iliad",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "217668",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              },
+              "sparse": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "641582",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "641582.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "641582.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "744148",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "744148.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "744148.\non 29 September 20",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "172021",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "172021.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "172021.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "344403",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "344403.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344403.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "327326",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "hierarchical": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8293036044240725,
+            "sparse_nll": 1.8323901784987675,
+            "dense_ppl": 6.229546918698081,
+            "sparse_ppl": 6.248804581526964,
+            "delta_nll": 0.003086574074695114,
+            "delta_nll_ci95_by_document": [
+              0.002136417380764936,
+              0.004014888742467883
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.8293036044240725,
+              "sparse_nll": 1.8323901784987675,
+              "dense_ppl": 6.229546918698081,
+              "sparse_ppl": 6.248804581526964,
+              "delta_nll": 0.003086574074695114,
+              "delta_nll_ci95_by_document": [
+                0.002136417380764936,
+                0.004014888742467883
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.011848550314432
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0246485764872606
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.8434356689453124
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7442407666254103
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.968382340502244
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19474851727049,
+              "sparse_nll": 2.19685789301573
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 4095,
+              "dense_nll": 2.100233897301158,
+              "sparse_nll": 2.101947483533177
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3082338065309256,
+              "sparse_nll": 1.3098033099238544
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 4095,
+              "dense_nll": 1.702407471746461,
+              "sparse_nll": 1.700672351804554
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7285807887858669,
+              "sparse_nll": 1.7299044952578888
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 4095,
+              "dense_nll": 1.727965839092548,
+              "sparse_nll": 1.7285758161719464
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.008994609008342,
+              "sparse_nll": 2.01454843188089
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7070961604042658,
+              "sparse_nll": 1.712836464682778
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4173202235183435,
+              "sparse_nll": 1.4203650878608154
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 4095,
+              "dense_nll": 2.041226822290665,
+              "sparse_nll": 2.045935364142151
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 4095,
+              "dense_nll": 1.6440047453902433,
+              "sparse_nll": 1.648098356179411
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.0404702993539665,
+              "sparse_nll": 2.0482681442093065
+            },
+            {
+              "doc_id": "en_0040_07ab4237f9f5",
+              "domain": "en",
+              "text_sha256": "07ab4237f9f51ee34d2fa190acaaa2e63c6c0d16c375e8824581e6e640364b96",
+              "eval_tokens": 4095,
+              "dense_nll": 1.597966817592672,
+              "sparse_nll": 1.6006563962160887
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19639639196524,
+              "sparse_nll": 2.1977001073741795
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 4095,
+              "dense_nll": 1.5953302218072727,
+              "sparse_nll": 1.5990779648479234
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "724875",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "724875.\nQuestion: What is the current political regime",
+                "correct": true
+              },
+              "sparse": {
+                "text": "724875.\n of the order Caudata.\n\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "640295",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "541603",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "469167",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              },
+              "sparse": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "462361",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "462361.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "462361.\nwell-being. In a study of ",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "525005",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "525005.\nQuestion: What is the name of the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "525005.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "476726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476726.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476726.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "212689",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "212689.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "212689.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "777085",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "777085.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "777085.\n battlefield.\n\nIn the Iliad",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "217668",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              },
+              "sparse": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "641582",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "641582.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "641582.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "744148",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "744148.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "744148.\non 29 September 20",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "172021",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "172021.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "172021.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "344403",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "344403.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344403.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "327326",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "fixed-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8293036044240725,
+            "sparse_nll": 1.8328314761859303,
+            "dense_ppl": 6.229546918698081,
+            "sparse_ppl": 6.25156277308334,
+            "delta_nll": 0.0035278717618576596,
+            "delta_nll_ci95_by_document": [
+              0.0025227920779087435,
+              0.004496180434221212
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.8293036044240725,
+              "sparse_nll": 1.8328314761859303,
+              "dense_ppl": 6.229546918698081,
+              "sparse_ppl": 6.25156277308334,
+              "delta_nll": 0.0035278717618576596,
+              "delta_nll_ci95_by_document": [
+                0.0025227920779087435,
+                0.004496180434221212
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.0129080990149717
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0255325280120813
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.843462423061422
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7424765431982838
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.9694421779832851
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19474851727049,
+              "sparse_nll": 2.198334161294977
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 4095,
+              "dense_nll": 2.100233897301158,
+              "sparse_nll": 2.1015301528576673
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3082338065309256,
+              "sparse_nll": 1.3089737460144564
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 4095,
+              "dense_nll": 1.702407471746461,
+              "sparse_nll": 1.7035846118670825
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7285807887858669,
+              "sparse_nll": 1.7306777935470563
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 4095,
+              "dense_nll": 1.727965839092548,
+              "sparse_nll": 1.7291809659592252
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.008994609008342,
+              "sparse_nll": 2.014212108793713
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7070961604042658,
+              "sparse_nll": 1.7140074006803743
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4173202235183435,
+              "sparse_nll": 1.4186998937883948
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 4095,
+              "dense_nll": 2.041226822290665,
+              "sparse_nll": 2.048213823665484
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 4095,
+              "dense_nll": 1.6440047453902433,
+              "sparse_nll": 1.649333960378272
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.0404702993539665,
+              "sparse_nll": 2.0475111256880054
+            },
+            {
+              "doc_id": "en_0040_07ab4237f9f5",
+              "domain": "en",
+              "text_sha256": "07ab4237f9f51ee34d2fa190acaaa2e63c6c0d16c375e8824581e6e640364b96",
+              "eval_tokens": 4095,
+              "dense_nll": 1.597966817592672,
+              "sparse_nll": 1.600838881272536
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19639639196524,
+              "sparse_nll": 2.1981695526831024
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 4095,
+              "dense_nll": 1.5953302218072727,
+              "sparse_nll": 1.5995395739582141
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "724875",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "724875.\nQuestion: What is the current political regime",
+                "correct": true
+              },
+              "sparse": {
+                "text": "724875.\n of the order Caudata.\n\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "640295",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "541603",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "541603.\n\") on the Moon's surface caused the",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "469167",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              },
+              "sparse": {
+                "text": "469167.\n, and the lanthanide lutet",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "462361",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "462361.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "462361.\nwell-being.\n\nTheories of psychological",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "525005",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "525005.\nQuestion: What is the name of the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "525005.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "476726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476726.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476726.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "212689",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "212689.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "212689.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "777085",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "777085.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "777085.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "217668",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              },
+              "sparse": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "641582",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "641582.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "641582.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "744148",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "744148.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "744148.\non 29 September 20",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "172021",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "172021.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "172021.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "344403",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "344403.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344403.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "327326",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "adaptive-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8293036044240725,
+            "sparse_nll": 1.8323397821093361,
+            "dense_ppl": 6.229546918698081,
+            "sparse_ppl": 6.248489672273005,
+            "delta_nll": 0.0030361776852636745,
+            "delta_nll_ci95_by_document": [
+              0.0020660188381488834,
+              0.003952512377784363
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 20,
+              "dense_nll": 1.8293036044240725,
+              "sparse_nll": 1.8323397821093361,
+              "dense_ppl": 6.229546918698081,
+              "sparse_ppl": 6.248489672273005,
+              "delta_nll": 0.0030361776852636745,
+              "delta_nll_ci95_by_document": [
+                0.0020660188381488834,
+                0.003952512377784363
+              ]
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 4095,
+              "dense_nll": 2.006457953633552,
+              "sparse_nll": 2.011917948926616
+            },
+            {
+              "doc_id": "en_0029_37063edbe247",
+              "domain": "en",
+              "text_sha256": "37063edbe247135dcb78bb59ca7c7e3821d030aaa574cf4097983edbc6bbf7ae",
+              "eval_tokens": 4095,
+              "dense_nll": 2.022511230021606,
+              "sparse_nll": 2.0244886517088054
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 4095,
+              "dense_nll": 1.8418910435267857,
+              "sparse_nll": 1.8433373680627099
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7414434337499523,
+              "sparse_nll": 1.7441300351395566
+            },
+            {
+              "doc_id": "en_0016_81d488f314f8",
+              "domain": "en",
+              "text_sha256": "81d488f314f86da989bc52c2df209dd7175cf40b26a19cb14929ec773572cc07",
+              "eval_tokens": 4095,
+              "dense_nll": 1.9627918154910953,
+              "sparse_nll": 1.9689351409055083
+            },
+            {
+              "doc_id": "en_0009_5677dadf237e",
+              "domain": "en",
+              "text_sha256": "5677dadf237e43cbba219c5b753201ef90574f7a44ae7734c0446b4c75ea237e",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19474851727049,
+              "sparse_nll": 2.1968399513626564
+            },
+            {
+              "doc_id": "en_0033_252d53c94da4",
+              "domain": "en",
+              "text_sha256": "252d53c94da4d9d102f1eb0afd05068c7037d470b55d3ca73ef6abde911725cf",
+              "eval_tokens": 4095,
+              "dense_nll": 2.100233897301158,
+              "sparse_nll": 2.1021934611747843
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 4095,
+              "dense_nll": 1.3082338065309256,
+              "sparse_nll": 1.3091162973853403
+            },
+            {
+              "doc_id": "en_0020_dc2f337776f8",
+              "domain": "en",
+              "text_sha256": "dc2f337776f85752029a4df47ec401f8845ae35dafe23e22ea37b7eba037ff11",
+              "eval_tokens": 4095,
+              "dense_nll": 1.702407471746461,
+              "sparse_nll": 1.7010001642508967
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7285807887858669,
+              "sparse_nll": 1.730006350935306
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 4095,
+              "dense_nll": 1.727965839092548,
+              "sparse_nll": 1.7286892864148113
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.008994609008342,
+              "sparse_nll": 2.014092490320823
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 4095,
+              "dense_nll": 1.7070961604042658,
+              "sparse_nll": 1.713936722118485
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 4095,
+              "dense_nll": 1.4173202235183435,
+              "sparse_nll": 1.4197951208540809
+            },
+            {
+              "doc_id": "en_0061_7845ae773587",
+              "domain": "en",
+              "text_sha256": "7845ae773587c17889746ec94d380715082f9525c4316e91d4e11846a55b16d6",
+              "eval_tokens": 4095,
+              "dense_nll": 2.041226822290665,
+              "sparse_nll": 2.0466661688463446
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 4095,
+              "dense_nll": 1.6440047453902433,
+              "sparse_nll": 1.6486729064121641
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 4095,
+              "dense_nll": 2.0404702993539665,
+              "sparse_nll": 2.0464791285103785
+            },
+            {
+              "doc_id": "en_0040_07ab4237f9f5",
+              "domain": "en",
+              "text_sha256": "07ab4237f9f51ee34d2fa190acaaa2e63c6c0d16c375e8824581e6e640364b96",
+              "eval_tokens": 4095,
+              "dense_nll": 1.597966817592672,
+              "sparse_nll": 1.6007184765714428
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 4095,
+              "dense_nll": 2.19639639196524,
+              "sparse_nll": 2.197064905783778
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 4095,
+              "dense_nll": 1.5953302218072727,
+              "sparse_nll": 1.598715066502237
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "724875",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "724875.\nQuestion: What is the current political regime",
+                "correct": true
+              },
+              "sparse": {
+                "text": "724875.\n of the order Caudata.\n\n",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "640295",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "640295.\nbe absent. The limbs are attached to",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "541603",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "541603.\n\") caused the orbit to precess,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "469167",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "469167.\n-coloured metals. The alkali metals",
+                "correct": true
+              },
+              "sparse": {
+                "text": "469167.\n, and the lanthanide lutet",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "462361",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "462361.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "462361.\nwell-being.\n\nTheories of psychological",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "525005",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "525005.\nQuestion: What is the name of the",
+                "correct": true
+              },
+              "sparse": {
+                "text": "525005.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "476726",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "476726.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "476726.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "212689",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "212689.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "212689.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "777085",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "777085.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "777085.\n battlefield.\n\nIn the Iliad",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "217668",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              },
+              "sparse": {
+                "text": "217668.\n).\n\nAchilles' death \n\nThe",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "641582",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "641582.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "641582.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "744148",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "744148.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "744148.\non 29 September 20",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "172021",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "172021.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "172021.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "344403",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "344403.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344403.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "327326",
+              "prompt_tokens": 4064,
+              "dense": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              },
+              "sparse": {
+                "text": "327326.\n, is the theory of the four elements",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    "8192": {
+      "nll_documents": 20,
+      "available_documents": 100,
+      "eval_tokens": 163820,
+      "arms": {
+        "indexer": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8190017063092898,
+            "sparse_nll": 1.8271864176989911,
+            "dense_ppl": 6.165700196917057,
+            "sparse_ppl": 6.216371756719012,
+            "delta_nll": 0.008184711389701105,
+            "delta_nll_ci95_by_document": [
+              0.00661846839789286,
+              0.01002024543458557
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 19,
+              "dense_nll": 1.7964014247561446,
+              "sparse_nll": 1.8040236812009873,
+              "dense_ppl": 6.027916476561798,
+              "sparse_ppl": 6.074038354864409,
+              "delta_nll": 0.00762225644484249,
+              "delta_nll_ci95_by_document": [
+                0.006205358006991915,
+                0.00913790877396712
+              ]
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2672784111610684,
+              "dense_ppl": 9.472634433806583,
+              "sparse_ppl": 9.653093280233378,
+              "delta_nll": 0.018871355342014784,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 8191,
+              "dense_nll": 2.088509850355895,
+              "sparse_nll": 2.09644640742197
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6898840716900718,
+              "sparse_nll": 1.6935880817259177
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 8191,
+              "dense_nll": 1.5963512388519745,
+              "sparse_nll": 1.5991709619167451
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 8191,
+              "dense_nll": 1.4522303265830183,
+              "sparse_nll": 1.4560031455422682
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8505420985202652,
+              "sparse_nll": 1.859780215762966
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8200886823830915,
+              "sparse_nll": 1.8261076245257275
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1258855658330815,
+              "sparse_nll": 2.136118147780994
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.824791760282222,
+              "sparse_nll": 1.8397728527964667
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6147130603624953,
+              "sparse_nll": 1.6190375513303354
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 8191,
+              "dense_nll": 1.621661818081345,
+              "sparse_nll": 1.6313369987561377
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 8191,
+              "dense_nll": 2.0407969638143117,
+              "sparse_nll": 2.047608711914241
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1317639840477307,
+              "sparse_nll": 2.140107408313288
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7357641747984283,
+              "sparse_nll": 1.7449899234988286
+            },
+            {
+              "doc_id": "en_0042_aa340b93521f",
+              "domain": "en",
+              "text_sha256": "aa340b93521f3de1f357f1858af650b37c0e517cf96e9fe43e341eac4a344f79",
+              "eval_tokens": 8191,
+              "dense_nll": 1.3969109662940484,
+              "sparse_nll": 1.4027783898349035
+            },
+            {
+              "doc_id": "en_0024_233c1a67def2",
+              "domain": "en",
+              "text_sha256": "233c1a67def260ac4a7419e3f12c9036e833d67d6a2b45807a5e5b0d6efc3b0f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6188409353784117,
+              "sparse_nll": 1.6277186920348576
+            },
+            {
+              "doc_id": "en_0004_6e09fad63445",
+              "domain": "en",
+              "text_sha256": "6e09fad63445eb95ccd01f8614a16a64f1cb1b31f6b4b68fefedbcf05da3d080",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9189020677766089,
+              "sparse_nll": 1.926528613975729
+            },
+            {
+              "doc_id": "en_0036_35a4981d214e",
+              "domain": "en",
+              "text_sha256": "35a4981d214e3648995a0d84c044926776813eb6cd2c1b77091983e4982aa871",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9750600569618737,
+              "sparse_nll": 1.9789888039422319
+            },
+            {
+              "doc_id": "en_0021_1b5921a33122",
+              "domain": "en",
+              "text_sha256": "1b5921a33122dd4380721874acd099b57bca4ab44216401708053aebd3280dc2",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7954090236234892,
+              "sparse_nll": 1.8075980520731596
+            },
+            {
+              "doc_id": "en_0053_9ecd7f349d49",
+              "domain": "en",
+              "text_sha256": "9ecd7f349d4971e90d04a551dcd66b2d52655e11689cb3c2dd99f6ff791d3034",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8335204247283843,
+              "sparse_nll": 1.8427693596719865
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 8191,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2672784111610684
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "713374",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "713374.\nMajor, the Hippias Major,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "713374.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "869166",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "869166.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "869166.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "970178",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "846977",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "846977.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846977.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "762202",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "762202.\n proposed the cell theory, which states that",
+                "correct": true
+              },
+              "sparse": {
+                "text": "762202.\nproposed the cell theory, which states",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "620847",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "620847.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "410606",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "410606.\n caesium) in a single group.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410606.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "692780",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "237251",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              },
+              "sparse": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "707993",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "707993.\n, Socrates asks Hippias to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "707993.\nMajor, in Plato's Hippias",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "757065",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "757065.\n level?\n\nThe power of a statistical",
+                "correct": true
+              },
+              "sparse": {
+                "text": "757065.\n level?\n\nThe power analysis is performed",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "734590",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "734590.\nthe names meth-, eth-, prop-,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "734590.\n the names of the first four alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "344684",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "344684.\n.\n\nThe most important alkanes",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344684.\n. The most important source of alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "405240",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              },
+              "sparse": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "539622",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "hierarchical": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8190017063092898,
+            "sparse_nll": 1.8273097536936738,
+            "dense_ppl": 6.165700196917057,
+            "sparse_ppl": 6.21713850639589,
+            "delta_nll": 0.008308047384383833,
+            "delta_nll_ci95_by_document": [
+              0.006639043549276942,
+              0.01028907714404103
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 19,
+              "dense_nll": 1.7964014247561446,
+              "sparse_nll": 1.804109618404104,
+              "dense_ppl": 6.027916476561798,
+              "sparse_ppl": 6.074560363161895,
+              "delta_nll": 0.007708193647959412,
+              "delta_nll_ci95_by_document": [
+                0.006191219311719974,
+                0.009411514320513459
+              ]
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2681123241955015,
+              "dense_ppl": 9.472634433806583,
+              "sparse_ppl": 9.661146477908927,
+              "delta_nll": 0.019705268376447815,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 8191,
+              "dense_nll": 2.088509850355895,
+              "sparse_nll": 2.096200104001939
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6898840716900718,
+              "sparse_nll": 1.6932792966291008
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 8191,
+              "dense_nll": 1.5963512388519745,
+              "sparse_nll": 1.598889635561325
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 8191,
+              "dense_nll": 1.4522303265830183,
+              "sparse_nll": 1.4563650523127398
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8505420985202652,
+              "sparse_nll": 1.8597825480793992
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8200886823830915,
+              "sparse_nll": 1.826013005503134
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1258855658330815,
+              "sparse_nll": 2.1361345745911455
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.824791760282222,
+              "sparse_nll": 1.8415200595904613
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6147130603624953,
+              "sparse_nll": 1.619598436175125
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 8191,
+              "dense_nll": 1.621661818081345,
+              "sparse_nll": 1.6314021340948717
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 8191,
+              "dense_nll": 2.0407969638143117,
+              "sparse_nll": 2.047268583055323
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1317639840477307,
+              "sparse_nll": 2.1401328123062613
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7357641747984283,
+              "sparse_nll": 1.744844014006298
+            },
+            {
+              "doc_id": "en_0042_aa340b93521f",
+              "domain": "en",
+              "text_sha256": "aa340b93521f3de1f357f1858af650b37c0e517cf96e9fe43e341eac4a344f79",
+              "eval_tokens": 8191,
+              "dense_nll": 1.3969109662940484,
+              "sparse_nll": 1.402804859390976
+            },
+            {
+              "doc_id": "en_0024_233c1a67def2",
+              "domain": "en",
+              "text_sha256": "233c1a67def260ac4a7419e3f12c9036e833d67d6a2b45807a5e5b0d6efc3b0f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6188409353784117,
+              "sparse_nll": 1.6275592934821874
+            },
+            {
+              "doc_id": "en_0004_6e09fad63445",
+              "domain": "en",
+              "text_sha256": "6e09fad63445eb95ccd01f8614a16a64f1cb1b31f6b4b68fefedbcf05da3d080",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9189020677766089,
+              "sparse_nll": 1.9264706357933346
+            },
+            {
+              "doc_id": "en_0036_35a4981d214e",
+              "domain": "en",
+              "text_sha256": "35a4981d214e3648995a0d84c044926776813eb6cd2c1b77091983e4982aa871",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9750600569618737,
+              "sparse_nll": 1.9792801767693176
+            },
+            {
+              "doc_id": "en_0021_1b5921a33122",
+              "domain": "en",
+              "text_sha256": "1b5921a33122dd4380721874acd099b57bca4ab44216401708053aebd3280dc2",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7954090236234892,
+              "sparse_nll": 1.807771997797578
+            },
+            {
+              "doc_id": "en_0053_9ecd7f349d49",
+              "domain": "en",
+              "text_sha256": "9ecd7f349d4971e90d04a551dcd66b2d52655e11689cb3c2dd99f6ff791d3034",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8335204247283843,
+              "sparse_nll": 1.8427655305374586
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 8191,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2681123241955015
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "713374",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "713374.\nMajor, the Hippias Major,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "713374.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "869166",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "869166.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "869166.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "970178",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "846977",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "846977.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846977.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "762202",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "762202.\n proposed the cell theory, which states that",
+                "correct": true
+              },
+              "sparse": {
+                "text": "762202.\n proposed the cell theory, which states that",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "620847",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "410606",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "410606.\n caesium) in a single group.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410606.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "692780",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "237251",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              },
+              "sparse": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "707993",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "707993.\n, Socrates asks Hippias to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "707993.\nMajor, in Plato's Hippias",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "757065",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "757065.\n level?\n\nThe power of a statistical",
+                "correct": true
+              },
+              "sparse": {
+                "text": "757065.\n level?\n\nThe power analysis is performed",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "734590",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "734590.\nthe names meth-, eth-, prop-,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "734590.\n the names of the first four alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "344684",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "344684.\n.\n\nThe most important alkanes",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344684.\n. The most important source of alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "405240",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              },
+              "sparse": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "539622",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "fixed-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8190017063092898,
+            "sparse_nll": 1.832179815250211,
+            "dense_ppl": 6.165700196917057,
+            "sparse_ppl": 6.24749020094913,
+            "delta_nll": 0.013178108940920863,
+            "delta_nll_ci95_by_document": [
+              0.010238092492575953,
+              0.01623791494964462
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 19,
+              "dense_nll": 1.7964014247561446,
+              "sparse_nll": 1.8088542716967284,
+              "dense_ppl": 6.027916476561798,
+              "sparse_ppl": 6.103450528702453,
+              "delta_nll": 0.01245284694058376,
+              "delta_nll_ci95_by_document": [
+                0.009675610090201476,
+                0.015322962988643087
+              ]
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2753651427663795,
+              "dense_ppl": 9.472634433806583,
+              "sparse_ppl": 9.73147174040621,
+              "delta_nll": 0.02695808694732582,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 8191,
+              "dense_nll": 2.088509850355895,
+              "sparse_nll": 2.105223368701881
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6898840716900718,
+              "sparse_nll": 1.6961882643291561
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 8191,
+              "dense_nll": 1.5963512388519745,
+              "sparse_nll": 1.5987087655396357
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 8191,
+              "dense_nll": 1.4522303265830183,
+              "sparse_nll": 1.457973408038298
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8505420985202652,
+              "sparse_nll": 1.875447394923258
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8200886823830915,
+              "sparse_nll": 1.8282253734359024
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1258855658330815,
+              "sparse_nll": 2.140529647937058
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.824791760282222,
+              "sparse_nll": 1.849087047891264
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6147130603624953,
+              "sparse_nll": 1.6211213736056176
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 8191,
+              "dense_nll": 1.621661818081345,
+              "sparse_nll": 1.6365329899378653
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 8191,
+              "dense_nll": 2.0407969638143117,
+              "sparse_nll": 2.051711750181876
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1317639840477307,
+              "sparse_nll": 2.142121948495538
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7357641747984283,
+              "sparse_nll": 1.753426074108468
+            },
+            {
+              "doc_id": "en_0042_aa340b93521f",
+              "domain": "en",
+              "text_sha256": "aa340b93521f3de1f357f1858af650b37c0e517cf96e9fe43e341eac4a344f79",
+              "eval_tokens": 8191,
+              "dense_nll": 1.3969109662940484,
+              "sparse_nll": 1.4076496823310503
+            },
+            {
+              "doc_id": "en_0024_233c1a67def2",
+              "domain": "en",
+              "text_sha256": "233c1a67def260ac4a7419e3f12c9036e833d67d6a2b45807a5e5b0d6efc3b0f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6188409353784117,
+              "sparse_nll": 1.6341877759063277
+            },
+            {
+              "doc_id": "en_0004_6e09fad63445",
+              "domain": "en",
+              "text_sha256": "6e09fad63445eb95ccd01f8614a16a64f1cb1b31f6b4b68fefedbcf05da3d080",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9189020677766089,
+              "sparse_nll": 1.9301723423872714
+            },
+            {
+              "doc_id": "en_0036_35a4981d214e",
+              "domain": "en",
+              "text_sha256": "35a4981d214e3648995a0d84c044926776813eb6cd2c1b77091983e4982aa871",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9750600569618737,
+              "sparse_nll": 1.981025197482374
+            },
+            {
+              "doc_id": "en_0021_1b5921a33122",
+              "domain": "en",
+              "text_sha256": "1b5921a33122dd4380721874acd099b57bca4ab44216401708053aebd3280dc2",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7954090236234892,
+              "sparse_nll": 1.8132542696442742
+            },
+            {
+              "doc_id": "en_0053_9ecd7f349d49",
+              "domain": "en",
+              "text_sha256": "9ecd7f349d4971e90d04a551dcd66b2d52655e11689cb3c2dd99f6ff791d3034",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8335204247283843,
+              "sparse_nll": 1.8456444873607227
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 8191,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.2753651427663795
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "713374",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "713374.\nMajor, the Hippias Major,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "713374.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "869166",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "869166.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "869166.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "970178",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "846977",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "846977.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846977.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "762202",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "762202.\n proposed the cell theory, which states that",
+                "correct": true
+              },
+              "sparse": {
+                "text": "762202.\nproposed the cell theory, which states",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "620847",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "410606",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "410606.\n caesium) in a single group.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410606.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "692780",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "237251",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              },
+              "sparse": {
+                "text": "237251.\n, the most spoken Asian and Pacific Island",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "707993",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "707993.\n, Socrates asks Hippias to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "707993.\nMajor, Plato's Hippias Major",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "757065",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "757065.\n level?\n\nThe power of a statistical",
+                "correct": true
+              },
+              "sparse": {
+                "text": "757065.\nlevel?\n\nThe power analysis is performed",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "734590",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "734590.\nthe names meth-, eth-, prop-,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "734590.\nmethane, ethane, propane,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "344684",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "344684.\n.\n\nThe most important alkanes",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344684.\n. The most important source of alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "405240",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              },
+              "sparse": {
+                "text": "405240.\nlithium forms a stable oxide,",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "539622",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            }
+          ]
+        },
+        "adaptive-reuse": {
+          "nll": {
+            "documents": 20,
+            "dense_nll": 1.8190017063092898,
+            "sparse_nll": 1.8281023021088374,
+            "dense_ppl": 6.165700196917057,
+            "sparse_ppl": 6.2220678427768314,
+            "delta_nll": 0.009100595799547261,
+            "delta_nll_ci95_by_document": [
+              0.007172650098655092,
+              0.011146584486236578
+            ]
+          },
+          "by_domain": {
+            "en": {
+              "documents": 19,
+              "dense_nll": 1.7964014247561446,
+              "sparse_nll": 1.8049065064544085,
+              "dense_ppl": 6.027916476561798,
+              "sparse_ppl": 6.07940303700434,
+              "delta_nll": 0.008505081698264057,
+              "delta_nll_ci95_by_document": [
+                0.006796418646718702,
+                0.010437794313959685
+              ]
+            },
+            "ja": {
+              "documents": 1,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.268822419542982,
+              "dense_ppl": 9.472634433806583,
+              "sparse_ppl": 9.668009249396897,
+              "delta_nll": 0.02041536372392816,
+              "delta_nll_ci95_by_document": null
+            }
+          },
+          "documents": [
+            {
+              "doc_id": "en_0015_3880c4671336",
+              "domain": "en",
+              "text_sha256": "3880c4671336afbd43d149daa9c60dda4c796ebefa102d8d5e0994f4810a4a1c",
+              "eval_tokens": 8191,
+              "dense_nll": 2.088509850355895,
+              "sparse_nll": 2.0969761599406933
+            },
+            {
+              "doc_id": "en_0025_da5ad1dd1c14",
+              "domain": "en",
+              "text_sha256": "da5ad1dd1c1425eb1702454e64071a9fd9bb3ec6c77d6a4af70d75dd56415410",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6898840716900718,
+              "sparse_nll": 1.6937427318164564
+            },
+            {
+              "doc_id": "en_0063_0826da6724db",
+              "domain": "en",
+              "text_sha256": "0826da6724db99027670739ecae067d1e9665c0f622da6f10fe8faeb467b6525",
+              "eval_tokens": 8191,
+              "dense_nll": 1.5963512388519745,
+              "sparse_nll": 1.5983231462644667
+            },
+            {
+              "doc_id": "en_0030_9ebac581a176",
+              "domain": "en",
+              "text_sha256": "9ebac581a17618f9b4bfba00a570f0a5dfe2e1f8f520bf47f6802f60ebe92dcb",
+              "eval_tokens": 8191,
+              "dense_nll": 1.4522303265830183,
+              "sparse_nll": 1.4567547782904469
+            },
+            {
+              "doc_id": "en_0018_29a274cee086",
+              "domain": "en",
+              "text_sha256": "29a274cee0865f2b68c8b0d08682e788931cb1ed1c8309268d376d810ccf492b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8505420985202652,
+              "sparse_nll": 1.8621946792872655
+            },
+            {
+              "doc_id": "en_0046_9b67177d342e",
+              "domain": "en",
+              "text_sha256": "9b67177d342e7f602bc30a007400e6d46e84c79ede8c69884e6ff00fbff1933e",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8200886823830915,
+              "sparse_nll": 1.8267063974038888
+            },
+            {
+              "doc_id": "en_0023_4aae3b880e2e",
+              "domain": "en",
+              "text_sha256": "4aae3b880e2e9d219ec3540bddd6e30e464a1cea0615b6fc127b1468c1dda6d4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1258855658330815,
+              "sparse_nll": 2.1360612482018064
+            },
+            {
+              "doc_id": "en_0039_7db9944a6a4e",
+              "domain": "en",
+              "text_sha256": "7db9944a6a4e136b562d51d8242f59b8fbff6cc405984a91805debe3bab8782b",
+              "eval_tokens": 8191,
+              "dense_nll": 1.824791760282222,
+              "sparse_nll": 1.8430301636919524
+            },
+            {
+              "doc_id": "en_0045_5cadb3c4880b",
+              "domain": "en",
+              "text_sha256": "5cadb3c4880b1ba19d38a09768f65a4ea7136d5e718ebf3414abe93f90491d41",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6147130603624953,
+              "sparse_nll": 1.6202314588965667
+            },
+            {
+              "doc_id": "en_0019_19343e038739",
+              "domain": "en",
+              "text_sha256": "19343e03873956b0ec4c8a7cee61adfffce33f399587f335ee4892b3ac5170cf",
+              "eval_tokens": 8191,
+              "dense_nll": 1.621661818081345,
+              "sparse_nll": 1.633216843938612
+            },
+            {
+              "doc_id": "en_0022_86160d6b6435",
+              "domain": "en",
+              "text_sha256": "86160d6b643571c8145331f71ab2dbc37ef87cec961766bd828d493954d50c7a",
+              "eval_tokens": 8191,
+              "dense_nll": 2.0407969638143117,
+              "sparse_nll": 2.0472210090161242
+            },
+            {
+              "doc_id": "en_0052_89c1febf6930",
+              "domain": "en",
+              "text_sha256": "89c1febf69301abbeecd1fef290de0132cedfe1f9118ae3c7124969f7e6ab1c4",
+              "eval_tokens": 8191,
+              "dense_nll": 2.1317639840477307,
+              "sparse_nll": 2.1402169228647963
+            },
+            {
+              "doc_id": "en_0065_50e5d3151f58",
+              "domain": "en",
+              "text_sha256": "50e5d3151f582e8bab50e7a526f6b1c77ed90f7ec18f1856025b038bcb4f738f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7357641747984283,
+              "sparse_nll": 1.7459380082661466
+            },
+            {
+              "doc_id": "en_0042_aa340b93521f",
+              "domain": "en",
+              "text_sha256": "aa340b93521f3de1f357f1858af650b37c0e517cf96e9fe43e341eac4a344f79",
+              "eval_tokens": 8191,
+              "dense_nll": 1.3969109662940484,
+              "sparse_nll": 1.404620985017855
+            },
+            {
+              "doc_id": "en_0024_233c1a67def2",
+              "domain": "en",
+              "text_sha256": "233c1a67def260ac4a7419e3f12c9036e833d67d6a2b45807a5e5b0d6efc3b0f",
+              "eval_tokens": 8191,
+              "dense_nll": 1.6188409353784117,
+              "sparse_nll": 1.6294233219452705
+            },
+            {
+              "doc_id": "en_0004_6e09fad63445",
+              "domain": "en",
+              "text_sha256": "6e09fad63445eb95ccd01f8614a16a64f1cb1b31f6b4b68fefedbcf05da3d080",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9189020677766089,
+              "sparse_nll": 1.927174304230515
+            },
+            {
+              "doc_id": "en_0036_35a4981d214e",
+              "domain": "en",
+              "text_sha256": "35a4981d214e3648995a0d84c044926776813eb6cd2c1b77091983e4982aa871",
+              "eval_tokens": 8191,
+              "dense_nll": 1.9750600569618737,
+              "sparse_nll": 1.9797882948176733
+            },
+            {
+              "doc_id": "en_0021_1b5921a33122",
+              "domain": "en",
+              "text_sha256": "1b5921a33122dd4380721874acd099b57bca4ab44216401708053aebd3280dc2",
+              "eval_tokens": 8191,
+              "dense_nll": 1.7954090236234892,
+              "sparse_nll": 1.8095126491430666
+            },
+            {
+              "doc_id": "en_0053_9ecd7f349d49",
+              "domain": "en",
+              "text_sha256": "9ecd7f349d4971e90d04a551dcd66b2d52655e11689cb3c2dd99f6ff791d3034",
+              "eval_tokens": 8191,
+              "dense_nll": 1.8335204247283843,
+              "sparse_nll": 1.8420905196001613
+            },
+            {
+              "doc_id": "ja_0047_94e18a66da19",
+              "domain": "ja",
+              "text_sha256": "94e18a66da194e0c0afd415128e0267c09333de47828aab66b59e9b1ab077689",
+              "eval_tokens": 8191,
+              "dense_nll": 2.2484070558190536,
+              "sparse_nll": 2.268822419542982
+            }
+          ],
+          "retrieval": {
+            "both_correct": 15,
+            "dense_only": 0,
+            "sparse_only": 0,
+            "both_wrong": 0,
+            "trials": 15,
+            "dense_em": 1.0,
+            "sparse_em": 1.0,
+            "delta_em_pp": 0.0,
+            "dense_correct_retention": 1.0,
+            "delta_em_pp_ci95_by_seed": [
+              0.0,
+              0.0
+            ],
+            "status": "measured"
+          },
+          "retrieval_trials": [
+            {
+              "seed": 42,
+              "depth": 0.1,
+              "expected": "713374",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "713374.\nMajor, the Hippias Major,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "713374.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.3,
+              "expected": "869166",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "869166.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "869166.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.5,
+              "expected": "970178",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "970178.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.7,
+              "expected": "846977",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "846977.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "846977.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 42,
+              "depth": 0.9,
+              "expected": "762202",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "762202.\n proposed the cell theory, which states that",
+                "correct": true
+              },
+              "sparse": {
+                "text": "762202.\nproposed the cell theory, which states",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.1,
+              "expected": "620847",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              },
+              "sparse": {
+                "text": "620847.\nQuestion: What is the special magic number",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.3,
+              "expected": "410606",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "410606.\n caesium) in a single group.",
+                "correct": true
+              },
+              "sparse": {
+                "text": "410606.",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.5,
+              "expected": "692780",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "692780.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.7,
+              "expected": "237251",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "237251.\n, the number of people who speak a",
+                "correct": true
+              },
+              "sparse": {
+                "text": "237251.\n, the most spoken Asian and Pacific Island",
+                "correct": true
+              }
+            },
+            {
+              "seed": 43,
+              "depth": 0.9,
+              "expected": "707993",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "707993.\n, Socrates asks Hippias to",
+                "correct": true
+              },
+              "sparse": {
+                "text": "707993.\nMajor, in Plato's Hippias",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.1,
+              "expected": "757065",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "757065.\n level?\n\nThe power of a statistical",
+                "correct": true
+              },
+              "sparse": {
+                "text": "757065.\nlevel?\n\nThe power analysis is performed",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.3,
+              "expected": "734590",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "734590.\nthe names meth-, eth-, prop-,",
+                "correct": true
+              },
+              "sparse": {
+                "text": "734590.\n the names of the first four alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.5,
+              "expected": "344684",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "344684.\n.\n\nThe most important alkanes",
+                "correct": true
+              },
+              "sparse": {
+                "text": "344684.\n. The most important source of alkan",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.7,
+              "expected": "405240",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              },
+              "sparse": {
+                "text": "405240.\n lithium forms a stable oxide, Li2",
+                "correct": true
+              }
+            },
+            {
+              "seed": 44,
+              "depth": 0.9,
+              "expected": "539622",
+              "prompt_tokens": 8160,
+              "dense": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              },
+              "sparse": {
+                "text": "539622.\n densities of the alkali metals increase going",
+                "correct": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,116 @@
+run_id: r2_qwen35_9b_eval_g2_s42
+phase: 7
+parent_run: null
+status: passed
+git_sha: d0e64aae8a39ebc5f36646b96112b3f7838f1b00
+git_dirty: true
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+seed: 42
+environment:
+  gpu: AMD Instinct MI300X VF
+  device_type: cuda
+  backend: rocm
+  vram_total_bytes: 205822885888
+  torch: 2.15.0+rocm10.2.0
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: null
+  hip: 7.17.26434
+  python: 3.12.3
+  os: Linux-6.8.0-149-generic-x86_64-with-glibc2.39
+config:
+  dtype: bfloat16
+  sequence_length: null
+  block_size: 4
+  token_budget: null
+  candidate_budget: 2048
+  group_size: 2
+  sparse_layers: []
+  kv_mode: independent
+  train_tokens: 0
+  host: qwen35-9b
+  model_root: /workspace/model
+  run_dir: runs/phase8_mi300x/r2_qwen35_9b_eval_g2_s42
+  corpus: data/eval_corpus_v1
+  corpus_sha256: null
+  split: dev
+  length:
+  - 2048
+  - 4096
+  - 8192
+  mode:
+  - indexer
+  - hierarchical
+  - fixed-reuse
+  - adaptive-reuse
+  checkpoint: runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+  diagnostic_only: false
+  max_docs: 20
+  budget: 512
+  sink_blocks: 1
+  follower_to_leader: null
+  adaptive_threshold: 0.08
+  depth:
+  - 0.1
+  - 0.3
+  - 0.5
+  - 0.7
+  - 0.9
+  retrieval_seed:
+  - 42
+  - 43
+  - 44
+  max_new_tokens: 16
+  bootstrap: 1000
+  query_chunk: 256
+  lm_head_chunk: 128
+  device: cuda
+  corpus_provenance:
+    file: data/eval_corpus_v1/dev.jsonl
+    file_sha256: ee63eac3b39e5a6e065fa7c0f956a85393fade92bc42f582f626b5c6d9ad1693
+    frozen_dataset_sha256: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: null
+  kv_bytes_per_token: null
+  quality_gate: not_evaluated
+  diagnostic_only: false
+  full_attention_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  completed_lengths:
+  - 2048
+  - 4096
+  - 8192
+  comparisons:
+  - indexer
+  - hierarchical
+  - fixed-reuse
+  - adaptive-reuse
+failure_reason: null
+artifact_paths:
+- runs/phase8_mi300x/r2_qwen35_9b_eval_g2_s42/manifest.yaml
+- runs/phase8_mi300x/r2_qwen35_9b_eval_g2_s42/quality.json
+checkpoint_files: []
+command: /workspace/venv/bin/python -m hhsa.eval.hybrid_quality qwen35-9b --model-root
+  /workspace/model --split dev --run-dir runs/phase8_mi300x/r2_qwen35_9b_eval_g2_s42
+  --checkpoint runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt --length 2048 --length
+  4096 --length 8192 --max-docs 20 --group-size 2 --mode indexer --mode hierarchical
+  --mode fixed-reuse --mode adaptive-reuse --device cuda --dtype bfloat16
+notes: Passed means the evaluation executed, not that sparse quality or Gate 7 passed.

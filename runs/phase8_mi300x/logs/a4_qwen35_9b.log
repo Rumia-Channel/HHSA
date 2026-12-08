@@ -1,0 +1,81 @@
+=== [A4.0] Stage 0 Portability Smoke on Qwen3.5-9B-Base 2026-12-08T09:30:09Z ===
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 10208.68it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+Qwen/Qwen3.5-9B-Base: passed; runs/phase8_mi300x/qwen35_9b_portability_s42/manifest.yaml
+=== [A4.1] Qwen3.5-9B-Base 5M r=4 QSA Indexer Distillation (seed 42, D1 strict-resume) 2026-12-08T09:30:43Z ===
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 10777.02it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[AutoBatch dense_train_r4 N=4096 qc=1024] batch_size=8 (probe_peak=31.26 GiB, free=173.61/191.69 GiB, 3.04s, auto_probe)
+[r2_qwen35_9b_5m_s42 B=8] step=1/153 tok=32,768 (stage=32,768) kl=2.3800 gn=17.030 lr=2.50e-04 (2.18s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=20/153 tok=655,360 (stage=655,360) kl=0.7688 gn=2.597 lr=1.97e-03 (2.20s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=40/153 tok=1,310,720 (stage=1,310,720) kl=0.5029 gn=2.045 lr=1.80e-03 (2.19s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=60/153 tok=1,966,080 (stage=1,966,080) kl=0.4398 gn=1.662 lr=1.50e-03 (2.18s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=80/153 tok=2,621,440 (stage=2,621,440) kl=0.3026 gn=1.293 lr=1.13e-03 (2.18s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=100/153 tok=3,276,800 (stage=3,276,800) kl=0.2576 gn=1.089 lr=7.49e-04 (2.18s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=120/153 tok=3,932,160 (stage=3,932,160) kl=0.2499 gn=0.666 lr=4.33e-04 (2.18s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=140/153 tok=4,587,520 (stage=4,587,520) kl=0.3075 gn=1.649 lr=2.41e-04 (2.17s/batch)
+[r2_qwen35_9b_5m_s42 B=8] step=153/153 tok=5,001,216 (stage=5,001,216) kl=0.2437 gn=0.328 lr=2.00e-04 (2.16s/batch)
+=== [A4.2] Qwen3.5-9B-Base Dev Quality Eval: Independent vs Uniform g=2 (2K/4K/8K) 2026-12-08T09:37:56Z ===
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 10903.65it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35-9b N=2048 indexer: ΔNLL=+0.00055; ΔEM=+0.00 pp (measured)
+qwen35-9b N=2048 hierarchical: ΔNLL=+0.00055; ΔEM=+0.00 pp (measured)
+qwen35-9b N=2048 fixed-reuse: ΔNLL=+0.00107; ΔEM=+0.00 pp (measured)
+qwen35-9b N=2048 adaptive-reuse: ΔNLL=+0.00049; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 indexer: ΔNLL=+0.00300; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 hierarchical: ΔNLL=+0.00309; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 fixed-reuse: ΔNLL=+0.00353; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 adaptive-reuse: ΔNLL=+0.00304; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 indexer: ΔNLL=+0.00818; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 hierarchical: ΔNLL=+0.00831; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 fixed-reuse: ΔNLL=+0.01318; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 adaptive-reuse: ΔNLL=+0.00910; ΔEM=+0.00 pp (measured)
+=== [A4.3] Qwen3.5-9B-Base Dev Quality Eval: Selective Layer Sharing 11:7,19:15,23:15,31:27 (2K/4K/8K) 2026-12-08T09:46:05Z ===
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 9571.58it/s]
+[transformers] `causal_conv1d_fn` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `chunk_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+[transformers] `causal_conv1d_update` is falling back to its reference PyTorch implementation because `causal_conv1d` is not installed. This is correct but much slower; install `causal_conv1d` for the optimized kernel.
+[transformers] `fused_recurrent_gated_delta_rule` is falling back to its reference PyTorch implementation because `flash-linear-attention` is not installed. This is correct but much slower; install `flash-linear-attention` for the optimized kernel.
+qwen35-9b N=2048 hierarchical: ΔNLL=+0.00055; ΔEM=+0.00 pp (measured)
+qwen35-9b N=2048 fixed-reuse: ΔNLL=+0.00085; ΔEM=+0.00 pp (measured)
+qwen35-9b N=2048 adaptive-reuse: ΔNLL=+0.00035; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 hierarchical: ΔNLL=+0.00299; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 fixed-reuse: ΔNLL=+0.00392; ΔEM=+0.00 pp (measured)
+qwen35-9b N=4096 adaptive-reuse: ΔNLL=+0.00311; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 hierarchical: ΔNLL=+0.00812; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 fixed-reuse: ΔNLL=+0.01008; ΔEM=+0.00 pp (measured)
+qwen35-9b N=8192 adaptive-reuse: ΔNLL=+0.00847; ΔEM=+0.00 pp (measured)
+=== [A4.4] Qwen3.5-9B-Base Official 2K-32K E2E Speed & VRAM Benchmark 2026-12-08T09:52:33Z ===
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 10434.58it/s]
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights: 100%|██████████| 760/760 [00:00<00:00, 10087.89it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/HHSA/src/hhsa/eval/e2e_benchmark.py", line 1182, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/e2e_benchmark.py", line 1142, in main
+    report = run_e2e_benchmark(
+             ^^^^^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/e2e_benchmark.py", line 922, in run_e2e_benchmark
+    report["arms"][arm] = benchmark_arm(
+                          ^^^^^^^^^^^^^^
+  File "/workspace/HHSA/src/hhsa/eval/e2e_benchmark.py", line 297, in benchmark_arm
+    vocab_size = int(model.config.vocab_size)
+                     ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/configuration_utils.py", line 661, in __getattribute__
+    return super().__getattribute__(key)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/venv/lib/python3.12/site-packages/transformers/integrations/heterogeneity/configuration_utils.py", line 312, in __getattribute__
+    return super().__getattribute__(key)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'Qwen3_5Config' object has no attribute 'vocab_size'
+[A4.4 FAILED rc=1]
+=== [A4_9B_PIPELINE_DONE] 2026-12-08T09:52:52Z ===
