@@ -3,11 +3,11 @@
 > [!NOTE]
 > **仮公開 / Research Preview（Phase 0–7 完了時点）**
 >
-> 本リポジトリは **Hybrid Hierarchical Sparse Attention (HHSA)** の Phase 0〜7（設計検証・学習・カーネル最適化・3機種移植・封印 `test.jsonl` 一発評価）までの研究開発成果を公開する**仮公開（研究プレビュー）版**です。SOTA や本番運用レディを主張するものではなく、否定的な実験結果（失敗したアブレーションやカーネル制約）も含めて再現可能な形で記録しています。
+> 本リポジトリは **Hybrid Hierarchical Sparse Attention (HHSA)** の Phase 0〜7（設計検証・学習・カーネル最適化・3機種移植・封印 `test.jsonl` 一発評価）までの研究開発成果を公開する**仮公開（研究プレビュー）版**です。SOTA や本番運用レディを主張するものではなく、否定的な実験結果（失敗したアブレーションやカーネル制約）も含め、追試に必要な設定・実験ログ・評価手順を記録しています。学習済み重みは未配布のため、公開リポジトリ単体での全実験の完全再現は現時点ではできません。
 >
 > - **CLI 状態**: `pyproject.toml` に定義されているコンソールスクリプト `hhsa`（[`src/hhsa/__init__.py`](src/hhsa/__init__.py)）は現在プレースホルダのスタブ（`"Hello from hhsa!"` を出力するのみ）です。実験・評価は `PYTHONPATH=src python -m hhsa.eval.*` または `hhsa.training.*` から直接実行します。
 > - **未追跡バイナリ / データ**: 学習済み重み（`*.pt`）および生の評価・学習コーパス（`*.jsonl`）は git 管理外であり、リポジトリには含まれません（[`data/recall_grid/`](data/recall_grid) の `.jsonl.gz` 合成タスク群および `runs/` 配下の計測 JSON・ログ・マニフェストは追跡されています）。
-> - **ライセンス**: トップレベルの `LICENSE` ファイルは未配置です（詳細および一部モジュールの Apache-2.0 帰属表示は「[ライセンスと帰属表示](#ライセンスと帰属表示)」を参照してください）。
+> - **ライセンス**: HHSA 独自コードは [BSD 2-Clause License](LICENSE) で公開しています。第三者由来のコード・データ・ベースモデルにはそれぞれのライセンスが適用されます（「[ライセンスと帰属表示](#ライセンスと帰属表示)」参照）。
 
 標準的な Decoder-only Transformer（および GDN / Short-Conv を含むハイブリッド Transformer）のバックボーン重みを保持したまま、**QSA 型 Micro-block Indexer (`r=4`)** と **CSA2 型階層検索・選択的層間候補再利用** をモデル非依存のアダプタ越しに統合するモジュール式 Sparse Attention 研究フレームワークです。
 
@@ -59,6 +59,7 @@ flowchart LR
     L -->|"Follower: Selective Reuse"| SR["Reuse Previous Top-K Indices"]
 
     CP --> RI
+    GI --> TK
     RI --> TK["Top-K Indices + Sink + Observed Tail"]
     SR --> TK
 
@@ -90,8 +91,10 @@ flowchart LR
 - ※1 Step 1e (BF16) での付随キャッシュ実測: Indexer KV `29,367,296 B` (`29.37 MB`)、CandidateCache ピーク `11,248 B`。
 - ※2 K8V4 JSON 内の対照 `dense_sdpa`: Prefill `580.39 ms`, Decode `57.83 ms/tok`, E2E `7,926.6 ms`, Peak Alloc VRAM `5.422 GiB` (`5,821,772,800 B`)。
 - ※3 K4V4 JSON 内の対照 `dense_sdpa`: Prefill `580.84 ms`, Decode `57.88 ms/tok`, E2E `7,930.3 ms`, Peak Alloc VRAM `5.422 GiB` (`5,821,772,800 B`)。
-- **コンテキスト長スケーリング（2K → 32K）**: Dense SDPA が `15.55 → 15.44 → 20.04 → 32.47 → 57.77 ms/tok` と長文で急激に遅延増加する一方、**Step 1e BF16** は `34.33 → 34.45 → 34.41 → 34.83 → 34.72 ms/tok`（16 倍長で `+0.39 ms/tok`）、**Fused Triton KIVI K4V4** は `41.64 → 41.42 → 41.36 → 41.52 → 41.69 ms/tok`（`+0.05 ms/tok`）と実質 `O(1)` のスケーリングを示しました。
-- **Fused E3+A1 カーネルの効果**: Eager 実装での KIVI K4V4（[Eager K4V4 JSON](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k4v4_s42.json)）は 32K で Peak VRAM `3.122 GiB`（`-42.6%`）を達成するものの Decode は `58.24 ms/tok`（`0.99x`）に留まっていました。E3+A1 Triton カーネル単体マイクロベンチ（`N=32768, Ksel=512`, [`w33.log`](runs/phase7_mi300x/logs/w33.log)）では Eager 比で `5.02x`（`K8V8`: `580.3 → 115.6 µs`）、`4.96x`（`K8V4`: `663.2 → 133.7 µs`）、`6.29x`（`K4V4`: `774.7 → 123.1 µs`）の高速化を達成し、E2E でも `1.39x` 高速化と `-42.6%` 省メモリを同時達成しています。
+- **コンテキスト長スケーリング（2K → 32K）**: Dense SDPA が `15.55 → 15.44 → 20.04 → 32.47 → 57.77 ms/tok` と長文で急激に遅延増加する一方、**Step 1e BF16** は `34.33 → 34.45 → 34.41 → 34.83 → 34.72 ms/tok`（16 倍長で `+0.39 ms/tok`）、**Fused Triton KIVI K4V4** は `41.64 → 41.42 → 41.36 → 41.52 → 41.69 ms/tok`（`+0.05 ms/tok`）と、2K–32K の実測範囲ではほぼ一定の Decode 遅延を示しました。ただし Leader の全ブロック探索などはコンテキスト長に依存するため、計算量が `O(1)` であることを意味しません。
+- **Fused E3+A1 カーネルの効果**: Eager 実装での KIVI K4V4（[Eager K4V4 JSON](runs/phase6_kv_opt/e2e_bench_qwen3_06b_p5_kivi_k4v4_s42.json)）は 32K で Peak VRAM `3.122 GiB`（`-42.6%`）を達成するものの Decode は `59.47 ms/tok`（`0.97x`）に留まっていました。E3+A1 Triton カーネル単体マイクロベンチ（`N=32768, Ksel=512`, [`w33.log`](runs/phase7_mi300x/logs/w33.log)）では Eager 比で `5.02x`（`K8V8`: `580.3 → 115.6 µs`）、`4.96x`（`K8V4`: `663.2 → 133.7 µs`）、`6.29x`（`K4V4`: `774.7 → 123.1 µs`）の高速化を達成し、モデル全体のベンチマークでも Decode `1.39x`、E2E `1.31x`、Peak Allocated VRAM `-42.6%` を同時達成しています。
+
+短いコンテキストでは Indexer・選択処理などの追加コストにより Dense SDPA が優位です。上記の速度・VRAM ベンチマークはランダムトークンを用いた性能試験であり、次節の品質評価とは別実験です。32K での速度・メモリ改善と同条件での品質パリティは未確認です。
 
 ### 2. 最終封印 `test.jsonl` 一発評価（`[T1]–[T4]`）
 
@@ -102,14 +105,15 @@ flowchart LR
 | **[T1]** | `Qwen/Qwen3-0.6B-Base` (Pure GQA) | `2K:40 / 4K:40 / 8K:37` | `p5_legacy_fp32`<br>`p5_fast_fp32` / `bf16`<br>`p5_fast_hybrid_{fp32,bf16}` | `+0.01880 [0.01579, 0.02196]`<br>`+0.01878` (legacy 差 最大 `0.000136`)<br>`+0.00000` (Dense Prefill 一致) | 全 5 アーム<br>2K/4K/8K 全て **`15/15`** | **PASS** (`quality_parity=True`)<br>[T1 JSON](runs/phase7_final_test/qwen3_06b_wave1_p5_sealed_test_s42.json) |
 | **[T2]** | `Qwen/Qwen3-0.6B-Base` (+ Phase 6 KIVI) | `2K:40 / 4K:32 / 8K:16` | `K8V8` (`1.88x`, `60,875.5 B/tok`)<br>`K8V4` (`2.38x`, `48,188.0 B/tok`)<br>`K4V4` (`3.35x`, `34,188.0 B/tok`) | `+0.01260` (`ΔP5=-0.00015`)<br>`+0.01257` (`ΔP5=-0.00018`)<br>`+0.01330` (`ΔP5=+0.00055`) | 全 3 アーム<br>2K/4K/8K 全て **`15/15`** | **PASS** (`gate6_passed=True`)<br>[T2 JSON](runs/phase7_final_test/qwen3_06b_phase6_kivi_sealed_test_s42/phase6_results.json) |
 | **[T3]** | `Qwen/Qwen3.5-0.8B-Base` (GDN Hybrid, Full Attn `{3,7,11,15,19,23}`) | `2K:100 / 4K:74 / 8K:36` | `indexer`<br>`hierarchical`<br>`fixed-reuse`<br>`adaptive-reuse` | `+0.00928 .. +0.01095`<br>（95% CI 上限 `<= +0.01220`） | 全 12 セル<br>2K/4K/8K 全て **`15/15`** | **PASS** (H2/H3 成立 ※4)<br>[T3 JSON](runs/phase7_final_test/qwen35_08b_gate7_sealed_test_s42/quality.json) |
-| **[T4]** | `LiquidAI/LFM3-1.7B-Base` (Conv+SWA Hybrid, Sparse `{2,6,10,14,18,22}`) | `2K:100 / 4K:73 / 8K:36` | `indexer`<br>`hierarchical` / `adaptive-reuse`<br>`fixed-reuse`（対照） | 4K: `+0.01395` / `+0.01415` (`fixed`: `+0.02732`)<br>8K: `+0.02693` / `+0.02775` (`fixed`: **`+0.04464`**) | 2K: 全 `15/15`<br>4K: `15/15` (`fixed`: `13/15`)<br>8K: `14/15` (`fixed`: `13/15`) | **PASS** (H2/H3 実証 ※5)<br>[T4 JSON](runs/phase7_final_test/lfm3_17b_gate7_sealed_test_s42/quality.json) |
+| **[T4]** | `LiquidAI/LFM3-1.7B-Base` (Conv+SWA Hybrid, Sparse `{2,6,10,14,18,22}`) | `2K:100 / 4K:73 / 8K:36` | `indexer`<br>`hierarchical` / `adaptive-reuse`<br>`fixed-reuse`（対照） | 4K: `+0.01395` / `+0.01415` (`fixed`: `+0.02732`)<br>8K: `+0.02693` / `+0.02775` (`fixed`: **`+0.04464`**) | 2K: 全 `15/15`<br>4K: `15/15` (`fixed`: `13/15`)<br>8K: `14/15` (`fixed`: `13/15`) | **部分合格** (H2 支持・第 3 ホスト移植確認 ※5)<br>[T4 JSON](runs/phase7_final_test/lfm3_17b_gate7_sealed_test_s42/quality.json) |
 
+- `[T1]` の Hybrid 構成で `ΔNLL=0` となるのは Dense Prefill で NLL を測定しているためで、Sparse Decode の出力全体が Dense と一致することを意味しません。`[T2]` は Phase 6 KIVI 品質評価であり、32K Fused Triton KIVI の統合品質試験ではありません。`[T3]` / `[T4]` の JSON は `quality_gate: not_evaluated` であり、表の合否は上記の数値基準を適用した判定です。
 - ※4 `[T3]` での `adaptive-reuse`（`threshold=0.08`）は候補の変化が閾値未満であったため実質 `hierarchical` と同一の挙動となりました。
-- ※5 `[T4]` では `fixed-reuse` が 4K Passkey (`13/15`, `-13.33 pp`) と 8K NLL (`+0.04464`, 閾値超過) で不合格となったのに対し、`hierarchical`（候補共有＋層固有再ランキング）が 4K `15/15`・8K `+0.02775` を維持しており、**第 3 のハイブリッド機種 × 未知 `test.jsonl` でも研究仮説 H2 を支持**しています（なお 8K Passkey の `14/15` は `n=15` 中 1 問差 `ΔEM=-6.67 pp`）。
+- ※5 `[T4]` は 2K の全 4 モードと 4K の `indexer` / `hierarchical` / `adaptive-reuse` が品質基準内です。4K `fixed-reuse` は Passkey `13/15` (`-13.33 pp`) で不合格、8K は全 4 モードが Passkey 基準未達（`14/15` または `13/15`）で、`fixed-reuse` は NLL も閾値超過（`+0.04464`）です。`hierarchical` の 4K `15/15`・8K `+0.02775` は、未知 `test.jsonl` でも研究仮説 H2 を支持しますが、全条件の品質合格を意味しません。
 
 ### 3. 長文特化蒸留（G2 / Wave 2.3）と Phase 0–5 マイルストーン
 
-- **G2 長文 Recall 特化蒸留 & Hybrid 16K 検証**（`Qwen3-0.6B-Base`, `dev_E_en_4k8k_s42.jsonl.gz` 64 問・各 1M トークン @ 8K 学習、[G2 JSON](runs/phase7_mi300x/g2_ablation_qwen3_06b_s42.json), [W2.3 JSON](runs/phase7_mi300x/wave1_qc_qwen3_06b_g2_arm_D_s42.json)）:
+- **G2 長文 Recall 特化蒸留 & Hybrid 16K 検証**（`Qwen3-0.6B-Base`, `dev_E_en_4k8k_s42.jsonl.gz` 64 問の Recall 診断・8K 学習（B–F 各 128 ステップ、B: 1,048,576 トークン、C–F: 各 771,290 トークン）、[G2 JSON](runs/phase7_mi300x/g2_ablation_qwen3_06b_s42.json), [W2.3 JSON](runs/phase7_mi300x/wave1_qc_qwen3_06b_g2_arm_D_s42.json)）:
   - 通常の KL 蒸留に **Answer Mass Loss** を加えた `arm_D_mix_answer` (`λ=0.3`) により、親チェックポイント比で 16K Passkey が `10/15 → 12/15 (+13.3 pp)`、`evidence_recall` が `0.2222 → 0.2625 (+18.1%)`、`all_evidence_recall` が `0.0078 → 0.0119 (+53.5%)` へ向上。さらに **Decoy Margin Loss** を併用した `arm_E_mix_answer_margin` (`μ=0.1, m=2.0`) は最良の 8K `ΔNLL=+0.01412` と 16K Passkey `12/15` を記録しました。
   - Wave 2.3 では、`arm_D_mix_answer` の重みと Dense Prefill を組み合わせた `p5_fast_hybrid_bf16` (K-1) が **16K Passkey `14/15 (93.3%)`** を達成しました（一方 Sparse Prefill 単独の `g=4` は 16K `7/15` に留まりました）。
 - **Phase 0–5（`Qwen3-0.6B-Base`, `seeds={42,43,44}`）**:
@@ -301,7 +305,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 ### 現在の制約（Known Limitations）
 
-- **16K 超における Sparse Prefill 単体の検索限界**: Hybrid Prefill（`dense_sdpa`）＋ G2 `arm_D_mix_answer` により 16K Passkey は `14/15 (93.3%)` を達成していますが、Prefill 側も `g=4` Sparse のみにすると 16K Passkey は `7/15` に低下します。
+- **16K 時点での Sparse Prefill の検索限界**: Hybrid Prefill（`dense_sdpa`）＋ G2 `arm_D_mix_answer` により 16K Passkey は `14/15 (93.3%)` を達成していますが、Prefill 側も `g=4` Sparse のみにすると 16K Passkey は `7/15` に低下します。
 - **`KIVI` 適用時の Prefill オーバーヘッド**: `N=32768` において `K8V4` / `K4V4` は Peak VRAM を `-34.6%` / `-42.6%` 削減する一方、量子化とキャッシュ書き込みにより Prefill 時間が `579.8–580.8 ms → 647.4–648.0 ms`（`+約67 ms`）へ増加します。極短トークン生成のみを行うワークロードでは End-to-End 短縮幅が小さくなります。
 - **第 3 ホスト 8K Passkey・適応再利用の検証幅**: `LFM3-1.7B` の `test.jsonl` 8K Passkey（`n=15`）は `14/15`（`-6.67 pp`, 1 問差）であり小サンプル上の不確実性を残します。また `Qwen3.5-0.8B` における `adaptive-reuse` (`threshold=0.08`) はテスト上で実質 `hierarchical` と同じ動作に収束しています。
 - **`Qwen3.5-9B` の学習済み Indexer 未整備**: `Qwen/Qwen3.5-9B-Base`（9B スケール）は Stage 0 移植合格・G4 ペア診断・4K Block Oracle 品質（`ΔNLL=+0.00181, Passkey 15/15`）・単体 Triton カーネル計測（16K Decode `16.0x` / HIP Graph `146.5x`）まで検証済みですが、学習済み Indexer 蒸留とモデル全体 E2E 速度計測は未実施です。
@@ -320,7 +324,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 ## ライセンスと帰属表示
 
-- **リポジトリ全体のライセンス（TBD / 仮公開）**: 本リポジトリには現在、トップレベルの `LICENSE` ファイルは配置されていません。本リポジトリのソースコード全体の正式なオープンソースライセンスは今後確定・公開予定です（仮公開段階での無断の商用利用や再配布条件については別途リポジトリ管理者へご確認ください）。
+- **HHSA 独自コードのライセンス**: [BSD 2-Clause License](LICENSE)（Copyright (c) 2026, Rumia Channel）。商用利用・改変・ソースまたはバイナリの再配布が可能です。再配布時は著作権表示・ライセンス条件・免責条項を保持してください。第三者由来の部分は元のライセンスおよび帰属表示に従い、トップレベルの BSD 2-Clause はそれらを置き換えるものではありません。
 - **Apache-2.0 帰属表示（`src/hhsa/recall_grid/`）**: [`src/hhsa/recall_grid/`](src/hhsa/recall_grid) 配下の `core.py`、`generator.py`、`scoring.py`、`solver.py` 等のモジュールは、`kuraneko1/qsa-indexer-forge`（`scripts/recall_grid/recall_grid.py` @ `9eb7192828ebc6234a892d718fc775b3df648596`）に基づく派生実装を含み、Apache License 2.0 が適用されます（各ファイルの先頭ヘッダを参照；`tokenize.py` 等 HHSA 固有の拡張ファイルを含みます）。
 - **復元対象コーパスのライセンス**: [`rows_restore`](src/hhsa/eval/rows_restore.py) が復元するコーパスは元データセットのライセンスに従います（[`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia): `cc-by-sa-3.0`、[`codeparrot/codeparrot-clean-valid`](https://huggingface.co/datasets/codeparrot/codeparrot-clean-valid): `mit`, `apache-2.0`, `bsd-2-clause`, `bsd-3-clause`, `isc`, `unlicense`、[`data/eval_corpus_v1/manifest.yaml`](data/eval_corpus_v1/manifest.yaml) 参照）。
 - **ベースモデルのライセンス**: 検証に用いる各事前学習モデル（`Qwen/Qwen3-0.6B-Base`, `Qwen/Qwen3.5-0.8B-Base`, `LiquidAI/LFM3-1.7B-Base`, `Qwen/Qwen3.5-9B-Base`）の利用条件は各モデル配布元のライセンスに従います。
