@@ -1,6 +1,6 @@
 # AGENTS.md — HHSA 研究開発指針
 
-- 文書バージョン: 2.0
+- 文書バージョン: 2.1
 - 更新日: 2026-12-10
 - 対象: AIコーディングエージェントおよび人間の研究開発者
 - 研究名: Hybrid Hierarchical Sparse Attention (HHSA; 仮称)
@@ -16,12 +16,12 @@ Phase 0〜7において、Pure Transformer（`Qwen3`）およびGDN/Short-Conv�
 
 ### 最終成果物（主目標A・主目標B）および発展目標
 
-- **主目標A：`Gemma 4 12B QAT HHSA`**（ベース: `google/gemma-4-12B-it-qat-q4_0-unquantized`）
+- **主目標A：`Gemma 4 12B QAT HHSA`**（ベース: `google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...`, Global 8層 `H_kv=1, D=512`）
   - **256K（262,144）コンテキスト対応**、Unified（Encoder-free）アーキテクチャ上の**テキスト・画像・動画・音声認識/音声理解・日本語を含む多言語・マルチモーダル混合文脈**の非劣性維持。
-  - QAT適応を保持した**実低ビット（`Q4_0` 等）Backbone実行**＋低ビット（INT8等）Indexer＋`K=V` 整合圧縮Main KV Cache＋最適化Sparse Prefill/Decode＋非同期並列実行による256K推論の実測高速化・省VRAM化。
-- **主目標B：`Gemma 4 26B A4B QAT HHSA`**（ベース: `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized`）
+  - QAT適応を保持した**実低ビット（`Q4_0` 等）Backbone実行**＋低ビット（INT8 PTQ / 必要時Indexer-only QAT）Indexer＋圧縮Main KV Cache（標準二重保持KIVI対照および新規 `Shared-Projection KV Cache` 研究）＋最適化Sparse Prefill/Decode＋非同期並列実行による256K推論の実測高速化・省VRAM化。
+- **主目標B：`Gemma 4 26B A4B QAT HHSA`**（ベース: `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` @ `f1e06dc5...`, Global 5層 `H_kv=2, D=512`, 128 Experts Top-8）
   - **256K（262,144）コンテキスト対応**、**テキスト・画像・動画理解**および**MoE推論能力・Expert Routing特性**の非劣性維持（Global Attention 5層構造に対する層別Adaptive `K/C` 必須）。
-  - **実低ビットQAT Backbone/Expert実行**＋低ビットIndexer＋`K=V` 整合圧縮Main KV Cache＋MoE演算とLookahead Indexer/KV Prefetchの統合並列最適化。
+  - **実低ビットQAT Backbone/Expert実行**＋低ビットIndexer＋圧縮Main KV Cache＋MoE演算とLookahead Indexer/KV Prefetchの統合並列最適化。
 - **発展目標：Context Extrapolation（Phase 11）**
   - 主目標A・Bの256K完成後に限り、Gemma 4 12B以上で公式上限を超える **384K / 512K** 推論を検証し、単なるOOM回避ではなく追加文脈による実タスク性能向上（Level 3）を目指す。
 - **明示的なスコープ外（Non-Goals）**:
@@ -35,7 +35,7 @@ Phase 0〜7において、Pure Transformer（`Qwen3`）およびGDN/Short-Conv�
 - H2: 広い候補集合の層間共有と層固有の再ランキングは、最終Top-Kの直接共有より品質を維持しやすい。（Phase 4–5・7で3系統ホスト支持確認済）
 - H3: モデル固有の処理をAdapterに隔離すれば、GDN・Short-Conv・SWA・MoE・Unified Multimodal等の異なるTransformerにも非破壊で移植できる。（Phase 7でテキスト3系統達成、Phase 8E–10でMoE・マルチモーダルQATへ拡張検証）
 - H4: 層別・文脈長別の適応予算（Adaptive `K/C`）およびコンテキスト方向多段階探索（Super-block → Micro-block）は、256K超長文や少数Global層構造における固定予算・一様共有の限界を打破できる。
-- H5: 凍結QATモデルの低ビット実行・`K=V` 整合KV圧縮・512次元対応Sparse Prefill/Decodeカーネル・層間Lookahead非同期実行を統合すれば、256Kマルチモーダル/MoE推論において品質非劣性とTTFT・Decode・VRAMのPareto改善を同時達成できる。
+- H5: 凍結QATモデルの低ビット実行・圧縮Main KV Cache（二重保持KIVIおよび共有射影再構成KV）・512次元対応Sparse Prefill/Decodeカーネル・層間Lookahead非同期実行を統合すれば、256Kマルチモーダル/MoE推論において品質非劣性とTTFT・Decode・VRAMのPareto改善を同時達成できる。
 
 ## 2. AIエージェントの行動規約（必須）
 
@@ -55,7 +55,7 @@ Phase 0〜7において、Pure Transformer（`Qwen3`）およびGDN/Short-Conv�
 ### 3.1 モデル非依存性
 
 - CoreはGated DeltaNet（GDN）、Linear Attention、Short Convolution、Sliding Window Attention（SWA）、Gated Attention、MoE、Unified Multimodal Projector、Causal Encoder-Decoder（CED）を要求しない。
-- GQA/MQA/MHA、異なる層数、hidden size、Head数、**Head dimension（`64 / 128 / 256 / 512` および K/V Head dim不一致・`attention_k_eq_v` K=V共有表現）**、Proportional RoPE等の設定を固定値としてCoreに埋め込まない。
+- GQA/MQA/MHA、異なる層数、hidden size、Head数（Gemma 4 Global層の `H_kv=1` / `H_kv=2` を含む）、**Head dimension（`64 / 128 / 256 / 512` および K/V Head dim不一致）**、層内K/V射影共有（`attention_k_eq_v`）・層間KV共有（`num_kv_shared_layers`）・Proportional RoPE等の設定を固定値としてCoreに埋め込まない。
 - **Backbone重みは原則として完全凍結する。** 既存のQ/K/V/O射影、QK-Norm、RoPE、残差、FFN、**MoE Router・Expert重み**、SWA、Per-Layer Embedding、Tokenizer、**Multimodal Processor・入力射影**は、明示的な独立対照実験でない限り保持する。
 - モデル依存のキャッシュAPI、Head対応、位置処理、モダリティ境界・Native Mask変換、出力ゲートなどはAdapterに隔離する。Coreにモデル名による条件分岐を追加して移植を成立させない。
 - アルゴリズムの移植性と学習済みIndexer重みの移植性を区別する。後者は保証しない。
@@ -75,7 +75,7 @@ Phase 0〜7において、Pure Transformer（`Qwen3`）およびGDN/Short-Conv�
 
 - PyTorchのDense maskによる参照実装はアルゴリズムの正しさを確認するためのもの。計算を実際に省略しないDense maskや、Tensor Coreを利用しない形式だけのINT8変換を高速化とみなさない。実Sparse kernelは参照実装との数値一致を確認してから最適化する。
 - **QAT済み重みの未量子化Float（BF16等）実行と、実際の低ビット形式（`Q4_0` 等）での推論実行を厳密に区別する。** 既存QATモデルの量子化適応を破壊せず、最終成果物では実低ビット推論形式での品質・速度・VRAM同時検証を必須とする。
-- **品質・速度・メモリ効率は必ず同一構成・同一チェックポイントで検証する。** 256K長文蒸留において、全行列Dense Teacherの実体化およびストレージを圧迫する巨大Teacher Cacheのディスク保存は禁止し、Online LSE Streaming集約を用いる。
+- **品質・速度・メモリ効率は必ず同一構成・同一チェックポイントで検証する。** 256K長文蒸留において、全行列Dense Teacherの実体化およびストレージを圧迫する巨大Teacher Cacheのディスク保存は禁止し、Online LSE Streaming集約を用いる。ただしOnline LSE Streamingはメモリ削減であり完全Dense Teacherの `O(N^2)` 計算量自体は削減しないため、Query Row Sampling・Candidate-restricted Teacher・実測学習コストの対照評価を併用する。
 
 ## 4. リポジトリ構成
 
@@ -109,7 +109,7 @@ Coreの概念的な契約:
 ```text
 Q: [B, Hq, Tq, D]
 K: [B, Hkv, Tk, D]
-V: [B, Hkv, Tk, Dv]   # K==V 共有表現 (attention_k_eq_v) の場合は単一物理バッファ参照を許容
+V: [B, Hkv, Tk, Dv]   # 標準二重保持KVに加え、共有射影キャッシュからの選択的K/V再構成経路もAdapter/Cache契約で許容
 query_positions, key_positions, valid_or_native_mask, segment_or_modality_ids
 indexer_state, candidate_state (optional)
   -> attention_output, selected_positions, diagnostics
@@ -138,13 +138,13 @@ Indexerには独立した射影のための入力（Adapterから渡すhidden st
 
 | Phase | 研究トラック / 対象 | 主な検証内容とGate目標 |
 |---|---|---|
-| **8A** | 既存基盤完成・精密Profiler | `Qwen3.5-9B` E2E修正、未コミットGraph/GAD+Recall資産監査、15項目分離Profiler、Phase 8–11新評価分割作成 |
-| **8B** | 長文検索品質（`4K → 256K`） | Online LSE Streaming Teacher（全行列/ディスクキャッシュ禁止）、GAD+Recall統合、Super-block 2段検索、層別Adaptive `K/C` |
-| **8C** | カーネル最適化（主要独立トラック） | INT8 Indexer（Tensor Core）、Score+Top-K融合、**`D=512` & `K=V` 単一バッファ融合Decode**、**2D Block-Sparse Prefill**、GPU別最適化（A800/MI300X/RTX 5090） |
+| **8A** | 既存基盤完成・精密Profiler | `Qwen3.5-9B` E2E修正、未コミットGraph/GAD+Recall監査、Partial RoPE・`LFM3` Gate-aware/Layer 18先行診断、15項目Profiler、新評価分割作成 |
+| **8B** | 長文検索品質（`4K → 256K`） | Online LSE Streaming（メモリ削減）＋Query Sampling/Restricted Teacher（計算量削減）、GAD+Recall統合、Super-block 2段検索、層別Adaptive `K/C`、独立候補（Grouped Per-head KL / Shared LSE / Max-Max / 圧縮・選択粒度分離） |
+| **8C** | カーネル最適化（主要独立トラック） | INT8 Indexer（Tensor Core；PTQ未達時はIndexer-only QAT）、Score+Top-K融合、**`D=512` Sparse Decode（二重保持KIVI対照 vs 新規 `Shared-Projection KV` 融合再構成）**、**2D Block-Sparse Prefill**、GPU別最適化 |
 | **8D** | 並列実行最適化（主要独立トラック） | 2〜3 Stream非同期実行、FFN/MoE中の次Global層Lookahead Prefetch、Double Buffer、モデル全体CUDA/HIP Graph、必要時のCP/TP |
 | **8E** | MoE互換性の先行実証 | `LiquidAI/LFM2.5-8B-A1B-Base`（4K→128K）：凍結Router/Expert維持、Router変動診断、Graph＋MoE×Lookahead重複実行 |
-| **9** | **256K対応統合基盤** | 合格技術のみの統合アブレーション、HBM優先（必要時Host RAM）KV階層、256K品質×TTFT/Decode/E2E×VRAMの同時実証 |
-| **10A** | Gemma 4 E2B先行 & **12B Unified** | E2Bでの `K=V`・`D=512`・Proportional RoPE検証 → `Gemma 4 12B QAT` Unified Adapter・**画像内双方向Mask保全**・音声/画像射影契約 |
+| **9** | **256K対応統合基盤** | 合格技術のみの統合アブレーション、HBM優先（A800 80GB基準；32GB GPUは保証せず実測Gate判定）KV階層、256K品質×TTFT/Decode/E2E×VRAMの同時実証 |
+| **10A** | Gemma 4 E2B先行 & **12B Unified** | E2B（128K, `attention_k_eq_v=false`, 層間KV共有20層）＋**12B/26B最小構成・部分層テスト（`attention_k_eq_v=true` 等）** → `Gemma 4 12B QAT` Unified Adapter・**画像内双方向Mask保全** |
 | **10B** | マルチモーダルIndexer蒸留 | Modality-aware Indexer（境界不跨ぎ `r=4`）、Text/Image/Video/Audio 7段階Curriculum（評価データ汚染禁止・300GB適合Streaming） → **主目標A完成** |
 | **10C** | **Gemma 4 26B A4B QAT統合** | Global 5層別Oracle/Adaptive `K/C`、QAT 4条件対照（BF16/実低ビット × Dense/HHSA）、MoE×256K品質・速度・VRAM実証 → **主目標B完成** |
 | **11** | Context Extrapolation（発展研究） | 256K完成後に **384K / 512K** 外挿検証（RoPE整合・9条件比較・Level 1安定推論 → Level 2検索 → **Level 3実タスク性能向上**） |
@@ -190,7 +190,7 @@ Phase 2では `r=1`（歴史的対照）、Phase 3以降の全HHSA構成では *
 
 - Indexer用Q/K射影は独立（標準初期値: Q Heads=4、K Heads=1、d=128、partial RoPE=0.5）。
 - QSA型ではIndexer KeyをRoPE前に平均プーリング（または検証済みプーリング）し、正規化と位置処理を行う。スコアは複数Headの内積にReLUを適用し合計する軽量方式を基準とする。
-- 既存Main AttentionのKVはトークン粒度（またはKIVI / `K=V` 整合量子化表現）を保持し、ブロック検索後に元のトークン位置へ展開して利用する。
+- 既存Main AttentionのKVはトークン粒度（または二重保持KIVI / 検証済みの共有射影圧縮表現）を保持し、ブロック検索後に元のトークン位置へ展開して利用する（Indexer圧縮粒度とAttention選択粒度の分離はPhase 8Bの独立研究候補として扱う）。
 - 学習は原則として **Backbone凍結の蒸留（KL＋必要に応じAnswer Mass / Decoy Margin等の検索補助損失）**で行い、勾配がIndexerのみに流れ凍結Backboneのハッシュが不変であることをテストする。万一Backboneの追加学習を行う場合は非破壊HHSAとは独立した対照条件として分離記録する。
 
 **Gate 2 / Gate 3:** `r=1`（Gate 2）および `r=4`（Gate 3）が対照を上回り品質基準を満たすこと（達成・保全済）。
@@ -207,10 +207,10 @@ Leader層が全体を検索して候補プール `C` を作成し、Follower層�
 
 **Gate 5:** 合格した層だけで直接再利用を有効にし、不合格ならPhase 4の構成を維持すること（`p5_selective_reuse_g4` / `p5_adaptive_reuse_g4` で達成・保全済）。
 
-## 11. Phase 6 — KV最適化（完了および `K=V` 拡張規律）
+## 11. Phase 6 — KV最適化（完了および Gemma 4 K/V 射影共有への拡張規律）
 
 - `Qwen3-0.6B` において、KIVI型非対称量子化（Key per-channel, Value per-token, `g=64, w=128, sink=4`）＋実キャッシュ置換＋E3+A1 Fused Triton Decodeにより、32K Peak VRAM `-42.6%` 削減と `1.39x` Decode高速化・封印 `[T2]` 品質合格を同時達成済み（Gate 6合格）。ゼロショット層間KV共有（6a）・Main KVブロック平均圧縮（6b）・単純per-token/head_dim量子化（旧6c）は不合格記録として保全し再実装しない。
-- **Gemma 4（`attention_k_eq_v = true`）への適用規律**: Global層で `K == V` が単一テンソル共有されるモデルでは、KとVを別バッファに二重保持してネイティブの省メモリ性を損なわないよう、**単一物理バッファを維持した `K=V` 整合量子化**を設計・実測検証する。
+- **Gemma 4（`attention_k_eq_v = true`）の正確な意味と拡張研究規律**: `modeling_gemma4.py` / `modeling_gemma4_unified.py`（`transformers==5.24.0` @ `eeee1109...`）において `attention_k_eq_v = true` は Global層の `v_proj` を省略して `k_proj` 出力を共有すること（K/V Projection Sharing）を意味し、後続の `k_norm`＋Proportional RoPE と `v_norm`（`with_scale=False`, RoPEなし）を経た最終 `key_states` と `value_states` は同一テンソルではない（標準Cacheは256K BF16で12B [`H_kv=1`]: `4.00 GiB`、26B [`H_kv=2`]: `5.00 GiB` の二重保持）。したがって、**通常の二重保持KIVIを比較対照として維持**しつつ、**共有射影表現を単一保持して選択トークンのみにK/V固有Norm・RoPE・逆量子化を融合適用する `Shared-Projection KV Cache` を新規研究候補**として実測評価する（単一保持・量子化容量は未検証の理論値として扱う）。
 
 **Gate 6:** 実測 `kv_bytes_per_token` **および** 実測Peak VRAMの削減と品質基準を同一構成で同時に満たすこと。
 
@@ -218,10 +218,10 @@ Leader層が全体を検索して候補プール `C` を作成し、Follower層�
 
 - **Phase 7（Gate 7完了・記録保全）**: `Qwen3-0.6B`（Pure GQA）、`Qwen3.5-0.8B`（GDN混在）、`LFM3-1.7B`（Short-Conv+SWA混在）の3系統で封印 `data/eval_corpus_v1/test.jsonl` 単回最終評価（`[T1]–[T4]`）まで完了しクローズ済み（長文蒸留の基礎仕様は [docs/long_context_indexer_training.md](docs/long_context_indexer_training.md) を保持）。`eval_corpus_v1/test.jsonl` は消費済みのため、**Phase 8以降のモデル選択・最終評価にはPhase 8Aで作成する新しい評価分割を使用する**。
 - **Phase 8A〜11の実施規律**（詳細は [docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md) §5〜§8）：
-  1. **プロファイル駆動（Phase 8A）**: 15項目の段階別計測に基づきAmdahlの法則で最適化対象を決める。
-  2. **段階的長文拡張とStreaming蒸留（Phase 8B）**: `4K → 8K → 16K → 32K → 64K → 128K → 256K` を段階的に進め、下位段階の品質未達のまま上位の大規模学習へ進まない。256K TeacherはOnline LSE Streaming集約で計算し、Backbone凍結KL蒸留時は不要な `lm_head` 計算を省く。
-  3. **カーネルと並列実行の両輪（Phase 8C / 8D）**: INT8 Indexer（Tensor Core確認必須）、Score+Top-K融合、`D=512` Sparse Decode、**FlashAttention型2D Block-Sparse Prefill**（256KでのDense Prefill単独ボトルネック残存を最終完成形としない）、および **2〜3 Stream非同期Lookahead＋モデル全体CUDA/HIP Graph** を独立検証してから統合する。
-  4. **MoE先行実証とGemma 4段階統合（Phase 8E → 9 → 10A/B/C → 11）**: `LFM2.5-8B-A1B-Base` でMoE Router安定性とLookahead重複実行を先行確認し、`Gemma 4 E2B` と `12B Unified`（Encoder-free）の構造差および `26B A4B`（Global 5層 MoE・ネイティブ音声なし）の特性差を区別して、モダリティ混合蒸留（評価ベンチマーク汚染厳禁・300GB容量適合Streaming）を経て実低ビット推論で256Kを完成させた後、Phase 11（384K/512K外挿）へ進む。
+  1. **プロファイル駆動と先行診断（Phase 8A）**: 15項目の段階別計測に基づきAmdahlの法則で最適化対象を決める。Partial RoPE監査および `LFM3` のGate-aware Oracle・Layer 18保護診断を低コスト先行診断候補として維持する。
+  2. **段階的長文拡張とメモリ/計算量分離（Phase 8B）**: `4K → 8K → 16K → 32K → 64K → 128K → 256K` を段階的に進め、下位段階未達のまま上位の大規模学習へ進まない。Online LSE Streaming（メモリ削減）に加え、二次計算量を抑えるQuery Sampling・Candidate-restricted Teacherと実測学習コストを評価する（凍結KL蒸留時は不要な `lm_head` 計算を省く）。Grouped Per-head KL・Shared LSE・Max-Max Scoring・圧縮/選択粒度分離は独立研究候補として保全する。
+  3. **カーネルと並列実行の両輪（Phase 8C / 8D）**: INT8 Indexer（Tensor Core確認必須；PTQ品質未達時はIndexer-only QAT）、Score+Top-K融合、`D=512` Sparse Decode（二重保持KIVI対照＋Shared-Projection KV融合再構成）、**FlashAttention型2D Block-Sparse Prefill**、および **2〜3 Stream非同期Lookahead＋モデル全体CUDA/HIP Graph** を独立検証してから統合する。
+  4. **MoE先行実証とGemma 4段階統合（Phase 8E → 9 → 10A/B/C → 11）**: `LFM2.5-8B-A1B-Base` でMoE Router安定性とLookahead重複実行を先行確認する。`Gemma 4 E2B`（`attention_k_eq_v=false`, Native層間KV共有20層, 128K）と `12B Unified` / `26B A4B`（`attention_k_eq_v=true`, 層間KV共有0層, 256K）の構造差を厳密に区別し、E2Bで検証不能な機構は12B/26Bの最小構成・部分層テストで検証した上で、モダリティ混合蒸留（評価ベンチマーク汚染厳禁・300GB容量適合Streaming）を経て実低ビット推論で256Kを完成させ、最後にPhase 11（384K/512K外挿）へ進む。
 
 ## 13. 共通評価基準とマルチモーダル非劣性Gate
 
@@ -251,12 +251,12 @@ Leader層が全体を検索して候補プール `C` を作成し、Follower層�
 - [ ] **Native Multimodal Mask（画像内双方向Attention・Global/SWAマスク）およびモダリティ境界不跨ぎ `r=4` ブロックの完全保全**
 - [ ] padding・packed文書・バッチ間・リクエスト間の厳格隔離と終了時キャッシュ破棄
 - [ ] ブロック境界、端数、空候補、Fully Masked Row、重複、短文、`K>=N` の処理
-- [ ] GQA/MQA、`head_dim=512`、K/V Head dim不一致、**`attention_k_eq_v`（`K=V` 単一バッファ）** の出力shape・数値整合
+- [ ] GQA/MQA（Global `H_kv=1, 2`）、`head_dim=512`、K/V Head dim不一致、**`attention_k_eq_v=true`（K/V射影共有＋個別 `k_norm`+RoPE / `v_norm`）および Native層間KV共有（`num_kv_shared_layers`）** の出力shape・数値整合
 - [ ] Prefillと逐次Decode（Dynamic/Static/Paged/圧縮KV Cache）の一致
 - [ ] **CUDA/HIP Graph Replay・Double Buffering・Lookahead非同期実行時の出力一致とバッファ非破壊性**
 - [ ] KL/Answer/MarginおよびOnline LSE Streaming Teacherの有限値、Chunk分割不変性、Indexerへの勾配、**凍結Backbone/MoE Router/Projectorの重みSHA不変性**
 - [ ] 厳密学習再開（`trainer_state.pt`: optimizer/scheduler/RNG/cursor）の連続実行一致とSHA-256検証
-- [ ] 最適化Kernel（INT8 Indexer、融合Selection、`D=512` Decode、2D Sparse Prefill、単一バッファ量子化KV）と参照実装の数値一致
+- [ ] 最適化Kernel（INT8 Indexer、融合Selection、`D=512` Decode、2D Sparse Prefill、二重保持KIVIおよびShared-Projection KV融合再構成）と参照実装の数値一致
 
 未導入の機構のテストは対象Phaseまで延期してよいが、その機構を有効化して評価・学習する前に必ず実装・実行する。
 

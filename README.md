@@ -12,8 +12,8 @@
 標準的な Decoder-only Transformer（Pure / GDN / Short-Conv / SWA / MoE / Unified Multimodal）のバックボーン重みと量子化適応を非破壊で保持したまま、**QSA 型 Micro-block Indexer (`r=4`)** と **CSA2 型階層検索・適応予算制御** をモデル非依存のアダプタ越しに統合する疎 Attention・超長文推論研究フレームワークです。
 
 Phase 0〜7 での基礎検証・3 系統移植完了を受け、Phase 8〜11（詳細: [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md)）では最終成果物として以下の **256K 超長文・実低ビット QAT フラッグシップ 2 モデル**（および完成後の **384K/512K Context Extrapolation**）の完成を目指します：
-- **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` 基盤 / 256K / テキスト・画像・動画・音声・多言語維持 / 実低ビット推論＋最適化 Sparse Prefill/Decode＋並列実行）
-- **主目標 B：`Gemma 4 26B A4B QAT HHSA`**（`google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` 基盤 / 256K / テキスト・画像・動画＋MoE Routing 維持 / Global 5 層 Adaptive `K/C`＋実低ビット推論＋MoE×Lookahead 並列実行）
+- **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...` 基盤 / 256K / Global 8 層 `H_kv=1, D=512` / テキスト・画像・動画・音声・多言語維持 / 実低ビット推論＋INT8 Indexer［PTQ/QAT］＋圧縮 KV＋最適化 Sparse Prefill/Decode＋並列実行）
+- **主目標 B：`Gemma 4 26B A4B QAT HHSA`**（`google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` @ `f1e06dc5...` 基盤 / 256K / Global 5 層 `H_kv=2, D=512`・128 Experts Top-8 / テキスト・画像・動画＋MoE Routing 維持 / 層別 Adaptive `K/C`＋実低ビット推論＋MoE×Lookahead 並列実行）
 
 ---
 
@@ -295,7 +295,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 | 文書 | 内容 |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | 研究規範（v2.0）、最終目標 A/B、Gate 0–11 合格原則、マルチモーダル/MoE/QAT 非破壊不変条件 |
+| [`AGENTS.md`](AGENTS.md) | 研究規範（v2.1）、最終目標 A/B、Gate 0–11 合格原則、マルチモーダル/MoE/QAT 非破壊不変条件 |
 | [`STATUS.md`](STATUS.md) | 全 Phase 完了状況、最新実測コマンドと結果、`[T1]–[T4]` および Phase 8 回収資産の監査証跡 |
 | [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md) | **Phase 8–11 マスター研究計画書**（256K 長文段階蒸留・カーネル・並列実行・LFM2.5 MoE・Gemma 4 12B/26B A4B QAT・384K/512K 外挿） |
 | [`docs/hhsa_optimization_roadmap.md`](docs/hhsa_optimization_roadmap.md) | Phase 6–7 現状監査・Wave 0–3 高速化（Hybrid Prefill、Triton Decode、Fused E3+A1 KIVI）記録と失敗ブラックリスト |
@@ -318,12 +318,12 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 ### 次期ロードマップ（Phase 8–11、詳細: [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md)）
 
-- **Phase 8A（基盤完成・15 項目 Profiler）**: `Qwen3.5-9B` E2E config 修正、未コミット StaticCache/Graph・GAD+Recall 試作の監査統合、Native 最適化カーネル環境整備、Phase 8–11 新評価分割作成。
-- **Phase 8B（4K → 256K 長文検索品質）**: 全行列/ディスクキャッシュを排した **Online LSE Streaming Block-Teacher**（KL 蒸留時の `lm_head` スキップ含む）、GAD+Answer Mass/Margin 統合蒸留、コンテキスト方向 **Super-block → Micro-block 2 段検索**、層別 Adaptive `K/C`。
-- **Phase 8C（カーネル主要トラック）**: Tensor Core 実稼働の **INT8 Indexer**、Score+Top-K 融合、Gemma 4 必須の **`head_dim=512` & `attention_k_eq_v` (`K=V`) 単一バッファ融合 Sparse Decode**、および **FlashAttention 型 2D Block-Sparse Prefill**（A800 / MI300X / RTX 5090 別最適化）。
+- **Phase 8A（基盤完成・先行診断・15 項目 Profiler）**: `Qwen3.5-9B` E2E config 修正、未コミット StaticCache/Graph・GAD+Recall 試作の監査統合、Partial RoPE 監査・`LFM3` Gate-aware Oracle / Layer 18 保護診断、Native 最適化環境整備、Phase 8–11 新評価分割作成。
+- **Phase 8B（4K → 256K 長文検索品質）**: 全行列/ディスクキャッシュを排した **Online LSE Streaming Block-Teacher（メモリ削減）**＋**Query Row Sampling / Candidate-restricted Teacher（二次計算量削減・実測学習コスト比較）**、GAD+Answer Mass/Margin 統合蒸留、コンテキスト方向 **Super-block → Micro-block 2 段検索**、層別 Adaptive `K/C`、および独立候補（Grouped Per-head KL / Shared LSE / Max-Max / 圧縮・選択粒度分離）。
+- **Phase 8C（カーネル主要トラック）**: Tensor Core 実稼働の **INT8 Indexer（PTQ 未達時は Indexer-only QAT）**、Score+Top-K 融合、Gemma 4 Global 層 **`head_dim=512` 対応 Sparse Decode（二重保持 KIVI 対照 vs `attention_k_eq_v=true` 共有射影を再構成する新規 `Shared-Projection KV Cache` 融合 Kernel）**、および **FlashAttention 型 2D Block-Sparse Prefill**（A800 / MI300X / RTX 5090 別最適化）。
 - **Phase 8D（並列実行主要トラック）**: 2〜3 Stream 非同期実行、FFN/MoE 演算中の次 Global 層 **Lookahead Prefetch**、Double Buffering、モデル全体 CUDA/HIP Graph、必要時の Context/Tensor Parallelism。
 - **Phase 8E（MoE 先行実証）**: `LiquidAI/LFM2.5-8B-A1B-Base`（4K→128K）による凍結 Router/Expert 互換性・Router 変動診断・MoE×Lookahead 重複実行の実証。
-- **Phase 9–10（256K 統合基盤 & Gemma 4 QAT 2 大目標完成）**: HBM 優先 KV 階層と 256K 同時評価基盤（Phase 9）を経て、`Gemma 4 E2B` 先行検証 → **`Gemma 4 12B QAT HHSA`（Unified マルチモーダル・画像内双方向マスク保全・7 段階混合蒸留・実低ビット 256K 推論：Phase 10A/10B）** → **`Gemma 4 26B A4B QAT HHSA`（Global 5 層 Adaptive `K/C`・QAT 4 条件対照・実低ビット MoE 256K 推論：Phase 10C）** を完成。
+- **Phase 9–10（256K 統合基盤 & Gemma 4 QAT 2 大目標完成）**: A800 80GB HBM 優先 KV 階層（標準 BF16 二重保持 Global KV は 256K で 12B `4.00 GiB` / 26B `5.00 GiB`；32GB GPU 動作は保証せず実測 Gate 判定）と 256K 同時評価基盤（Phase 9）を経て、`Gemma 4 E2B`（128K, `attention_k_eq_v=false`, 層間 KV 共有 20 層）および **12B/26B 最小構成・部分層テスト（`attention_k_eq_v=true` 等）** → **`Gemma 4 12B QAT HHSA`（Unified マルチモーダル・画像内双方向マスク保全・7 段階混合蒸留・実低ビット 256K 推論：Phase 10A/10B）** → **`Gemma 4 26B A4B QAT HHSA`（Global 5 層 Adaptive `K/C`・QAT 4 条件対照・実低ビット MoE 256K 推論：Phase 10C）** を完成。
 - **Phase 11（発展研究：384K / 512K Context Extrapolation）**: 256K 完成後、位置表現整合と統制比較（条件 A〜I）により 256K 切り詰めを上回る実タスク性能向上（Level 3）を検証。
 
 ---
