@@ -1,6 +1,6 @@
 # AGENTS.md — HHSA 研究開発指針
 
-- 文書バージョン: 2.1
+- 文書バージョン: 2.2
 - 更新日: 2026-12-10
 - 対象: AIコーディングエージェントおよび人間の研究開発者
 - 研究名: Hybrid Hierarchical Sparse Attention (HHSA; 仮称)
@@ -144,7 +144,7 @@ Indexerには独立した射影のための入力（Adapterから渡すhidden st
 | **8D** | 並列実行最適化（主要独立トラック） | 2〜3 Stream非同期実行、FFN/MoE中の次Global層Lookahead Prefetch、Double Buffer、モデル全体CUDA/HIP Graph、必要時のCP/TP |
 | **8E** | MoE互換性の先行実証 | `LiquidAI/LFM2.5-8B-A1B-Base`（4K→128K）：凍結Router/Expert維持、Router変動診断、Graph＋MoE×Lookahead重複実行 |
 | **9** | **256K対応統合基盤** | 合格技術のみの統合アブレーション、HBM優先（A800 80GB基準；32GB GPUは保証せず実測Gate判定）KV階層、256K品質×TTFT/Decode/E2E×VRAMの同時実証 |
-| **10A** | Gemma 4 E2B先行 & **12B Unified** | E2B（128K, `attention_k_eq_v=false`, 層間KV共有20層）＋**12B/26B最小構成・部分層テスト（`attention_k_eq_v=true` 等）** → `Gemma 4 12B QAT` Unified Adapter・**画像内双方向Mask保全** |
+| **10A** | Gemma 4 E2B QAT先行 & **12B Unified** | **E2BでのQAT 3形態（通常BF16 / `qat-q4_0-unquantized` / 実 `Q4_0` 等）×Dense/HHSA比較・Indexer移植性（必要時の実量子化再蒸留）・INT8 Indexer PTQ/QAT＋KIVI統合・Text/Image/Audio非劣性・128K速度/VRAM先行検証** ＋ **12B/26B最小構成・部分層テスト（`attention_k_eq_v=true` 等）** → `Gemma 4 12B QAT` Unified Adapter・**画像内双方向Mask保全** |
 | **10B** | マルチモーダルIndexer蒸留 | Modality-aware Indexer（境界不跨ぎ `r=4`）、Text/Image/Video/Audio 7段階Curriculum（評価データ汚染禁止・300GB適合Streaming） → **主目標A完成** |
 | **10C** | **Gemma 4 26B A4B QAT統合** | Global 5層別Oracle/Adaptive `K/C`、QAT 4条件対照（BF16/実低ビット × Dense/HHSA）、MoE×256K品質・速度・VRAM実証 → **主目標B完成** |
 | **11** | Context Extrapolation（発展研究） | 256K完成後に **384K / 512K** 外挿検証（RoPE整合・9条件比較・Level 1安定推論 → Level 2検索 → **Level 3実タスク性能向上**） |
@@ -221,7 +221,7 @@ Leader層が全体を検索して候補プール `C` を作成し、Follower層�
   1. **プロファイル駆動と先行診断（Phase 8A）**: 15項目の段階別計測に基づきAmdahlの法則で最適化対象を決める。Partial RoPE監査および `LFM3` のGate-aware Oracle・Layer 18保護診断を低コスト先行診断候補として維持する。
   2. **段階的長文拡張とメモリ/計算量分離（Phase 8B）**: `4K → 8K → 16K → 32K → 64K → 128K → 256K` を段階的に進め、下位段階未達のまま上位の大規模学習へ進まない。Online LSE Streaming（メモリ削減）に加え、二次計算量を抑えるQuery Sampling・Candidate-restricted Teacherと実測学習コストを評価する（凍結KL蒸留時は不要な `lm_head` 計算を省く）。Grouped Per-head KL・Shared LSE・Max-Max Scoring・圧縮/選択粒度分離は独立研究候補として保全する。
   3. **カーネルと並列実行の両輪（Phase 8C / 8D）**: INT8 Indexer（Tensor Core確認必須；PTQ品質未達時はIndexer-only QAT）、Score+Top-K融合、`D=512` Sparse Decode（二重保持KIVI対照＋Shared-Projection KV融合再構成）、**FlashAttention型2D Block-Sparse Prefill**、および **2〜3 Stream非同期Lookahead＋モデル全体CUDA/HIP Graph** を独立検証してから統合する。
-  4. **MoE先行実証とGemma 4段階統合（Phase 8E → 9 → 10A/B/C → 11）**: `LFM2.5-8B-A1B-Base` でMoE Router安定性とLookahead重複実行を先行確認する。`Gemma 4 E2B`（`attention_k_eq_v=false`, Native層間KV共有20層, 128K）と `12B Unified` / `26B A4B`（`attention_k_eq_v=true`, 層間KV共有0層, 256K）の構造差を厳密に区別し、E2Bで検証不能な機構は12B/26Bの最小構成・部分層テストで検証した上で、モダリティ混合蒸留（評価ベンチマーク汚染厳禁・300GB容量適合Streaming）を経て実低ビット推論で256Kを完成させ、最後にPhase 11（384K/512K外挿）へ進む。
+  4. **MoE先行実証とGemma 4段階統合（Phase 8E → 9 → 10A/B/C → 11）**: `LFM2.5-8B-A1B-Base` でMoE Router安定性とLookahead重複実行を先行確認する。Phase 10Aではまず `Gemma 4 E2B`（128K上限, `attention_k_eq_v=false`, Native層間KV共有20層）にて、**通常BF16・QAT未量子化（`qat-q4_0-unquantized`）・実量子化（`Q4_0` 等）の3形態×Dense/HHSA比較、QAT未量子化上で蒸留したIndexerの実量子化移植品質差測定（劣化時は実量子化Backbone上でIndexer再蒸留）、INT8 Indexer PTQ/QAT＋KIVI統合、およびテキスト・画像・音声の個別非劣性と128K実測速度・VRAM効率**を先行検証して12B/26B QAT統合の技術的前提を確立する。一方、E2Bで検証不能な機構（12B Unified固有構造、26B MoE、K/V射影共有 `attention_k_eq_v=true`、256K位置表現）は12B/26Bの最小構成・部分層テストおよび各実機統合段階（Phase 10A後半〜10C）で別途検証し、モダリティ混合蒸留（評価ベンチマーク汚染厳禁・300GB容量適合Streaming）を経て実低ビット推論で256Kを完成させた後、Phase 11（384K/512K外挿）へ進む。
 
 ## 13. 共通評価基準とマルチモーダル非劣性Gate
 
@@ -256,7 +256,7 @@ Leader層が全体を検索して候補プール `C` を作成し、Follower層�
 - [ ] **CUDA/HIP Graph Replay・Double Buffering・Lookahead非同期実行時の出力一致とバッファ非破壊性**
 - [ ] KL/Answer/MarginおよびOnline LSE Streaming Teacherの有限値、Chunk分割不変性、Indexerへの勾配、**凍結Backbone/MoE Router/Projectorの重みSHA不変性**
 - [ ] 厳密学習再開（`trainer_state.pt`: optimizer/scheduler/RNG/cursor）の連続実行一致とSHA-256検証
-- [ ] 最適化Kernel（INT8 Indexer、融合Selection、`D=512` Decode、2D Sparse Prefill、二重保持KIVIおよびShared-Projection KV融合再構成）と参照実装の数値一致
+- [ ] 最適化Kernel（INT8 Indexer、融合Selection、`D=512` Decode、2D Sparse Prefill、二重保持KIVIおよびShared-Projection KV融合再構成）と参照実装の数値一致、およびQAT未量子化蒸留Indexerの実低ビット推論移植時の品質差検証
 
 未導入の機構のテストは対象Phaseまで延期してよいが、その機構を有効化して評価・学習する前に必ず実装・実行する。
 

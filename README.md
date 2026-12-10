@@ -295,7 +295,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 | 文書 | 内容 |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | 研究規範（v2.1）、最終目標 A/B、Gate 0–11 合格原則、マルチモーダル/MoE/QAT 非破壊不変条件 |
+| [`AGENTS.md`](AGENTS.md) | 研究規範（v2.2）、最終目標 A/B、Gate 0–11 合格原則、マルチモーダル/MoE/QAT 非破壊不変条件 |
 | [`STATUS.md`](STATUS.md) | 全 Phase 完了状況、最新実測コマンドと結果、`[T1]–[T4]` および Phase 8 回収資産の監査証跡 |
 | [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md) | **Phase 8–11 マスター研究計画書**（256K 長文段階蒸留・カーネル・並列実行・LFM2.5 MoE・Gemma 4 12B/26B A4B QAT・384K/512K 外挿） |
 | [`docs/hhsa_optimization_roadmap.md`](docs/hhsa_optimization_roadmap.md) | Phase 6–7 現状監査・Wave 0–3 高速化（Hybrid Prefill、Triton Decode、Fused E3+A1 KIVI）記録と失敗ブラックリスト |
@@ -323,7 +323,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **Phase 8C（カーネル主要トラック）**: Tensor Core 実稼働の **INT8 Indexer（PTQ 未達時は Indexer-only QAT）**、Score+Top-K 融合、Gemma 4 Global 層 **`head_dim=512` 対応 Sparse Decode（二重保持 KIVI 対照 vs `attention_k_eq_v=true` 共有射影を再構成する新規 `Shared-Projection KV Cache` 融合 Kernel）**、および **FlashAttention 型 2D Block-Sparse Prefill**（A800 / MI300X / RTX 5090 別最適化）。
 - **Phase 8D（並列実行主要トラック）**: 2〜3 Stream 非同期実行、FFN/MoE 演算中の次 Global 層 **Lookahead Prefetch**、Double Buffering、モデル全体 CUDA/HIP Graph、必要時の Context/Tensor Parallelism。
 - **Phase 8E（MoE 先行実証）**: `LiquidAI/LFM2.5-8B-A1B-Base`（4K→128K）による凍結 Router/Expert 互換性・Router 変動診断・MoE×Lookahead 重複実行の実証。
-- **Phase 9–10（256K 統合基盤 & Gemma 4 QAT 2 大目標完成）**: A800 80GB HBM 優先 KV 階層（標準 BF16 二重保持 Global KV は 256K で 12B `4.00 GiB` / 26B `5.00 GiB`；32GB GPU 動作は保証せず実測 Gate 判定）と 256K 同時評価基盤（Phase 9）を経て、`Gemma 4 E2B`（128K, `attention_k_eq_v=false`, 層間 KV 共有 20 層）および **12B/26B 最小構成・部分層テスト（`attention_k_eq_v=true` 等）** → **`Gemma 4 12B QAT HHSA`（Unified マルチモーダル・画像内双方向マスク保全・7 段階混合蒸留・実低ビット 256K 推論：Phase 10A/10B）** → **`Gemma 4 26B A4B QAT HHSA`（Global 5 層 Adaptive `K/C`・QAT 4 条件対照・実低ビット MoE 256K 推論：Phase 10C）** を完成。
+- **Phase 9–10（256K 統合基盤 & Gemma 4 QAT 2 大目標完成）**: A800 80GB HBM 優先 KV 階層（標準 BF16 二重保持 Global KV は 256K で 12B `4.00 GiB` / 26B `5.00 GiB`；32GB GPU 動作は保証せず実測 Gate 判定）と 256K 同時評価基盤（Phase 9）を経て、Phase 10A でまず **`Gemma 4 E2B`（通常 BF16 / `qat-q4_0-unquantized` / 実 `Q4_0` 等の 3 形態×Dense/HHSA 比較、Indexer 移植差と必要時の実量子化再蒸留、INT8 Indexer PTQ/QAT＋KIVI 統合、テキスト・画像・音声非劣性、128K 速度・VRAM 先行実証）**および E2B 非搭載機構（12B Unified・26B MoE・`attention_k_eq_v=true`・256K 位置表現）の **12B/26B 最小構成・部分層テスト**を実施 → **`Gemma 4 12B QAT HHSA`（Unified マルチモーダル・画像内双方向マスク保全・7 段階混合蒸留・実低ビット 256K 推論：Phase 10A/10B）** → **`Gemma 4 26B A4B QAT HHSA`（Global 5 層 Adaptive `K/C`・QAT 4 条件対照・実低ビット MoE 256K 推論：Phase 10C）** を完成。
 - **Phase 11（発展研究：384K / 512K Context Extrapolation）**: 256K 完成後、位置表現整合と統制比較（条件 A〜I）により 256K 切り詰めを上回る実タスク性能向上（Level 3）を検証。
 
 ---

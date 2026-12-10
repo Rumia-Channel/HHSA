@@ -1,17 +1,17 @@
 # HHSA Phase 8–11 マスター研究計画書
 ## 超長文（256K）・カーネル/並列実行・MoE・マルチモーダル QAT 統合研究
 
-- 文書バージョン: 2.1（Gemma 4 `attention_k_eq_v` 実装仕様・公式 Config 容量計算・`E2B` 構造差・独立研究候補の精査反映）
+- 文書バージョン: 2.2（Phase 10A `Gemma 4 E2B` における QAT 適応・実低ビット推論・INT8 Indexer/KIVI・128K マルチモーダル先行統合検証の明示化）
 - 作成・改訂日: 2026-12-10
 - 対象リポジトリ: `HHSA`（`https://github.com/Rumia-Channel/HHSA`）
-- 基準コミット: `d00d9a2`（Phase 0〜7 完結 `da1ff14` ＋ Phase 8 MI300X 部分成果物アーカイブ `2fb9fd9` 反映）
+- 基準コミット: `fd628cd`（Phase 0〜7 完結 `da1ff14` ＋ Phase 8 MI300X 部分成果物アーカイブ `2fb9fd9` 反映）
 - 一次実装照合リビジョン:
   - `huggingface/transformers` @ `v5.24.0`（commit `eeee11099135592f1d03c2871fbd3d8132e5a4d7`；`src/transformers/models/gemma4/modeling_gemma4.py` L1141–L1229、`src/transformers/models/gemma4_unified/modeling_gemma4_unified.py` L323–L411）
   - `google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed86275a6a5735884e208bfed95b445a684ca2`
   - `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` @ `f1e06dc520982d9b9edd76859fdb7ab209449949`
-  - `google/gemma-4-E2B-it-qat-q4_0-unquantized` @ `6befbaca7398925921802abd1f277b495b78b738`（および `google/gemma-4-E2B` @ `433813a669639fd7eaa83155828e9000ed357d53`）
+  - `google/gemma-4-E2B-it` @ `4adf15748de9e1a0097b6274cee9c15836c41c37` / `google/gemma-4-E2B` @ `433813a669639fd7eaa83155828e9000ed357d53` / `google/gemma-4-E2B-it-qat-q4_0-unquantized` @ `6befbaca7398925921802abd1f277b495b78b738`
   - `LiquidAI/LFM2.5-8B-A1B-Base` @ `6cfb83b04b0f0f12a64cb38ab553275d3ffe95d8`
-- 位置づけ: Phase 0〜7 完了後の**次期最上位マスター研究計画書**。先行する [`AGENTS.md`](../AGENTS.md) および [`docs/hhsa_optimization_roadmap.md`](hhsa_optimization_roadmap.md)（候補 A〜N・Wave 0〜3 監査記録）を継承・統合し、研究目標・不変条件・優先順位に差分がある場合は本計画および改訂版 [`AGENTS.md`](../AGENTS.md)（v2.1）を正本とする。**過去の Phase 0〜7 の合格 Gate 基準および不合格実験記録は一切事後変更しない。**
+- 位置づけ: Phase 0〜7 完了後の**次期最上位マスター研究計画書**。先行する [`AGENTS.md`](../AGENTS.md) および [`docs/hhsa_optimization_roadmap.md`](hhsa_optimization_roadmap.md)（候補 A〜N・Wave 0〜3 監査記録）を継承・統合し、研究目標・不変条件・優先順位に差分がある場合は本計画および改訂版 [`AGENTS.md`](../AGENTS.md)（v2.2）を正本とする。**過去の Phase 0〜7 の合格 Gate 基準および不合格実験記録は一切事後変更しない。**
 
 ---
 
@@ -110,7 +110,7 @@ HHSA の研究目標を、Phase 0〜7 で実証した「単体の移植可能な
 | **J** | 低ビット・軽量 Indexer（**INT8 PTQ / Indexer-only QAT**） | BF16 Indexer 完了。**Tensor Core 対応 INT8 Indexer（PTQ 未達時は Indexer-only QAT）を主力化**、INT4/Pool-before-Proj は追加検証 | **Phase 8C, 9** |
 | **K** | Dense / Sparse Hybrid Runtime | `prefill_mode="dense_sdpa"` 完了。短文 Dense / 長文 2D Sparse Prefill の自動切替へ拡張 | **Phase 8C, 9** |
 | **L** | Head / GQA Group 単位最適化・Grouped Per-head KL | 未実装。独立研究候補として保全（KV 読み込み帯域とのトレードオフを実測判定） | **Phase 8B** |
-| **M** | QAT 実低ビット実行・Gemma 4 統合・外部ランタイム配布 | `E2B` 重み取得ログのみ。**主目標 A（12B QAT）・主目標 B（26B A4B QAT）・HF/GGUF/vLLM 対応へ本格展開** | **Phase 10A, 10C, 最終成果物** |
+| **M** | QAT 実低ビット実行・Gemma 4 統合・外部ランタイム配布 | `E2B` 重み取得ログのみ。**E2B での QAT 3 形態（通常 BF16 / QAT 未量子化 / 実 `Q4_0`）× Dense/HHSA 先行検証 → 主目標 A（12B QAT）・主目標 B（26B A4B QAT）・HF/GGUF/vLLM 対応へ本格展開** | **Phase 10A, 10C, 最終成果物** |
 | **N** | 並列実行（Stream Overlap / Lookahead / Multi-GPU / Serving） | 未実装。**単一 GPU 2〜3 Stream＋Lookahead 非同期実行＋モデル全体 Graph＋必要時の Multi-GPU CP/TP** を Phase 8D 独立トラック化 | **Phase 8D, 9** |
 | **O** *(新規)* | **MoE 非破壊互換性・Router 変動診断・MoE×Lookahead** | 未実装。`LFM2.5-8B-A1B-Base` で先行実証後に `Gemma 4 26B A4B` へ統合 | **Phase 8E, 10C** |
 | **P** *(新規)* | **Unified / マルチモーダル Adapter & Modality-aware Indexer** | 未実装。モダリティ境界保護・画像双方向マスク・テキスト/画像/動画/音声混合蒸留 | **Phase 10A, 10B** |
@@ -134,7 +134,7 @@ flowchart TD
 
     P8E["Phase 8E: MoE先行実証\nLiquidAI/LFM2.5-8B-A1B-Base (4K→128K)"]
     P9["Phase 9: 256K統合基盤\n品質×速度×VRAM 同時評価・HBM優先KV階層"]
-    P10A["Phase 10A: Gemma 4 Adapter\nE2B先行(128K/Cross-layer KV) & 12B/26B部分層検証 → 12B Unified"]
+    P10A["Phase 10A: Gemma 4 E2B QAT/実低ビット先行検証(128K/MM/INT8+KIVI)\n& 12B/26B部分層検証 → 12B Unified"]
     P10B["Phase 10B: マルチモーダル蒸留\nModality-aware Indexer (Text/Image/Video/Audio 混合256K)"]
     TargetA(["主目標A完成: Gemma 4 12B QAT HHSA (256K)"])
     P10C["Phase 10C: MoE×Gemma 4 QAT統合\nGlobal 5層 Adaptive K,C / 実Q4_0推論 / MoE×Lookahead"]
@@ -265,16 +265,23 @@ Phase 8A〜8E で**個別合格した技術のみ**を選抜し、統合アブ�
 
 ---
 
-### Phase 10A：Gemma 4 E2B 先行検証・部分層テスト・12B Unified 対応
+### Phase 10A：Gemma 4 E2B 先行検証（QAT・実低ビット統合含む）・部分層テスト・12B Unified 対応
 
-1. **E2B 先行検証の正確なスコープと 12B/26B 最小構成・部分層テストの併用**:
-   - `google/gemma-4-E2B` / `gemma-4-E2B-it-qat-q4_0-unquantized`（128K 上限、Global 7 層 `D=512`、`H_kv=1`、`attention_k_eq_v=false`、`num_kv_shared_layers=20`、PLE 有効）を用いて、**512 次元 Global Attention（MQA `H_kv=1`）**、**Global/SWA 混在マスク**、**Proportional Partial RoPE（`0.25, theta=1e6`）**、**Native 層間 KV Sharing（`shared_kv_states`）および PLE との非干渉**、分離 Audio/Vision Multimodal Processor 連携を先行検証する。
-   - **E2B では検証不能な機構の検証手順**: `E2B` は `attention_k_eq_v=false` かつ `gemma4_unified` でも MoE でもないため、**① `attention_k_eq_v=true`（K/V Projection Sharing & Shared-Projection KV Cache）、② `gemma4_unified` の Encoder-free 画像/音声入力射影、③ Global `H_kv=2` & 128-Expert Top-8 MoE、④ 256K 位置設定**については、**12B（`Gemma4UnifiedConfig`）および 26B（`Gemma4Config`）の最小構成（縮小レイヤ/隠れ次元テスト）および実重みの部分層抜き出しテスト**で直接契約・数値一致を検証する。
-2. **主目標 A 基盤：`google/gemma-4-12B-it-qat-q4_0-unquantized`（`b6ed8627...`, Unified Architecture）**:
-   - Encoder-free Unified 構造におけるテキスト・画像パッチ・音声波形の入力射影、モダリティ境界トークン、位置情報、Global 8 層（`H_kv=1, D=512, attention_k_eq_v=true`）/ SWA 40 層（`H_kv=8, D=256, w=1024`）のキャッシュ契約、および凍結 QAT Backbone を接続検証する。
+1. **E2B による Gemma 4 固有機構および QAT 適応・実低ビット推論統合の先行検証**:
+   - **Gemma 4 共通機構の検証**: `E2B`（128K 上限 `131,072`、Global 7 層 `D=512, H_kv=1`、`attention_k_eq_v=false`、`num_kv_shared_layers=20`、PLE 有効）を用いて、**512 次元 Global Attention（MQA `H_kv=1`）**、**Global/SWA 混在マスク**、**Proportional Partial RoPE（`0.25, theta=1e6`）**、**Native 層間 KV Sharing（`shared_kv_states`）および PLE との非干渉**、分離 Audio/Vision Multimodal Processor 連携を先行検証する。
+   - **QAT 適応および実低ビット推論の 6 条件（3 モデル形態 × Dense / HHSA）比較**:
+     1. **通常 BF16 モデル**（`google/gemma-4-E2B-it` `@ 4adf1574...` 等）：`Dense` vs `HHSA`
+     2. **QAT 済み未量子化モデル**（`google/gemma-4-E2B-it-qat-q4_0-unquantized` `@ 6befbaca...`）：`Dense` vs `HHSA`
+     3. **実量子化モデル**（`Q4_0` 等の実低ビット推論形式）：`Dense` vs `HHSA`
+   - **QAT 未量子化 → 実量子化への Indexer 移植性と再蒸留検証**: `qat-q4_0-unquantized` 上で蒸留した Indexer をそのまま実量子化モデル（`Q4_0` 等）へ移植した際の品質差・Top-K 選択変動を定量測定する。実量子化に伴う Hidden State 分布差によって品質や Recall が基準を下回る場合は、**凍結した実量子化 Backbone 上での Indexer 再蒸留（または追加適応蒸留）**を実施し、12B / 26B 本学習で採るべき蒸留プロトコルを確定する。
+   - **INT8 Indexer & KIVI 統合・128K マルチモーダル効率の先行実証**: E2B 実低ビット環境上で **INT8 Indexer（PTQ / 必要時 Indexer-only QAT）**および **KIVI（二重保持量子化 KV）**との統合動作を先行検証し、**テキスト・画像・音声の個別非劣性**、Native 上限 **128K コンテキスト推論**、および**実測速度（TTFT / Decode / E2E）・VRAM 効率**を確認して、12B / 26B QAT 統合の技術的前提を確立する。
+2. **E2B では検証不能な機構の分離検証（既存計画どおり実施）**:
+   - `E2B`（`attention_k_eq_v=false`、分離 Encoder、非 MoE、128K 上限）では、**① 12B Unified 固有の Encoder-free 構造、② 26B A4B の MoE（128 Experts Top-8, Global `H_kv=2`）、③ K/V 射影共有（`attention_k_eq_v=true` & `Shared-Projection KV Cache`）、④ 256K 位置表現**を検証できないため、これらは **12B（`Gemma4UnifiedConfig`）および 26B（`Gemma4Config`）の最小構成・実重み部分層テスト**および後続の実機段階（下記 3・Phase 10B・Phase 10C）で別途検証する。
+3. **主目標 A 基盤：`google/gemma-4-12B-it-qat-q4_0-unquantized`（`b6ed8627...`, Unified Architecture）**:
+   - Encoder-free Unified 構造におけるテキスト・画像パッチ・音声波形の入力射影、モダリティ境界トークン、位置情報、Global 8 層（`H_kv=1, D=512, attention_k_eq_v=true`）/ SWA 40 層（`H_kv=8, D=256, w=1024`）のキャッシュ契約、および凍結 QAT Backbone（E2B で確立した実低ビット統合手順を適用）を接続検証する。
    - **最重要検証**: 画像トークン内の **Native 双方向（Bidirectional）Attention マスク**をテキスト因果マスクや Micro-block 化で誤って制限・破壊しないことをテストで固定する。
 
-**Gate 10A**: Gemma 4 12B Unified において、テキスト・画像・動画・音声の単一/混合入力で Dense 極限一致・Native Mask 完全一致・Prefill/Decode キャッシュ一致を達成。
+**Gate 10A**: (1) `Gemma 4 E2B` において 3 モデル形態（通常 BF16 / QAT 未量子化 / 実 `Q4_0` 等）× Dense/HHSA 比較、Indexer 移植性（必要時の実量子化 Backbone 再蒸留含む）、INT8 Indexer PTQ/QAT＋KIVI 統合、テキスト・画像・音声の個別非劣性、および 128K 実測速度・VRAM 効率を確認し、(2) 12B/26B 部分層テストおよび `Gemma 4 12B Unified` で単一/混合モダリティの Dense 極限一致・Native Mask 完全一致・Prefill/Decode キャッシュ一致を達成すること。
 
 ---
 
@@ -347,7 +354,7 @@ Phase 8A〜8E で**個別合格した技術のみ**を選抜し、統合アブ�
 - **Transformers Gemma 4 一次実装（`v5.24.0` @ `eeee11099135592f1d03c2871fbd3d8132e5a4d7`）**: `src/transformers/models/gemma4/modeling_gemma4.py`、`src/transformers/models/gemma4_unified/modeling_gemma4_unified.py`
 - **Gemma 4 12B QAT（`@ b6ed86275a6a5735884e208bfed95b445a684ca2`）**: <https://huggingface.co/google/gemma-4-12B-it-qat-q4_0-unquantized>
 - **Gemma 4 26B A4B QAT（`@ f1e06dc520982d9b9edd76859fdb7ab209449949`）**: <https://huggingface.co/google/gemma-4-26B-A4B-it-qat-q4_0-unquantized>
-- **Gemma 4 E2B QAT（`@ 6befbaca7398925921802abd1f277b495b78b738`）**: <https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-unquantized>
+- **Gemma 4 E2B IT（`@ 4adf15748de9e1a0097b6274cee9c15836c41c37`） / E2B QAT（`@ 6befbaca7398925921802abd1f277b495b78b738`）**: <https://huggingface.co/google/gemma-4-E2B-it> / <https://huggingface.co/google/gemma-4-E2B-it-qat-q4_0-unquantized>
 - **LiquidAI LFM2.5-8B-A1B-Base（`@ 6cfb83b04b0f0f12a64cb38ab553275d3ffe95d8`）**: <https://huggingface.co/LiquidAI/LFM2.5-8B-A1B-Base>
 - **LFM3 Technical Report**: <https://arxiv.org/abs/2612.00514>
 - **MiniMax MSA / MSA2**: <https://github.com/MiniMax-AI/MSA> / **MFlashKV**: <https://github.com/MiniMax-AI/MFlashKV>

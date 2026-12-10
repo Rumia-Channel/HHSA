@@ -5,7 +5,7 @@
 - 対象リポジトリ: `HHSA`（リモート `https://github.com/Rumia-Channel/HHSA.git`）
 - 基準コミット: `af6e4ba44632cacc270dc2db3e6f3f1187a2eabd`（監査時点）→ `da1ff14`（Phase 7 Closed ＋ Phase 8 MI300X 成果物回収反映）
 - 監査方式: T3-MRK 4 並列読み取り専用監査（`runId: 0a510638a2a04524ab32838ce501e865`, DeepSeek Flash × 4、全 4 ワーカー `status: complete`, `changedFiles: []`）＋ローカル SHA-256・JSON・コード直接照合
-- 位置づけ: 「HHSA 改善・研究開発指示書」（候補 A〜N）に基づく Phase 6〜7 現状監査・Wave 0〜3 実施記録および失敗ブラックリスト（コード・テストからの参照番号 §1〜§11 を無変更で維持）。**Phase 8A〜11（256K・カーネル/並列実行・MoE・Gemma 4 12B / 26B A4B QAT 統合研究）の最新目標と優先順位は [`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md)（v2.1）および [`AGENTS.md`](../AGENTS.md)（v2.1）を正本とする。**
+- 位置づけ: 「HHSA 改善・研究開発指示書」（候補 A〜N）に基づく Phase 6〜7 現状監査・Wave 0〜3 実施記録および失敗ブラックリスト（コード・テストからの参照番号 §1〜§11 を無変更で維持）。**Phase 8A〜11（256K・カーネル/並列実行・MoE・Gemma 4 12B / 26B A4B QAT 統合研究）の最新目標と優先順位は [`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md)（v2.2）および [`AGENTS.md`](../AGENTS.md)（v2.2）を正本とする。**
 
 ---
 
