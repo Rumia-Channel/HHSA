@@ -1,7 +1,12 @@
 # HHSA Research Status
 
 ## Current phase
-**Phase 0〜7 完了（CLOSED, 2026-12-06）** — ユーザー承認のもと凍結 `data/eval_corpus_v1/test.jsonl`（SHA-256 `f042cae3...0bb3b`）による単回最終評価（`[T1]–[T4]`）を完走し、全 3 系統ホストおよび Phase 6 KIVI・Wave 1 高速化経路の最終結果・新規学習済み重み（10 本 / `700.18 MiB`）・全実行ログをローカル回収・GitHub 同期済み。**MI300X インスタンス停止可能。**
+**Phase 8A（基盤整備・プロファイリング開始待機 / Phase 8〜11 マスター計画確定, 2026-12-10）** — Phase 0〜7 は凍結 `data/eval_corpus_v1/test.jsonl`（SHA-256 `f042cae3...0bb3b`）による単回最終評価（`[T1]–[T4]`）をもって 2026-12-06 に完結済み。2026-12-08 に Phase 8 初期 MI300X 実行アーティファクト（`Qwen3.5-9B` 5M 蒸留ログ・20 文書 `dev` 評価 JSON・リモート回収台帳、`2fb9fd9`）を保全した上で、**2026-12-10 に研究の最終目的・不変条件・Phase 8A〜11 マスター研究計画書（[docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md) および [AGENTS.md](AGENTS.md) v2.0）を改訂確定**した。
+
+- **改訂後の最終成果物（256K・実低ビット推論・非破壊 Backbone 凍結）**:
+  - **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` 基盤、256K コンテキスト、Unified マルチモーダル［テキスト・画像・動画・音声・日本語含む多言語］非劣性維持、実低ビット Backbone＋INT8 Indexer＋`K=V` 整合圧縮 KV＋最適化 Sparse Prefill/Decode＋非同期並列実行）。
+  - **主目標 B：`Gemma 4 26B A4B QAT HHSA`**（`google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` 基盤、256K コンテキスト、テキスト・画像・動画＋MoE Expert Routing 特性維持、Global 5 層別 Adaptive `K/C`＋実低ビット推論＋MoE×Lookahead 並列実行；先行 MoE 実証ホストは `LiquidAI/LFM2.5-8B-A1B-Base`）。
+  - **発展目標（Phase 11）**: 両モデル 256K 完成後の **384K / 512K Context Extrapolation**（Level 3：256K 切り詰めに対する実タスク性能向上）。※ PHOTON 差別化研究および 26B A4B への新規音声 Encoder/Projector 追加は明示的にスコープ外（Non-Goal）。
 
 - **Gate 6（実測 Peak VRAM `-42.6%` 削減＋品質基準同時達成）**: 合格（`dev` および最終 `test.jsonl` `[T2]` ともに `K8V8`/`K8V4`/`K4V4` 全 3 構成 `gate6_passed=True`・全長 `15/15`）。
 - **Gate 7（長文実測高速化 `1.66x` Decode / `1.58x` E2E、Fused Triton KIVI `1.39x`＋`-42.6%` VRAM 同時達成、2 系統以上移植性 `H3`）**: 合格（最終 `test.jsonl` `[T1]` `Qwen3-0.6B` 全 5 疎アーム `quality_parity=True`・`15/15`、`[T3]` `Qwen3.5-0.8B` [GDN] 全 4 モード 2K/4K/8K 完全合格 `ΔNLL <= +0.01095`・`15/15`、`[T4]` 第 3 ホスト `LFM3-1.7B` で 2K/4K 階層 `15/15` 合格＋`H2` 実証）。
@@ -223,6 +228,11 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
     - **MI300X 停止前ローカル完全回収（ZIP CRC32 全検証済み、`.pt` は git 対象外でローカル保全）**:
       - 新規学習済み `indexer.pt` 全 7 本 + 主要 `trainer_state.pt` 3 本（計 `700.18 MiB`）: `r2_qwen35_08b_5m_s42/indexer.pt` (`sha256: 901efb32f38e6840`), `r2_lfm3_17b_5m_s42/indexer.pt` (`073fedf463ae428c`), `g2_arm_B` (`3558cc5e06986d59`), `g2_arm_C` (`ec7f39f94de4ae1d`), `g2_arm_D` (`8c7d092d25db24c2`), `g2_arm_E` (`f9352882e4d550a6`), `g2_arm_F` (`58eaf5db5df612f1`)。
       - 全実験ログ・スクリプト（[runs/phase7_mi300x/logs/](runs/phase7_mi300x/logs/)）、全学習曲線（`train_curve.jsonl` / `train_steps.jsonl`）、全 JSON/YAML をローカル回収・リモート対照監査で欠損 0 件を確認済み。
+29. **Phase 8 初期 MI300X アーティファクト保全（2026-12-08, `2fb9fd9`）**
+    - [runs/phase8_mi300x/](runs/phase8_mi300x/) に以下をアーカイブ保存：`Qwen/Qwen3.5-9B-Base` Stage 0 移植（`qwen35_9b_portability_s42`）、5M `r=4` QSA 蒸留記録（[train_summary.json](runs/phase8_mi300x/r2_qwen35_9b_5m_s42/train_summary.json): `5,001,216` tok, 153 steps, `backbone_preserved=true`；`.pt` バイナリは git 管理外）、20 文書 `dev` 評価（`g=2` [quality.json](runs/phase8_mi300x/r2_qwen35_9b_eval_g2_s42/quality.json) で 8K `ΔNLL=+0.00818..+0.00910`、選択的共有 `11:7,19:15,23:15,31:27` [quality.json](runs/phase8_mi300x/r2_qwen35_9b_eval_sel_s42/quality.json) で 8K `ΔNLL=+0.00812..+0.01008`、両条件とも 2K/4K/8K 全モード Passkey `15/15`）、E2E 失敗記録（[e2e_bench_qwen35_9b_hybrid_bf16_s42.json](runs/phase8_mi300x/e2e_bench_qwen35_9b_hybrid_bf16_s42.json): `'Qwen3_5Config' object has no attribute 'vocab_size'`）、`Gemma 4 E2B` 取得ログ（`dl_gemma4.log`）、および未コミット試作テストログ（`p8ab_rocm_pytest.json`: `80 passed`）。
+30. **研究最終目標の拡張・技術的吟味・Phase 8–11 マスター研究計画策定（2026-12-10）**
+    - 改訂指示書を既存資産・Gemma 4 実機仕様・Amdahl 則・主力環境制約（A800 80GB + 300GB ディスク）に照らして吟味し、[docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md) の新規作成および [AGENTS.md](AGENTS.md)（v2.0）・[README.md](README.md)・[docs/hhsa_optimization_roadmap.md](docs/hhsa_optimization_roadmap.md)（v1.3）の整合更新を実施。
+    - 主な技術的改善点：① Gemma 4 Global 層の `attention_k_eq_v=true`（`K==V` 単一バッファ）と標準 2 バッファ KIVI の衝突を特定し、単一物理バッファ維持型 KV 量子化要件を定義、② 少数 Global 層（12B ~8 層 / 26B A4B 5 層）に対する層別 Adaptive `K/C` と Super-block 2 段検索の優先度明確化、③ 256K 蒸留での巨大 Teacher Cache ディスク保存禁止・Online LSE Streaming Teacher 一本化・KL 蒸留時の `lm_head` 計算スキップ導入、④ 単一 GPU 6-Stream 案から実効 2〜3 Stream＋Lookahead Prefetch への整理、⑤ 256K HBM 常駐試算に基づく SSD Offload の任意オプション化、⑥ 26B A4B 音声後付けの Non-Goal 化およびマルチモーダル学習からの評価ベンチマーク（`MMMU` 等）除外によるデータ汚染防止。
 
 ## Last commands and test results
 - **MI300X ROCm 10.2 & ローカル最新検証（2026-12-06, `HEAD = cea0900`）**:
@@ -424,14 +434,16 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
-1. **Phase 0〜7 完了済み・MI300X インスタンス停止可能**
-   - `data/eval_corpus_v1/test.jsonl` は 2026-12-06 に単回最終評価（`[T1]–[T4]`）を完了し、全成果物・チェックポイント・ログのローカル回収および GitHub プッシュを完了済み（今後の Phase 8/9 評価では新規評価分割を用いる）。
-2. **16K 未学習長での sparse-prefill `g=4` 検索課題および `LFM3` 長文 `K=512` 感度**
-   - `W2.2`（`g=1` 独立検索）で Answer Mass Loss (`arm_D`) は 16K Passkey を `10/15 → 12/15 (+13.3 pp)`・Evidence Recall `+18.1%` へ改善し、`W2.3` の K-1 ハイブリッド（Dense Prefill + Sparse Decode）併用時は 16K **`14/15 (93.3%)`**（Block Oracle 上限タイ）を達成した。一方、sparse-prefill `g=4` 単体（`W2.3` `p5_fast_fp32`）では `7/15` に留まるため、将来的に GAD (`g=4`) + Answer Mass Loss の統合蒸留および 16K 学習長拡張（承認後）が有効。
-   - 第 3 ホスト `LFM3-1.7B` は最終 `test.jsonl` の 2K 全 4 モード・4K 階層 (`+0.01415, 15/15`) に合格し `H2` を実証済みだが、8K `K=512` では Passkey `14/15 (-6.67 pp)` となるため、`K=1024` あるいは 10M+ 蒸留による長文改善余地がある。
-3. **Phase 8 / Phase 9 拡張候補（今後の別途承認対象）**
-   - 指示書候補 F（Adaptive Top-K）・G（Adaptive C）・H（Super-block 多段階）・I（時間方向再利用）・J2（Pool-before-Projection 再学習）・L（Head 別最適化）・M（QAT/PTQ・Gemma 4 26B A4B・GGUF/vLLM/SGLang）・N（Serving）・32K/64K 学習および `StaticCache` / HIP Graph モデル全体化・CDNA3 `block_k=128, split_k=False` 既定適用は Phase 0〜7 完了後の次期研究課題として分離。ローカルの旧 Phase 4b 中間 `.pt` 12 パス欠損・Phase 5 個別 manifest の旧 SHA 欠落（`summary_3seeds.json` には記録済み）は履歴として維持。
+1. **Phase 8A 清算対象の未統合事項（最優先・既存基盤の完成）**
+   - `e2e_benchmark.py` が `Qwen3_5Config`（ネスト構造 `text_config.vocab_size`）で `AttributeError` となる互換性不具合（[e2e_bench_qwen35_9b_hybrid_bf16_s42.json](runs/phase8_mi300x/e2e_bench_qwen35_9b_hybrid_bf16_s42.json)）。
+   - `runs/phase8_mi300x/p8ab_rocm_pytest.json` に記録されたリモート試作実装（`static_decode_graph.py`, `gad_recall_distillation.py` 等）および `r2_qwen35_9b_5m_s42` 等の学習済み `.pt` / `trainer_state.pt` バイナリがローカル `src/`・ストレージ上で未監査・未統合。
+   - `data/eval_corpus_v1/test.jsonl` は Phase 7 最終評価（`[T1]–[T4]`）で単回使用済みのため、Phase 8〜11（256K・マルチモーダル対応）向けに汚染のない新規 `train / dev / sealed_test` 分割の構築が必要。
+   - `a4_qwen35_9b.log` で確認された `flash-linear-attention` / `causal-conv1d` 未導入による PyTorch 参照フォールバックの解消と、15 項目分離プロファイリング基盤の整備が必要。
+2. **Phase 8B–10 に向けた主要技術課題（[docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md)）**
+   - 16K 以降の Sparse Prefill 品質課題（`W2.3` で `g=4` Sparse Prefill 単体 `7/15` vs Hybrid `14/15`）および 256K での Dense Prefill ボトルネック解消（Phase 8B GAD+Recall 段階蒸留・Online LSE Streaming Teacher・Phase 8C 2D Block-Sparse Prefill）。
+   - Gemma 4 固有要件：`global_head_dim=512`、`attention_k_eq_v=true`（`K==V` 単一バッファ）整合 KV 量子化、12B Unified 画像内双方向 Attention Mask とモダリティ境界不跨ぎ `r=4` ブロック保全、26B A4B Global 5 層構造での層別 Adaptive `K/C` と実低ビット（`Q4_0` 等）QAT 推論統合。
 
 ## Next smallest task
-1. **MI300X レンタルインスタンスの停止**（全データ・学習済み重み・ログ回収＆GitHub push 済み）。
-2. **次回再開時（Phase 8 以降・要承認）**: CDNA3 `block_k=128, split_k=False`・`StaticCache` / HIP Graph モデル全体化、GAD + Answer Mass 統合 16K 蒸留、または候補 F/G/I・M（外部推論エンジン統合）へ展開。
+1. **Phase 8A Step 1（ローカルコード監査・互換性修正・単体テスト）**:
+   - `src/hhsa/eval/e2e_benchmark.py`（および関連ユーティリティ）の `vocab_size` 解決を `getattr(cfg, "vocab_size", None) or getattr(getattr(cfg, "text_config", None), "vocab_size", None)` 等でネスト `Config` 互換化し、単体テストを追加する。
+   - ローカルおよび回収アーカイブ内の未コミット Phase 8 試作（StaticCache/Graph、GAD+Recall 蒸留）と学習済み `.pt` チェックポイントの実在・SHA-256 を監査し、15 項目分離プロファイラ拡張（`profile_stages.py`）へ進む。

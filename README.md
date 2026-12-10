@@ -9,7 +9,11 @@
 > - **未追跡バイナリ / データ**: 学習済み重み（`*.pt`）および生の評価・学習コーパス（`*.jsonl`）は git 管理外であり、リポジトリには含まれません（[`data/recall_grid/`](data/recall_grid) の `.jsonl.gz` 合成タスク群および `runs/` 配下の計測 JSON・ログ・マニフェストは追跡されています）。
 > - **ライセンス**: HHSA 独自コードは [BSD 2-Clause License](LICENSE) で公開しています。第三者由来のコード・データ・ベースモデルにはそれぞれのライセンスが適用されます（「[ライセンスと帰属表示](#ライセンスと帰属表示)」参照）。
 
-標準的な Decoder-only Transformer（および GDN / Short-Conv を含むハイブリッド Transformer）のバックボーン重みを保持したまま、**QSA 型 Micro-block Indexer (`r=4`)** と **CSA2 型階層検索・選択的層間候補再利用** をモデル非依存のアダプタ越しに統合するモジュール式 Sparse Attention 研究フレームワークです。
+標準的な Decoder-only Transformer（Pure / GDN / Short-Conv / SWA / MoE / Unified Multimodal）のバックボーン重みと量子化適応を非破壊で保持したまま、**QSA 型 Micro-block Indexer (`r=4`)** と **CSA2 型階層検索・適応予算制御** をモデル非依存のアダプタ越しに統合する疎 Attention・超長文推論研究フレームワークです。
+
+Phase 0〜7 での基礎検証・3 系統移植完了を受け、Phase 8〜11（詳細: [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md)）では最終成果物として以下の **256K 超長文・実低ビット QAT フラッグシップ 2 モデル**（および完成後の **384K/512K Context Extrapolation**）の完成を目指します：
+- **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` 基盤 / 256K / テキスト・画像・動画・音声・多言語維持 / 実低ビット推論＋最適化 Sparse Prefill/Decode＋並列実行）
+- **主目標 B：`Gemma 4 26B A4B QAT HHSA`**（`google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` 基盤 / 256K / テキスト・画像・動画＋MoE Routing 維持 / Global 5 層 Adaptive `K/C`＋実低ビット推論＋MoE×Lookahead 並列実行）
 
 ---
 
@@ -154,8 +158,8 @@ HHSA/
 │   ├── eval_corpus_v1/manifest.yaml  # 評価コーパス (dev/test) 復元マニフェスト & SHA-256
 │   ├── train_corpus_v1/manifest.yaml # 学習コーパス復元マニフェスト & SHA-256
 │   └── recall_grid/*.jsonl.gz        # 根拠・偽レコード付き合成長文検索課題 (6ファイル)
-├── docs/                            # 設計・分析・最適化ロードマップ文書 (全5件)
-├── runs/                            # Phase 0–7 の実測 JSON / YAML マニフェスト / MI300X ログ
+├── docs/                            # 設計・分析・Phase 8–11 マスター研究計画書 (全6件)
+├── runs/                            # Phase 0–7 および Phase 8 初期回収の実測 JSON / マニフェスト / ログ
 ├── src/hhsa/
 │   ├── __init__.py                  # hhsa CLI エントリスタブ (Hello from hhsa!)
 │   ├── adapters/                    # base.py, qwen3.py, hybrid.py (バックボーン非破壊アダプタ)
@@ -267,7 +271,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 | `Qwen/Qwen3-0.6B-Base` | Pure GQA (28 層) | `da87bfb608c14b7cf20ba1ce41287e8de496c0cd` | Phase 0–7 主基準・Step 1e・KIVI・G2 蒸留 |
 | `Qwen/Qwen3.5-0.8B-Base` | GDN + Full Attention Hybrid | `dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68` | Gate 7 第 2 ホスト移植・`[T3]` 封印評価 |
 | `LiquidAI/LFM3-1.7B-Base` | Short-Conv + SWA + Full Attention | `7bca5038823c0d0f14efe06439109354a10e014c` | Gate 7 第 3 ホスト移植・`[T4]` 封印評価 |
-| `Qwen/Qwen3.5-9B-Base` | GDN + Full Attention Hybrid (32 層 / 全域 8 層) | `68c46c4b3498877f3ef123c856ecfde50c39f404` | Stage 0 移植検証・4K Block Oracle (`ΔNLL=+0.00181, 15/15`)・G4 ペア診断・単体カーネル比較（Indexer 本学習は未実施） |
+| `Qwen/Qwen3.5-9B-Base` | GDN + Full Attention Hybrid (32 層 / 全域 8 層) | `68c46c4b3498877f3ef123c856ecfde50c39f404` | Stage 0 移植・4K Block Oracle (`+0.00181, 15/15`)・Phase 8 初期 5M `r=4` 蒸留＆20 文書 `dev` 評価（8K `g=2`/`selective` `ΔNLL <= +0.0101`, Passkey `15/15`, [`runs/phase8_mi300x/`](runs/phase8_mi300x)；`.pt` は git 外・E2E config 修正待ち） |
 
 ### コーパス SHA-256
 
@@ -291,9 +295,10 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 | 文書 | 内容 |
 |---|---|
-| [`AGENTS.md`](AGENTS.md) | 研究規範、Gate 0–7 の合格条件、モデル非依存契約・因果性不変条件 |
-| [`STATUS.md`](STATUS.md) | 全 Phase 完了状況、最新実測コマンドと結果、`[T1]–[T4]` 監査証跡 |
-| [`docs/hhsa_optimization_roadmap.md`](docs/hhsa_optimization_roadmap.md) | Phase 7 高速化（Hybrid Prefill、Triton Decode、Fused E3+A1 KIVI）の設計ロードマップ |
+| [`AGENTS.md`](AGENTS.md) | 研究規範（v2.0）、最終目標 A/B、Gate 0–11 合格原則、マルチモーダル/MoE/QAT 非破壊不変条件 |
+| [`STATUS.md`](STATUS.md) | 全 Phase 完了状況、最新実測コマンドと結果、`[T1]–[T4]` および Phase 8 回収資産の監査証跡 |
+| [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md) | **Phase 8–11 マスター研究計画書**（256K 長文段階蒸留・カーネル・並列実行・LFM2.5 MoE・Gemma 4 12B/26B A4B QAT・384K/512K 外挿） |
+| [`docs/hhsa_optimization_roadmap.md`](docs/hhsa_optimization_roadmap.md) | Phase 6–7 現状監査・Wave 0–3 高速化（Hybrid Prefill、Triton Decode、Fused E3+A1 KIVI）記録と失敗ブラックリスト |
 | [`docs/hybrid_sharing_schedule_analysis.md`](docs/hybrid_sharing_schedule_analysis.md) | ハイブリッド機種（`Qwen3.5`, `LFM3`）における候補共有スケジュール分析 |
 | [`docs/long_context_indexer_training.md`](docs/long_context_indexer_training.md) | 長文 Indexer 蒸留（Answer Mass Loss / Decoy Margin Loss / Recall Grid）の実装仕様 |
 | [`docs/qsa_long_context_distillation.md`](docs/qsa_long_context_distillation.md) | 27B QSA 先行研究知見の参照整理と長文蒸留比較ノート |
@@ -308,17 +313,18 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **16K 時点での Sparse Prefill の検索限界**: Hybrid Prefill（`dense_sdpa`）＋ G2 `arm_D_mix_answer` により 16K Passkey は `14/15 (93.3%)` を達成していますが、Prefill 側も `g=4` Sparse のみにすると 16K Passkey は `7/15` に低下します。
 - **`KIVI` 適用時の Prefill オーバーヘッド**: `N=32768` において `K8V4` / `K4V4` は Peak VRAM を `-34.6%` / `-42.6%` 削減する一方、量子化とキャッシュ書き込みにより Prefill 時間が `579.8–580.8 ms → 647.4–648.0 ms`（`+約67 ms`）へ増加します。極短トークン生成のみを行うワークロードでは End-to-End 短縮幅が小さくなります。
 - **第 3 ホスト 8K Passkey・適応再利用の検証幅**: `LFM3-1.7B` の `test.jsonl` 8K Passkey（`n=15`）は `14/15`（`-6.67 pp`, 1 問差）であり小サンプル上の不確実性を残します。また `Qwen3.5-0.8B` における `adaptive-reuse` (`threshold=0.08`) はテスト上で実質 `hierarchical` と同じ動作に収束しています。
-- **`Qwen3.5-9B` の学習済み Indexer 未整備**: `Qwen/Qwen3.5-9B-Base`（9B スケール）は Stage 0 移植合格・G4 ペア診断・4K Block Oracle 品質（`ΔNLL=+0.00181, Passkey 15/15`）・単体 Triton カーネル計測（16K Decode `16.0x` / HIP Graph `146.5x`）まで検証済みですが、学習済み Indexer 蒸留とモデル全体 E2E 速度計測は未実施です。
+- **`Qwen3.5-9B` の E2E ベンチ互換性と Phase 8 未統合試作**: `Qwen/Qwen3.5-9B-Base` は [`runs/phase8_mi300x/`](runs/phase8_mi300x) にて 5M `r=4` QSA 蒸留（`r2_qwen35_9b_5m_s42`）および 20 文書 `dev` 品質評価（2K/4K/8K 全モード Passkey `15/15`、8K `ΔNLL <= +0.0101`）のログ・JSON を保全済みですが、`e2e_benchmark.py` が `Qwen3_5Config.vocab_size` 属性参照エラーで未完走であり、学習重み（`.pt`）およびリモート試作（`static_decode_graph.py`, `gad_recall_distillation.py`）の本線統合は Phase 8A の対象です。
 - **パッケージ CLI 未統合**: `pyproject.toml` の `hhsa` コマンドはスタブのままです。
 
-### 今後の課題（Phase 8–9 予定、詳細: [`docs/hhsa_optimization_roadmap.md`](docs/hhsa_optimization_roadmap.md)）
+### 次期ロードマップ（Phase 8–11、詳細: [`docs/hhsa_phase8_11_roadmap.md`](docs/hhsa_phase8_11_roadmap.md)）
 
-- **Phase 8（高度適応・超長文・さらなる高速化）**:
-  - CDNA3 実測マイクロベンチ（`W1.5m`）で単体 `-17%` を確認した `block_k=128, split_k=False` 適用、および `StaticCache` / フルモデル CUDA・HIP Graph キャプチャ対応。
-  - GAD (`g=4`) + Answer Mass / Decoy Margin 統合蒸留と `32K/64K` 学習長拡張、`Qwen3.5-9B-Base` Indexer 蒸留。
-  - 候補 F（Adaptive Top-K）・G（Adaptive C）・H（コンテキスト方向 Super-block 多段階検索）・I（Decode 時間方向再利用）・J（軽量/量子化 Indexer）・L（Head/GQA 単位選択）の独立アブレーション、および `hhsa` コンソール CLI 整備。
-- **Phase 9（量子化モデル・外部推論エンジン・サービング統合）**:
-  - QAT/PTQ 4 条件対照検証・GGUF / vLLM / SGLang 等の外部推論エンジン統合、FlashAttention 型 2D Block-Sparse Prefill カーネル設計、Continuous Batching / Paged KV 等のサービング最適化。
+- **Phase 8A（基盤完成・15 項目 Profiler）**: `Qwen3.5-9B` E2E config 修正、未コミット StaticCache/Graph・GAD+Recall 試作の監査統合、Native 最適化カーネル環境整備、Phase 8–11 新評価分割作成。
+- **Phase 8B（4K → 256K 長文検索品質）**: 全行列/ディスクキャッシュを排した **Online LSE Streaming Block-Teacher**（KL 蒸留時の `lm_head` スキップ含む）、GAD+Answer Mass/Margin 統合蒸留、コンテキスト方向 **Super-block → Micro-block 2 段検索**、層別 Adaptive `K/C`。
+- **Phase 8C（カーネル主要トラック）**: Tensor Core 実稼働の **INT8 Indexer**、Score+Top-K 融合、Gemma 4 必須の **`head_dim=512` & `attention_k_eq_v` (`K=V`) 単一バッファ融合 Sparse Decode**、および **FlashAttention 型 2D Block-Sparse Prefill**（A800 / MI300X / RTX 5090 別最適化）。
+- **Phase 8D（並列実行主要トラック）**: 2〜3 Stream 非同期実行、FFN/MoE 演算中の次 Global 層 **Lookahead Prefetch**、Double Buffering、モデル全体 CUDA/HIP Graph、必要時の Context/Tensor Parallelism。
+- **Phase 8E（MoE 先行実証）**: `LiquidAI/LFM2.5-8B-A1B-Base`（4K→128K）による凍結 Router/Expert 互換性・Router 変動診断・MoE×Lookahead 重複実行の実証。
+- **Phase 9–10（256K 統合基盤 & Gemma 4 QAT 2 大目標完成）**: HBM 優先 KV 階層と 256K 同時評価基盤（Phase 9）を経て、`Gemma 4 E2B` 先行検証 → **`Gemma 4 12B QAT HHSA`（Unified マルチモーダル・画像内双方向マスク保全・7 段階混合蒸留・実低ビット 256K 推論：Phase 10A/10B）** → **`Gemma 4 26B A4B QAT HHSA`（Global 5 層 Adaptive `K/C`・QAT 4 条件対照・実低ビット MoE 256K 推論：Phase 10C）** を完成。
+- **Phase 11（発展研究：384K / 512K Context Extrapolation）**: 256K 完成後、位置表現整合と統制比較（条件 A〜I）により 256K 切り詰めを上回る実タスク性能向上（Level 3）を検証。
 
 ---
 

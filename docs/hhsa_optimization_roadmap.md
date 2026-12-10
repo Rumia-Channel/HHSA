@@ -1,11 +1,11 @@
 # HHSA 改善・研究開発ロードマップおよび現状監査報告書
 
-- 文書バージョン: 1.2（Phase 0〜7 完結・凍結 `test.jsonl` 最終評価および MI300X 全回収記録を追記）
-- 作成日: 2026-12-06 / 最終更新: 2026-12-06（Phase 7 Closed）
-- 対象リポジトリ: `HHSA`（ローカル `C:\Users\rumia\Desktop\APP\AI\HHSA` / リモート `https://github.com/Rumia-Channel/HHSA.git`）
-- 基準コミット: `af6e4ba44632cacc270dc2db3e6f3f1187a2eabd`（`master`、未コミットの Phase 6 / Phase 7 作業ツリーを含む）
+- 文書バージョン: 1.3（Phase 0〜7 完結記録を保全し、Phase 8〜11 の最上位目標・計画を [`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md) へ継承）
+- 作成日: 2026-12-06 / 最終更新: 2026-12-10（Phase 0–7 監査台帳として凍結保全）
+- 対象リポジトリ: `HHSA`（リモート `https://github.com/Rumia-Channel/HHSA.git`）
+- 基準コミット: `af6e4ba44632cacc270dc2db3e6f3f1187a2eabd`（監査時点）→ `da1ff14`（Phase 7 Closed ＋ Phase 8 MI300X 成果物回収反映）
 - 監査方式: T3-MRK 4 並列読み取り専用監査（`runId: 0a510638a2a04524ab32838ce501e865`, DeepSeek Flash × 4、全 4 ワーカー `status: complete`, `changedFiles: []`）＋ローカル SHA-256・JSON・コード直接照合
-- 位置づけ: 「HHSA 改善・研究開発指示書」（§1〜§11、候補 A〜N）に基づく現状監査・差分抽出・依存関係・リスク評価・段階的実施計画。**既存の `AGENTS.md` および Phase 0〜5 の合格 Gate 基準を無断変更しない。**
+- 位置づけ: 「HHSA 改善・研究開発指示書」（候補 A〜N）に基づく Phase 6〜7 現状監査・Wave 0〜3 実施記録および失敗ブラックリスト（コード・テストからの参照番号 §1〜§11 を無変更で維持）。**Phase 8A〜11（256K・カーネル/並列実行・MoE・Gemma 4 12B / 26B A4B QAT 統合研究）の最新目標と優先順位は [`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md) および [`AGENTS.md`](../AGENTS.md)（v2.0）を正本とする。**
 
 ---
 
@@ -345,7 +345,6 @@ flowchart TD
 | **Wave 3 Step 3a/3b**（E2-KIVI・実 KV 置換・E3+A1 Fused Triton KIVI） | `1bcba3a`, `3b16d5a`, `0f2e530`, `b0f69ac`, `6ca70e9`, `4feb866`, `f84c665`, `f0d05d4` | `W3.1`: `K8V8/K8V4/K4V4` 全 3 構成が 2K–8K 品質合格（`15/15`, `ΔP5 <= +0.00065`；`E1` V-only は不合格記録保持）。`W3.3`: 単体 `6.29x` 融合カーネル（GPU テスト `108 passed, 0 failed`）により 32K で **`K4V4`: `1.39x` Decode (`41.69 ms/t`) + `1.31x` E2E + `-42.6%` 実 Peak VRAM (`5.422 → 3.114 GiB`, `3.50x` KV)**、**`K8V4`: `1.38x` Decode + `1.31x` E2E + `-34.6%` 実 Peak VRAM (`3.547 GiB`, `2.44x` KV)** を同時達成。 | **Gate 6 合格＋同時高速化実証** |
 | **最終単回 `test.jsonl` 評価 (`[T1]–[T4]`)** | `runs/phase7_final_test/` | 凍結 `test.jsonl`（SHA `f042cae3...0bb3b`）で全 3 系統ホストを一括最終検証: **`[T1]` `Qwen3-0.6B` 全 5 疎アーム `quality_parity=True`, 全長 `15/15`**（`p5_fast_bf16` 8K `+0.01878`, `hybrid_bf16` `0.00000`）、**`[T2]` Phase 6 KIVI `K8V8/K8V4/K4V4` 全 3 構成 `gate6_passed=True`, 全長 `15/15`**（8K `Δdense=+0.01257..+0.01330, ΔP5=-0.00018..+0.00055`）、**`[T3]` `Qwen3.5-0.8B` (GDN) 全適格文書 全 4 モード 2K/4K/8K 完全合格（8K `+0.00928..+0.01095`, `15/15`）**、**`[T4]` `LFM3-1.7B` 全適格文書 2K/4K 階層 `15/15` 合格＋`H2` 実証**。新規学習済み重み 10 本（`700.18 MiB`）と全ログ回収済み。 | **Phase 0〜7 完結** |
 
-### 残余タスク（Phase 8–9・今後の別途承認対象）
-- MI300X レンタルインスタンスは全回収完了につき停止可能。
-- Phase 8 拡張候補: `W1.5m` 発見の CDNA3 `block_k=128, split_k=False` 適用・`StaticCache` / HIP Graph・GAD+Answer Mass 統合 16K 蒸留・候補 F/G/H/I/J2/L/E4。
-- Phase 9 拡張候補: M（QAT/PTQ・Gemma 4 26B A4B・GGUF/vLLM/SGLang）・N（Serving）。
+### 次期マスター計画への継承（Phase 8A–11：[`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md)）
+- MI300X 上で先行実施された Phase 8 初期ログ・`Qwen3.5-9B` 5M 蒸留/dev 評価 JSON・リモートスナップショットは `2fb9fd9`（[`runs/phase8_mi300x/`](../runs/phase8_mi300x)）として保全済み（未コミットの `static_decode_graph.py` / `gad_recall_distillation.py` / `.pt` バイナリおよび `Qwen3_5Config.vocab_size` 互換修正は **Phase 8A** で監査・統合する）。
+- 2026-12-10 改訂により、研究の最終成果物を **主目標 A：`Gemma 4 12B QAT HHSA`（256K・Unified マルチモーダル［Text/Image/Video/Audio］・実低ビット推論）** および **主目標 B：`Gemma 4 26B A4B QAT HHSA`（256K・Text/Image/Video＋MoE・実低ビット推論）** の 2 モデル完成（＋完成後の **Phase 11：384K/512K Context Extrapolation**）へ拡張し、候補 A〜N を **Phase 8A〜8E / Phase 9 / Phase 10A〜10C / Phase 11** へ再構成した。詳細は **[`docs/hhsa_phase8_11_roadmap.md`](hhsa_phase8_11_roadmap.md)** を参照。
