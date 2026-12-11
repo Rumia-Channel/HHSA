@@ -1,0 +1,455 @@
+{
+  "pinned_repo": "Qwen/Qwen3.5-9B-Base",
+  "pinned_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+  "checkpoint": "/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+  "timing": {
+    "model_load_time_s": 19.279,
+    "indexer_load_time_s": 0.299
+  },
+  "vram_audit": {
+    "alloc_before_model_mib": 0.0,
+    "reserved_before_model_mib": 0.0,
+    "alloc_after_model_mib": 17947.87,
+    "reserved_after_model_mib": 17956.0,
+    "model_alloc_delta_mib": 17947.87,
+    "alloc_before_indexer_mib": 17947.87,
+    "alloc_after_indexer_mib": 17988.13,
+    "indexer_alloc_delta_mib": 40.26
+  },
+  "indexer_config_audit": {
+    "num_q_heads": 4,
+    "num_k_heads": 1,
+    "head_dim": 128,
+    "partial_rotary_factor": 0.5,
+    "rotary_dim": 64,
+    "block_size": 4,
+    "pre_pool_k_norm": true,
+    "parameter_count": 21104672,
+    "all_sparse_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "active_indexer_kv_layers": [
+      3,
+      7,
+      15,
+      27
+    ],
+    "theoretical_indexer_kv_bytes_per_token_all_layers_bf16": 512,
+    "theoretical_indexer_kv_bytes_per_token_active_layers_bf16": 256.0
+  },
+  "architecture_verification": {
+    "num_hidden_layers": 32,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "gdn_layers_count": 24,
+    "hooked_full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "hooked_gdn_layers": [],
+    "gdn_preserved": true,
+    "projection_shapes_layer3": {
+      "q_proj": [
+        8192,
+        4096
+      ],
+      "k_proj": [
+        1024,
+        4096
+      ],
+      "v_proj": [
+        1024,
+        4096
+      ],
+      "o_proj": [
+        4096,
+        4096
+      ]
+    },
+    "partial_rotary_factor": 0.25,
+    "rope_parameters": {
+      "mrope_interleaved": true,
+      "mrope_section": [
+        11,
+        11,
+        10
+      ],
+      "rope_type": "default",
+      "rope_theta": 10000000,
+      "partial_rotary_factor": 0.25
+    },
+    "applied_leaders": [
+      3,
+      7,
+      15,
+      27
+    ],
+    "applied_follower_to_leader": {
+      "11": 7,
+      "19": 15,
+      "23": 15,
+      "31": 27
+    },
+    "applied_layer_modes": {
+      "3": "full",
+      "7": "full",
+      "11": "reuse",
+      "15": "full",
+      "19": "reuse",
+      "23": "reuse",
+      "27": "full",
+      "31": "reuse"
+    },
+    "full_search_layers": [
+      3,
+      7,
+      15,
+      27
+    ],
+    "reindex_layers": [],
+    "reuse_layers": [
+      11,
+      19,
+      23,
+      31
+    ]
+  },
+  "native_acceleration": {
+    "numpy_version": "2.5.5",
+    "torch_version": "2.9.1+cu128",
+    "transformers_version": "5.24.0",
+    "cuda_version": "12.8",
+    "fla_installed": true,
+    "fla_version": "0.6.1",
+    "fla_import_ok": true,
+    "fla_import_error": null,
+    "is_flash_linear_attention_available": true,
+    "causal_conv1d_installed": true,
+    "causal_conv1d_version": "1.7.0",
+    "gdn_module": "transformers.models.qwen3_5.modeling_qwen3_5",
+    "gdn_layer0_class": "Qwen3_5GatedDeltaNet",
+    "rmsnorm_gated_class": "Qwen3_5RMSNormGated",
+    "rmsnorm_gated_kernelized": false,
+    "kernels": {
+      "causal_conv1d_fn": {
+        "present": true,
+        "resolved_external": true,
+        "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_fn"
+      },
+      "causal_conv1d_update": {
+        "present": true,
+        "resolved_external": true,
+        "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_update"
+      },
+      "chunk_gated_delta_rule": {
+        "present": true,
+        "resolved_external": true,
+        "implementation": "fla.ops.gated_delta_rule.chunk.chunk_gated_delta_rule"
+      },
+      "fused_recurrent_gated_delta_rule": {
+        "present": true,
+        "resolved_external": true,
+        "implementation": "fla.ops.gated_delta_rule.fused_recurrent.fused_recurrent_gated_delta_rule"
+      }
+    },
+    "prefill_gdn_backend": "fla_chunk",
+    "decode_gdn_backend": "fla_fused_recurrent",
+    "dispatch_state_summary": "5_6_transformers_resolved_fla_prefill_and_decode",
+    "runtime_cuda_kernel_dispatch": {
+      "prefill_256": {
+        "tracker_method": "python_callsite_dispatch_hook_zero_cupti",
+        "records": {
+          "torch_chunk_gated_delta_rule": {
+            "calls": 24,
+            "total_ms": 64427.126,
+            "resolved_external": true,
+            "implementation": "fla.ops.gated_delta_rule.chunk.chunk_gated_delta_rule",
+            "first_call_device": "cuda:0",
+            "first_call_dtype": "torch.bfloat16",
+            "first_call_shape": [
+              1,
+              256,
+              16,
+              128
+            ]
+          },
+          "torch_recurrent_gated_delta_rule": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "fla.ops.gated_delta_rule.fused_recurrent.fused_recurrent_gated_delta_rule",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          },
+          "causal_conv1d_fn": {
+            "calls": 24,
+            "total_ms": 28.387,
+            "resolved_external": true,
+            "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_fn",
+            "first_call_device": "cuda:0",
+            "first_call_dtype": "torch.bfloat16",
+            "first_call_shape": [
+              1,
+              8192,
+              256
+            ]
+          },
+          "causal_conv1d_update": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_update",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          },
+          "triton_kivi_sparse_attention": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "hhsa.kernels.triton_kivi_sparse.triton_kivi_sparse_attention",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          }
+        },
+        "fla_chunk_cuda_kernel_fired": true,
+        "fla_recurrent_cuda_kernel_fired": false,
+        "causal_conv1d_cuda_kernel_fired": true,
+        "fused_kivi_cuda_kernel_fired": false
+      },
+      "decode_step": {
+        "tracker_method": "python_callsite_dispatch_hook_zero_cupti",
+        "records": {
+          "torch_chunk_gated_delta_rule": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "fla.ops.gated_delta_rule.chunk.chunk_gated_delta_rule",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          },
+          "torch_recurrent_gated_delta_rule": {
+            "calls": 24,
+            "total_ms": 3.668,
+            "resolved_external": true,
+            "implementation": "fla.ops.gated_delta_rule.fused_recurrent.fused_recurrent_gated_delta_rule",
+            "first_call_device": "cuda:0",
+            "first_call_dtype": "torch.bfloat16",
+            "first_call_shape": [
+              1,
+              1,
+              16,
+              128
+            ]
+          },
+          "causal_conv1d_fn": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_fn",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          },
+          "causal_conv1d_update": {
+            "calls": 24,
+            "total_ms": 1.128,
+            "resolved_external": true,
+            "implementation": "causal_conv1d.causal_conv1d_interface.causal_conv1d_update",
+            "first_call_device": "cuda:0",
+            "first_call_dtype": "torch.bfloat16",
+            "first_call_shape": [
+              1,
+              8192,
+              1
+            ]
+          },
+          "triton_kivi_sparse_attention": {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": true,
+            "implementation": "hhsa.kernels.triton_kivi_sparse.triton_kivi_sparse_attention",
+            "first_call_device": null,
+            "first_call_dtype": null,
+            "first_call_shape": null
+          }
+        },
+        "fla_chunk_cuda_kernel_fired": false,
+        "fla_recurrent_cuda_kernel_fired": true,
+        "causal_conv1d_cuda_kernel_fired": true,
+        "fused_kivi_cuda_kernel_fired": false
+      }
+    }
+  },
+  "hybrid_kivi_audit": {
+    "prompt_len": 1024,
+    "decode_steps": 16,
+    "pre_first_full_attn_gdn_layers": [
+      0,
+      1,
+      2
+    ],
+    "modes": {
+      "kivi_k8v4": {
+        "cache_class": "HybridKiviDynamicCache",
+        "all_full_attn_kivi_no_duplicate_bf16": true,
+        "all_gdn_layers_native_linear_attention": true,
+        "pre_full_attn_gdn_bit_exact_with_native": true,
+        "pre_full_attn_gdn_keys_checked": 6,
+        "pre_full_attn_gdn_max_abs_diff": 0.0,
+        "pre_full_attn_gdn_tf_decode_keys_checked": 6,
+        "pre_full_attn_gdn_tf_decode_max_abs_diff": 0.0,
+        "fused_kivi_cuda_kernel_fired": true,
+        "fused_kivi_dispatch_record": {
+          "calls": 8,
+          "total_ms": 16.458,
+          "resolved_external": true,
+          "implementation": "hhsa.kernels.triton_kivi_sparse.triton_kivi_sparse_attention",
+          "first_call_device": "cuda:0",
+          "first_call_dtype": "torch.bfloat16",
+          "first_call_shape": [
+            1,
+            16,
+            1,
+            256
+          ]
+        },
+        "gdn_decode_dispatch_during_kivi": {
+          "fla_recurrent_cuda_kernel_fired": true,
+          "causal_conv1d_cuda_kernel_fired": true
+        },
+        "nan_inf_count": 0,
+        "prefill_max_abs_logit_diff": 0.0,
+        "prefill_top1_match": true,
+        "decode_exact_token_matches": 15,
+        "decode_total_tokens": 16,
+        "decode_max_abs_logit_diff": 0.230469,
+        "theoretical_resident_kv": {
+          "kivi_live_bytes": 16613376,
+          "uncompressed_bf16_equivalent_bytes": 34045952,
+          "compression_ratio": 2.0493,
+          "gdn_state_bytes": 51904512,
+          "total_cache_resident_bytes": 68517888
+        },
+        "measured_device_vram": {
+          "peak_allocated_vram_mib": 18273.55,
+          "peak_reserved_vram_mib": 18302.0
+        }
+      },
+      "kivi_k4v4": {
+        "cache_class": "HybridKiviDynamicCache",
+        "all_full_attn_kivi_no_duplicate_bf16": true,
+        "all_gdn_layers_native_linear_attention": true,
+        "pre_full_attn_gdn_bit_exact_with_native": true,
+        "pre_full_attn_gdn_keys_checked": 6,
+        "pre_full_attn_gdn_max_abs_diff": 0.0,
+        "pre_full_attn_gdn_tf_decode_keys_checked": 6,
+        "pre_full_attn_gdn_tf_decode_max_abs_diff": 0.0,
+        "fused_kivi_cuda_kernel_fired": true,
+        "fused_kivi_dispatch_record": {
+          "calls": 8,
+          "total_ms": 18.354,
+          "resolved_external": true,
+          "implementation": "hhsa.kernels.triton_kivi_sparse.triton_kivi_sparse_attention",
+          "first_call_device": "cuda:0",
+          "first_call_dtype": "torch.bfloat16",
+          "first_call_shape": [
+            1,
+            16,
+            1,
+            256
+          ]
+        },
+        "gdn_decode_dispatch_during_kivi": {
+          "fla_recurrent_cuda_kernel_fired": true,
+          "causal_conv1d_cuda_kernel_fired": true
+        },
+        "nan_inf_count": 0,
+        "prefill_max_abs_logit_diff": 0.0,
+        "prefill_top1_match": true,
+        "decode_exact_token_matches": 15,
+        "decode_total_tokens": 16,
+        "decode_max_abs_logit_diff": 0.28125,
+        "theoretical_resident_kv": {
+          "kivi_live_bytes": 12943360,
+          "uncompressed_bf16_equivalent_bytes": 34045952,
+          "compression_ratio": 2.6304,
+          "gdn_state_bytes": 51904512,
+          "total_cache_resident_bytes": 64847872
+        },
+        "measured_device_vram": {
+          "peak_allocated_vram_mib": 18351.32,
+          "peak_reserved_vram_mib": 18376.0
+        }
+      }
+    }
+  },
+  "sanity_generation": {
+    "prompt_len": 256,
+    "actual_generated_tokens": 32,
+    "nan_inf_count": 0,
+    "cache": {
+      "cache_class": "DynamicCache",
+      "is_dynamic_cache": true,
+      "num_cache_layers": 32,
+      "has_conv_states": false,
+      "has_recurrent_states": false
+    },
+    "runtime_stats": {
+      "fast_calls": 256,
+      "fast_decode_calls": 0,
+      "dense_prefill_calls": 8,
+      "legacy_calls": 0,
+      "effective_k_mean": 0.0,
+      "effective_c_mean": 0.0,
+      "temporal_reuse_hits": 0,
+      "temporal_refresh_steps": 0
+    }
+  },
+  "backbone_non_destructive": {
+    "verified": true,
+    "full_backbone_all_parameters": {
+      "verified": true,
+      "sha256_before": "d8ef83a34cde1914b6aff3d448d7dbbac665fef4d3ba6665d3feeb9e92811059",
+      "sha256_after": "d8ef83a34cde1914b6aff3d448d7dbbac665fef4d3ba6665d3feeb9e92811059",
+      "total_params": 9409813744,
+      "hashed_tensors": 760
+    },
+    "representative_34_tensors_sampling": {
+      "verified": true,
+      "sha256_before": "c1b1402202ba2d373bc581852a9588f4466839353309c946ce84674ce50aa65f",
+      "sha256_after": "c1b1402202ba2d373bc581852a9588f4466839353309c946ce84674ce50aa65f",
+      "total_params": 9409813744,
+      "fingerprinted_tensors": 34
+    }
+  },
+  "audit_only": true,
+  "completion_criteria": {
+    "all_passed": true,
+    "failures": []
+  }
+}

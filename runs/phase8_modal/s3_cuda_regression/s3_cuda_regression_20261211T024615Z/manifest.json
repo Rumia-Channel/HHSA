@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.1",
+  "run_id": "s3_cuda_regression_20261211T024615Z",
+  "experiment_id": "s3_cuda_regression",
+  "status": "failed",
+  "exit_code": 1,
+  "error": null,
+  "started_utc": "2026-12-11T02:46:22Z",
+  "finished_utc": "2026-12-11T02:48:04Z",
+  "reproducibility": {
+    "git_commit_sha": "a59f15b05266b7f0314308a0a62809013ca164c1",
+    "git_dirty": true,
+    "git_diff_sha256": "67e37501112df041ff60dee305e3aa2a295ec5d732a2a399224a3f1642d387aa",
+    "transferred_source_sha256": "1caee514f4b6dace1e5e1fdf9c65e2d0acda0d8ea6bbfc397378192cd888a2ed",
+    "experiment_config_sha256": "e07093101319e68385e3d020237ecf2d7f45f02a6881a8da0e12db112cd02f1b",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a10",
+    "gpu_type": "A10",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cpu_request_cores": 4.0,
+    "cpu_limit_cores": 4.0,
+    "memory_request_mib": 32768,
+    "memory_limit_mib": 32768,
+    "scaledown_window_s": 2,
+    "timeout_s": 1500,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [
+    {
+      "path": "runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+      "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+      "bytes": 84433811
+    },
+    {
+      "path": "runs/phase7_mi300x/r2_qwen35_08b_5m_s42/indexer.pt",
+      "sha256": "901efb32f38e68404ee6fb37e3905ef70045465a61e2e21258c639e2c555a0c8",
+      "bytes": 15844727
+    },
+    {
+      "path": "runs/phase7_mi300x/r2_lfm3_17b_5m_s42/indexer.pt",
+      "sha256": "073fedf463ae428cac8ea9f3cf05ccfb8df1f639c887ff711b961adfd98e85a2",
+      "bytes": 31671671
+    }
+  ],
+  "command": [
+    "pytest",
+    "-v",
+    "-rs",
+    "-s",
+    "tests/test_modal_cuda_env.py",
+    "tests/test_triton_sparse.py",
+    "tests/test_triton_kivi_sparse.py",
+    "tests/test_phase8_runtime_graph.py",
+    "tests/test_phase8_adaptive_temporal.py",
+    "tests/test_gad_recall_distillation.py",
+    "tests/test_gemma4_adapter.py",
+    "tests/test_profile_stages.py",
+    "tests/test_e2e_sparse_integration.py"
+  ],
+  "timing": {
+    "container_wall_s": 101.999
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.040641,
+    "function_max_cost_at_limit_usd": 0.040641,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "stdout_stderr.log"
+  ]
+}
