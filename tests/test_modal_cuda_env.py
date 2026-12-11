@@ -154,22 +154,28 @@ def test_staged_indexer_checkpoints_load_only() -> None:
         state = obj.get("state_dict", obj.get("model_state_dict", obj))
         tensor_items = [(k, v) for k, v in state.items() if isinstance(v, torch.Tensor)]
         assert len(tensor_items) > 0, f"No tensors found in {rel}"
-        # Move tensors to CUDA to verify Indexer weight transfer without loading host backbone
+        # Keep all tensors of the Indexer resident simultaneously on CUDA to measure true Peak Allocated VRAM
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats()
+        alloc_before = torch.cuda.memory_allocated()
+        resident_gpu = []
         cuda_bytes = 0
         for _, t in tensor_items:
             assert torch.isfinite(t.float()).all(), f"Non-finite weight in {rel}"
             t_gpu = t.to(device="cuda", dtype=torch.bfloat16 if t.is_floating_point() else t.dtype)
             cuda_bytes += t_gpu.numel() * t_gpu.element_size()
-            del t_gpu
+            resident_gpu.append(t_gpu)
         torch.cuda.synchronize()
+        alloc_after = torch.cuda.memory_allocated()
+        peak_alloc_mib = torch.cuda.max_memory_allocated() / (1024**2)
+        peak_res_mib = torch.cuda.max_memory_reserved() / (1024**2)
         print(
             f"[CKPT_INDEXER_LOAD_ONLY] path={rel} top_keys={sorted(obj.keys())[:8]} "
-            f"tensors={len(tensor_items)} gpu_bf16_mib={cuda_bytes / (1024**2):.2f}"
+            f"tensors={len(tensor_items)} gpu_bf16_mib={cuda_bytes / (1024**2):.2f} "
+            f"alloc_before_mib={alloc_before / (1024**2):.2f} "
+            f"alloc_after_mib={alloc_after / (1024**2):.2f} "
+            f"alloc_delta_mib={(alloc_after - alloc_before) / (1024**2):.2f} "
+            f"peak_alloc_mib={peak_alloc_mib:.2f} peak_reserved_mib={peak_res_mib:.2f}"
         )
-
-    peak_alloc_mib = torch.cuda.max_memory_allocated() / (1024**2)
-    peak_res_mib = torch.cuda.max_memory_reserved() / (1024**2)
-    print(
-        f"[CKPT_VRAM_PROBE] peak_alloc_mib={peak_alloc_mib:.2f} "
-        f"peak_reserved_mib={peak_res_mib:.2f}"
-    )
+        del resident_gpu
+        torch.cuda.empty_cache()

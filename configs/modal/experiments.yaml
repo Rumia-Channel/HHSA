@@ -57,48 +57,22 @@ experiments:
     phase: phase8a
     profile: a100_80gb
     timeout_s: 900
-    description: "Smoke test Qwen3.5-9B E2E benchmark (2K/4K, warmup=1, repeats=2) with salvaged trained Indexer."
+    description: "Smoke test Qwen3.5-9B E2E benchmark (2K/4K, warmup=1, repeats=2) + full Backbone/VRAM/GDN integration audit."
     required_checkpoints:
       - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
     sharing_config: "selective_g4 (follower_to_leader=11:7,19:15,23:15,31:27; follower_mode=reuse; leaders=3,7,15,27)"
     command:
       - python
       - -m
-      - hhsa.eval.e2e_benchmark
-      - --host
-      - qwen35-9b
+      - hhsa.eval.s1_smoke_audit
+      - --out-dir
+      - "{out_dir}"
       - --model-root
       - /vol/models
       - --checkpoint
       - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
-      - --mode
-      - phase5
-      - --follower-mode
-      - reuse
       - --follower-to-leader
       - "11:7,19:15,23:15,31:27"
-      - --fast-runtime
-      - --prefill-mode
-      - dense_sdpa
-      - --indexer-dtype
-      - bfloat16
-      - --skip-dense-mask
-      - --length
-      - "2048"
-      - --length
-      - "4096"
-      - --gen-tokens
-      - "32"
-      - --warmup
-      - "1"
-      - --repeats
-      - "2"
-      - --device
-      - cuda
-      - --dtype
-      - bfloat16
-      - --out
-      - "{out_dir}/e2e_qwen35_9b_smoke_bf16.json"
 
   s1_qwen35_9b_e2e_formal:
     priority: S-1
