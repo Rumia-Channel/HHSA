@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import time
 from pathlib import Path
 from typing import Any
 
@@ -28,13 +29,14 @@ def build_stage_b_arm_configs(
     follower_to_leader: dict[int, int],
     kv_cache_modes: tuple[str, ...] = ("bf16", "kivi_k8v4", "kivi_k4v4"),
 ) -> list[dict[str, Any]]:
-    """Build symmetric arm configs comparing Independent QSA and Phase-5 HHSA."""
+    """Build symmetric arm configs comparing Independent QSA (group_size=1) and Phase-5 HHSA (selective_g4)."""
     arms: list[dict[str, Any]] = []
     for kv_mode in kv_cache_modes:
         arms.append(
             {
                 "label": f"independent_qsa_{kv_mode}",
-                "mode": "qsa",
+                "mode": "phase5",
+                "group_size": 1,
                 "kv_cache_mode": kv_mode,
                 "follower_mode": "reuse",
                 "follower_to_leader": None,
@@ -47,6 +49,7 @@ def build_stage_b_arm_configs(
             {
                 "label": f"hhsa_phase5_{kv_mode}",
                 "mode": "phase5",
+                "group_size": 4,
                 "kv_cache_mode": kv_mode,
                 "follower_mode": "reuse",
                 "follower_to_leader": dict(follower_to_leader),
