@@ -30,8 +30,10 @@ from typing import Any, Iterator
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-GPU_PROFILES_PATH = REPO_ROOT / "configs" / "modal" / "gpu_profiles.yaml"
-EXPERIMENTS_PATH = REPO_ROOT / "configs" / "modal" / "experiments.yaml"
+_CONTAINER_APP_ROOT = Path("/app")
+_EFFECTIVE_ROOT = REPO_ROOT if (REPO_ROOT / "configs" / "modal" / "gpu_profiles.yaml").is_file() else _CONTAINER_APP_ROOT
+GPU_PROFILES_PATH = _EFFECTIVE_ROOT / "configs" / "modal" / "gpu_profiles.yaml"
+EXPERIMENTS_PATH = _EFFECTIVE_ROOT / "configs" / "modal" / "experiments.yaml"
 LOCAL_COST_LEDGER = REPO_ROOT / "runs" / "phase8_modal" / "cost_ledger.jsonl"
 LOCAL_LOCK_PATH = REPO_ROOT / "runs" / "phase8_modal" / ".active_lock"
 
@@ -635,9 +637,11 @@ try:
         spec = plan["spec"]
         with experiment_mutex(LOCAL_LOCK_PATH, experiment_id=experiment):
             if experiment == "prep_models_and_corpus":
+                exp_all = load_yaml(EXPERIMENTS_PATH)
                 res = prep_models_and_corpus.remote(
                     hosts=list(spec["hosts"]),
                     restore_corpora=list(spec["restore_corpora"]),
+                    pinned_hosts=dict(exp_all["pinned_hosts"]),
                     run_id=plan["eff_run_id"],
                     repro=repro,
                 )
