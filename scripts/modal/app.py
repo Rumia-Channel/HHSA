@@ -320,16 +320,17 @@ def _collect_runtime_metadata() -> dict[str, Any]:
     ):
         try:
             mod = __import__(mod_name)
-            meta["libraries"][mod_name] = getattr(mod, "__version__", "installed")
+            ver = getattr(mod, "__version__", "installed")
+            meta["libraries"][mod_name] = str(ver) if ver is not None else "installed"
         except Exception:
             meta["libraries"][mod_name] = None
     try:
         import torch
 
-        meta["cuda_version"] = torch.version.cuda
+        meta["cuda_version"] = str(torch.version.cuda) if torch.version.cuda is not None else None
         if torch.cuda.is_available():
             props = torch.cuda.get_device_properties(0)
-            meta["gpu_name"] = props.name
+            meta["gpu_name"] = str(props.name)
             meta["compute_capability"] = f"{props.major}.{props.minor}"
     except Exception:
         pass
