@@ -94,7 +94,7 @@ def _backbone_full_sha256(model: torch.nn.Module) -> dict[str, Any]:
         h.update(name.encode("utf-8"))
         h.update(str(tuple(param.shape)).encode("utf-8"))
         h.update(str(param.dtype).encode("utf-8"))
-        h.update(t_cpu.numpy().tobytes())
+        h.update(memoryview(t_cpu.numpy()))
     return {
         "sha256": h.hexdigest(),
         "scope": "full_backbone_all_parameters",
@@ -235,56 +235,155 @@ def _inspect_native_gdn_fast_path(decoder: torch.nn.Module) -> dict[str, Any]:
     return info
 
 
-def _profile_cuda_kernels(fn: Any) -> dict[str, Any]:
-    """Run ``fn()`` under torch.profiler and return actual launched CUDA kernel names."""
-    activities = [torch.profiler.ProfilerActivity.CPU]
-    if torch.cuda.is_available():
-        activities.append(torch.profiler.ProfilerActivity.CUDA)
-    with torch.profiler.profile(activities=activities, record_shapes=False) as prof:
+def _log_stage_a(t0: float, msg: str) -> None:
+    """Emit a flushed progress line with elapsed wall seconds (safe on Modal gVisor)."""
+    elapsed = time.perf_counter() - t0
+    print(f"[Stage A +{elapsed:6.1f}s] {msg}", flush=True)
+
+
+class _RuntimeDispatchTracker:
+    """Zero-CUPTI, gVisor-safe runtime dispatch tracker for GDN FLA, causal_conv1d, and Fused KIVI.
+
+    Note: ``torch.profiler.profile(activities=[..., CUDA])`` triggers NVIDIA CUPTI, which
+    deadlocks on Modal's gVisor container runtime (observed in ap-4qTLyOyWMdEjXSNbOZdXzi).
+    This tracker wraps the actual module call sites with ``try/finally`` restoration so we
+    record exact runtime call counts, resolved native implementations, and tensor metadata
+    with negligible overhead and zero CUPTI dependency.
+    """
+
+    def __init__(self, gdn_module: Any | None = None) -> None:
+        self._gdn_module = gdn_module
+        self._patches: list[tuple[Any, str, Any]] = []
+        self.records: dict[str, dict[str, Any]] = {}
+
+    def _wrap_target(
+        self,
+        key: str,
+        module: Any,
+        attr: str,
+        *,
+        is_hub_wrapper: bool = False,
+    ) -> None:
+        if module is None or not hasattr(module, attr):
+            return
+        orig = getattr(module, attr)
+        if not callable(orig):
+            return
+        meta = _inspect_kernel_wrapper(orig) if is_hub_wrapper else {
+            "present": True,
+            "resolved_external": True,
+            "implementation": f"{getattr(orig, '__module__', '?')}.{getattr(orig, '__qualname__', getattr(orig, '__name__', repr(orig)))}",
+        }
+        rec: dict[str, Any] = {
+            "calls": 0,
+            "total_ms": 0.0,
+            "resolved_external": bool(meta.get("resolved_external", False)),
+            "implementation": meta.get("implementation"),
+            "first_call_device": None,
+            "first_call_dtype": None,
+            "first_call_shape": None,
+        }
+        self.records[key] = rec
+
+        def _wrapped(*args: Any, **kwargs: Any) -> Any:
+            if rec["calls"] == 0:
+                first_t = None
+                for a in args:
+                    if torch.is_tensor(a):
+                        first_t = a
+                        break
+                if first_t is None:
+                    for v in kwargs.values():
+                        if torch.is_tensor(v):
+                            first_t = v
+                            break
+                if first_t is not None:
+                    rec["first_call_device"] = str(first_t.device)
+                    rec["first_call_dtype"] = str(first_t.dtype)
+                    rec["first_call_shape"] = list(first_t.shape)
+            t_s = time.perf_counter()
+            out = orig(*args, **kwargs)
+            rec["calls"] += 1
+            rec["total_ms"] = round(rec["total_ms"] + (time.perf_counter() - t_s) * 1000.0, 3)
+            return out
+
+        setattr(module, attr, _wrapped)
+        self._patches.append((module, attr, orig))
+
+    def __enter__(self) -> "_RuntimeDispatchTracker":
+        if self._gdn_module is not None:
+            self._wrap_target(
+                "torch_chunk_gated_delta_rule",
+                self._gdn_module,
+                "torch_chunk_gated_delta_rule",
+                is_hub_wrapper=True,
+            )
+            self._wrap_target(
+                "torch_recurrent_gated_delta_rule",
+                self._gdn_module,
+                "torch_recurrent_gated_delta_rule",
+                is_hub_wrapper=True,
+            )
+            self._wrap_target(
+                "causal_conv1d_fn",
+                self._gdn_module,
+                "causal_conv1d_fn",
+                is_hub_wrapper=True,
+            )
+            self._wrap_target(
+                "causal_conv1d_update",
+                self._gdn_module,
+                "causal_conv1d_update",
+                is_hub_wrapper=True,
+            )
+        try:
+            import hhsa.cache.hf_kivi_cache as hf_kivi_mod
+
+            self._wrap_target(
+                "triton_kivi_sparse_attention",
+                hf_kivi_mod,
+                "triton_kivi_sparse_attention",
+                is_hub_wrapper=False,
+            )
+        except Exception:
+            pass
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        for module, attr, orig in reversed(self._patches):
+            setattr(module, attr, orig)
+        self._patches.clear()
+
+    def summary(self) -> dict[str, Any]:
+        chunk = self.records.get("torch_chunk_gated_delta_rule", {})
+        rec = self.records.get("torch_recurrent_gated_delta_rule", {})
+        conv_fn = self.records.get("causal_conv1d_fn", {})
+        conv_upd = self.records.get("causal_conv1d_update", {})
+        kivi = self.records.get("triton_kivi_sparse_attention", {})
+        return {
+            "tracker_method": "python_callsite_dispatch_hook_zero_cupti",
+            "records": self.records,
+            "fla_chunk_cuda_kernel_fired": bool(
+                chunk.get("calls", 0) > 0 and chunk.get("resolved_external", False)
+            ),
+            "fla_recurrent_cuda_kernel_fired": bool(
+                rec.get("calls", 0) > 0 and rec.get("resolved_external", False)
+            ),
+            "causal_conv1d_cuda_kernel_fired": bool(
+                (conv_fn.get("calls", 0) > 0 and conv_fn.get("resolved_external", False))
+                or (conv_upd.get("calls", 0) > 0 and conv_upd.get("resolved_external", False))
+            ),
+            "fused_kivi_cuda_kernel_fired": bool(kivi.get("calls", 0) > 0),
+        }
+
+
+def _trace_runtime_dispatch(fn: Any, *, gdn_module: Any | None = None) -> dict[str, Any]:
+    """Run ``fn()`` under zero-CUPTI runtime dispatch tracking and return summary."""
+    with _RuntimeDispatchTracker(gdn_module=gdn_module) as tracker:
         fn()
         if torch.cuda.is_available():
             torch.cuda.synchronize()
-    events = prof.key_averages()
-    cuda_kernels: list[dict[str, Any]] = []
-    for ev in events:
-        dev_us = float(getattr(ev, "self_device_time_total", getattr(ev, "self_cuda_time_total", 0.0)))
-        if dev_us <= 0.0:
-            continue
-        cuda_kernels.append(
-            {
-                "name": str(ev.key),
-                "count": int(ev.count),
-                "self_cuda_us": round(dev_us, 2),
-            }
-        )
-    cuda_kernels.sort(key=lambda x: x["self_cuda_us"], reverse=True)
-    names_lower = [k["name"].lower() for k in cuda_kernels]
-
-    def _matched(tokens: tuple[str, ...]) -> list[dict[str, Any]]:
-        return [
-            k
-            for k, nl in zip(cuda_kernels, names_lower)
-            if any(tok in nl for tok in tokens)
-        ]
-
-    fla_chunk = _matched(("chunk_gated_delta", "chunk_fwd", "chunk_local_cumsum", "solve_tril", "wy_fast", "recompute_w_u", "gated_delta_rule"))
-    fla_recurrent = _matched(("fused_recurrent", "recurrent_gated_delta"))
-    conv1d = _matched(("causal_conv1d",))
-    kivi_fused = _matched(("kivi", "triton_kivi", "_kivi_sparse"))
-    triton_sparse = _matched(("sparse_attn", "indexer_score", "triton_sparse"))
-    return {
-        "total_distinct_cuda_kernels": len(cuda_kernels),
-        "top_cuda_kernels": cuda_kernels[:20],
-        "matched_fla_chunk_kernels": fla_chunk[:12],
-        "matched_fla_recurrent_kernels": fla_recurrent[:12],
-        "matched_causal_conv1d_kernels": conv1d[:12],
-        "matched_fused_kivi_kernels": kivi_fused[:12],
-        "matched_triton_sparse_kernels": triton_sparse[:12],
-        "fla_chunk_cuda_kernel_fired": len(fla_chunk) > 0,
-        "fla_recurrent_cuda_kernel_fired": len(fla_recurrent) > 0,
-        "causal_conv1d_cuda_kernel_fired": len(conv1d) > 0,
-        "fused_kivi_cuda_kernel_fired": len(kivi_fused) > 0,
-    }
+    return tracker.summary()
 
 
 def _collect_gdn_states_snapshot(
@@ -319,9 +418,13 @@ def _run_hybrid_kivi_smoke_audit(
     full_attn_layers: list[int],
     gdn_layers: list[int],
     device: torch.device,
+    gdn_module: Any | None = None,
     decode_steps: int = 16,
+    t0: float | None = None,
 ) -> dict[str, Any]:
     """Audit HybridKiviDynamicCache (K8V4, K4V4) against native DynamicCache BF16 HHSA."""
+    t_base = t0 if t0 is not None else time.perf_counter()
+    _log_stage_a(t_base, f"HybridKivi smoke audit start (T={int(prompt.shape[1])}, decode_steps={decode_steps})")
     # Reference: native DynamicCache (BF16 HHSA)
     ref_cache = DynamicCache(config=model.config)
     ref_out = model(
@@ -402,7 +505,7 @@ def _run_hybrid_kivi_smoke_audit(
                         **cache_forward_kwargs(cache_arg, kivi_cache),
                     )
 
-                kivi_prof = _profile_cuda_kernels(_one_dec)
+                kivi_prof = _trace_runtime_dispatch(_one_dec, gdn_module=gdn_module)
                 out = step_holder["out"]
             else:
                 out = model(
@@ -465,7 +568,11 @@ def _run_hybrid_kivi_smoke_audit(
             "pre_full_attn_gdn_keys_checked": pre_gdn_keys_checked,
             "pre_full_attn_gdn_max_abs_diff": pre_gdn_max_diff,
             "fused_kivi_cuda_kernel_fired": bool(kivi_prof["fused_kivi_cuda_kernel_fired"]),
-            "matched_fused_kivi_kernels": kivi_prof["matched_fused_kivi_kernels"],
+            "fused_kivi_dispatch_record": kivi_prof["records"].get("triton_kivi_sparse_attention"),
+            "gdn_decode_dispatch_during_kivi": {
+                "fla_recurrent_cuda_kernel_fired": bool(kivi_prof["fla_recurrent_cuda_kernel_fired"]),
+                "causal_conv1d_cuda_kernel_fired": bool(kivi_prof["causal_conv1d_cuda_kernel_fired"]),
+            },
             "nan_inf_count": nan_inf,
             "prefill_max_abs_logit_diff": round(prefill_max_diff, 6),
             "prefill_top1_match": bool(gen_tokens[0] == ref_tokens[0]),
@@ -499,6 +606,8 @@ def run_backbone_integration_audit(
     device: torch.device,
 ) -> dict[str, Any]:
     """Verify full 9B Backbone integration, VRAM accounting, GDN preservation, and non-destruction."""
+    t_stage0 = time.perf_counter()
+    _log_stage_a(t_stage0, "Backbone integration audit start")
     gc.collect()
     torch.cuda.empty_cache()
     torch.cuda.reset_peak_memory_stats(device)
@@ -523,10 +632,16 @@ def run_backbone_integration_audit(
     model_load_s = time.perf_counter() - t_model0
     alloc_after_model = int(torch.cuda.memory_allocated(device))
     res_after_model = int(torch.cuda.memory_reserved(device))
+    _log_stage_a(
+        t_stage0,
+        f"Backbone loaded in {model_load_s:.2f}s (alloc={alloc_after_model / (1024**2):.1f} MiB); hashing full SHA-256 before install",
+    )
 
     fp_before = _backbone_fingerprint(model)
     full_sha_before = _backbone_full_sha256(model)
+    _log_stage_a(t_stage0, f"Full Backbone SHA-256 before install done ({full_sha_before['hashed_tensors']} tensors)")
     decoder = adapter._decoder(model)
+    gdn_module = inspect.getmodule(type(getattr(decoder.layers[0], "linear_attn", None)))
     text_cfg = language_model_config(model.config)
     layer_types = list(decoder.config.layer_types)
     full_attn_layers = [i for i, lt in enumerate(layer_types) if lt == "full_attention"]
@@ -646,7 +761,8 @@ def run_backbone_integration_audit(
             ) / max(1, int(idx_cfg.block_size)),
         }
 
-        # Short prefill + 32-token decode sanity check (NaN/Inf + cache contract + GDN CUDA kernel dispatch)
+        # Short prefill + 32-token decode sanity check (NaN/Inf + cache contract + zero-CUPTI GDN dispatch)
+        _log_stage_a(t_stage0, "Running prefill(256) + 32-token decode sanity check with runtime dispatch tracker")
         vocab_size = int(text_cfg.vocab_size)
         prompt = synthesize_prompt(256, vocab_size=vocab_size, seed=42, device=device)
         cache_arg = HOSTS["qwen35-9b"].cache_argument
@@ -661,7 +777,7 @@ def run_backbone_integration_audit(
                 **cache_forward_kwargs(cache_arg, cache),
             )
 
-        prefill_cuda_profile = _profile_cuda_kernels(_run_prefill)
+        prefill_cuda_profile = _trace_runtime_dispatch(_run_prefill, gdn_module=gdn_module)
         out = prefill_holder["out"]
         ret_cache = getattr(out, cache_arg, None)
         if ret_cache is not None:
@@ -682,7 +798,7 @@ def run_backbone_integration_audit(
                         **cache_forward_kwargs(cache_arg, cache),
                     )
 
-                decode_cuda_profile = _profile_cuda_kernels(_run_dec)
+                decode_cuda_profile = _trace_runtime_dispatch(_run_dec, gdn_module=gdn_module)
                 out = dec_holder["out"]
             else:
                 out = model(
@@ -699,6 +815,12 @@ def run_backbone_integration_audit(
             next_tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
             generated_tokens += 1
         synchronize(device)
+        _log_stage_a(
+            t_stage0,
+            f"Sanity prefill+decode done (tokens={generated_tokens}, nan_inf={nan_inf_count}, "
+            f"fla_chunk={prefill_cuda_profile['fla_chunk_cuda_kernel_fired']}, "
+            f"fla_rec={decode_cuda_profile.get('fla_recurrent_cuda_kernel_fired')})",
+        )
 
         cache_info = {
             "cache_class": type(cache).__name__,
@@ -727,8 +849,11 @@ def run_backbone_integration_audit(
             full_attn_layers=full_attn_layers,
             gdn_layers=gdn_layers,
             device=device,
+            gdn_module=gdn_module,
             decode_steps=16,
+            t0=t_stage0,
         )
+        _log_stage_a(t_stage0, "HybridKivi smoke audit done; uninstalling adapter and verifying full SHA-256")
 
         del prompt_kivi, backend, bank
     finally:
@@ -740,6 +865,7 @@ def run_backbone_integration_audit(
         fp_before["sha256"] == fp_after["sha256"]
         and full_sha_before["sha256"] == full_sha_after["sha256"]
     )
+    _log_stage_a(t_stage0, f"Full Backbone SHA-256 after uninstall done (verified={backbone_non_destructive})")
 
     del model, backbone, adapter
     gc.collect()
@@ -871,6 +997,7 @@ def main() -> int:
         SELECTIVE_G4_MAP.update(f2l_map)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     device = torch.device("cuda")
+    t_main0 = time.perf_counter()
 
     audit = run_backbone_integration_audit(
         model_root=args.model_root,
@@ -878,6 +1005,7 @@ def main() -> int:
         device=device,
     )
 
+    _log_stage_a(t_main0, "Starting 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
     bench_out = args.out_dir / "e2e_qwen35_9b_smoke_bf16.json"
     report = run_e2e_benchmark(
         out=bench_out,
@@ -900,9 +1028,11 @@ def main() -> int:
         indexer_dtype="bfloat16",
         skip_dense_mask=True,
     )
+    _log_stage_a(t_main0, "Completed 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
 
     kivi_reports: dict[str, dict[str, Any]] = {}
     for kivi_mode, suffix in (("kivi_k8v4", "k8v4"), ("kivi_k4v4", "k4v4")):
+        _log_stage_a(t_main0, f"Starting 2K/4K E2E benchmark: {kivi_mode}")
         k_out = args.out_dir / f"e2e_qwen35_9b_smoke_{suffix}.json"
         kivi_reports[kivi_mode] = run_e2e_benchmark(
             out=k_out,
@@ -929,6 +1059,7 @@ def main() -> int:
             kivi_sink_tokens=4,
             skip_dense_mask=True,
         )
+        _log_stage_a(t_main0, f"Completed 2K/4K E2E benchmark: {kivi_mode}")
 
     bf16_summary = _enrich_throughput(report)
     k8v4_summary = _enrich_throughput(kivi_reports["kivi_k8v4"])
