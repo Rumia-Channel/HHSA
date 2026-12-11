@@ -171,6 +171,7 @@ _BUCKET_CANDIDATE = "candidate_cache"
 _BUCKET_CORE_KERNEL = "core_attention_kernel"
 
 # Phase 8A S-2: 15-item separated profiling buckets (additive, non-invasive).
+_BUCKET_GDN_LINEAR = "stage15_gdn_linear_attn"
 _BUCKET_INDEXER_PROJECTION = "stage15_indexer_projection"
 _BUCKET_KEY_COMPRESSION = "stage15_key_compression"
 _BUCKET_INDEXER_SCORING = "stage15_indexer_scoring"
@@ -248,6 +249,41 @@ def parse_reuse_layers(raw: str | Sequence[int] | None) -> list[int] | None:
         if layer not in layers:
             layers.append(layer)
     return layers or None
+
+
+def parse_follower_to_leader(
+    raw: str | Mapping[int, int] | None,
+) -> dict[int, int] | None:
+    """Parse ``follower:leader,...`` pairs (e.g. ``11:7,19:15,23:15,31:27``)."""
+    if raw is None:
+        return None
+    if isinstance(raw, Mapping):
+        parsed = {int(k): int(v) for k, v in raw.items()}
+        return parsed or None
+    text = str(raw).strip()
+    if not text:
+        return None
+    mapping: dict[int, int] = {}
+    for item in text.split(","):
+        token = item.strip()
+        if not token:
+            continue
+        if ":" not in token:
+            raise ValueError(
+                f"invalid follower:leader pair {token!r} in {raw!r}; expected 'follower:leader'"
+            )
+        f_str, l_str = token.split(":", 1)
+        try:
+            follower = int(f_str.strip())
+            leader = int(l_str.strip())
+        except ValueError as exc:
+            raise ValueError(
+                f"invalid integer in follower:leader pair {token!r}: {exc}"
+            ) from exc
+        if follower < 0 or leader < 0:
+            raise ValueError(f"layer indices must be non-negative, got {follower}:{leader}")
+        mapping[follower] = leader
+    return mapping or None
 
 
 def amdahl_max_model_speedup(replaceable_fraction: float) -> float:
@@ -506,12 +542,15 @@ def compose_stage15_metrics(
         "h2d_d2h_transfer_ms": _entry(h2d_d2h_ms, applicability="measured", time_basis="host_wall_clock", scope_type="exclusive"),
         "kernel_launch_overhead_ms": _entry(kernel_launch_ms, applicability=cuda_host_app, time_basis="derived_host_minus_device", scope_type="inclusive"),
     }
+    gdn_linear_ms = float(bucket_ms.get(_BUCKET_GDN_LINEAR, 0.0))
     return {
         "schema": "hhsa_stage15_v1",
         "measurement_mode": mode,
         "model_has_moe": bool(model_has_moe),
+        "gdn_linear_attn_ms": gdn_linear_ms,
         "overlap_accounting": (
-            "Items 1-12 are exclusive device/module scopes; items 13-15 are host-side or "
+            "Items 1-12 are exclusive device/module scopes (ffn_ms excludes GDN/linear mixers, "
+            "which are reported separately in gdn_linear_attn_ms); items 13-15 are host-side or "
             "host-minus-device derived metrics and MUST NOT be naively summed with items 1-12."
         ),
         "items": items,
@@ -546,10 +585,14 @@ def aggregate_stage15_samples(
                 "time_basis": first["time_basis"],
                 "scope_type": first["scope_type"],
             }
+    gdn_vals = [float(s.get("gdn_linear_attn_ms", 0.0)) for s in samples]
+    gdn_arr = np.asarray(gdn_vals, dtype=np.float64)
     return {
         "schema": template["schema"],
         "measurement_mode": template["measurement_mode"],
         "model_has_moe": template["model_has_moe"],
+        "gdn_linear_attn_median_ms": float(np.median(gdn_arr)),
+        "gdn_linear_attn_p95_ms": float(np.percentile(gdn_arr, 95)),
         "overlap_accounting": template["overlap_accounting"],
         "sample_count": len(samples),
         "items": agg_items,
@@ -699,15 +742,22 @@ def _full_attention_layer_indices(
     return tuple(range(len(_resolve_decoder_layers(model))))
 
 
+def _is_gdn_or_linear_mixer(name: str, module: nn.Module) -> bool:
+    leaf = name.rsplit(".", 1)[-1]
+    if leaf in ("linear_attn", "conv"):
+        return True
+    class_name = type(module).__name__.lower()
+    return any(token in class_name for token in ("gateddeltanet", "gateddelta", "shortconv"))
+
+
 def _is_ffn_like(name: str, module: nn.Module) -> bool:
+    if _is_gdn_or_linear_mixer(name, module):
+        return False
     leaf = name.rsplit(".", 1)[-1]
     if leaf == "mlp":
         return True
     class_name = type(module).__name__.lower()
-    return any(
-        token in class_name
-        for token in ("mlp", "gateddeltanet", "gateddelta", "conv")
-    )
+    return "mlp" in class_name
 
 
 def _register_scope_hooks(
@@ -781,17 +831,27 @@ def instrument_model(
                             handles.extend(
                                 _register_scope_hooks(recorder, module, _BUCKET_QKV)
                             )
-            selected: list[str] = []
+            selected_ffn: list[str] = []
+            selected_gdn: list[str] = []
             for name, module in layer.named_modules():
-                if not name or not _is_ffn_like(name, module):
+                if not name:
                     continue
-                if any(
-                    name == parent or name.startswith(parent + ".")
-                    for parent in selected
-                ):
-                    continue
-                selected.append(name)
-                handles.extend(_register_scope_hooks(recorder, module, _BUCKET_FFN))
+                if _is_gdn_or_linear_mixer(name, module):
+                    if any(
+                        name == parent or name.startswith(parent + ".")
+                        for parent in selected_gdn
+                    ):
+                        continue
+                    selected_gdn.append(name)
+                    handles.extend(_register_scope_hooks(recorder, module, _BUCKET_GDN_LINEAR))
+                elif _is_ffn_like(name, module):
+                    if any(
+                        name == parent or name.startswith(parent + ".")
+                        for parent in selected_ffn
+                    ):
+                        continue
+                    selected_ffn.append(name)
+                    handles.extend(_register_scope_hooks(recorder, module, _BUCKET_FFN))
         yield
     finally:
         for handle in handles:
@@ -1062,8 +1122,10 @@ def _stage_sample(
     )
     stages["measured_qkv_o_projection_ms"] = trace.total(_BUCKET_QKV)
     stages["measured_ffn_module_ms"] = trace.total(_BUCKET_FFN)
+    stages["measured_gdn_linear_attn_ms"] = trace.total(_BUCKET_GDN_LINEAR)
     bucket_ms = {
         _BUCKET_CORE_KERNEL: trace.total(_BUCKET_CORE_KERNEL),
+        _BUCKET_GDN_LINEAR: trace.total(_BUCKET_GDN_LINEAR),
         _BUCKET_INDEXER_PROJECTION: trace.total(_BUCKET_INDEXER_PROJECTION),
         _BUCKET_KEY_COMPRESSION: trace.total(_BUCKET_KEY_COMPRESSION),
         _BUCKET_INDEXER_SCORING: trace.total(_BUCKET_INDEXER_SCORING),
@@ -1330,6 +1392,7 @@ def build_sparse_backend(
     group_size: int = DEFAULT_GROUP_SIZE,
     follower_mode: str = "reuse",
     layer_mode_overrides: Mapping[int, str] | None = None,
+    follower_to_leader: Mapping[int, int] | None = None,
     mandatory_sink_blocks: int = DEFAULT_MANDATORY_SINK_BLOCKS,
     fast_runtime: bool = False,
     strict_validation: bool = True,
@@ -1346,12 +1409,18 @@ def build_sparse_backend(
         return IndexedSparseAttentionBackend(
             bank, int(token_budget), core_kernel=core_kernel
         )
+    normalized_f2l = (
+        {int(k): int(v) for k, v in follower_to_leader.items()}
+        if follower_to_leader
+        else None
+    )
     if mode == "hierarchical":
         config = HierarchicalConfig(
             group_size=int(group_size),
             candidate_budget=int(candidate_budget),
             token_budget=int(token_budget),
             mandatory_sink_blocks=int(mandatory_sink_blocks),
+            follower_to_leader=normalized_f2l,
         )
         return HierarchicalSparseAttentionBackend(bank, config, core_kernel=core_kernel)
     if mode == "phase5":
@@ -1366,6 +1435,7 @@ def build_sparse_backend(
                 if layer_mode_overrides
                 else None
             ),
+            follower_to_leader=normalized_f2l,
             fast_runtime=bool(fast_runtime),
             strict_validation=bool(strict_validation),
             prefill_mode=str(prefill_mode),
@@ -1560,6 +1630,7 @@ def run_profile(
     group_size: int = DEFAULT_GROUP_SIZE,
     follower_mode: str = "reuse",
     reuse_layers: Sequence[int] | None = None,
+    follower_to_leader: Mapping[int, int] | None = None,
     mandatory_sink_blocks: int = DEFAULT_MANDATORY_SINK_BLOCKS,
     fast_runtime: bool = False,
     strict_validation: bool = True,
@@ -1607,8 +1678,11 @@ def run_profile(
         raise ValueError("query_chunk_size must be positive or None")
     normalized_lengths = parse_lengths(lengths)
     reuse = parse_reuse_layers(reuse_layers)
+    parsed_follower_to_leader = parse_follower_to_leader(follower_to_leader)
     if reuse and mode != "phase5":
         raise ValueError("reuse_layers is only valid with mode='phase5'")
+    if parsed_follower_to_leader and mode not in ("hierarchical", "phase5"):
+        raise ValueError("follower_to_leader is only valid with mode='hierarchical' or 'phase5'")
     layer_mode_overrides = (
         {int(layer): "reuse" for layer in reuse} if reuse else None
     )
@@ -1825,6 +1899,7 @@ def run_profile(
                     group_size=group_size,
                     follower_mode=follower_mode,
                     layer_mode_overrides=layer_mode_overrides,
+                    follower_to_leader=parsed_follower_to_leader,
                     mandatory_sink_blocks=mandatory_sink_blocks,
                     fast_runtime=fast_runtime,
                     strict_validation=strict_validation,
@@ -1916,6 +1991,15 @@ def build_parser() -> argparse.ArgumentParser:
             "(e.g. the p5_selective_reuse_g4 14-layer set)."
         ),
     )
+    parser.add_argument(
+        "--follower-to-leader",
+        type=str,
+        default=None,
+        help=(
+            "Comma-separated follower:leader layer pairs for explicit cross-layer "
+            "sharing schedules (e.g. '11:7,19:15,23:15,31:27' for Qwen3.5-9B)."
+        ),
+    )
     parser.add_argument("--checkpoint", type=Path, default=None)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--host", choices=tuple(HOSTS), default=None)
@@ -1995,10 +2079,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         lengths = parse_lengths(args.lengths)
         reuse_layers = parse_reuse_layers(args.reuse_layers)
+        follower_to_leader = parse_follower_to_leader(args.follower_to_leader)
     except ValueError as exc:
         parser.error(str(exc))
     if reuse_layers is not None and args.mode != "phase5":
         parser.error("--reuse-layers requires --mode phase5")
+    if follower_to_leader is not None and args.mode not in ("hierarchical", "phase5"):
+        parser.error("--follower-to-leader requires --mode hierarchical or --mode phase5")
     if args.fast_runtime and args.mode != "phase5":
         parser.error("--fast-runtime requires --mode phase5")
     if args.prefill_mode != "sparse" and args.mode != "phase5":
@@ -2060,6 +2147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         group_size=args.group_size,
         follower_mode=args.follower_mode,
         reuse_layers=reuse_layers,
+        follower_to_leader=follower_to_leader,
         mandatory_sink_blocks=args.mandatory_sink_blocks,
         fast_runtime=bool(args.fast_runtime),
         strict_validation=not bool(args.no_strict_validation),

@@ -470,3 +470,23 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 ### 3. 残存する未検証事項（Modal 初回承認後に検証）
 - ローカル PC (`RUMIA-VIVOBOOK`) には `torch` / `triton` / `pytest` / `modal` CLI が未導入のため、全ユニットテスト実行・チェックポイントのロード互換性／Resume 互換性・CUDA Ampere/Blackwell 実機数値一致はすべて未検証。
 - `Modal` 側の `modal setup`・`huggingface-secret` 登録・Workspace Budget (`<= $30`) / Spend Limit (`$0`) の設定はブラウザ／CLI 上で初回実行前に確認が必要。
+
+## 2026-12-11 Phase 8A 非課金ローカル監査・Hybrid KIVI 実装・CPU インタプリタ互換性検証（S-1 正式計測前準備）
+
+- **Modal 課金台帳照合（`runs/phase8_modal/cost_ledger.jsonl`）**: Dashboard 残額 `$29.74 USD`（累計実課金 `$0.26 USD` / 無料枠 `$30.00`、実費 `$0.00`、うち S-1 スモーク増分 `$0.19 USD`）。A100 80GB 1 時間単価は GPU `$2.6892` + 8 CPU `$0.37728` + 64 GiB RAM `$0.511488` = **`$3.577968/h`**。
+- **Indexer 構成不整合監査（非破壊訂正記録: `runs/phase8_modal/s1_qwen35_9b_e2e_smoke/s1_qwen35_9b_e2e_smoke_20261211T025845Z/indexer_config_audit_correction.json`）**:
+  - `runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt`・`indexer.py`・`e2e_benchmark.py` の直接照合により、チェックポイント実態は `head_dim=128`, `partial_rotary_factor=0.5`, `rotary_dim=64`, `block_size=4`, `num_q_heads=4, num_k_heads=1`, `21,104,672` params (`40.254 MiB` BF16) で `train_summary.json` と完全一致。
+  - 全 8 層理論値は `512 B/tok` だが、`selective_g4`（4 Leaders `[3,7,15,27]` + 4 Reuse Followers `[11,19,23,31]`）では 4 Reuse 層が Indexer キャッシュを持たないため漸近 `256 B/tok`（`T=2079: 534,528 B`, `T=4127: 1,058,816 B`、実測と `0 B` 差）。前回報告の `head_dim=64` 記載は `rotary_dim=64` との混同による報告誤りであり、学習・推論実装に不整合なし（元実験 JSON は無改変保全）。
+- **Qwen3.5 GDN FLA 高速経路調査 & `s1_smoke_audit.py` 修正**:
+  - `transformers==5.24.x` の一次ソース（`modeling_qwen3_5.py`, `integrations/hub_kernels.py`）を確認。PR `#48221` 反映済みであり、モジュール関数名が `torch_chunk_gated_delta_rule` / `torch_recurrent_gated_delta_rule` に変わっていたため旧監査スクリプトが誤って `False` を返していた。
+  - `src/hhsa/eval/s1_smoke_audit.py` を修正し、`@use_kernel_func_from_hub_with_fallback` クロージャ検査による 7 状態分類、`backend.schedule` からの正確な `applied_leaders` / `applied_follower_to_leader` 抽出、34 テンソル抽出指紋と全パラメータ Backbone SHA-256 の明確な分離、`indexer_config_audit` 出力を追加。
+- **`HybridKiviDynamicCache` 実装 & 理論容量モデル（`src/hhsa/cache/hybrid_kivi_cache.py`, `src/hhsa/adapters/hybrid.py`, `src/hhsa/eval/e2e_benchmark.py`, `tests/test_hybrid_kivi_cache.py`）**:
+  - 全域 Attention 8 層のみを `HHSAKiviCache`（BF16 二重保持なし）で量子化し、GDN 24 層をネイティブ `LinearAttentionLayer` として無改変保持する `HybridKiviDynamicCache` を実装。`batch_select_indices` / `reorder_cache` / `crop` 等の未対応操作は明示的に `NotImplementedError` を送出。単体・回帰テスト 15 件を新設。
+  - Qwen3.5-9B 理論容量試算（`G=64, W=128, S=4`）: Main Attention KV は `2K–256K` で K8V4 `-53.8%..-59.3%`、K4V4 `-65.1%..-71.8%` 削減。一方、総 Peak VRAM は重み `17.53 GiB` 支配のため 2K/4K は `-0.0%..-0.3%`、64K で `-5.8%/-7.0%`、256K で `-18.2%/-22.1%`（Main KV 削減と総 VRAM 削減を分離明示）。
+- **CPU インタプリタ互換性問題（`triton-lang/triton#9171`）の独立検証完了**:
+  - 隔離 Linux CPU 環境（`triton==3.5.1`）にて、HHSA 非依存の 5 行 `@triton.jit` 最小再現カーネルが `numpy==2.4.6` で `TypeError: only 0-dimensional arrays can be converted to Python scalars` となり、`numpy==2.3.5` で合格することを実証。
+  - `numpy==2.3.5` 隔離環境で `TRITON_INTERPRET=1 pytest tests/test_triton*.py`（67 passed、15 件の `test_interpreter_*` 全合格）および `test_cpu_interpreter_parity`（PASSED）の全 16 件合格を確認（CUDA 実行環境の NumPy は無条件変更せず、`numpy<2.4` は CPU インタプリタ検証専用制約として分離）。
+- **15 項目分離プロファイラ（`src/hhsa/eval/profile_stages.py`）修正**:
+  - Hybrid モデルの GDN / Linear Mixer（`linear_attn`, `GatedDeltaNet`, `ShortConv`）を FFN (`mlp`) から分離し `gdn_linear_attn_ms` として独立集計。`--follower-to-leader` CLI 引数および `build_sparse_backend` への転送を追加。
+- **次の最小タスク**: ユーザー承認後に Modal A100 80GB にて Stage A（修正済み `s1_smoke_audit` + `HybridKiviDynamicCache` スモーク検証）を実行。
+
