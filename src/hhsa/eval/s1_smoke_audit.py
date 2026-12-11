@@ -455,6 +455,7 @@ def _run_hybrid_kivi_smoke_audit(
         ref_next = lg.argmax(dim=-1, keepdim=True)
         ref_tokens.append(int(ref_next.item()))
     synchronize(device)
+    ref_pre_gdn_tf_decode_snap = _collect_gdn_states_snapshot(ref_cache, pre_full_gdn)
     del ref_cache, ref_out
     gc.collect()
     torch.cuda.empty_cache()
@@ -492,15 +493,17 @@ def _run_hybrid_kivi_smoke_audit(
         tok = prefill_logits.argmax(dim=-1, keepdim=True)
         gen_tokens: list[int] = [int(tok.item())]
         dec_max_diff = 0.0
-        # Run decode_steps - 3 normally, then profile last 2 decode steps to verify Fused KIVI kernel dispatch
+        # Feed identical teacher-forced tokens (ref_tokens[step]) so pre-full-attention GDN layers (0..2)
+        # receive bit-identical inputs across all decode steps while exercising Fused KIVI sparse decode.
         for step in range(decode_steps - 1):
+            tf_tok = torch.tensor([[ref_tokens[step]]], dtype=prompt.dtype, device=device)
             is_prof_step = step == decode_steps - 2
             if is_prof_step:
                 step_holder: dict[str, Any] = {}
 
                 def _one_dec() -> None:
                     step_holder["out"] = model(
-                        input_ids=tok,
+                        input_ids=tf_tok,
                         use_cache=True,
                         logits_to_keep=1,
                         **cache_forward_kwargs(cache_arg, kivi_cache),
@@ -510,7 +513,7 @@ def _run_hybrid_kivi_smoke_audit(
                 out = step_holder["out"]
             else:
                 out = model(
-                    input_ids=tok,
+                    input_ids=tf_tok,
                     use_cache=True,
                     logits_to_keep=1,
                     **cache_forward_kwargs(cache_arg, kivi_cache),
@@ -520,12 +523,12 @@ def _run_hybrid_kivi_smoke_audit(
             lg = out.logits[:, -1, :].detach().float()
             if not torch.isfinite(lg).all():
                 nan_inf += 1
-            # Compare logits when feeding identical teacher-forced prefix vs greedy
             if step < len(ref_dec_logits):
                 dec_max_diff = max(dec_max_diff, float((lg - ref_dec_logits[step]).abs().max().item()))
             tok = lg.argmax(dim=-1, keepdim=True)
             gen_tokens.append(int(tok.item()))
         synchronize(device)
+        kivi_pre_gdn_tf_decode_snap = _collect_gdn_states_snapshot(kivi_cache, pre_full_gdn)
         peak_alloc_mib = round(torch.cuda.max_memory_allocated(device) / (1024**2), 2)
         peak_res_mib = round(torch.cuda.max_memory_reserved(device) / (1024**2), 2)
 
@@ -552,6 +555,19 @@ def _run_hybrid_kivi_smoke_audit(
                     pre_gdn_max_diff = max(
                         pre_gdn_max_diff, float((got_t.float() - ref_t.float()).abs().max().item())
                     )
+        pre_gdn_tf_decode_max_diff = 0.0
+        pre_gdn_tf_decode_keys_checked = 0
+        for lid in pre_full_gdn:
+            for k_name, ref_t in ref_pre_gdn_tf_decode_snap.get(lid, {}).items():
+                got_t = kivi_pre_gdn_tf_decode_snap.get(lid, {}).get(k_name)
+                if got_t is None or got_t.shape != ref_t.shape:
+                    pre_gdn_tf_decode_max_diff = float("inf")
+                else:
+                    pre_gdn_tf_decode_keys_checked += 1
+                    pre_gdn_tf_decode_max_diff = max(
+                        pre_gdn_tf_decode_max_diff,
+                        float((got_t.float() - ref_t.float()).abs().max().item()),
+                    )
 
         live_kv_b = int(kivi_cache.live_bytes())
         uncomp_kv_b = int(kivi_cache.uncompressed_equivalent_bytes())
@@ -563,10 +579,15 @@ def _run_hybrid_kivi_smoke_audit(
             "all_full_attn_kivi_no_duplicate_bf16": no_dup_bf16,
             "all_gdn_layers_native_linear_attention": all_gdn_native,
             "pre_full_attn_gdn_bit_exact_with_native": (
-                pre_gdn_keys_checked > 0 and pre_gdn_max_diff == 0.0
+                pre_gdn_keys_checked > 0
+                and pre_gdn_max_diff == 0.0
+                and pre_gdn_tf_decode_keys_checked > 0
+                and pre_gdn_tf_decode_max_diff == 0.0
             ),
             "pre_full_attn_gdn_keys_checked": pre_gdn_keys_checked,
             "pre_full_attn_gdn_max_abs_diff": pre_gdn_max_diff,
+            "pre_full_attn_gdn_tf_decode_keys_checked": pre_gdn_tf_decode_keys_checked,
+            "pre_full_attn_gdn_tf_decode_max_abs_diff": pre_gdn_tf_decode_max_diff,
             "fused_kivi_cuda_kernel_fired": bool(kivi_prof["fused_kivi_cuda_kernel_fired"]),
             "fused_kivi_dispatch_record": kivi_prof["records"].get("triton_kivi_sparse_attention"),
             "gdn_decode_dispatch_during_kivi": {
@@ -984,6 +1005,11 @@ def main() -> int:
         type=str,
         default="11:7,19:15,23:15,31:27",
     )
+    parser.add_argument(
+        "--audit-only",
+        action="store_true",
+        help="Run only run_backbone_integration_audit (GDN parity, SHA-256, dispatch) and skip 2K/4K E2E benchmarks.",
+    )
     args = parser.parse_args()
     f2l_map: dict[int, int] = {}
     for pair in args.follower_to_leader.split(","):
@@ -1005,37 +1031,13 @@ def main() -> int:
         device=device,
     )
 
-    _log_stage_a(t_main0, "Starting 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
-    bench_out = args.out_dir / "e2e_qwen35_9b_smoke_bf16.json"
-    report = run_e2e_benchmark(
-        out=bench_out,
-        lengths=[2048, 4096],
-        gen_tokens=32,
-        warmup=1,
-        repeats=2,
-        mode="phase5",
-        checkpoint=args.checkpoint,
-        host="qwen35-9b",
-        model_root=args.model_root,
-        device=device,
-        dtype=torch.bfloat16,
-        seed=42,
-        follower_mode="reuse",
-        follower_to_leader=SELECTIVE_G4_MAP,
-        fast_runtime=True,
-        strict_validation=True,
-        prefill_mode="dense_sdpa",
-        indexer_dtype="bfloat16",
-        skip_dense_mask=True,
-    )
-    _log_stage_a(t_main0, "Completed 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
-
+    report: dict[str, Any] | None = None
     kivi_reports: dict[str, dict[str, Any]] = {}
-    for kivi_mode, suffix in (("kivi_k8v4", "k8v4"), ("kivi_k4v4", "k4v4")):
-        _log_stage_a(t_main0, f"Starting 2K/4K E2E benchmark: {kivi_mode}")
-        k_out = args.out_dir / f"e2e_qwen35_9b_smoke_{suffix}.json"
-        kivi_reports[kivi_mode] = run_e2e_benchmark(
-            out=k_out,
+    if not args.audit_only:
+        _log_stage_a(t_main0, "Starting 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
+        bench_out = args.out_dir / "e2e_qwen35_9b_smoke_bf16.json"
+        report = run_e2e_benchmark(
+            out=bench_out,
             lengths=[2048, 4096],
             gen_tokens=32,
             warmup=1,
@@ -1053,34 +1055,62 @@ def main() -> int:
             strict_validation=True,
             prefill_mode="dense_sdpa",
             indexer_dtype="bfloat16",
-            kv_cache_mode=kivi_mode,
-            kivi_group_size=64,
-            kivi_recent_window=128,
-            kivi_sink_tokens=4,
             skip_dense_mask=True,
         )
-        _log_stage_a(t_main0, f"Completed 2K/4K E2E benchmark: {kivi_mode}")
+        _log_stage_a(t_main0, "Completed 2K/4K E2E benchmark: Dense BF16 + HHSA BF16")
 
-    bf16_summary = _enrich_throughput(report)
-    k8v4_summary = _enrich_throughput(kivi_reports["kivi_k8v4"])
-    k4v4_summary = _enrich_throughput(kivi_reports["kivi_k4v4"])
-    audit["benchmark_summary"] = bf16_summary
-    audit["four_arm_comparison_2k_4k"] = {
-        "dense_bf16": bf16_summary.get(DENSE_ARM),
-        "hhsa_bf16": bf16_summary.get(TRITON_ARM),
-        "hhsa_kivi_k8v4": k8v4_summary.get(TRITON_ARM),
-        "hhsa_kivi_k4v4": k4v4_summary.get(TRITON_ARM),
-    }
-    audit["hhsa_runtime_stats"] = {
-        "bf16": report.get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
-        "kivi_k8v4": kivi_reports["kivi_k8v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
-        "kivi_k4v4": kivi_reports["kivi_k4v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
-    }
-    audit["comparison"] = {
-        "bf16": report.get("comparison"),
-        "kivi_k8v4": kivi_reports["kivi_k8v4"].get("comparison"),
-        "kivi_k4v4": kivi_reports["kivi_k4v4"].get("comparison"),
-    }
+        for kivi_mode, suffix in (("kivi_k8v4", "k8v4"), ("kivi_k4v4", "k4v4")):
+            _log_stage_a(t_main0, f"Starting 2K/4K E2E benchmark: {kivi_mode}")
+            k_out = args.out_dir / f"e2e_qwen35_9b_smoke_{suffix}.json"
+            kivi_reports[kivi_mode] = run_e2e_benchmark(
+                out=k_out,
+                lengths=[2048, 4096],
+                gen_tokens=32,
+                warmup=1,
+                repeats=2,
+                mode="phase5",
+                checkpoint=args.checkpoint,
+                host="qwen35-9b",
+                model_root=args.model_root,
+                device=device,
+                dtype=torch.bfloat16,
+                seed=42,
+                follower_mode="reuse",
+                follower_to_leader=SELECTIVE_G4_MAP,
+                fast_runtime=True,
+                strict_validation=True,
+                prefill_mode="dense_sdpa",
+                indexer_dtype="bfloat16",
+                kv_cache_mode=kivi_mode,
+                kivi_group_size=64,
+                kivi_recent_window=128,
+                kivi_sink_tokens=4,
+                skip_dense_mask=True,
+            )
+            _log_stage_a(t_main0, f"Completed 2K/4K E2E benchmark: {kivi_mode}")
+
+        bf16_summary = _enrich_throughput(report)
+        k8v4_summary = _enrich_throughput(kivi_reports["kivi_k8v4"])
+        k4v4_summary = _enrich_throughput(kivi_reports["kivi_k4v4"])
+        audit["benchmark_summary"] = bf16_summary
+        audit["four_arm_comparison_2k_4k"] = {
+            "dense_bf16": bf16_summary.get(DENSE_ARM),
+            "hhsa_bf16": bf16_summary.get(TRITON_ARM),
+            "hhsa_kivi_k8v4": k8v4_summary.get(TRITON_ARM),
+            "hhsa_kivi_k4v4": k4v4_summary.get(TRITON_ARM),
+        }
+        audit["hhsa_runtime_stats"] = {
+            "bf16": report.get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+            "kivi_k8v4": kivi_reports["kivi_k8v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+            "kivi_k4v4": kivi_reports["kivi_k4v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+        }
+        audit["comparison"] = {
+            "bf16": report.get("comparison"),
+            "kivi_k8v4": kivi_reports["kivi_k8v4"].get("comparison"),
+            "kivi_k4v4": kivi_reports["kivi_k4v4"].get("comparison"),
+        }
+    else:
+        audit["audit_only"] = True
 
     # Enforce completion criteria strictly
     failures: list[str] = []
@@ -1101,20 +1131,21 @@ def main() -> int:
             failures.append(f"{mode_name}: pre-full-attention GDN state diverged from native DynamicCache")
         if k_info["nan_inf_count"] != 0:
             failures.append(f"{mode_name}: NaN/Inf detected ({k_info['nan_inf_count']})")
-    for arm_label, rep in (
-        ("bf16", report),
-        ("kivi_k8v4", kivi_reports["kivi_k8v4"]),
-        ("kivi_k4v4", kivi_reports["kivi_k4v4"]),
-    ):
-        for arm_key in (DENSE_ARM, TRITON_ARM):
-            arm = rep.get("arms", {}).get(arm_key)
-            if not arm or arm.get("status") != "ok":
-                failures.append(f"{arm_label}/{arm_key} did not complete with status=='ok': {arm}")
-                continue
-            for length_str in ("2048", "4096"):
-                row = arm.get("lengths", {}).get(length_str)
-                if not row or row.get("status") != "ok":
-                    failures.append(f"{arm_label}/{arm_key} length {length_str} failed: {row}")
+    if not args.audit_only and report is not None:
+        for arm_label, rep in (
+            ("bf16", report),
+            ("kivi_k8v4", kivi_reports["kivi_k8v4"]),
+            ("kivi_k4v4", kivi_reports["kivi_k4v4"]),
+        ):
+            for arm_key in (DENSE_ARM, TRITON_ARM):
+                arm = rep.get("arms", {}).get(arm_key)
+                if not arm or arm.get("status") != "ok":
+                    failures.append(f"{arm_label}/{arm_key} did not complete with status=='ok': {arm}")
+                    continue
+                for length_str in ("2048", "4096"):
+                    row = arm.get("lengths", {}).get(length_str)
+                    if not row or row.get("status") != "ok":
+                        failures.append(f"{arm_label}/{arm_key} length {length_str} failed: {row}")
 
     audit["completion_criteria"] = {
         "all_passed": len(failures) == 0,

@@ -52,6 +52,28 @@ experiments:
       - tests/test_profile_stages.py
       - tests/test_e2e_sparse_integration.py
 
+  s1_gdn_parity_verify:
+    priority: S-1-gdn-verify
+    phase: phase8a
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Minimal A100-80GB verification of Stage A GDN state bit-exact preservation (prefill + teacher-forced decode) and Backbone SHA-256."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_smoke_audit
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --follower-to-leader
+      - "11:7,19:15,23:15,31:27"
+      - --audit-only
+
   s1_qwen35_9b_e2e_smoke:
     priority: S-1-smoke
     phase: phase8a
