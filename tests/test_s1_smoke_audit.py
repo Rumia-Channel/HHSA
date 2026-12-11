@@ -25,13 +25,33 @@ def _make_fake_hub_wrapper(impl, *, is_new_implementation: bool):
 
 def test_s1_smoke_audit_has_no_cupti_profiler() -> None:
     """Prevent reintroducing torch.profiler / CUPTI which deadlocks on Modal gVisor."""
-    src = Path(inspect.getsourcefile(s1_smoke_audit)).read_text(encoding="utf-8")
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and node.attr in ("profiler", "ProfilerActivity"):
-            raise AssertionError(f"Forbidden CUPTI profiler reference: .{node.attr}")
-        if isinstance(node, ast.Name) and node.id == "ProfilerActivity":
-            raise AssertionError("Forbidden CUPTI ProfilerActivity reference")
+    from hhsa.eval import a5_static_graph_bench, s1_stage_b_formal, s2_stage_c_profile
+
+    for mod in (s1_smoke_audit, s2_stage_c_profile, a5_static_graph_bench, s1_stage_b_formal):
+        src = Path(inspect.getsourcefile(mod)).read_text(encoding="utf-8")
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute) and node.attr in ("profiler", "ProfilerActivity"):
+                raise AssertionError(f"Forbidden CUPTI profiler reference in {mod.__name__}: .{node.attr}")
+            if isinstance(node, ast.Name) and node.id == "ProfilerActivity":
+                raise AssertionError(f"Forbidden CUPTI ProfilerActivity reference in {mod.__name__}")
+
+
+def test_stage_b_independent_qsa_symmetry() -> None:
+    """Stage B Independent QSA arm must share identical runtime optimizations with HHSA."""
+    from hhsa.eval.s1_stage_b_formal import DEFAULT_F2L, build_stage_b_arm_configs
+
+    arms = build_stage_b_arm_configs(follower_to_leader=DEFAULT_F2L)
+    assert len(arms) == 6
+    by_label = {a["label"]: a for a in arms}
+    for kv in ("bf16", "kivi_k8v4", "kivi_k4v4"):
+        qsa = by_label[f"independent_qsa_{kv}"]
+        hhsa = by_label[f"hhsa_phase5_{kv}"]
+        assert qsa["mode"] == "qsa" and hhsa["mode"] == "phase5"
+        assert qsa["follower_to_leader"] is None
+        assert hhsa["follower_to_leader"] == DEFAULT_F2L
+        for k in ("kv_cache_mode", "fast_runtime", "prefill_mode", "indexer_dtype"):
+            assert qsa[k] == hhsa[k]
 
 
 def test_runtime_dispatch_tracker_records_and_restores() -> None:

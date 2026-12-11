@@ -101,15 +101,28 @@ experiments:
     phase: phase8a
     profile: a100_80gb
     timeout_s: 2700
-    description: "Formal Qwen3.5-9B E2E benchmark (2K/4K/8K/16K/32K): Dense SDPA vs Trained HHSA BF16 vs KIVI K8V4 vs KIVI K4V4."
+    description: "Formal Qwen3.5-9B E2E benchmark (2K/4K/8K/16K/32K): Dense SDPA vs Optimized Independent QSA vs Trained HHSA (BF16 / KIVI K8V4 / KIVI K4V4)."
     required_checkpoints:
       - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
-    sharing_config: "selective_g4 (reuse=11,19,23,31) matching r2_qwen35_9b_eval_sel_s42"
+    sharing_config: "selective_g4 (reuse=11,19,23,31) vs independent QSA (same fast_runtime, dense_sdpa prefill, bf16 indexer)"
     kv_cache_modes: [bf16, kivi_k8v4, kivi_k4v4]
+    arms: [dense_bf16, independent_qsa_bf16, independent_qsa_k8v4, independent_qsa_k4v4, hhsa_bf16, hhsa_k8v4, hhsa_k4v4]
     lengths: [2048, 4096, 8192, 16384, 32768]
     gen_tokens: 128
     warmup: 2
     repeats: 5
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_stage_b_formal
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --follower-to-leader
+      - "11:7,19:15,23:15,31:27"
 
   s2_profile_stages_a10:
     priority: S-2-small
@@ -128,19 +141,41 @@ experiments:
     phase: phase8a
     profile: a100_80gb
     timeout_s: 1500
-    description: "15-item separated stage profiling on A100-80GB for Qwen3.5-9B-Base."
+    description: "Zero-CUPTI 15-item separated stage profiling + Leader/Follower & KIVI deep decode diagnostic on A100-80GB for Qwen3.5-9B-Base."
     required_checkpoints:
       - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
     lengths: [2048, 4096, 8192, 16384]
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_stage_c_profile
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --lengths
+      - "2048"
+      - "4096"
+      - "8192"
+      - "16384"
 
   a5_static_cuda_graph_val:
     priority: A-5
     phase: phase8a
     profile: a10
     timeout_s: 1200
-    description: "StaticCache + CUDA Graph real-model Decode validation using salvaged static_decode_graph.py."
-    required_checkpoints:
-      - runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt
+    description: "Zero-CUPTI StaticCache + CUDA Graph real-model & 9B-shape Decode validation using static_decode_graph.py."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.a5_static_graph_bench
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
 
   a1_lfm3_layer18_diag:
     priority: A-1
