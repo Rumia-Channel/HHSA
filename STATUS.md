@@ -491,5 +491,13 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **Stage A 初回実行タイムアウトと CUPTI-on-gVisor 根本原因修正（`ap-4qTLyOyWMdEjXSNbOZdXzi`）**:
   - Modal A100 80GB にて `s1_qwen35_9b_e2e_smoke_20261211T042543Z`（キャッシュ済み Image `im-avGBMLPxtGxm1Sokv0rkY1` 再利用）を実行したところ、Backbone ロード直後の `torch.profiler.profile(activities=[CPU, CUDA])`（NVIDIA CUPTI）が Modal gVisor（`Linux-4.19.0-gvisor-x86_64`）上でデッドロックし、`851.516s` でタイムアウト（推定課金 `$0.846305 USD`、`runs/phase8_modal/cost_ledger.jsonl` に記録済み、成果物一式をローカル回収・SHA-256 記録済み）。
   - **非課金修正**: `s1_smoke_audit.py` から `torch.profiler` / CUPTI を完全撤去し、gVisor 安全な Python 呼び出しサイトフック `_RuntimeDispatchTracker`（`try/finally` 完全復元）で FLA / `causal_conv1d` / Fused Triton KIVI の実ランタイム発火を検証する方式へ置換。あわせて `_backbone_full_sha256` の `memoryview` ゼロコピー化（9B 全量 ~15.7s）と全段階の flush 付き進捗タイムスタンプ出力を追加し、CPU 回帰テスト `tests/test_s1_smoke_audit.py` を新設。
-- **次の最小タスク**: ユーザーによる Modal Dashboard 残額確認および Stage A 再試行（`timeout=450s`, 上限 `$0.447 USD`, 想定 `~220–280s` / `~$0.22–$0.28`）の承認待ち（追加 GPU 実行は未実施）。
+- **Stage A 再試行完走（`ap-Q2lzqjkTZjKaW8t78H4Dts` / `s1_qwen35_9b_e2e_smoke_20261211T045920Z`）**:
+  - A100 80GB にて `256.91s`（推定課金 **`$0.255338 USD`**、累計推定 `~$1.36 USD / $3.00`、Image `im-avGBMLPxtGxm1Sokv0rkY1` 再利用）で全 5 成果物を完走・ローカル回収。
+  - **実機確認済み項目**:
+    - Indexer 構成: `head_dim=128, rotary_dim=64, partial_rotary_factor=0.5, block_size=4, 21,104,672 params (40.26 MiB)`、全 8 層 `512 B/tok`・4 Active Leader `[3,7,15,27]` 理論 `256 B/tok`（実測 `534,528 B @ 2079`, `1,058,816 B @ 4127` と一致）。
+    - Backbone 全パラメータ SHA-256（760 tensors / 9,409,813,744 params）前後完全一致（`d8ef83a3...`）。
+    - GDN FLA 実ランタイム Dispatch: Prefill `chunk_gated_delta_rule` 24 回＋`causal_conv1d_fn` 24 回、Decode `fused_recurrent_gated_delta_rule` 24 回（3.55 ms）＋`causal_conv1d_update` 24 回（1.16 ms）を実測確認。
+    - `HybridKiviDynamicCache`: BF16 二重保持なし、GDN 24 層 `LinearAttentionLayer` 保全（`51.90 MB`）、Fused Triton KIVI カーネル 8 層実発火（`~9.1 ms`）、NaN/Inf 0、Prefill logit 差 `0.0`。4K 実測 Main KV 圧縮率は K8V4 **`2.33×`（-57.1%）**・K4V4 **`3.24×`（-69.1%）**、4K Peak Alloc VRAM も Dense `18,617.8 MiB` に対し K8V4 `18,595.7 MiB`・K4V4 `18,582.4 MiB` と低下。
+    - 監査スクリプトの軽微不具合を修正: free-running greedy decode 後のトークン分岐により `pre_full_attn_gdn_bit_exact_with_native` が誤検知したため、prefill 直後の同一入力 GDN スナップショット比較へ修正済み。
+- **次の最小タスク**: Stage B（S-1 正式 E2E 2K–32K/64K）および Stage C（S-2 15 項目分離プロファイル + A-5 StaticCache/CUDA Graph）の承認・実行。
 
