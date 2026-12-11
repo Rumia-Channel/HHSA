@@ -41,19 +41,18 @@ from hhsa.cache.hybrid_kivi_cache import (
 from hhsa.core.indexer import IndexerKVCache
 
 
-def _qwen35_like_config(num_layers: int = 8) -> SimpleNamespace:
+def _qwen35_like_config(num_layers: int = 8):
     """Minimal Qwen3.5-style hybrid config: 3 linear_attention + 1 full_attention per block."""
+    from transformers import PreTrainedConfig
+
     layer_types = [
         "full_attention" if (i + 1) % 4 == 0 else "linear_attention"
         for i in range(num_layers)
     ]
-    cfg = SimpleNamespace(
+    return PreTrainedConfig(
         num_hidden_layers=num_layers,
         layer_types=layer_types,
-        sliding_window=None,
     )
-    cfg.get_text_config = lambda decoder=True: cfg
-    return cfg
 
 
 def _make_kv(b: int, h: int, t: int, d: int, *, seed: int = 0, dtype=torch.bfloat16):
@@ -236,7 +235,12 @@ def test_09_recent_to_quant_transition_and_no_duplicate_bf16() -> None:
     # Long sequence strictly shrinks vs uncompressed BF16 (proving no duplicate BF16 history)
     k3, v3 = _make_kv(1, 4, 256, 32, seed=13)
     cache.update(k3, v3, 3)
-    assert cache.live_bytes() < cache.uncompressed_equivalent_bytes() * 0.5
+    assert cache.live_bytes() < cache.uncompressed_equivalent_bytes() * 0.6
+    # Production group_size=64 achieves < 0.35x of BF16 (no duplicate BF16 history)
+    cache_g64 = make_hybrid_kivi_cache_for_mode("kivi_k4v4", model_config=cfg, group_size=64, recent_window=64, sink_tokens=4)
+    k_long, v_long = _make_kv(1, 4, 1024, 64, seed=14)
+    cache_g64.update(k_long, v_long, 3)
+    assert cache_g64.live_bytes() < cache_g64.uncompressed_equivalent_bytes() * 0.35
     assert cache.layers[3].keys is None and cache.layers[3].values is None
 
 

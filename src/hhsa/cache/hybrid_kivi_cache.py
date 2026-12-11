@@ -93,6 +93,9 @@ class KiviCacheLayer(CacheLayerMixin):
         except KeyError:
             return 0
 
+    def get_max_length(self) -> int | None:
+        return None
+
     def get_max_cache_shape(self) -> int:
         return -1
 
@@ -144,13 +147,20 @@ def _layer_state_bytes(layer: Any) -> int:
     seen_ptrs: set[tuple[int, int]] = set()
     for attr in ("conv_states", "recurrent_states"):
         states = getattr(layer, attr, None)
-        if isinstance(states, (list, tuple)):
-            for t in states:
-                if torch.is_tensor(t):
-                    key = (t.data_ptr(), int(t.numel() * t.element_size()))
-                    if key not in seen_ptrs:
-                        seen_ptrs.add(key)
-                        total += key[1]
+        if isinstance(states, dict):
+            iterable = states.values()
+        elif isinstance(states, (list, tuple)):
+            iterable = states
+        elif torch.is_tensor(states):
+            iterable = (states,)
+        else:
+            iterable = ()
+        for t in iterable:
+            if torch.is_tensor(t):
+                key = (t.data_ptr(), int(t.numel() * t.element_size()))
+                if key not in seen_ptrs:
+                    seen_ptrs.add(key)
+                    total += key[1]
     for attr in ("keys", "values"):
         t = getattr(layer, attr, None)
         if torch.is_tensor(t):
