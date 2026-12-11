@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import inspect
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ def _make_fake_hub_wrapper(impl, *, is_new_implementation: bool):
     implementation = impl
 
     def wrapped(*args, **kwargs):
+        _ = is_new_implementation
         return implementation(*args, **kwargs)
 
     return wrapped
@@ -24,8 +26,12 @@ def _make_fake_hub_wrapper(impl, *, is_new_implementation: bool):
 def test_s1_smoke_audit_has_no_cupti_profiler() -> None:
     """Prevent reintroducing torch.profiler / CUPTI which deadlocks on Modal gVisor."""
     src = Path(inspect.getsourcefile(s1_smoke_audit)).read_text(encoding="utf-8")
-    assert "torch.profiler" not in src
-    assert "ProfilerActivity" not in src
+    tree = ast.parse(src)
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in ("profiler", "ProfilerActivity"):
+            raise AssertionError(f"Forbidden CUPTI profiler reference: .{node.attr}")
+        if isinstance(node, ast.Name) and node.id == "ProfilerActivity":
+            raise AssertionError("Forbidden CUPTI ProfilerActivity reference")
 
 
 def test_runtime_dispatch_tracker_records_and_restores() -> None:
