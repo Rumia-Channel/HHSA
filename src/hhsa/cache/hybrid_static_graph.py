@@ -1,0 +1,623 @@
+"""P0-1: Whole-Model StaticCache / CUDA Graph Integration for Hybrid GDN + Full-Attention Models."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any, Mapping, Sequence
+
+import torch
+import torch.nn.functional as F
+from transformers import StaticCache
+
+from hhsa.adapters.base import AttentionInputs, AttentionOutput
+from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
+from hhsa.core.indexer import IndexerBank
+from hhsa.kernels.triton_fused_selection import fused_leader_score_select_expand
+from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
+
+
+@dataclass
+class GraphExecutionAudit:
+    """Explicit, non-fudgable audit record for CUDA Graph capture and replay."""
+
+    mode: str  # dynamic_eager | static_eager | partial_graph | full_model_graph
+    captured: bool
+    fallback_to_eager: bool
+    graph_replay_count: int
+    capture_error: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "mode": self.mode,
+            "captured": bool(self.captured),
+            "fallback_to_eager": bool(self.fallback_to_eager),
+            "graph_replay_count": int(self.graph_replay_count),
+            "capture_error": self.capture_error,
+        }
+
+
+def snapshot_gdn_states(cache: Any) -> dict[str, torch.Tensor]:
+    """Extract cloned CPU FP32 snapshots of all GDN conv_state & recurrent_state tensors."""
+    snap: dict[str, torch.Tensor] = {}
+    layers = getattr(cache, "layers", None)
+    if not layers:
+        return snap
+    for idx, layer in enumerate(layers):
+        conv_states = getattr(layer, "conv_states", None)
+        rec_states = getattr(layer, "recurrent_states", None)
+        if conv_states is not None:
+            if isinstance(conv_states, Mapping):
+                for k, v in conv_states.items():
+                    if isinstance(v, torch.Tensor):
+                        snap[f"L{idx}.conv.{k}"] = v.detach().to(device="cpu", dtype=torch.float32).clone()
+            elif isinstance(conv_states, (list, tuple)):
+                for k, v in enumerate(conv_states):
+                    if isinstance(v, torch.Tensor):
+                        snap[f"L{idx}.conv.{k}"] = v.detach().to(device="cpu", dtype=torch.float32).clone()
+        if rec_states is not None:
+            if isinstance(rec_states, Mapping):
+                for k, v in rec_states.items():
+                    if isinstance(v, torch.Tensor):
+                        snap[f"L{idx}.rec.{k}"] = v.detach().to(device="cpu", dtype=torch.float32).clone()
+            elif isinstance(rec_states, (list, tuple)):
+                for k, v in enumerate(rec_states):
+                    if isinstance(v, torch.Tensor):
+                        snap[f"L{idx}.rec.{k}"] = v.detach().to(device="cpu", dtype=torch.float32).clone()
+    return snap
+
+
+def compare_gdn_snapshots(
+    ref: Mapping[str, torch.Tensor],
+    cand: Mapping[str, torch.Tensor],
+) -> dict[str, Any]:
+    """Compare two GDN state snapshots and return bit-exact & max_abs_diff metrics."""
+    ref_keys = sorted(ref.keys())
+    cand_keys = sorted(cand.keys())
+    if ref_keys != cand_keys:
+        return {
+            "keys_match": False,
+            "bit_exact": False,
+            "max_abs_diff": float("inf"),
+            "ref_key_count": len(ref_keys),
+            "cand_key_count": len(cand_keys),
+        }
+    max_diff = 0.0
+    for k in ref_keys:
+        diff = float((ref[k] - cand[k]).abs().max().item()) if ref[k].numel() > 0 else 0.0
+        if diff > max_diff:
+            max_diff = diff
+    return {
+        "keys_match": True,
+        "bit_exact": max_diff == 0.0,
+        "max_abs_diff": max_diff,
+        "key_count": len(ref_keys),
+    }
+
+
+def _sparse_decode_core_reference(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    token_slots: torch.Tensor,
+    scaling: float,
+) -> torch.Tensor:
+    """Exact sparse decode attention over fixed-shape `-1`-padded `token_slots` (CUDA-Graph safe)."""
+    if triton_available() and q.is_cuda and k.is_cuda and v.is_cuda:
+        return triton_sparse_attention(
+            q,
+            k,
+            v,
+            token_slots,
+            scaling=scaling,
+        )
+    b, hq, tq, d = q.shape
+    hkv = int(k.shape[1])
+    n_rep = hq // hkv
+    slots = token_slots[0, 0].to(torch.long)
+    valid = slots >= 0
+    safe_slots = slots.clamp(min=0)
+    k_sel = k.index_select(2, safe_slots)
+    v_sel = v.index_select(2, safe_slots)
+    if n_rep > 1:
+        k_sel = k_sel.repeat_interleave(n_rep, dim=1)
+        v_sel = v_sel.repeat_interleave(n_rep, dim=1)
+    scores = torch.matmul(q.to(torch.float32), k_sel.to(torch.float32).transpose(-1, -2)) * float(scaling)
+    scores = scores.masked_fill(~valid.view(1, 1, 1, -1), float("-inf"))
+    weights = F.softmax(scores, dim=-1).to(q.dtype)
+    return torch.matmul(weights, v_sel)
+
+
+def _dense_static_decode_core(
+    q: torch.Tensor,
+    k: torch.Tensor,
+    v: torch.Tensor,
+    q_pos: torch.Tensor,
+    scaling: float,
+) -> torch.Tensor:
+    """Branchless CUDA-Graph-safe dense decode attention over static KV cache."""
+    max_len = int(k.shape[2])
+    n_rep = int(q.shape[1]) // int(k.shape[1])
+    k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+    v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+    pos_idx = torch.arange(max_len, device=q.device, dtype=torch.long)
+    mask = (pos_idx <= q_pos.reshape(1)).view(1, 1, 1, max_len)
+    return F.scaled_dot_product_attention(
+        q, k_exp, v_exp, attn_mask=mask, dropout_p=0.0, is_causal=False, scale=scaling
+    )
+
+
+class _PerLayerDecodeGraphSlot:
+    """Captures and replays a single Full-Attention layer's decode subgraph (P0-1 partial_graph)."""
+
+    def __init__(self, layer_idx: int) -> None:
+        self.layer_idx = int(layer_idx)
+        self.graph: Any = None
+        self.static_q: torch.Tensor | None = None
+        self.static_h: torch.Tensor | None = None
+        self.static_q_pos: torch.Tensor | None = None
+        self.static_out: torch.Tensor | None = None
+        self.k_ptr: int = -1
+        self.v_ptr: int = -1
+        self.captured: bool = False
+        self.fallback_to_eager: bool = False
+        self.capture_error: str | None = None
+        self.replay_count: int = 0
+
+    def reset(self) -> None:
+        self.graph = None
+        self.static_q = None
+        self.static_h = None
+        self.static_q_pos = None
+        self.static_out = None
+        self.k_ptr = -1
+        self.v_ptr = -1
+        self.captured = False
+        self.fallback_to_eager = False
+        self.capture_error = None
+        self.replay_count = 0
+
+
+class StaticDensePartialGraphBackend:
+    """P0-1 ``partial_graph`` backend for Dense BF16 (captures each Full-Attention decode step)."""
+
+    def __init__(self, *, full_attention_layers: Sequence[int]) -> None:
+        self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
+        self._slots: dict[int, _PerLayerDecodeGraphSlot] = {
+            lid: _PerLayerDecodeGraphSlot(lid) for lid in self.full_attention_layers
+        }
+        self._warmup_remaining: dict[int, int] = {lid: 2 for lid in self.full_attention_layers}
+
+    def reset_state(self, *, warmup_steps: int = 2) -> None:
+        for lid, slot in self._slots.items():
+            slot.reset()
+            self._warmup_remaining[lid] = max(1, int(warmup_steps))
+
+    def get_partial_graph_audit(self) -> GraphExecutionAudit:
+        all_captured = bool(self._slots) and all(s.captured for s in self._slots.values())
+        any_fallback = any(s.fallback_to_eager for s in self._slots.values())
+        total_replays = sum(s.replay_count for s in self._slots.values())
+        errors = [
+            f"L{s.layer_idx}:{s.capture_error}"
+            for s in self._slots.values()
+            if s.capture_error is not None
+        ]
+        return GraphExecutionAudit(
+            mode="partial_graph",
+            captured=all_captured and not any_fallback,
+            fallback_to_eager=any_fallback or not all_captured,
+            graph_replay_count=total_replays,
+            capture_error="; ".join(errors) if errors else None,
+        )
+
+    def __call__(self, inputs: AttentionInputs) -> AttentionOutput:
+        return self.forward(inputs)
+
+    @torch.no_grad()
+    def forward(self, inputs: AttentionInputs) -> AttentionOutput:
+        q, k, v = inputs.query, inputs.key, inputs.value
+        lid = int(inputs.layer_idx)
+        tq = int(q.shape[2])
+        scaling = float(inputs.scaling)
+
+        if tq > 1:
+            k_act = k[:, :, :tq, :]
+            v_act = v[:, :, :tq, :]
+            n_rep = int(q.shape[1]) // int(k_act.shape[1])
+            if n_rep > 1:
+                k_act = k_act.repeat_interleave(n_rep, dim=1)
+                v_act = v_act.repeat_interleave(n_rep, dim=1)
+            out = F.scaled_dot_product_attention(
+                q, k_act, v_act, attn_mask=None, dropout_p=0.0, is_causal=True, scale=scaling
+            )
+            return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+        q_pos = inputs.query_positions.reshape(1).to(torch.long)
+        slot = self._slots.get(lid)
+        if slot is None or not torch.cuda.is_available() or not q.is_cuda:
+            if slot is not None and not slot.fallback_to_eager:
+                slot.fallback_to_eager = True
+                slot.capture_error = "CUDA device unavailable for partial_graph capture"
+            out = _dense_static_decode_core(q, k, v, q_pos, scaling=scaling)
+            return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+        if self._warmup_remaining.get(lid, 0) > 0:
+            self._warmup_remaining[lid] -= 1
+            out = _dense_static_decode_core(q, k, v, q_pos, scaling=scaling)
+            return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+        if not slot.captured and not slot.fallback_to_eager:
+            try:
+                slot.static_q = q.clone()
+                slot.static_q_pos = q_pos.clone()
+                slot.k_ptr = int(k.data_ptr())
+                slot.v_ptr = int(v.data_ptr())
+                g = torch.cuda.CUDAGraph()
+                stream = torch.cuda.Stream(device=q.device)
+                stream.wait_stream(torch.cuda.current_stream(q.device))
+                with torch.cuda.stream(stream):
+                    _ = _dense_static_decode_core(slot.static_q, k, v, slot.static_q_pos, scaling=scaling)
+                torch.cuda.current_stream(q.device).wait_stream(stream)
+                with torch.cuda.graph(g, stream=stream):
+                    slot.static_out = _dense_static_decode_core(
+                        slot.static_q, k, v, slot.static_q_pos, scaling=scaling
+                    )
+                slot.graph = g
+                slot.captured = True
+            except Exception as exc:
+                slot.captured = False
+                slot.fallback_to_eager = True
+                slot.capture_error = f"{type(exc).__name__}: {exc}"
+
+        if slot.captured and slot.graph is not None and int(k.data_ptr()) == slot.k_ptr and int(v.data_ptr()) == slot.v_ptr:
+            assert slot.static_q is not None and slot.static_q_pos is not None and slot.static_out is not None
+            slot.static_q.copy_(q)
+            slot.static_q_pos.copy_(q_pos)
+            slot.graph.replay()
+            slot.replay_count += 1
+            return AttentionOutput(
+                output=slot.static_out.clone(),
+                selected_positions=None,
+                diagnostics={"attn_weights": None},
+            )
+
+        out = _dense_static_decode_core(q, k, v, q_pos, scaling=scaling)
+        return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+
+class StaticFusedSparseBackend:
+    """P0-1 + P0-2 CUDA-Graph-safe AttentionBackend for Qwen3.5 / Hybrid models."""
+
+    def __init__(
+        self,
+        *,
+        indexer_bank: IndexerBank,
+        full_attention_layers: Sequence[int],
+        follower_to_leader: Mapping[int, int] | None,
+        max_cache_len: int,
+        token_budget: int = 512,
+        candidate_budget: int = 2048,
+        mandatory_sink_blocks: int = 1,
+        dtype: torch.dtype = torch.bfloat16,
+        device: torch.device,
+        enable_partial_graph: bool = False,
+        partial_graph_warmup: int = 2,
+    ) -> None:
+        self.indexer_bank = indexer_bank
+        self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
+        self.follower_to_leader: dict[int, int] = {
+            int(f): int(l) for f, l in (follower_to_leader or {}).items()
+        }
+        self.leader_layers = tuple(
+            lid for lid in self.full_attention_layers if lid not in self.follower_to_leader
+        )
+        self.max_cache_len = int(max_cache_len)
+        self.token_budget = int(token_budget)
+        self.candidate_budget = int(candidate_budget)
+        self.mandatory_sink_blocks = int(mandatory_sink_blocks)
+        self.block_size = int(indexer_bank.config.block_size)
+        self.dtype = dtype
+        self.device = device
+        self.enable_partial_graph = bool(enable_partial_graph)
+        self.partial_graph_warmup = max(1, int(partial_graph_warmup))
+
+        self.indexer_cache = StaticIndexerKVCache(
+            active_layers=self.leader_layers,
+            max_cache_len=self.max_cache_len,
+            block_size=self.block_size,
+            num_k_heads=int(indexer_bank.config.num_k_heads),
+            head_dim=int(indexer_bank.config.head_dim),
+            dtype=dtype,
+            device=device,
+        )
+        self.candidate_buf = StaticCandidateBuffer(
+            leader_layers=self.leader_layers,
+            token_budget=self.token_budget,
+            candidate_budget=self.candidate_budget,
+            block_size=self.block_size,
+            max_blocks=self.indexer_cache.max_blocks,
+            device=device,
+        )
+        self.gpu_q_pos = torch.zeros((1,), dtype=torch.long, device=device)
+        self._partial_slots: dict[int, _PerLayerDecodeGraphSlot] = {
+            lid: _PerLayerDecodeGraphSlot(lid) for lid in self.full_attention_layers
+        }
+        self._partial_warmup_rem: dict[int, int] = {
+            lid: self.partial_graph_warmup for lid in self.full_attention_layers
+        }
+
+    def reset_state(self) -> None:
+        self.indexer_cache.reset()
+        self.candidate_buf.reset()
+        self.gpu_q_pos.zero_()
+        for lid, slot in self._partial_slots.items():
+            slot.reset()
+            self._partial_warmup_rem[lid] = self.partial_graph_warmup
+
+    def set_decode_position(self, pos: int) -> None:
+        self.gpu_q_pos.fill_(int(pos))
+
+    def get_partial_graph_audit(self) -> GraphExecutionAudit:
+        all_captured = bool(self._partial_slots) and all(
+            s.captured for s in self._partial_slots.values()
+        )
+        any_fallback = any(s.fallback_to_eager for s in self._partial_slots.values())
+        total_replays = sum(s.replay_count for s in self._partial_slots.values())
+        errors = [
+            f"L{s.layer_idx}:{s.capture_error}"
+            for s in self._partial_slots.values()
+            if s.capture_error is not None
+        ]
+        return GraphExecutionAudit(
+            mode="partial_graph",
+            captured=all_captured and not any_fallback,
+            fallback_to_eager=any_fallback or not all_captured,
+            graph_replay_count=total_replays,
+            capture_error="; ".join(errors) if errors else None,
+        )
+
+    def __call__(self, inputs: AttentionInputs) -> AttentionOutput:
+        return self.forward(inputs)
+
+    def _run_sparse_decode_body(
+        self,
+        lid: int,
+        q: torch.Tensor,
+        k: torch.Tensor,
+        v: torch.Tensor,
+        hidden_states: torch.Tensor,
+        q_pos: torch.Tensor,
+        scaling: float,
+    ) -> torch.Tensor:
+        if lid in self.follower_to_leader:
+            leader_id = self.follower_to_leader[lid]
+            tok_slots = self.candidate_buf.read_follower_tokens(leader_id)
+        else:
+            layer_idx_mod = self.indexer_bank.get_layer(lid)
+            h_tok = hidden_states[:, :1, :]
+            q_idx = layer_idx_mod.project_q(h_tok, q_pos.view(1, 1))
+            w_idx = layer_idx_mod.project_w(h_tok)
+            raw_k = layer_idx_mod.project_k_raw(h_tok)
+            blk_keys = self.indexer_cache.decode_update_inplace(
+                lid,
+                raw_k,
+                q_pos,
+                k_norm=layer_idx_mod.k_norm,
+                rope_theta=float(layer_idx_mod.config.rope_theta),
+                rotary_dim=int(layer_idx_mod.config.rotary_dim),
+                pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
+                rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
+            )
+            sel = fused_leader_score_select_expand(
+                q_idx,
+                blk_keys,
+                w_idx,
+                q_pos,
+                block_size=self.block_size,
+                token_budget=self.token_budget,
+                candidate_budget=self.candidate_budget,
+                mandatory_sink_blocks=self.mandatory_sink_blocks,
+                score_buf=self.candidate_buf.score_scratch_buf(lid),
+                token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
+            )
+            self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
+            tok_slots = self.candidate_buf.token_slots_buf(lid)
+        return _sparse_decode_core_reference(q, k, v, tok_slots, scaling=scaling)
+
+    @torch.no_grad()
+    def forward(self, inputs: AttentionInputs) -> AttentionOutput:
+        q = inputs.query
+        k = inputs.key
+        v = inputs.value
+        lid = int(inputs.layer_idx)
+        tq = int(q.shape[2])
+        scaling = float(inputs.scaling)
+
+        if tq > 1:
+            if lid in self.leader_layers:
+                layer_idx_mod = self.indexer_bank.get_layer(lid)
+                raw_k = layer_idx_mod.project_k_raw(inputs.hidden_states)
+                self.indexer_cache.prefill_layer(
+                    lid,
+                    raw_k,
+                    k_norm=layer_idx_mod.k_norm,
+                    rope_theta=float(layer_idx_mod.config.rope_theta),
+                    rotary_dim=int(layer_idx_mod.config.rotary_dim),
+                    pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
+                    rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
+                )
+            k_act = k[:, :, :tq, :]
+            v_act = v[:, :, :tq, :]
+            n_rep = int(q.shape[1]) // int(k_act.shape[1])
+            if n_rep > 1:
+                k_act = k_act.repeat_interleave(n_rep, dim=1)
+                v_act = v_act.repeat_interleave(n_rep, dim=1)
+            attn_out = F.scaled_dot_product_attention(
+                q, k_act, v_act, attn_mask=None, dropout_p=0.0, is_causal=True, scale=scaling
+            )
+            return AttentionOutput(output=attn_out, selected_positions=None, diagnostics={"attn_weights": None})
+
+        q_pos = inputs.query_positions.reshape(1).to(torch.long)
+
+        if self.enable_partial_graph:
+            slot = self._partial_slots[lid]
+            if not torch.cuda.is_available() or not q.is_cuda:
+                if not slot.fallback_to_eager:
+                    slot.fallback_to_eager = True
+                    slot.capture_error = "CUDA device unavailable for partial_graph capture"
+            elif self._partial_warmup_rem[lid] > 0:
+                self._partial_warmup_rem[lid] -= 1
+            elif not slot.captured and not slot.fallback_to_eager:
+                try:
+                    slot.static_q = q.clone()
+                    slot.static_h = inputs.hidden_states[:, :1, :].clone()
+                    slot.static_q_pos = q_pos.clone()
+                    slot.k_ptr = int(k.data_ptr())
+                    slot.v_ptr = int(v.data_ptr())
+                    g = torch.cuda.CUDAGraph()
+                    stream = torch.cuda.Stream(device=q.device)
+                    stream.wait_stream(torch.cuda.current_stream(q.device))
+                    with torch.cuda.stream(stream):
+                        _ = self._run_sparse_decode_body(
+                            lid, slot.static_q, k, v, slot.static_h, slot.static_q_pos, scaling
+                        )
+                    torch.cuda.current_stream(q.device).wait_stream(stream)
+                    with torch.cuda.graph(g, stream=stream):
+                        slot.static_out = self._run_sparse_decode_body(
+                            lid, slot.static_q, k, v, slot.static_h, slot.static_q_pos, scaling
+                        )
+                    slot.graph = g
+                    slot.captured = True
+                except Exception as exc:
+                    slot.captured = False
+                    slot.fallback_to_eager = True
+                    slot.capture_error = f"{type(exc).__name__}: {exc}"
+
+            if (
+                slot.captured
+                and slot.graph is not None
+                and int(k.data_ptr()) == slot.k_ptr
+                and int(v.data_ptr()) == slot.v_ptr
+            ):
+                assert (
+                    slot.static_q is not None
+                    and slot.static_h is not None
+                    and slot.static_q_pos is not None
+                    and slot.static_out is not None
+                )
+                slot.static_q.copy_(q)
+                slot.static_h.copy_(inputs.hidden_states[:, :1, :])
+                slot.static_q_pos.copy_(q_pos)
+                slot.graph.replay()
+                slot.replay_count += 1
+                return AttentionOutput(
+                    output=slot.static_out.clone(),
+                    selected_positions=None,
+                    diagnostics={"attn_weights": None},
+                )
+
+        out = self._run_sparse_decode_body(lid, q, k, v, inputs.hidden_states, q_pos, scaling)
+        return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+
+class FullModelDecodeGraphRunner:
+    """Captures and replays a whole-model single-token Decode step with strict audit."""
+
+    def __init__(
+        self,
+        model: torch.nn.Module,
+        *,
+        cache: StaticCache,
+        cache_argument: str = "cache",
+        device: torch.device,
+    ) -> None:
+        self.model = model
+        self.cache = cache
+        self.cache_argument = str(cache_argument)
+        self.device = device
+
+        self._graph: Any = None
+        self._static_tok: torch.Tensor | None = None
+        self._static_cp: torch.Tensor | None = None
+        self._static_out_tok: torch.Tensor | None = None
+        self.audit = GraphExecutionAudit(
+            mode="full_model_graph",
+            captured=False,
+            fallback_to_eager=False,
+            graph_replay_count=0,
+            capture_error=None,
+        )
+
+    @torch.inference_mode()
+    def capture(
+        self,
+        first_token: torch.Tensor,
+        start_pos: int,
+        *,
+        warmup_steps: int = 2,
+    ) -> GraphExecutionAudit:
+        """Warm up and capture the full-model decode step into a single CUDA Graph."""
+        if not torch.cuda.is_available() or self.device.type != "cuda":
+            self.audit = GraphExecutionAudit(
+                mode="full_model_graph",
+                captured=False,
+                fallback_to_eager=True,
+                graph_replay_count=0,
+                capture_error="CUDA device unavailable for torch.cuda.CUDAGraph capture",
+            )
+            return self.audit
+
+        self._static_tok = first_token.to(device=self.device, dtype=torch.long).clone()
+        self._static_cp = torch.tensor([int(start_pos)], device=self.device, dtype=torch.long)
+        self._static_out_tok = torch.empty_like(self._static_tok)
+
+        def _step() -> None:
+            kwargs = {
+                "input_ids": self._static_tok,
+                "cache_position": self._static_cp,
+                "use_cache": True,
+                "logits_to_keep": 1,
+                self.cache_argument: self.cache,
+            }
+            out = self.model(**kwargs)
+            self._static_out_tok.copy_(out.logits[:, -1, :].argmax(dim=-1, keepdim=True))
+            self._static_tok.copy_(self._static_out_tok)
+            self._static_cp.add_(1)
+
+        try:
+            stream = torch.cuda.Stream(device=self.device)
+            stream.wait_stream(torch.cuda.current_stream(self.device))
+            with torch.cuda.stream(stream):
+                for _ in range(max(1, int(warmup_steps))):
+                    _step()
+            torch.cuda.current_stream(self.device).wait_stream(stream)
+            g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, stream=stream):
+                _step()
+            self._graph = g
+            self.audit = GraphExecutionAudit(
+                mode="full_model_graph",
+                captured=True,
+                fallback_to_eager=False,
+                graph_replay_count=0,
+                capture_error=None,
+            )
+        except Exception as exc:
+            self._graph = None
+            self.audit = GraphExecutionAudit(
+                mode="full_model_graph",
+                captured=False,
+                fallback_to_eager=True,
+                graph_replay_count=0,
+                capture_error=f"{type(exc).__name__}: {exc}",
+            )
+        return self.audit
+
+    @torch.inference_mode()
+    def replay(self) -> torch.Tensor:
+        if not self.audit.captured or self._graph is None or self._static_out_tok is None:
+            raise RuntimeError(
+                f"Cannot replay uncaptured CUDA Graph (capture_error={self.audit.capture_error!r})"
+            )
+        self._graph.replay()
+        self.audit.graph_replay_count += 1
+        return self._static_out_tok

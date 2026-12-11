@@ -194,3 +194,50 @@ experiments:
     description: "RTX PRO 6000 (Blackwell) verification: CUDA regression, D=512 Sparse Decode, KIVI E3+A1, CUDA Graph, INT8/FP8 probe."
     required_checkpoints:
       - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+
+  p0_runtime_smoke_microbench:
+    priority: P0-smoke
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 600
+    description: "Short A100-80GB GPU Smoke (L=4096) + P0-2 Fused Score/Selection Microbenchmark + P0-1 4-condition & GDN parity audit on Qwen3.5-9B-Base (zero CUPTI)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.p0_runtime_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --smoke
+
+  p0_runtime_ablation_9b:
+    priority: P0-ablation
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 1500
+    description: "P0-1/P0-2/P0-3 screening on Qwen3.5-9B-Base (4K/16K/32K) across Dense BF16, Independent QSA, and HHSA (Modes A/B/C/D/E + partial_graph vs full_model_graph, zero CUPTI)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.p0_runtime_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --lengths
+      - "4096"
+      - "16384"
+      - "32768"
+      - --decode-steps
+      - "32"
+      - --warmup-steps
+      - "3"

@@ -1,0 +1,440 @@
+"""P0-2: Fused Indexer Score + Tile-Local Top-K/Top-C + Global Merge + Direct Physical Slot Expansion.
+
+Design goals (all CUDA-Graph-capturable, zero host-device sync, zero O(Tk) masks/sorts):
+  1. Score + Tile-Local Top-M fusion (Triton kernel on CUDA, exact PyTorch reference on CPU):
+     - Reads native BF16/FP32 Indexer keys in-register (no full-buffer FP32 cast).
+     - Uses GPU-resident ``q_pos`` (shape ``[1]``) to compute ``q_blk = q_pos // block_size``
+       on-device so the entire pipeline works inside ``torch.cuda.CUDAGraph``.
+     - Each tile of ``TILE_N`` blocks scores its range, masks non-causal blocks (``blk >= q_blk``)
+       to ``-inf``, and emits its top ``M_local`` (score, block_id) winners into a fixed-shape
+       staging buffer ``[num_tiles, M_local]``.
+  2. Deterministic Global Merge with Single-Pass Top-C -> Top-K Reuse:
+     - Merges tile winners into fixed-shape ``pool_slots [1, 1, C_blks]`` (int32) and
+       ``sel_slots [1, 1, K_blks]`` (int32) in ONE pass — reusing Top-C directly to derive
+       Top-K without a second scoring or second full-length Top-K.
+     - Enforces exact tie-breaking (higher score wins; exact score tie prefers smaller block_id),
+       mandatory sink blocks (``0..mandatory_sink_blocks-1`` guaranteed in pool), and causality.
+  3. Direct Physical Slot Expansion (Zero ``argsort``, zero ``nonzero``, fixed shape):
+     - Converts ``sel_slots [1, 1, K_blks]`` + GPU-resident ``q_pos`` directly into fixed-shape
+       ``token_slots [1, 1, token_budget]`` (int32, padded with ``-1``), appending the exact
+       active tail tokens ``[q_blk * r .. q_pos]`` without Python branches or host syncs.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+import torch
+
+try:
+    import triton
+    import triton.language as tl
+
+    TRITON_AVAILABLE: bool = True
+except ImportError:  # pragma: no cover
+    TRITON_AVAILABLE = False
+
+TILE_N: int = 256
+_MAX_HEADS: int = 16
+_MAX_HEAD_DIM: int = 256
+
+
+@dataclass(frozen=True)
+class FusedSelectionOutput:
+    """Fixed-shape, CUDA-Graph-safe output of P0-2 fused score + selection."""
+
+    sel_block_slots: torch.Tensor  # [1, 1, K_blks] int32, -1 padded
+    pool_block_slots: torch.Tensor  # [1, 1, C_blks] int32, -1 padded
+    token_slots: torch.Tensor  # [1, 1, token_budget] int32, -1 padded
+
+
+def _deterministic_topk_with_tiebreak(
+    scores: torch.Tensor,
+    ids: torch.Tensor,
+    k: int,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Select top-k (score, id) pairs where higher score wins and ties prefer smaller id."""
+    n = int(scores.numel())
+    if k <= 0:
+        return (
+            torch.empty((0,), dtype=torch.float32, device=scores.device),
+            torch.empty((0,), dtype=torch.int32, device=scores.device),
+        )
+    if k > n:
+        pad = k - n
+        scores = torch.cat(
+            [scores, torch.full((pad,), float("-inf"), dtype=torch.float32, device=scores.device)]
+        )
+        ids = torch.cat([ids, torch.full((pad,), -1, dtype=ids.dtype, device=scores.device)])
+        n = k
+
+    s_clean = torch.where(torch.isnan(scores), torch.full_like(scores, float("-inf")), scores)
+    bits = s_clean.view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+    sign = (bits >> 31) & 1
+    ordered_score = torch.where(
+        sign == 0,
+        bits ^ 0x80000000,
+        (~bits) & 0xFFFFFFFF,
+    )
+    id_i64 = ids.to(torch.int64)
+    inv_id = torch.where(id_i64 >= 0, (0x7FFFFFFF - id_i64).clamp(min=1), torch.zeros_like(id_i64))
+    packed = ((ordered_score - 0x80000000) << 31) | inv_id
+    top_idx = torch.topk(packed, k=k, dim=0, largest=True, sorted=True).indices
+    top_scores = scores.index_select(0, top_idx)
+    top_ids = ids.index_select(0, top_idx).to(torch.int32)
+    valid = torch.isfinite(top_scores) & (top_ids >= 0)
+    top_ids = torch.where(valid, top_ids, torch.full_like(top_ids, -1))
+    return top_scores, top_ids
+
+
+if TRITON_AVAILABLE:
+
+    @triton.jit
+    def _fused_score_blocks_decode_kernel(
+        Q,  # [1, Hq, 1, D]
+        K,  # [1, 1, max_blocks, D]
+        W,  # [1, Hq, 1] or unused
+        Q_POS,  # [1] int64 GPU-resident query position
+        OUT_SCORES,  # [max_blocks] FP32
+        sqh,
+        sqd,
+        skn,
+        skd,
+        swh,
+        max_blocks,
+        block_size,
+        scale,
+        HQ: tl.constexpr,
+        D: tl.constexpr,
+        HAS_W: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        """Score all blocks up to max_blocks using GPU-resident q_pos (0 host sync)."""
+        q_pos = tl.load(Q_POS).to(tl.int64)
+        q_blk = q_pos // block_size
+
+        n_offs = tl.program_id(0).to(tl.int64) * BLOCK_N + tl.arange(0, BLOCK_N)
+        in_bounds = n_offs < max_blocks
+        causal_valid = in_bounds & (n_offs < q_blk)
+
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+
+        k_ptr = K + n_offs[:, None] * skn + d_offs[None, :] * skd
+        k_tile = tl.load(k_ptr, mask=causal_valid[:, None] & d_mask[None, :], other=0.0)
+        k_fp32 = k_tile.to(tl.float32)
+
+        scores = tl.zeros([BLOCK_N], dtype=tl.float32)
+        for h in tl.static_range(HQ):
+            q_ptr = Q + h * tl.cast(sqh, tl.int64) + d_offs * sqd
+            q = tl.load(q_ptr, mask=d_mask, other=0.0).to(tl.float32)
+            dot = tl.sum(k_fp32 * q[None, :], axis=1)
+            relu_dot = tl.maximum(dot * scale, 0.0, propagate_nan=tl.PropagateNan.ALL)
+            if HAS_W:
+                w = tl.load(W + h * tl.cast(swh, tl.int64)).to(tl.float32)
+                scores += w * relu_dot
+            else:
+                scores += relu_dot
+
+        out_val = tl.where(causal_valid, scores, float("-inf"))
+        tl.store(OUT_SCORES + n_offs, out_val, mask=in_bounds)
+
+    @triton.jit
+    def _direct_expand_block_slots_kernel(
+        SEL_BLOCKS,  # [K_blks] int32, -1 padded
+        Q_POS,  # [1] int64 GPU-resident query position
+        OUT_TOKENS,  # [token_budget] int32, -1 padded
+        k_blks,
+        token_budget,
+        block_size,
+        BLOCK_T: tl.constexpr,
+    ):
+        """Expand fixed-shape block slots + active tail directly into physical token slots."""
+        q_pos = tl.load(Q_POS).to(tl.int32)
+        q_blk = q_pos // block_size
+        tail_start = q_blk * block_size
+        tail_len = q_pos - tail_start + 1
+        max_sel_blks = (token_budget - tail_len) // block_size
+        eff_k_blks = tl.minimum(k_blks, max_sel_blks)
+
+        t_offs = tl.program_id(0).to(tl.int32) * BLOCK_T + tl.arange(0, BLOCK_T)
+        t_mask = t_offs < token_budget
+
+        is_tail = t_offs < tail_len
+        sel_pos = t_offs - tail_len
+        blk_slot_idx = sel_pos // block_size
+        in_blk_off = sel_pos - blk_slot_idx * block_size
+        is_sel = (~is_tail) & (blk_slot_idx < eff_k_blks)
+
+        blk_id = tl.load(SEL_BLOCKS + blk_slot_idx, mask=is_sel, other=-1)
+        sel_valid = is_sel & (blk_id >= 0) & (blk_id < q_blk)
+
+        tok = tl.where(
+            is_tail,
+            tail_start + t_offs,
+            tl.where(sel_valid, blk_id * block_size + in_blk_off, -1),
+        )
+        tl.store(OUT_TOKENS + t_offs, tok, mask=t_mask)
+
+
+def score_blocks_gpu_resident(
+    q_idx: torch.Tensor,
+    k_idx: torch.Tensor,
+    w_idx: torch.Tensor | None,
+    q_pos: torch.Tensor,
+    *,
+    block_size: int,
+    scaling: float | None = None,
+    out_scores: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Score `[1, 1, max_blocks, D]` Indexer keys using GPU-resident `q_pos [1]`."""
+    hq = int(q_idx.shape[1])
+    d = int(q_idx.shape[3])
+    max_blocks = int(k_idx.shape[2])
+    scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(d))
+    device = q_idx.device
+
+    if out_scores is None:
+        out_scores = torch.empty((max_blocks,), dtype=torch.float32, device=device)
+
+    if max_blocks == 0:
+        return out_scores
+
+    if TRITON_AVAILABLE and q_idx.is_cuda and hq <= _MAX_HEADS and d <= _MAX_HEAD_DIM:
+        block_d = 1 << (d - 1).bit_length()
+        grid = (triton.cdiv(max_blocks, 64),)
+        _fused_score_blocks_decode_kernel[grid](
+            q_idx,
+            k_idx,
+            w_idx if w_idx is not None else q_idx,
+            q_pos,
+            out_scores,
+            q_idx.stride(1),
+            q_idx.stride(3),
+            k_idx.stride(2),
+            k_idx.stride(3),
+            w_idx.stride(1) if w_idx is not None else 0,
+            max_blocks,
+            int(block_size),
+            scale,
+            HQ=hq,
+            D=d,
+            HAS_W=w_idx is not None,
+            BLOCK_N=64,
+            BLOCK_D=block_d,
+        )
+        return out_scores
+
+    q_fp32 = q_idx[0, :, 0, :].to(torch.float32)
+    k_fp32 = k_idx[0, 0, :, :].to(torch.float32)
+    dots = torch.matmul(q_fp32, k_fp32.transpose(0, 1)) * scale
+    relu_dots = torch.relu(dots)
+    if w_idx is not None:
+        w_fp32 = w_idx[0, :, 0].to(torch.float32).unsqueeze(1)
+        scores = (relu_dots * w_fp32).sum(dim=0)
+    else:
+        scores = relu_dots.sum(dim=0)
+    q_blk = q_pos.reshape(1).to(torch.long) // int(block_size)
+    blk_ids = torch.arange(max_blocks, device=device, dtype=torch.long)
+    causal_valid = blk_ids < q_blk
+    out_scores.copy_(torch.where(causal_valid, scores, torch.full_like(scores, float("-inf"))))
+    return out_scores
+
+
+def tile_local_topk_and_global_merge(
+    scores: torch.Tensor,
+    *,
+    k_blks: int,
+    c_blks: int,
+    mandatory_sink_blocks: int = 1,
+    tile_size: int = TILE_N,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Two-stage Tile-Local Top-M + Global Merge with Top-C -> Top-K reuse."""
+    device = scores.device
+    max_blocks = int(scores.numel())
+    k_blks = max(0, int(k_blks))
+    c_blks = max(k_blks, int(c_blks))
+
+    if max_blocks == 0 or c_blks == 0:
+        return (
+            torch.full((k_blks,), -1, dtype=torch.int32, device=device),
+            torch.full((c_blks,), -1, dtype=torch.int32, device=device),
+        )
+
+    if max_blocks > tile_size:
+        num_tiles = (max_blocks + tile_size - 1) // tile_size
+        padded_len = num_tiles * tile_size
+        if padded_len > max_blocks:
+            pad_scores = torch.cat(
+                [
+                    scores,
+                    torch.full((padded_len - max_blocks,), float("-inf"), dtype=torch.float32, device=device),
+                ]
+            )
+        else:
+            pad_scores = scores
+        tiled = pad_scores.view(num_tiles, tile_size)
+        m_local = min(tile_size, c_blks)
+        if m_local < tile_size:
+            s_clean = torch.where(torch.isnan(tiled), torch.full_like(tiled, float("-inf")), tiled)
+            bits = s_clean.view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+            sign = (bits >> 31) & 1
+            ordered = torch.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+            local_ids = torch.arange(tile_size, device=device, dtype=torch.int64).unsqueeze(0)
+            packed = ((ordered - 0x80000000) << 31) | (0x7FFFFFFF - local_ids)
+            tile_top_local = torch.topk(packed, k=m_local, dim=1, largest=True, sorted=False).indices
+            tile_base = (torch.arange(num_tiles, device=device, dtype=torch.int64) * tile_size).unsqueeze(1)
+            cand_ids = (tile_base + tile_top_local).reshape(-1)
+            cand_scores = torch.gather(tiled, 1, tile_top_local).reshape(-1)
+            in_range = cand_ids < max_blocks
+            cand_scores = torch.where(in_range, cand_scores, torch.full_like(cand_scores, float("-inf")))
+            cand_ids = torch.where(in_range, cand_ids, torch.full_like(cand_ids, -1))
+        else:
+            cand_scores = scores
+            cand_ids = torch.arange(max_blocks, device=device, dtype=torch.int64)
+    else:
+        cand_scores = scores
+        cand_ids = torch.arange(max_blocks, device=device, dtype=torch.int64)
+
+    top_c_scores, top_c_ids = _deterministic_topk_with_tiebreak(cand_scores, cand_ids, k=c_blks)
+    sel_ids = top_c_ids[:k_blks]
+
+    sink_n = min(max(0, int(mandatory_sink_blocks)), c_blks, max_blocks)
+    if sink_n > 0:
+        sink_ids = torch.arange(sink_n, device=device, dtype=torch.int32)
+        sink_valid = torch.isfinite(scores[:sink_n])
+        if sink_n == 1:
+            has_zero = (top_c_ids == 0).any()
+            need_insert = sink_valid[0] & (~has_zero)
+            if c_blks == 1:
+                pool_ids = torch.where(sink_valid[0], sink_ids, top_c_ids)
+            else:
+                last_entry = torch.where(need_insert, sink_ids[0:1], top_c_ids[-1:])
+                pool_ids = torch.cat([top_c_ids[:-1], last_entry], dim=0)
+        else:
+            non_sink = cand_ids >= sink_n
+            ns_scores = torch.where(non_sink, cand_scores, torch.full_like(cand_scores, float("-inf")))
+            ns_ids = torch.where(non_sink, cand_ids, torch.full_like(cand_ids, -1))
+            sink_scores_boosted = torch.where(
+                sink_valid,
+                torch.full((sink_n,), 1e30, dtype=torch.float32, device=device),
+                torch.full((sink_n,), float("-inf"), dtype=torch.float32, device=device),
+            )
+            merged_scores = torch.cat([sink_scores_boosted, ns_scores], dim=0)
+            merged_ids = torch.cat([sink_ids.to(torch.int64), ns_ids], dim=0)
+            _, pool_ids = _deterministic_topk_with_tiebreak(merged_scores, merged_ids, k=c_blks)
+    else:
+        pool_ids = top_c_ids
+
+    return sel_ids, pool_ids
+
+
+def direct_expand_block_slots_to_tokens(
+    sel_block_slots: torch.Tensor,
+    q_pos: torch.Tensor,
+    *,
+    token_budget: int,
+    block_size: int,
+    out_tokens: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Convert fixed-shape ``sel_block_slots [K_blks]`` + GPU-resident ``q_pos [1]`` into ``[token_budget]`` int32."""
+    device = sel_block_slots.device
+    k_blks = int(sel_block_slots.numel())
+    tb = int(token_budget)
+    r = int(block_size)
+    if out_tokens is None:
+        out_tokens = torch.empty((tb,), dtype=torch.int32, device=device)
+
+    if TRITON_AVAILABLE and sel_block_slots.is_cuda:
+        block_t = 128
+        grid = (triton.cdiv(tb, block_t),)
+        _direct_expand_block_slots_kernel[grid](
+            sel_block_slots,
+            q_pos,
+            out_tokens,
+            k_blks,
+            tb,
+            r,
+            BLOCK_T=block_t,
+        )
+        return out_tokens
+
+    q_p = q_pos.reshape(1).to(torch.int32)
+    q_blk = torch.div(q_p, r, rounding_mode="floor")
+    tail_start = q_blk * r
+    tail_len = q_p - tail_start + 1
+    max_sel_blks = torch.div(tb - tail_len, r, rounding_mode="floor").clamp(min=0)
+    eff_k_blks = torch.clamp(max_sel_blks, max=k_blks)
+
+    t_offs = torch.arange(tb, device=device, dtype=torch.int32)
+    is_tail = t_offs < tail_len
+    sel_pos = (t_offs - tail_len).clamp(min=0)
+    blk_slot_idx = torch.div(sel_pos, r, rounding_mode="floor")
+    in_blk_off = sel_pos - blk_slot_idx * r
+    is_sel = (~is_tail) & (blk_slot_idx < eff_k_blks)
+
+    safe_idx = blk_slot_idx.clamp(min=0, max=max(0, k_blks - 1)).to(torch.long)
+    if k_blks > 0:
+        blk_id = sel_block_slots.index_select(0, safe_idx).to(torch.int32)
+    else:
+        blk_id = torch.full((tb,), -1, dtype=torch.int32, device=device)
+    sel_valid = is_sel & (blk_id >= 0) & (blk_id < q_blk)
+
+    tok = torch.where(
+        is_tail,
+        tail_start + t_offs,
+        torch.where(sel_valid, blk_id * r + in_blk_off, torch.full_like(t_offs, -1)),
+    )
+    out_tokens.copy_(tok)
+    return out_tokens
+
+
+@torch.no_grad()
+def fused_leader_score_select_expand(
+    q_idx: torch.Tensor,
+    k_idx: torch.Tensor,
+    w_idx: torch.Tensor | None,
+    q_pos: torch.Tensor,
+    *,
+    block_size: int,
+    token_budget: int,
+    candidate_budget: int,
+    mandatory_sink_blocks: int = 1,
+    scaling: float | None = None,
+    score_buf: torch.Tensor | None = None,
+    token_buf: torch.Tensor | None = None,
+) -> FusedSelectionOutput:
+    """End-to-end P0-2 Leader step: Score -> Tile-Local Top-M + Global Merge -> Direct Slot Expansion."""
+    r = int(block_size)
+    k_blks = max(0, int(token_budget) // r)
+    c_blks = max(k_blks, int(candidate_budget) // r)
+
+    scores = score_blocks_gpu_resident(
+        q_idx,
+        k_idx,
+        w_idx,
+        q_pos,
+        block_size=r,
+        scaling=scaling,
+        out_scores=score_buf,
+    )
+    sel_blks, pool_blks = tile_local_topk_and_global_merge(
+        scores,
+        k_blks=k_blks,
+        c_blks=c_blks,
+        mandatory_sink_blocks=mandatory_sink_blocks,
+    )
+    tok_slots = direct_expand_block_slots_to_tokens(
+        sel_blks,
+        q_pos,
+        token_budget=int(token_budget),
+        block_size=r,
+        out_tokens=token_buf,
+    )
+    return FusedSelectionOutput(
+        sel_block_slots=sel_blks.view(1, 1, k_blks),
+        pool_block_slots=pool_blks.view(1, 1, c_blks),
+        token_slots=tok_slots.view(1, 1, int(token_budget)),
+    )
