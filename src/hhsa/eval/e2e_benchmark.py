@@ -35,6 +35,10 @@ from hhsa.cache.hf_kivi_cache import (
     HFKiviDynamicCache,
     make_kivi_cache_for_mode,
 )
+from hhsa.cache.hybrid_kivi_cache import (
+    HybridKiviDynamicCache,
+    make_hybrid_kivi_cache_for_mode,
+)
 from hhsa.core.hierarchical_indexer import (
     HierarchicalConfig,
     HierarchicalSparseAttentionBackend,
@@ -212,16 +216,16 @@ def _candidate_cache_peak_bytes(adapter: BaseModelAdapter | None, cache: Dynamic
 def _memory_breakdown(
     cache: DynamicCache | HFKiviDynamicCache, adapter: BaseModelAdapter | None
 ) -> dict[str, int | float | str | None]:
-    if isinstance(cache, HFKiviDynamicCache):
-        # Phase 6 Step 3b: exact resident KIVI bytes (sink + payload + scales + zero points +
-        # residual) and the exact BF16 counterfactual. There is no dense BF16 history buffer.
+    if isinstance(cache, (HFKiviDynamicCache, HybridKiviDynamicCache)):
+        # Phase 6 Step 3b / Phase 8A Hybrid KIVI: exact resident KIVI bytes (sink + payload +
+        # scales + zero points + residual) and the exact BF16 counterfactual. No duplicate BF16.
         live = int(cache.live_bytes())
         uncompressed = int(cache.uncompressed_equivalent_bytes())
         kv_len = max(
             (int(cache.kivi.tokens(layer)) for layer in cache.kivi.layers), default=0
         )
         per_token = (live / kv_len) if kv_len > 0 else None
-        return {
+        out: dict[str, int | float | str | None] = {
             "main_kv_bytes": live,
             "indexer_kv_bytes": _indexer_cache_bytes(adapter, cache),
             "candidate_cache_peak_bytes": _candidate_cache_peak_bytes(adapter, cache),
@@ -233,6 +237,10 @@ def _memory_breakdown(
             "kv_uncompressed_equivalent_bytes": uncompressed,
             "kv_compression_ratio": (uncompressed / live) if live > 0 else None,
         }
+        if isinstance(cache, HybridKiviDynamicCache):
+            out["gdn_state_bytes"] = int(cache.gdn_state_bytes())
+            out["total_cache_live_bytes"] = int(cache.total_live_bytes())
+        return out
     main_kv_bytes, kv_len = measure_cache_kv_bytes(cache)
     indexer_kv_bytes = _indexer_cache_bytes(adapter, cache)
     candidate_peak = _candidate_cache_peak_bytes(adapter, cache)
@@ -995,6 +1003,27 @@ def run_e2e_benchmark(
                     prefill_mode=prefill_mode,
                 )
                 adapter.set_attention_backend(backend)
+                effective_cache_factory = kivi_cache_factory
+                if kv_cache_mode != "bf16":
+                    dec_cfg = (
+                        hhsa_model.config.get_text_config(decoder=True)
+                        if hasattr(hhsa_model.config, "get_text_config")
+                        else hhsa_model.config
+                    )
+                    ltypes = getattr(dec_cfg, "layer_types", None)
+                    if ltypes and any(str(lt) != "full_attention" for lt in ltypes):
+                        def _make_hybrid_kivi_cache(
+                            _cfg: Any = hhsa_model.config,
+                        ) -> HybridKiviDynamicCache:
+                            return make_hybrid_kivi_cache_for_mode(
+                                str(kv_cache_mode),
+                                model_config=_cfg,
+                                group_size=int(kivi_group_size),
+                                recent_window=int(kivi_recent_window),
+                                sink_tokens=int(kivi_sink_tokens),
+                            )
+
+                        effective_cache_factory = _make_hybrid_kivi_cache
                 report["arms"][arm] = benchmark_arm(
                     hhsa_model,
                     lengths=normalized_lengths,
@@ -1004,7 +1033,7 @@ def run_e2e_benchmark(
                     device=device,
                     seed=seed,
                     adapter=adapter,
-                    cache_factory=kivi_cache_factory,
+                    cache_factory=effective_cache_factory,
                     kv_cache_mode=kv_cache_mode,
                     cache_argument=cache_argument,
                 )

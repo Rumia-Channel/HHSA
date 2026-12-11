@@ -18,6 +18,7 @@ from transformers import AttentionInterface, DynamicCache
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
 from hhsa.cache.candidate_cache import CandidateCache
+from hhsa.cache.hf_kivi_cache import HHSAKiviCache
 from hhsa.core.contracts import AttentionInputs, ModelSpec
 from hhsa.core.indexer import IndexerKVCache
 from hhsa.core.observer import AttentionObserver
@@ -49,7 +50,14 @@ def _attention_forward(
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     adapter = module._hhsa_adapter
     batch, _, tq, _ = query.shape
-    tk = key.shape[2]
+    hidden, cache = _hhsa_native_inputs
+    kivi_obj = getattr(cache, "kivi", None) if cache is not None else None
+    if not isinstance(kivi_obj, HHSAKiviCache):
+        kivi_obj = None
+    if kivi_obj is not None:
+        tk = int(cache.get_seq_length(module.layer_idx))
+    else:
+        tk = int(key.shape[2])
     # Unpadded, append-only full KV: chronological indices are absolute token positions.
     key_positions = torch.arange(tk, device=key.device).expand(batch, -1)
     if attention_mask is None:
@@ -61,7 +69,6 @@ def _attention_forward(
         mask = attention_mask[:, 0]
         valid = (mask if mask.dtype == torch.bool else mask == 0).expand(batch, tq, tk)
 
-    hidden, cache = _hhsa_native_inputs
     indexer_state = None if cache is None else adapter._indexer_state(cache)
     pools = adapter._forward_pools.get()
     candidate_state = pools[-1] if pools else None
@@ -84,6 +91,8 @@ def _attention_forward(
         dropout_p=dropout,
         return_attn_probs=bool(kwargs.get("output_attentions", False)),
         all_valid_mask=attention_mask is None or adapter._unpadded_depth.get() > 0,
+        kivi_cache=kivi_obj,
+        total_kv_len=(tk if kivi_obj is not None else None),
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")
