@@ -499,5 +499,20 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
     - GDN FLA 実ランタイム Dispatch: Prefill `chunk_gated_delta_rule` 24 回＋`causal_conv1d_fn` 24 回、Decode `fused_recurrent_gated_delta_rule` 24 回（3.55 ms）＋`causal_conv1d_update` 24 回（1.16 ms）を実測確認。
     - `HybridKiviDynamicCache`: BF16 二重保持なし、GDN 24 層 `LinearAttentionLayer` 保全（`51.90 MB`）、Fused Triton KIVI カーネル 8 層実発火（`~9.1 ms`）、NaN/Inf 0、Prefill logit 差 `0.0`。4K 実測 Main KV 圧縮率は K8V4 **`2.33×`（-57.1%）**・K4V4 **`3.24×`（-69.1%）**、4K Peak Alloc VRAM も Dense `18,617.8 MiB` に対し K8V4 `18,595.7 MiB`・K4V4 `18,582.4 MiB` と低下。
     - 監査スクリプトの軽微不具合を修正: free-running greedy decode 後のトークン分岐により `pre_full_attn_gdn_bit_exact_with_native` が誤検知したため、prefill 直後の同一入力 GDN スナップショット比較へ修正済み。
-- **次の最小タスク**: Stage B（S-1 正式 E2E 2K–32K/64K）および Stage C（S-2 15 項目分離プロファイル + A-5 StaticCache/CUDA Graph）の承認・実行。
+- **Stage A GDN 保全の正式合格確認（`ap-mkzURPjAWPj4rjndE6lUsn` / `s1_gdn_parity_verify_20261211T051458Z`）**:
+  - A100 80GB (`183.659s`, `$0.182535 USD`) で `status: "ok", exit_code: 0` を達成。
+  - `kivi_k8v4`・`kivi_k4v4` ともに Prefill 直後および 16-step Teacher-Forced Decode の両方で GDN 状態 `max_abs_diff = 0.0`（6/6 キー完全ビット一致）、`decode_exact_token_matches = 15/16`、Fused Triton KIVI カーネル 8 層実発火、760 テンソル全 Backbone SHA-256 完全一致を確認。
+- **Stage C 完走（ゼロ CUPTI / CUDA Event・Wall-clock 分離計測）**:
+  - **S-2 15 項目分離プロファイル＋Deep Decode（`ap-2gCDbStaXsliEQNGb0EFeF` / `s2_profile_stages_9b_20261211T052602Z`）**: A100 80GB (`223.537s`, `$0.222169 USD`, `status: "ok"`).
+    - Dense BF16 非計測 E2E Decode: `33.86–36.02 ms/tok` (`27.8–29.5 tok/s`)。うち **GDN 24 層が `18.90–20.97 ms`（約 56%）**（`fla.fused_recurrent` `3.88–4.59 ms`、`causal_conv1d_update` `1.91–2.30 ms`、残り `~13.5 ms` は GDN 射影＋非カーネル化 RMSNormGated）、FFN 32 層 `8.01–8.12 ms`（約 23%）、Full-Attn 8 層 `7.3–8.3 ms`。
+    - HHSA BF16 (`selective_g4`) 定常 Decode (`4K–16K`): `47.84–53.85 ms/tok` (`18.6–20.9 tok/s`)。Leader 4 層 `15.41–18.62 ms` (`3.85–4.66 ms/層`) vs Follower 4 層 `5.31–6.34 ms` (`1.33–1.59 ms/層`) で **約 2.9–3.0× のコスト差**（Reuse により 4 層で `~10–12 ms/tok` 削減）。
+    - HHSA 内部の最大ボトルネック（15 項目分離, `hhsa_triton` `4K–16K`）: `topk_topc_selection_ms` **`6.66–7.15 ms`** + `indexer_scoring_ms` **`4.56–4.86 ms`** + `hhsa_backend_other_ms`（Python 制御/テンソル整形等）**`5.16–5.67 ms`** + `core_attention_kernel_ms` **`5.58–6.13 ms`** + `indexer_projection_ms` **`2.30–2.43 ms`**（Main QKV+O 射影 `1.59–1.99 ms` よりやや大）。
+    - HHSA KIVI (`4K–16K` 定常): K8V4 `50.15–51.66 ms/tok`・K4V4 `50.43–51.34 ms/tok`。KIVI 追加コストは `kivi_layer_update_quant` `1.24–1.40 ms`・`kivi_fused_sparse_attn` `3.32–3.51 ms`（BF16 Triton core `5.58–6.13 ms` より高速なため、E2E では KIVI の方がわずかに高速）。
+  - **A-5 StaticCache + CUDA Graph 検証（`ap-GUXjBEJ1fv2dPbsesjKx4X` / `a5_static_cuda_graph_val_20261211T053913Z`）**: A10 (`22.519s`, `$0.008972 USD`, `status: "ok"`).
+    - Part 1 (`StaticSparseDecodeBuffer` + `SparseDecodeGraphRunner`, 9B Full-Attn 形状, `4K/8K/16K`): 全長で Graph Capture 成功・`parity_max_abs_diff = 0.0`（ビット一致）。Eager `0.986–0.991 ms` → Graph `0.305–0.325 ms`（**`3.05–3.24×` 高速化**、8 層換算 `-5.33〜-5.45 ms/tok`）。Eager 時は外側 CUDA Event 内に約 69% の GPU 演算間遊休時間（Python/Kernel Launch 待ち）が潜んでいたことを実証。
+    - Part 2 (実モデル `Qwen/Qwen3-0.6B-Base` Full-Model Decode, 32 steps): `2K` で Dynamic Eager `21.92 ms` → Static Eager `24.40 ms` (`0.90×`) → **StaticCache + CUDAGraph `9.19 ms` (`108.8 tok/s`, `2.39×` vs Dynamic / `2.66×` vs Static Eager, トークン完全一致)**。`4K` で `22.16 ms` → `24.31 ms` → **`12.34 ms` (`81.0 tok/s`, `1.80×` vs Dynamic / `1.97×` vs Static Eager, トークン完全一致)**。
+- **Stage B 準備完了（未実行・承認待ち）**:
+  - `src/hhsa/eval/s1_stage_b_formal.py` および `configs/modal/experiments.yaml` (`s1_stage_b_formal_9b`) を整備し、Dense BF16 / HHSA (`selective_g4`, BF16/K8V4/K4V4) に加え、同一最適化条件（`fast_runtime=True`, `prefill_mode="dense_sdpa"`, `indexer_dtype="bfloat16"`, BF16/K8V4/K4V4）を適用した **Independent QSA** 比較対照アームを追加済み（CPU 対称性テスト合格）。
+- **累計 Modal 課金台帳（`runs/phase8_modal/cost_ledger.jsonl` 全 13 実行）**: 関数推定累計 **`$1.7840 USD`**（暫定上限 `$12.00` / 無料クレジット `$30.00`・実費 `$0.00`）。
+- **次の最小タスク**: Stage C 分析結果を踏まえ、Stage B（Dense / HHSA / Independent QSA 正式比較、および必要に応じた HHSA 選択経路・CUDA Graph 最適化の優先度判断）の実行承認を取得する。
 
