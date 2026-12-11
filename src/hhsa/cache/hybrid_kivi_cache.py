@@ -104,8 +104,8 @@ class KiviCacheLayer(CacheLayerMixin):
         return self.get_seq_length() + q_len, 0
 
     def reset(self) -> None:
-        if hasattr(self.kivi, "_states"):
-            self.kivi._states.pop(self.layer_idx, None)
+        if hasattr(self.kivi, "_layers"):
+            self.kivi._layers.pop(self.layer_idx, None)
         self.keys = None
         self.values = None
         self.is_initialized = False

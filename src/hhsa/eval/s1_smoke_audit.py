@@ -26,8 +26,14 @@ from typing import Any
 import numpy as np
 import torch
 from transformers import DynamicCache
+from transformers.cache_utils import LinearAttentionLayer
 from transformers.utils.import_utils import is_flash_linear_attention_available
 
+from hhsa.cache.hybrid_kivi_cache import (
+    HybridKiviDynamicCache,
+    KiviCacheLayer,
+    make_hybrid_kivi_cache_for_mode,
+)
 from hhsa.eval.e2e_benchmark import (
     DENSE_ARM,
     TRITON_ARM,
@@ -229,6 +235,262 @@ def _inspect_native_gdn_fast_path(decoder: torch.nn.Module) -> dict[str, Any]:
     return info
 
 
+def _profile_cuda_kernels(fn: Any) -> dict[str, Any]:
+    """Run ``fn()`` under torch.profiler and return actual launched CUDA kernel names."""
+    activities = [torch.profiler.ProfilerActivity.CPU]
+    if torch.cuda.is_available():
+        activities.append(torch.profiler.ProfilerActivity.CUDA)
+    with torch.profiler.profile(activities=activities, record_shapes=False) as prof:
+        fn()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+    events = prof.key_averages()
+    cuda_kernels: list[dict[str, Any]] = []
+    for ev in events:
+        dev_us = float(getattr(ev, "self_device_time_total", getattr(ev, "self_cuda_time_total", 0.0)))
+        if dev_us <= 0.0:
+            continue
+        cuda_kernels.append(
+            {
+                "name": str(ev.key),
+                "count": int(ev.count),
+                "self_cuda_us": round(dev_us, 2),
+            }
+        )
+    cuda_kernels.sort(key=lambda x: x["self_cuda_us"], reverse=True)
+    names_lower = [k["name"].lower() for k in cuda_kernels]
+
+    def _matched(tokens: tuple[str, ...]) -> list[dict[str, Any]]:
+        return [
+            k
+            for k, nl in zip(cuda_kernels, names_lower)
+            if any(tok in nl for tok in tokens)
+        ]
+
+    fla_chunk = _matched(("chunk_gated_delta", "chunk_fwd", "chunk_local_cumsum", "solve_tril", "wy_fast", "recompute_w_u", "gated_delta_rule"))
+    fla_recurrent = _matched(("fused_recurrent", "recurrent_gated_delta"))
+    conv1d = _matched(("causal_conv1d",))
+    kivi_fused = _matched(("kivi", "triton_kivi", "_kivi_sparse"))
+    triton_sparse = _matched(("sparse_attn", "indexer_score", "triton_sparse"))
+    return {
+        "total_distinct_cuda_kernels": len(cuda_kernels),
+        "top_cuda_kernels": cuda_kernels[:20],
+        "matched_fla_chunk_kernels": fla_chunk[:12],
+        "matched_fla_recurrent_kernels": fla_recurrent[:12],
+        "matched_causal_conv1d_kernels": conv1d[:12],
+        "matched_fused_kivi_kernels": kivi_fused[:12],
+        "matched_triton_sparse_kernels": triton_sparse[:12],
+        "fla_chunk_cuda_kernel_fired": len(fla_chunk) > 0,
+        "fla_recurrent_cuda_kernel_fired": len(fla_recurrent) > 0,
+        "causal_conv1d_cuda_kernel_fired": len(conv1d) > 0,
+        "fused_kivi_cuda_kernel_fired": len(kivi_fused) > 0,
+    }
+
+
+def _collect_gdn_states_snapshot(
+    cache: Any, linear_layers: list[int]
+) -> dict[int, dict[str, torch.Tensor]]:
+    """Clone conv_states and recurrent_states for specified linear layers."""
+    snap: dict[int, dict[str, torch.Tensor]] = {}
+    layers = getattr(cache, "layers", []) or []
+    for lid in linear_layers:
+        if lid >= len(layers):
+            continue
+        layer = layers[lid]
+        entry: dict[str, torch.Tensor] = {}
+        for attr in ("conv_states", "recurrent_states"):
+            st = getattr(layer, attr, None)
+            if isinstance(st, dict):
+                for k, v in st.items():
+                    if torch.is_tensor(v):
+                        entry[f"{attr}.{k}"] = v.detach().clone()
+            elif torch.is_tensor(st):
+                entry[attr] = st.detach().clone()
+        snap[lid] = entry
+    return snap
+
+
+@torch.inference_mode()
+def _run_hybrid_kivi_smoke_audit(
+    model: torch.nn.Module,
+    *,
+    prompt: torch.Tensor,
+    cache_arg: str,
+    full_attn_layers: list[int],
+    gdn_layers: list[int],
+    device: torch.device,
+    decode_steps: int = 16,
+) -> dict[str, Any]:
+    """Audit HybridKiviDynamicCache (K8V4, K4V4) against native DynamicCache BF16 HHSA."""
+    # Reference: native DynamicCache (BF16 HHSA)
+    ref_cache = DynamicCache(config=model.config)
+    ref_out = model(
+        input_ids=prompt,
+        use_cache=True,
+        logits_to_keep=1,
+        **cache_forward_kwargs(cache_arg, ref_cache),
+    )
+    if getattr(ref_out, cache_arg, None) is not None:
+        ref_cache = getattr(ref_out, cache_arg)
+    ref_prefill_logits = ref_out.logits[:, -1, :].detach().float()
+    ref_next = ref_prefill_logits.argmax(dim=-1, keepdim=True)
+    ref_tokens: list[int] = [int(ref_next.item())]
+    ref_dec_logits: list[torch.Tensor] = []
+    pre_full_gdn = [lid for lid in gdn_layers if lid < full_attn_layers[0]]
+    for _ in range(decode_steps - 1):
+        ref_out = model(
+            input_ids=ref_next,
+            use_cache=True,
+            logits_to_keep=1,
+            **cache_forward_kwargs(cache_arg, ref_cache),
+        )
+        if getattr(ref_out, cache_arg, None) is not None:
+            ref_cache = getattr(ref_out, cache_arg)
+        lg = ref_out.logits[:, -1, :].detach().float()
+        ref_dec_logits.append(lg)
+        ref_next = lg.argmax(dim=-1, keepdim=True)
+        ref_tokens.append(int(ref_next.item()))
+    synchronize(device)
+    ref_pre_gdn_snap = _collect_gdn_states_snapshot(ref_cache, pre_full_gdn)
+    del ref_cache, ref_out
+    gc.collect()
+    torch.cuda.empty_cache()
+
+    results: dict[str, Any] = {
+        "prompt_len": int(prompt.shape[1]),
+        "decode_steps": int(decode_steps),
+        "pre_first_full_attn_gdn_layers": pre_full_gdn,
+        "modes": {},
+    }
+    for mode_name in ("kivi_k8v4", "kivi_k4v4"):
+        gc.collect()
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(device)
+        kivi_cache = make_hybrid_kivi_cache_for_mode(
+            mode_name,
+            model_config=model.config,
+            group_size=64,
+            recent_window=128,
+            sink_tokens=4,
+            use_fast_decode_plan=True,
+        )
+        out = model(
+            input_ids=prompt,
+            use_cache=True,
+            logits_to_keep=1,
+            **cache_forward_kwargs(cache_arg, kivi_cache),
+        )
+        if getattr(out, cache_arg, None) is not None:
+            kivi_cache = getattr(out, cache_arg)
+        prefill_logits = out.logits[:, -1, :].detach().float()
+        nan_inf = 0 if torch.isfinite(prefill_logits).all() else 1
+        prefill_max_diff = float((prefill_logits - ref_prefill_logits).abs().max().item())
+        tok = prefill_logits.argmax(dim=-1, keepdim=True)
+        gen_tokens: list[int] = [int(tok.item())]
+        dec_max_diff = 0.0
+        # Run decode_steps - 3 normally, then profile last 2 decode steps to verify Fused KIVI kernel dispatch
+        for step in range(decode_steps - 1):
+            is_prof_step = step == decode_steps - 2
+            if is_prof_step:
+                step_holder: dict[str, Any] = {}
+
+                def _one_dec() -> None:
+                    step_holder["out"] = model(
+                        input_ids=tok,
+                        use_cache=True,
+                        logits_to_keep=1,
+                        **cache_forward_kwargs(cache_arg, kivi_cache),
+                    )
+
+                kivi_prof = _profile_cuda_kernels(_one_dec)
+                out = step_holder["out"]
+            else:
+                out = model(
+                    input_ids=tok,
+                    use_cache=True,
+                    logits_to_keep=1,
+                    **cache_forward_kwargs(cache_arg, kivi_cache),
+                )
+            if getattr(out, cache_arg, None) is not None:
+                kivi_cache = getattr(out, cache_arg)
+            lg = out.logits[:, -1, :].detach().float()
+            if not torch.isfinite(lg).all():
+                nan_inf += 1
+            # Compare logits when feeding identical teacher-forced prefix vs greedy
+            if step < len(ref_dec_logits):
+                dec_max_diff = max(dec_max_diff, float((lg - ref_dec_logits[step]).abs().max().item()))
+            tok = lg.argmax(dim=-1, keepdim=True)
+            gen_tokens.append(int(tok.item()))
+        synchronize(device)
+        peak_alloc_mib = round(torch.cuda.max_memory_allocated(device) / (1024**2), 2)
+        peak_res_mib = round(torch.cuda.max_memory_reserved(device) / (1024**2), 2)
+
+        # Verify layer types, zero duplicate BF16, and GDN state preservation
+        no_dup_bf16 = all(
+            isinstance(kivi_cache.layers[lid], KiviCacheLayer)
+            and kivi_cache.layers[lid].keys is None
+            and kivi_cache.layers[lid].values is None
+            for lid in full_attn_layers
+        )
+        all_gdn_native = all(
+            isinstance(kivi_cache.layers[lid], LinearAttentionLayer)
+            for lid in gdn_layers
+        )
+        kivi_pre_gdn_snap = _collect_gdn_states_snapshot(kivi_cache, pre_full_gdn)
+        pre_gdn_max_diff = 0.0
+        pre_gdn_keys_checked = 0
+        for lid in pre_full_gdn:
+            for k_name, ref_t in ref_pre_gdn_snap.get(lid, {}).items():
+                got_t = kivi_pre_gdn_snap.get(lid, {}).get(k_name)
+                if got_t is None or got_t.shape != ref_t.shape:
+                    pre_gdn_max_diff = float("inf")
+                else:
+                    pre_gdn_keys_checked += 1
+                    pre_gdn_max_diff = max(
+                        pre_gdn_max_diff, float((got_t.float() - ref_t.float()).abs().max().item())
+                    )
+
+        live_kv_b = int(kivi_cache.live_bytes())
+        uncomp_kv_b = int(kivi_cache.uncompressed_equivalent_bytes())
+        gdn_b = int(kivi_cache.gdn_state_bytes())
+        exact_matches = sum(int(a == b) for a, b in zip(gen_tokens, ref_tokens))
+
+        results["modes"][mode_name] = {
+            "cache_class": type(kivi_cache).__name__,
+            "all_full_attn_kivi_no_duplicate_bf16": no_dup_bf16,
+            "all_gdn_layers_native_linear_attention": all_gdn_native,
+            "pre_full_attn_gdn_bit_exact_with_native": (
+                pre_gdn_keys_checked > 0 and pre_gdn_max_diff == 0.0
+            ),
+            "pre_full_attn_gdn_keys_checked": pre_gdn_keys_checked,
+            "pre_full_attn_gdn_max_abs_diff": pre_gdn_max_diff,
+            "fused_kivi_cuda_kernel_fired": bool(kivi_prof["fused_kivi_cuda_kernel_fired"]),
+            "matched_fused_kivi_kernels": kivi_prof["matched_fused_kivi_kernels"],
+            "nan_inf_count": nan_inf,
+            "prefill_max_abs_logit_diff": round(prefill_max_diff, 6),
+            "prefill_top1_match": bool(gen_tokens[0] == ref_tokens[0]),
+            "decode_exact_token_matches": exact_matches,
+            "decode_total_tokens": len(ref_tokens),
+            "decode_max_abs_logit_diff": round(dec_max_diff, 6),
+            "theoretical_resident_kv": {
+                "kivi_live_bytes": live_kv_b,
+                "uncompressed_bf16_equivalent_bytes": uncomp_kv_b,
+                "compression_ratio": round(uncomp_kv_b / max(1, live_kv_b), 4),
+                "gdn_state_bytes": gdn_b,
+                "total_cache_resident_bytes": live_kv_b + gdn_b,
+            },
+            "measured_device_vram": {
+                "peak_allocated_vram_mib": peak_alloc_mib,
+                "peak_reserved_vram_mib": peak_res_mib,
+            },
+        }
+        del kivi_cache, out
+        gc.collect()
+        torch.cuda.empty_cache()
+
+    return results
+
+
 @torch.inference_mode()
 def run_backbone_integration_audit(
     *,
@@ -384,30 +646,51 @@ def run_backbone_integration_audit(
             ) / max(1, int(idx_cfg.block_size)),
         }
 
-        # Short prefill + 32-token decode sanity check (NaN/Inf + cache contract + GDN states)
+        # Short prefill + 32-token decode sanity check (NaN/Inf + cache contract + GDN CUDA kernel dispatch)
         vocab_size = int(text_cfg.vocab_size)
         prompt = synthesize_prompt(256, vocab_size=vocab_size, seed=42, device=device)
         cache_arg = HOSTS["qwen35-9b"].cache_argument
         cache = DynamicCache(config=model.config)
-        out = model(
-            input_ids=prompt,
-            use_cache=True,
-            logits_to_keep=1,
-            **cache_forward_kwargs(cache_arg, cache),
-        )
+        prefill_holder: dict[str, Any] = {}
+
+        def _run_prefill() -> None:
+            prefill_holder["out"] = model(
+                input_ids=prompt,
+                use_cache=True,
+                logits_to_keep=1,
+                **cache_forward_kwargs(cache_arg, cache),
+            )
+
+        prefill_cuda_profile = _profile_cuda_kernels(_run_prefill)
+        out = prefill_holder["out"]
         ret_cache = getattr(out, cache_arg, None)
         if ret_cache is not None:
             cache = ret_cache
         nan_inf_count = 0 if torch.isfinite(out.logits).all() else 1
         next_tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
         generated_tokens = 1
-        for _ in range(31):
-            out = model(
-                input_ids=next_tok,
-                use_cache=True,
-                logits_to_keep=1,
-                **cache_forward_kwargs(cache_arg, cache),
-            )
+        decode_cuda_profile: dict[str, Any] = {}
+        for step in range(31):
+            if step == 2:
+                dec_holder: dict[str, Any] = {}
+
+                def _run_dec() -> None:
+                    dec_holder["out"] = model(
+                        input_ids=next_tok,
+                        use_cache=True,
+                        logits_to_keep=1,
+                        **cache_forward_kwargs(cache_arg, cache),
+                    )
+
+                decode_cuda_profile = _profile_cuda_kernels(_run_dec)
+                out = dec_holder["out"]
+            else:
+                out = model(
+                    input_ids=next_tok,
+                    use_cache=True,
+                    logits_to_keep=1,
+                    **cache_forward_kwargs(cache_arg, cache),
+                )
             ret_cache = getattr(out, cache_arg, None)
             if ret_cache is not None:
                 cache = ret_cache
@@ -426,8 +709,28 @@ def run_backbone_integration_audit(
         }
         sanity_runtime_stats = dict(getattr(backend, "runtime_stats", {}))
         native_gdn_info = _inspect_native_gdn_fast_path(decoder)
+        native_gdn_info["runtime_cuda_kernel_dispatch"] = {
+            "prefill_256": prefill_cuda_profile,
+            "decode_step": decode_cuda_profile,
+        }
 
-        del cache, out, prompt, next_tok, backend, bank
+        del cache, out, prompt, next_tok
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        # HybridKiviDynamicCache audit at T=1024 (> K=512 and > W=128+S=4) to exercise Fused KIVI sparse decode
+        prompt_kivi = synthesize_prompt(1024, vocab_size=vocab_size, seed=43, device=device)
+        hybrid_kivi_audit = _run_hybrid_kivi_smoke_audit(
+            model,
+            prompt=prompt_kivi,
+            cache_arg=cache_arg,
+            full_attn_layers=full_attn_layers,
+            gdn_layers=gdn_layers,
+            device=device,
+            decode_steps=16,
+        )
+
+        del prompt_kivi, backend, bank
     finally:
         adapter.uninstall(model)
 
@@ -479,6 +782,7 @@ def run_backbone_integration_audit(
             "reuse_layers": reuse_layers,
         },
         "native_acceleration": native_gdn_info,
+        "hybrid_kivi_audit": hybrid_kivi_audit,
         "sanity_generation": {
             "prompt_len": 256,
             "actual_generated_tokens": generated_tokens,
@@ -597,11 +901,57 @@ def main() -> int:
         skip_dense_mask=True,
     )
 
-    audit["benchmark_summary"] = _enrich_throughput(report)
-    audit["hhsa_runtime_stats"] = report.get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats")
-    audit["comparison"] = report.get("comparison")
+    kivi_reports: dict[str, dict[str, Any]] = {}
+    for kivi_mode, suffix in (("kivi_k8v4", "k8v4"), ("kivi_k4v4", "k4v4")):
+        k_out = args.out_dir / f"e2e_qwen35_9b_smoke_{suffix}.json"
+        kivi_reports[kivi_mode] = run_e2e_benchmark(
+            out=k_out,
+            lengths=[2048, 4096],
+            gen_tokens=32,
+            warmup=1,
+            repeats=2,
+            mode="phase5",
+            checkpoint=args.checkpoint,
+            host="qwen35-9b",
+            model_root=args.model_root,
+            device=device,
+            dtype=torch.bfloat16,
+            seed=42,
+            follower_mode="reuse",
+            follower_to_leader=SELECTIVE_G4_MAP,
+            fast_runtime=True,
+            strict_validation=True,
+            prefill_mode="dense_sdpa",
+            indexer_dtype="bfloat16",
+            kv_cache_mode=kivi_mode,
+            kivi_group_size=64,
+            kivi_recent_window=128,
+            kivi_sink_tokens=4,
+            skip_dense_mask=True,
+        )
 
-    # Enforce Section 7 completion criteria strictly
+    bf16_summary = _enrich_throughput(report)
+    k8v4_summary = _enrich_throughput(kivi_reports["kivi_k8v4"])
+    k4v4_summary = _enrich_throughput(kivi_reports["kivi_k4v4"])
+    audit["benchmark_summary"] = bf16_summary
+    audit["four_arm_comparison_2k_4k"] = {
+        "dense_bf16": bf16_summary.get(DENSE_ARM),
+        "hhsa_bf16": bf16_summary.get(TRITON_ARM),
+        "hhsa_kivi_k8v4": k8v4_summary.get(TRITON_ARM),
+        "hhsa_kivi_k4v4": k4v4_summary.get(TRITON_ARM),
+    }
+    audit["hhsa_runtime_stats"] = {
+        "bf16": report.get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+        "kivi_k8v4": kivi_reports["kivi_k8v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+        "kivi_k4v4": kivi_reports["kivi_k4v4"].get("arms", {}).get(TRITON_ARM, {}).get("runtime_stats"),
+    }
+    audit["comparison"] = {
+        "bf16": report.get("comparison"),
+        "kivi_k8v4": kivi_reports["kivi_k8v4"].get("comparison"),
+        "kivi_k4v4": kivi_reports["kivi_k4v4"].get("comparison"),
+    }
+
+    # Enforce completion criteria strictly
     failures: list[str] = []
     if not audit["architecture_verification"]["gdn_preserved"]:
         failures.append("GDN layers were unexpectedly hooked or full-attention layers missed")
@@ -611,15 +961,29 @@ def main() -> int:
         failures.append(f"NaN/Inf detected in sanity generation: {audit['sanity_generation']['nan_inf_count']}")
     if audit["sanity_generation"]["actual_generated_tokens"] != 32:
         failures.append(f"Expected 32 generated tokens, got {audit['sanity_generation']['actual_generated_tokens']}")
-    for arm_key in (DENSE_ARM, TRITON_ARM):
-        arm = report.get("arms", {}).get(arm_key)
-        if not arm or arm.get("status") != "ok":
-            failures.append(f"Arm {arm_key} did not complete with status=='ok': {arm}")
-            continue
-        for length_str in ("2048", "4096"):
-            row = arm.get("lengths", {}).get(length_str)
-            if not row or row.get("status") != "ok":
-                failures.append(f"Arm {arm_key} length {length_str} failed: {row}")
+    for mode_name, k_info in audit["hybrid_kivi_audit"]["modes"].items():
+        if not k_info["all_full_attn_kivi_no_duplicate_bf16"]:
+            failures.append(f"{mode_name}: duplicate BF16 history detected in KiviCacheLayer")
+        if not k_info["all_gdn_layers_native_linear_attention"]:
+            failures.append(f"{mode_name}: GDN layers not preserved as LinearAttentionLayer")
+        if not k_info["pre_full_attn_gdn_bit_exact_with_native"]:
+            failures.append(f"{mode_name}: pre-full-attention GDN state diverged from native DynamicCache")
+        if k_info["nan_inf_count"] != 0:
+            failures.append(f"{mode_name}: NaN/Inf detected ({k_info['nan_inf_count']})")
+    for arm_label, rep in (
+        ("bf16", report),
+        ("kivi_k8v4", kivi_reports["kivi_k8v4"]),
+        ("kivi_k4v4", kivi_reports["kivi_k4v4"]),
+    ):
+        for arm_key in (DENSE_ARM, TRITON_ARM):
+            arm = rep.get("arms", {}).get(arm_key)
+            if not arm or arm.get("status") != "ok":
+                failures.append(f"{arm_label}/{arm_key} did not complete with status=='ok': {arm}")
+                continue
+            for length_str in ("2048", "4096"):
+                row = arm.get("lengths", {}).get(length_str)
+                if not row or row.get("status") != "ok":
+                    failures.append(f"{arm_label}/{arm_key} length {length_str} failed: {row}")
 
     audit["completion_criteria"] = {
         "all_passed": len(failures) == 0,
