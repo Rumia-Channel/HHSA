@@ -488,5 +488,8 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
   - `numpy==2.3.5` 隔離環境で `TRITON_INTERPRET=1 pytest tests/test_triton*.py`（67 passed、15 件の `test_interpreter_*` 全合格）および `test_cpu_interpreter_parity`（PASSED）の全 16 件合格を確認（CUDA 実行環境の NumPy は無条件変更せず、`numpy<2.4` は CPU インタプリタ検証専用制約として分離）。
 - **15 項目分離プロファイラ（`src/hhsa/eval/profile_stages.py`）修正**:
   - Hybrid モデルの GDN / Linear Mixer（`linear_attn`, `GatedDeltaNet`, `ShortConv`）を FFN (`mlp`) から分離し `gdn_linear_attn_ms` として独立集計。`--follower-to-leader` CLI 引数および `build_sparse_backend` への転送を追加。
-- **次の最小タスク**: ユーザー承認後に Modal A100 80GB にて Stage A（修正済み `s1_smoke_audit` + `HybridKiviDynamicCache` スモーク検証）を実行。
+- **Stage A 初回実行タイムアウトと CUPTI-on-gVisor 根本原因修正（`ap-4qTLyOyWMdEjXSNbOZdXzi`）**:
+  - Modal A100 80GB にて `s1_qwen35_9b_e2e_smoke_20261211T042543Z`（キャッシュ済み Image `im-avGBMLPxtGxm1Sokv0rkY1` 再利用）を実行したところ、Backbone ロード直後の `torch.profiler.profile(activities=[CPU, CUDA])`（NVIDIA CUPTI）が Modal gVisor（`Linux-4.19.0-gvisor-x86_64`）上でデッドロックし、`851.516s` でタイムアウト（推定課金 `$0.846305 USD`、`runs/phase8_modal/cost_ledger.jsonl` に記録済み、成果物一式をローカル回収・SHA-256 記録済み）。
+  - **非課金修正**: `s1_smoke_audit.py` から `torch.profiler` / CUPTI を完全撤去し、gVisor 安全な Python 呼び出しサイトフック `_RuntimeDispatchTracker`（`try/finally` 完全復元）で FLA / `causal_conv1d` / Fused Triton KIVI の実ランタイム発火を検証する方式へ置換。あわせて `_backbone_full_sha256` の `memoryview` ゼロコピー化（9B 全量 ~15.7s）と全段階の flush 付き進捗タイムスタンプ出力を追加し、CPU 回帰テスト `tests/test_s1_smoke_audit.py` を新設。
+- **次の最小タスク**: ユーザーによる Modal Dashboard 残額確認および Stage A 再試行（`timeout=450s`, 上限 `$0.447 USD`, 想定 `~220–280s` / `~$0.22–$0.28`）の承認待ち（追加 GPU 実行は未実施）。
 
