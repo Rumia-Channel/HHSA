@@ -38,6 +38,7 @@ except ImportError:  # pragma: no cover
 TILE_N: int = 256
 _MAX_HEADS: int = 16
 _MAX_HEAD_DIM: int = 256
+_MIN_FINITE_PACKED: int = (-0x7F800000) << 31
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,56 @@ if TRITON_AVAILABLE:
 
         out_val = tl.where(causal_valid, scores, float("-inf"))
         tl.store(OUT_SCORES + n_offs, out_val, mask=in_bounds)
+
+    @triton.jit
+    def _fused_score_and_pack_decode_kernel(
+        Q,
+        K,
+        W,
+        Q_POS,
+        OUT_PACKED,
+        sqh,
+        sqd,
+        skn,
+        skd,
+        swh,
+        max_blocks,
+        block_size,
+        scale,
+        HQ: tl.constexpr,
+        D: tl.constexpr,
+        HAS_W: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        q_pos = tl.load(Q_POS).to(tl.int64)
+        q_blk = q_pos // block_size
+        n_offs = tl.program_id(0).to(tl.int64) * BLOCK_N + tl.arange(0, BLOCK_N)
+        in_bounds = n_offs < max_blocks
+        causal_valid = in_bounds & (n_offs < q_blk)
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+        k_ptr = K + n_offs[:, None] * skn + d_offs[None, :] * skd
+        k_tile = tl.load(k_ptr, mask=causal_valid[:, None] & d_mask[None, :], other=0.0)
+        k_fp32 = k_tile.to(tl.float32)
+        scores = tl.zeros([BLOCK_N], dtype=tl.float32)
+        for h in tl.static_range(HQ):
+            q_ptr = Q + h * tl.cast(sqh, tl.int64) + d_offs * sqd
+            q = tl.load(q_ptr, mask=d_mask, other=0.0).to(tl.float32)
+            dot = tl.sum(k_fp32 * q[None, :], axis=1)
+            relu_dot = tl.maximum(dot * scale, 0.0, propagate_nan=tl.PropagateNan.ALL)
+            if HAS_W:
+                w = tl.load(W + h * tl.cast(swh, tl.int64)).to(tl.float32)
+                scores += w * relu_dot
+            else:
+                scores += relu_dot
+        clean = tl.where(causal_valid & (scores == scores), scores, float("-inf"))
+        bits = clean.to(tl.int32, bitcast=True).to(tl.int64) & 0xFFFFFFFF
+        sign = (bits >> 31) & 1
+        ordered = tl.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+        inv_id = tl.where(causal_valid, 0x7FFFFFFF - n_offs, 0)
+        packed = ((ordered - 0x80000000) << 31) | inv_id
+        tl.store(OUT_PACKED + n_offs, packed, mask=in_bounds)
 
     @triton.jit
     def _direct_expand_block_slots_kernel(
@@ -404,12 +455,61 @@ def fused_leader_score_select_expand(
     mandatory_sink_blocks: int = 1,
     scaling: float | None = None,
     score_buf: torch.Tensor | None = None,
+    packed_buf: torch.Tensor | None = None,
     token_buf: torch.Tensor | None = None,
 ) -> FusedSelectionOutput:
-    """End-to-end P0-2 Leader step: Score -> Tile-Local Top-M + Global Merge -> Direct Slot Expansion."""
+    """End-to-end P0-2 Leader step: Fused Score+Pack -> Single Top-C (Top-K Reuse) -> Direct Slot Expansion."""
     r = int(block_size)
     k_blks = max(0, int(token_budget) // r)
     c_blks = max(k_blks, int(candidate_budget) // r)
+    max_blocks = int(k_idx.shape[2])
+    hq = int(q_idx.shape[1])
+    d = int(q_idx.shape[3])
+
+    if (
+        TRITON_AVAILABLE
+        and q_idx.is_cuda
+        and max_blocks >= c_blks > 0
+        and hq <= _MAX_HEADS
+        and d <= _MAX_HEAD_DIM
+        and mandatory_sink_blocks in (0, 1)
+    ):
+        scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(d))
+        if packed_buf is None or int(packed_buf.numel()) != max_blocks:
+            packed_buf = torch.empty((max_blocks,), dtype=torch.int64, device=q_idx.device)
+        block_d = 1 << (d - 1).bit_length()
+        grid = (triton.cdiv(max_blocks, 64),)
+        _fused_score_and_pack_decode_kernel[grid](
+            q_idx, k_idx, w_idx if w_idx is not None else q_idx, q_pos, packed_buf,
+            q_idx.stride(1), q_idx.stride(3), k_idx.stride(2), k_idx.stride(3),
+            w_idx.stride(1) if w_idx is not None else 0,
+            max_blocks, r, scale, HQ=hq, D=d, HAS_W=w_idx is not None, BLOCK_N=64, BLOCK_D=block_d,
+        )
+        top_vals, top_idx = torch.topk(packed_buf, k=c_blks, dim=0, largest=True, sorted=True)
+        top_c_ids = torch.where(
+            top_vals >= _MIN_FINITE_PACKED,
+            top_idx.to(torch.int32),
+            torch.full((c_blks,), -1, dtype=torch.int32, device=q_idx.device),
+        )
+        sel_blks = top_c_ids[:k_blks]
+        if mandatory_sink_blocks == 1:
+            sink_valid = packed_buf[0] >= _MIN_FINITE_PACKED
+            need_insert = sink_valid & (~(top_c_ids == 0).any())
+            if c_blks == 1:
+                pool_blks = torch.where(sink_valid, torch.zeros((1,), dtype=torch.int32, device=q_idx.device), top_c_ids)
+            else:
+                last_entry = torch.where(need_insert, torch.zeros((1,), dtype=torch.int32, device=q_idx.device), top_c_ids[-1:])
+                pool_blks = torch.cat([top_c_ids[:-1], last_entry], dim=0)
+        else:
+            pool_blks = top_c_ids
+        tok_slots = direct_expand_block_slots_to_tokens(
+            sel_blks, q_pos, token_budget=int(token_budget), block_size=r, out_tokens=token_buf
+        )
+        return FusedSelectionOutput(
+            sel_block_slots=sel_blks.view(1, 1, k_blks),
+            pool_block_slots=pool_blks.view(1, 1, c_blks),
+            token_slots=tok_slots.view(1, 1, int(token_budget)),
+        )
 
     scores = score_blocks_gpu_resident(
         q_idx,

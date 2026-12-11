@@ -209,7 +209,7 @@ class StaticDensePartialGraphBackend:
             capture_error="; ".join(errors) if errors else None,
         )
 
-    def __call__(self, inputs: AttentionInputs) -> AttentionOutput:
+    def __call__(self, inputs: AttentionInputs, query_chunk_size: int | None = None, observer: Any = None) -> AttentionOutput:
         return self.forward(inputs)
 
     @torch.no_grad()
@@ -375,7 +375,7 @@ class StaticFusedSparseBackend:
             capture_error="; ".join(errors) if errors else None,
         )
 
-    def __call__(self, inputs: AttentionInputs) -> AttentionOutput:
+    def __call__(self, inputs: AttentionInputs, query_chunk_size: int | None = None, observer: Any = None) -> AttentionOutput:
         return self.forward(inputs)
 
     def _run_sparse_decode_body(
@@ -417,6 +417,7 @@ class StaticFusedSparseBackend:
                 candidate_budget=self.candidate_budget,
                 mandatory_sink_blocks=self.mandatory_sink_blocks,
                 score_buf=self.candidate_buf.score_scratch_buf(lid),
+                packed_buf=self.candidate_buf.packed_scratch_buf(lid),
                 token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
             )
             self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)

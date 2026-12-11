@@ -194,6 +194,7 @@ class StaticCandidateBuffer:
         self._token_slots: dict[int, torch.Tensor] = {}
         self._pool_slots: dict[int, torch.Tensor] = {}
         self._score_scratch: dict[int, torch.Tensor] = {}
+        self._packed_scratch: dict[int, torch.Tensor] = {}
         for lid in self.leader_layers:
             ts = torch.full((1, 1, self.token_budget), -1, dtype=torch.int32, device=device)
             ps = torch.full((1, 1, self.c_blks), -1, dtype=torch.int32, device=device)
@@ -203,7 +204,10 @@ class StaticCandidateBuffer:
             _mark_static(sc)
             self._token_slots[lid] = ts
             self._pool_slots[lid] = ps
+            pk = torch.empty((self.max_blocks,), dtype=torch.int64, device=device)
+            _mark_static(pk)
             self._score_scratch[lid] = sc
+            self._packed_scratch[lid] = pk
 
     def token_slots_buf(self, leader_layer: int) -> torch.Tensor:
         return self._token_slots[int(leader_layer)]
@@ -213,6 +217,9 @@ class StaticCandidateBuffer:
 
     def score_scratch_buf(self, leader_layer: int) -> torch.Tensor:
         return self._score_scratch[int(leader_layer)]
+
+    def packed_scratch_buf(self, leader_layer: int) -> torch.Tensor:
+        return self._packed_scratch[int(leader_layer)]
 
     def write_leader_result(
         self,

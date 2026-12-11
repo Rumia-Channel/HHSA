@@ -119,6 +119,7 @@ def run_p02_kernel_microbenchmark(
         w_idx = torch.rand((1, hq, 1), dtype=torch.float32, device=device)
         q_pos = torch.tensor([seq_len - 1], dtype=torch.long, device=device)
         score_buf = torch.empty((max_blocks,), dtype=torch.float32, device=device)
+        packed_buf = torch.empty((max_blocks,), dtype=torch.int64, device=device)
         tok_buf = torch.empty((token_budget,), dtype=torch.int32, device=device)
 
         for _ in range(warmup):
@@ -135,6 +136,7 @@ def run_p02_kernel_microbenchmark(
                 candidate_budget=candidate_budget,
                 mandatory_sink_blocks=1,
                 score_buf=score_buf,
+                packed_buf=packed_buf,
                 token_buf=tok_buf,
             )
         synchronize(device)
@@ -165,6 +167,7 @@ def run_p02_kernel_microbenchmark(
                 candidate_budget=candidate_budget,
                 mandatory_sink_blocks=1,
                 score_buf=score_buf,
+                packed_buf=packed_buf,
                 token_buf=tok_buf,
             )
         ev_e.record()

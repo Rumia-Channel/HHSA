@@ -14,7 +14,7 @@ from weakref import WeakKeyDictionary
 import torch
 from torch import nn
 from torch.utils.hooks import RemovableHandle
-from transformers import AttentionInterface, DynamicCache
+from transformers import AttentionInterface, DynamicCache, StaticCache
 
 from hhsa.adapters.base import AttentionBackendFn, BaseModelAdapter
 from hhsa.cache.candidate_cache import CandidateCache
@@ -32,7 +32,8 @@ def _pass_native_inputs(_module: nn.Module, args: tuple, kwargs: dict) -> tuple[
     # The hidden states and internally-created cache otherwise go out of scope there.
     hidden = args[0] if args else kwargs["hidden_states"]
     cache = args[3] if len(args) > 3 else kwargs.get("cache", kwargs.get("past_key_values"))
-    kwargs["_hhsa_native_inputs"] = (hidden, cache)
+    cache_position = kwargs.get("cache_position")
+    kwargs["_hhsa_native_inputs"] = (hidden, cache, cache_position)
     return args, kwargs
 
 
@@ -44,13 +45,13 @@ def _attention_forward(
     attention_mask: torch.Tensor | None,
     *,
     scaling: float,
-    _hhsa_native_inputs: tuple[torch.Tensor, DynamicCache | None],
+    _hhsa_native_inputs: tuple[torch.Tensor, Any, torch.Tensor | None],
     dropout: float = 0.0,
     **kwargs: Any,
 ) -> tuple[torch.Tensor, torch.Tensor | None]:
     adapter = module._hhsa_adapter
     batch, _, tq, _ = query.shape
-    hidden, cache = _hhsa_native_inputs
+    hidden, cache, cache_position = _hhsa_native_inputs
     kivi_obj = getattr(cache, "kivi", None) if cache is not None else None
     if not isinstance(kivi_obj, HHSAKiviCache):
         kivi_obj = None
@@ -74,11 +75,15 @@ def _attention_forward(
     candidate_state = pools[-1] if pools else None
     request_id = f"cache_{id(cache)}" if cache is not None else None
 
+    if isinstance(cache, StaticCache) and cache_position is not None:
+        query_positions = cache_position.to(device=key.device, dtype=torch.long).view(1, -1).expand(batch, -1)
+    else:
+        query_positions = key_positions[:, -tq:]
     inputs = AttentionInputs(
         query=query,
         key=key,
         value=value,
-        query_positions=key_positions[:, -tq:],
+        query_positions=query_positions,
         key_positions=key_positions,
         valid_mask=valid,
         scaling=scaling,
@@ -108,8 +113,8 @@ def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
         raise ValueError("HHSA hybrid adapter supports unpadded, unpacked text with default positions only")
     for name in ("cache", "past_key_values"):
         cache = kwargs.get(name)
-        if cache is not None and not isinstance(cache, DynamicCache):
-            raise ValueError("HHSA hybrid adapter requires an append-only DynamicCache")
+        if cache is not None and not isinstance(cache, (DynamicCache, StaticCache)):
+            raise ValueError("HHSA hybrid adapter requires a DynamicCache or StaticCache")
 
 
 def _passthrough_kv_shared_inputs(
@@ -146,9 +151,9 @@ class _HybridAdapter(BaseModelAdapter):
         # the guard reach an attention forward with a positive depth.
         self._unpadded_depth: ContextVar[int] = ContextVar("hhsa_unpadded_depth", default=0)
 
-    def _indexer_state(self, cache: DynamicCache) -> IndexerKVCache:
-        if not isinstance(cache, DynamicCache):
-            raise ValueError("HHSA hybrid adapter requires an append-only DynamicCache")
+    def _indexer_state(self, cache: DynamicCache | StaticCache) -> IndexerKVCache:
+        if not isinstance(cache, (DynamicCache, StaticCache)):
+            raise ValueError("HHSA hybrid adapter requires a DynamicCache or StaticCache")
         state = self._indexer_caches.get(cache)
         if state is None:
             state = IndexerKVCache()
