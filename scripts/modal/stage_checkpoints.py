@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -89,7 +90,7 @@ def main() -> int:
         print(f"  {local_path.relative_to(REPO_ROOT).as_posix()} ({size_b / (1024**2):.2f} MiB) sha256={digest[:16]}... -> {remote_path}")
         if not args.dry_run:
             subprocess.run(
-                ["modal", "volume", "put", vol_name, str(local_path), remote_path],
+                [sys.executable, "-m", "modal", "volume", "put", vol_name, str(local_path), remote_path],
                 check=True,
             )
     if args.dry_run:

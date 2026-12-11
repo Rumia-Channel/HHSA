@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 import yaml
@@ -35,8 +36,8 @@ def main() -> int:
     local_run_dir.mkdir(parents=True, exist_ok=True)
 
     cmds = [
-        ["modal", "volume", "get", vol_name, f"/runs/phase8_modal/{args.experiment}/{args.run_id}", str(local_run_dir.parent), "--force"],
-        ["modal", "volume", "get", vol_name, "/runs/phase8_modal/cost_ledger.jsonl", str(LOCAL_OUT / "cost_ledger.jsonl"), "--force"],
+        [sys.executable, "-m", "modal", "volume", "get", vol_name, f"/runs/phase8_modal/{args.experiment}/{args.run_id}", str(local_run_dir.parent), "--force"],
+        [sys.executable, "-m", "modal", "volume", "get", vol_name, "/runs/phase8_modal/cost_ledger.jsonl", str(LOCAL_OUT / "cost_ledger_volume.jsonl"), "--force"],
     ]
     for cmd in cmds:
         print("RUN:", " ".join(cmd))
