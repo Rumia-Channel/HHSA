@@ -348,7 +348,7 @@ class AuditedFullModelGraphRunner:
         if self.capture_logits:
             assert self.vocab_size is not None
             self._static_logits = torch.empty(
-                (1, self.vocab_size), device=self.device, dtype=torch.bfloat16
+                (1, self.vocab_size), device=self.device, dtype=torch.float32
             )
 
         def _step() -> None:
@@ -362,7 +362,7 @@ class AuditedFullModelGraphRunner:
             out = self.model(**kwargs)
             last_logits = out.logits[:, -1, :]
             if self._static_logits is not None:
-                self._static_logits.copy_(last_logits)
+                self._static_logits.copy_(last_logits.float())
             self._static_out_tok.copy_(last_logits.argmax(dim=-1, keepdim=True))
             self._static_tok.copy_(self._static_out_tok)
             self._static_cp.add_(1)
@@ -817,6 +817,8 @@ def run_audit4_parity_and_tasks(
 
                 arm_entry: dict[str, Any] = {
                     "graph_audit": runner.audit.as_dict(),
+                    "raw_logits_dtype": raw_logits_dtype,
+                    "logit_capture_buffer_dtype": "torch.float32",
                     "exact_token_match": eager_tokens == graph_tokens,
                     "matched_tokens": matched,
                     "total_tokens": gen_tokens,
@@ -881,7 +883,8 @@ def run_arm_length_benchmark(
     wall_ms_list: list[float] = []
     cuda_ms_list: list[float] = []
     ttft_ms_list: list[float] = []
-    e2e_ms_list: list[float] = []
+    e2e_steady_ms_list: list[float] = []
+    e2e_cold_start_ms_list: list[float] = []
     jit_warmup_list: list[float] = []
     graph_capture_list: list[float] = []
     graph_alloc_mib_list: list[float] = []
@@ -952,12 +955,14 @@ def run_arm_length_benchmark(
 
         wall_ms_per_tok = decode_total_wall_ms / gen_tokens
         cuda_ms_per_tok = decode_total_cuda_ms / gen_tokens
-        e2e_ms = ttft_ms + decode_total_wall_ms
+        e2e_steady_ms = ttft_ms + decode_total_wall_ms
+        e2e_cold_start_ms = ttft_ms + runner.jit_warmup_ms + runner.graph_capture_ms + decode_total_wall_ms
 
         wall_ms_list.append(wall_ms_per_tok)
         cuda_ms_list.append(cuda_ms_per_tok)
         ttft_ms_list.append(ttft_ms)
-        e2e_ms_list.append(e2e_ms)
+        e2e_steady_ms_list.append(e2e_steady_ms)
+        e2e_cold_start_ms_list.append(e2e_cold_start_ms)
         peak_alloc_mib_list.append(torch.cuda.max_memory_allocated(device) / (1024.0**2))
         peak_res_mib_list.append(torch.cuda.max_memory_reserved(device) / (1024.0**2))
         audits.append(runner.audit.as_dict())
@@ -977,7 +982,12 @@ def run_arm_length_benchmark(
         "decode_cuda_event_ms_per_tok": _summarize_samples(cuda_ms_list),
         "decode_tok_s_median": round(1000.0 / max(1e-6, float(med_wall)), 2),
         "ttft_ms": _summarize_samples(ttft_ms_list),
-        "e2e_ms": _summarize_samples(e2e_ms_list),
+        "e2e_steady_ms": _summarize_samples(e2e_steady_ms_list),
+        "e2e_cold_start_ms": _summarize_samples(e2e_cold_start_ms_list),
+        "e2e_definition": {
+            "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+            "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)",
+        },
         "init_timings_excluded_from_decode": {
             "first_repeat_jit_warmup_ms": round(jit_warmup_list[0], 3),
             "steady_repeat_warmup_ms": _summarize_samples(jit_warmup_list[1:] or jit_warmup_list),
@@ -995,6 +1005,106 @@ def run_arm_length_benchmark(
             "any_fallback_to_eager": any(a["fallback_to_eager"] for a in audits),
             "replays_per_repeat": [a["graph_replay_count"] for a in audits],
         },
+    }
+
+
+def evaluate_quality_gate(
+    report: Mapping[str, Any],
+    *,
+    max_triton_fp32_diff: float = 2e-2,
+    max_kv_diff: float = 1e-4,
+    max_idx_diff: float = 1e-4,
+) -> dict[str, Any]:
+    """Explicit quality gate decoupled from process exit status (`process_status: ok`)."""
+    failed: list[str] = []
+
+    # 1. Audit #1 Triton Dense numerical parity vs FP32 reference
+    a1_lengths = report.get("audit1_dense_dispatch_probe", {}).get("lengths", {})
+    a1_ok = bool(a1_lengths)
+    for l_key, entry in a1_lengths.items():
+        diff = float(entry.get("triton_vs_fp32_ref_max_abs_diff", float("inf")))
+        if diff > max_triton_fp32_diff:
+            a1_ok = False
+            failed.append(f"audit1_triton_diff_exceeded[L={l_key}]: {diff} > {max_triton_fp32_diff}")
+
+    # 2. All benchmark runs captured without Eager fallback
+    bench_ok = True
+    benches = report.get("stage_b_optimized_benchmarks", {})
+    for arm_name, per_len in benches.items():
+        for l_key, entry in per_len.items():
+            ga = entry.get("graph_audit_summary", {})
+            if not ga.get("all_captured", False) or ga.get("any_fallback_to_eager", True):
+                bench_ok = False
+                failed.append(f"bench_graph_capture_failed[{arm_name}, L={l_key}]")
+
+    # 3. Audit #4 parity & retrieval checks
+    cases = report.get("audit4_parity_and_tasks", {}).get("cases", {})
+    tok_ok = bool(cases)
+    gdn_ok = bool(cases)
+    kv_ok = bool(cases)
+    sel_ok = bool(cases)
+    needle_ok = True
+    for case_key, arms in cases.items():
+        is_needle = "needle" in case_key
+        for arm_name, entry in arms.items():
+            ga = entry.get("graph_audit", {})
+            if not ga.get("captured", False) or ga.get("fallback_to_eager", True):
+                bench_ok = False
+                failed.append(f"parity_graph_capture_failed[{case_key}, {arm_name}]")
+            if not entry.get("exact_token_match", False):
+                tok_ok = False
+                failed.append(
+                    f"token_mismatch[{case_key}, {arm_name}]: "
+                    f"{entry.get('matched_tokens')}/{entry.get('total_tokens')} "
+                    f"(first_mismatch={entry.get('first_mismatch_step')})"
+                )
+            if not entry.get("gdn_state_parity", {}).get("bit_exact", False):
+                gdn_ok = False
+                failed.append(
+                    f"gdn_not_bit_exact[{case_key}, {arm_name}]: "
+                    f"max_abs_diff={entry.get('gdn_state_parity', {}).get('max_abs_diff')}"
+                )
+            kv_diff = float(entry.get("main_kv_update_parity", {}).get("max_abs_diff", float("inf")))
+            if kv_diff > max_kv_diff:
+                kv_ok = False
+                failed.append(f"main_kv_diff_exceeded[{case_key}, {arm_name}]: {kv_diff}")
+            if "indexer_cache_update_parity" in entry:
+                idx_diff = float(
+                    entry["indexer_cache_update_parity"].get("max_abs_diff", float("inf"))
+                )
+                if idx_diff > max_idx_diff:
+                    kv_ok = False
+                    failed.append(f"indexer_cache_diff_exceeded[{case_key}, {arm_name}]: {idx_diff}")
+            for sel_key in ("selected_positions_step0", "selected_positions_last"):
+                if sel_key in entry and not entry[sel_key].get("exact_match", False):
+                    sel_ok = False
+                    failed.append(
+                        f"{sel_key}_mismatch[{case_key}, {arm_name}]: "
+                        f"mean_jaccard={entry[sel_key].get('mean_jaccard')}"
+                    )
+            if is_needle:
+                pf_e = bool(entry.get("passkey_found_eager", False))
+                pf_g = bool(entry.get("passkey_found_graph", False))
+                if not pf_g or pf_e != pf_g:
+                    needle_ok = False
+                    failed.append(
+                        f"needle_passkey_failed[{case_key}, {arm_name}]: "
+                        f"eager={pf_e}, graph={pf_g}"
+                    )
+
+    checks = {
+        "audit1_triton_dense_parity_ok": a1_ok,
+        "all_graphs_captured_no_fallback": bench_ok,
+        "all_parity_exact_token_match": tok_ok,
+        "all_gdn_state_bit_exact": gdn_ok,
+        "all_cache_updates_exact": kv_ok,
+        "all_selected_positions_exact": sel_ok,
+        "all_needle_passkey_graph_found": needle_ok,
+    }
+    return {
+        "passed": len(failed) == 0 and all(checks.values()),
+        "checks": checks,
+        "failed_checks": failed,
     }
 
 
@@ -1016,6 +1126,11 @@ def main() -> int:
     parser.add_argument("--parity-lengths", type=int, nargs="+", default=[4096, 16384])
     parser.add_argument("--parity-gen-tokens", type=int, default=128)
     parser.add_argument("--smoke", action="store_true")
+    parser.add_argument(
+        "--fail-on-gate",
+        action="store_true",
+        help="Exit non-zero (2) if quality_gate.passed is False (artifacts are still written first).",
+    )
     args = parser.parse_args()
 
     if args.smoke:
@@ -1240,9 +1355,20 @@ def main() -> int:
         t0=t0,
     )
 
+    report["process_status"] = "ok"
+    report["quality_gate"] = evaluate_quality_gate(report)
+
     out_path = args.out_dir / "s1_stage_b_optimized.json"
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    _log(t0, f"Wrote {out_path} ({out_path.stat().st_size} bytes)")
+    gate_str = "PASS" if report["quality_gate"]["passed"] else "FAIL"
+    _log(
+        t0,
+        f"Wrote {out_path} ({out_path.stat().st_size} bytes) | "
+        f"process_status=ok | QUALITY_GATE={gate_str} "
+        f"(failed={len(report['quality_gate']['failed_checks'])})",
+    )
+    if args.fail_on_gate and not report["quality_gate"]["passed"]:
+        return 2
     return 0
 
 

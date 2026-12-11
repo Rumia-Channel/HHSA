@@ -10,6 +10,7 @@ from hhsa.eval.s1_stage_b_optimized import (
     _compare_logits,
     _compare_selected_slots,
     _summarize_samples,
+    evaluate_quality_gate,
 )
 from hhsa.kernels.triton_dense_static_decode import (
     StaticDenseTritonGraphBackend,
@@ -89,3 +90,57 @@ def test_stage_b_summary_and_parity_helpers() -> None:
     sp = _compare_selected_slots({7: [0, 1, 2, -1]}, {7: [0, 1, 2, -1]})
     assert sp["exact_match"] is True
     assert sp["mean_jaccard"] == 1.0
+
+
+def test_evaluate_quality_gate_pass_and_fail() -> None:
+    good_report = {
+        "audit1_dense_dispatch_probe": {
+            "lengths": {"4096": {"triton_vs_fp32_ref_max_abs_diff": 0.002}}
+        },
+        "stage_b_optimized_benchmarks": {
+            "hhsa_selective_g4_mode_e": {
+                "4096": {
+                    "graph_audit_summary": {"all_captured": True, "any_fallback_to_eager": False}
+                }
+            }
+        },
+        "audit4_parity_and_tasks": {
+            "cases": {
+                "needle_retrieval_L4096": {
+                    "hhsa_selective_g4_mode_e": {
+                        "graph_audit": {"captured": True, "fallback_to_eager": False},
+                        "exact_token_match": True,
+                        "matched_tokens": 128,
+                        "total_tokens": 128,
+                        "gdn_state_parity": {"bit_exact": True, "max_abs_diff": 0.0},
+                        "main_kv_update_parity": {"max_abs_diff": 0.0},
+                        "indexer_cache_update_parity": {"max_abs_diff": 0.0},
+                        "selected_positions_step0": {"exact_match": True, "mean_jaccard": 1.0},
+                        "selected_positions_last": {"exact_match": True, "mean_jaccard": 1.0},
+                        "passkey_found_eager": True,
+                        "passkey_found_graph": True,
+                    }
+                }
+            }
+        },
+    }
+    res_ok = evaluate_quality_gate(good_report)
+    assert res_ok["passed"] is True
+    assert res_ok["failed_checks"] == []
+
+    bad_report = dict(good_report)
+    bad_report["audit4_parity_and_tasks"] = {
+        "cases": {
+            "needle_retrieval_L4096": {
+                "hhsa_selective_g4_mode_e": {
+                    **good_report["audit4_parity_and_tasks"]["cases"]["needle_retrieval_L4096"][
+                        "hhsa_selective_g4_mode_e"
+                    ],
+                    "passkey_found_graph": False,
+                }
+            }
+        }
+    }
+    res_fail = evaluate_quality_gate(bad_report)
+    assert res_fail["passed"] is False
+    assert any("needle_passkey_failed" in x for x in res_fail["failed_checks"])
