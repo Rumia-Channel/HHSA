@@ -753,6 +753,7 @@ def run_e2e_benchmark(
     kivi_recent_window: int = DEFAULT_KIVI_RECENT_WINDOW,
     kivi_sink_tokens: int = DEFAULT_KIVI_SINK_TOKENS,
     skip_dense_mask: bool = False,
+    skip_dense: bool = False,
     dense_factory: DenseFactory | None = None,
     hhsa_factory: HhsaFactory | None = None,
     indexer_bank: IndexerBank | None = None,
@@ -906,37 +907,38 @@ def run_e2e_benchmark(
         "comparison": {},
     }
 
-    dense_model: torch.nn.Module | None = None
-    try:
-        dense_model, _dense_tokenizer = dense_factory()
-        dense_model = dense_model.to(device).eval()
-        report["arms"][DENSE_ARM] = benchmark_arm(
-            dense_model,
-            lengths=normalized_lengths,
-            gen_tokens=gen_tokens,
-            warmup=warmup,
-            repeats=repeats,
-            device=device,
-            seed=seed,
-            cache_argument=cache_argument,
-        )
-        report["arms"][DENSE_ARM]["attn_implementation"] = str(
-            getattr(dense_model.config, "_attn_implementation", "sdpa")
-        )
-        if kv_cache_mode != "bf16":
-            # The Dense SDPA reference arm always keeps the standard BF16 DynamicCache.
-            report["arms"][DENSE_ARM]["kv_cache_mode"] = "bf16"
-    except Exception as exc:  # Dense SDPA is a comparison arm, not a hard prerequisite.
-        report["arms"][DENSE_ARM] = {
-            "status": "error",
-            "reason": f"{type(exc).__name__}: {exc}",
-            "lengths": {},
-        }
-    finally:
-        del dense_model
-        gc.collect()
-        empty_cache(device)
-    save_json(out, report)
+    if not skip_dense:
+        dense_model: torch.nn.Module | None = None
+        try:
+            dense_model, _dense_tokenizer = dense_factory()
+            dense_model = dense_model.to(device).eval()
+            report["arms"][DENSE_ARM] = benchmark_arm(
+                dense_model,
+                lengths=normalized_lengths,
+                gen_tokens=gen_tokens,
+                warmup=warmup,
+                repeats=repeats,
+                device=device,
+                seed=seed,
+                cache_argument=cache_argument,
+            )
+            report["arms"][DENSE_ARM]["attn_implementation"] = str(
+                getattr(dense_model.config, "_attn_implementation", "sdpa")
+            )
+            if kv_cache_mode != "bf16":
+                # The Dense SDPA reference arm always keeps the standard BF16 DynamicCache.
+                report["arms"][DENSE_ARM]["kv_cache_mode"] = "bf16"
+        except Exception as exc:  # Dense SDPA is a comparison arm, not a hard prerequisite.
+            report["arms"][DENSE_ARM] = {
+                "status": "error",
+                "reason": f"{type(exc).__name__}: {exc}",
+                "lengths": {},
+            }
+        finally:
+            del dense_model
+            gc.collect()
+            empty_cache(device)
+        save_json(out, report)
 
     triton_ok, triton_reason = _triton_runtime(device)
     report["triton_runtime"] = triton_reason

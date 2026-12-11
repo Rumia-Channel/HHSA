@@ -92,9 +92,16 @@ def main() -> int:
         kv_cache_modes=tuple(args.kv_modes),
     )
 
+    t0 = time.perf_counter()
     reports: dict[str, Any] = {}
-    for cfg in arm_configs:
+    for idx, cfg in enumerate(arm_configs):
         out_file = args.out_dir / f"stage_b_{cfg['label']}.json"
+        print(
+            f"[Stage B +{time.perf_counter() - t0:6.1f}s] ({idx + 1}/{len(arm_configs)}) "
+            f"Running {cfg['label']} (mode={cfg['mode']}, group_size={cfg['group_size']}, "
+            f"kv={cfg['kv_cache_mode']}, skip_dense={idx > 0})",
+            flush=True,
+        )
         reports[cfg["label"]] = run_e2e_benchmark(
             out=out_file,
             lengths=args.lengths,
@@ -102,6 +109,7 @@ def main() -> int:
             warmup=args.warmup,
             repeats=args.repeats,
             mode=cfg["mode"],
+            group_size=cfg["group_size"],
             checkpoint=args.checkpoint,
             host="qwen35-9b",
             model_root=args.model_root,
@@ -119,6 +127,11 @@ def main() -> int:
             kivi_recent_window=128,
             kivi_sink_tokens=4,
             skip_dense_mask=True,
+            skip_dense=(idx > 0),
+        )
+        print(
+            f"[Stage B +{time.perf_counter() - t0:6.1f}s] Finished {cfg['label']} -> {out_file.name}",
+            flush=True,
         )
 
     summary = {

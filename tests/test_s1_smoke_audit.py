@@ -47,7 +47,8 @@ def test_stage_b_independent_qsa_symmetry() -> None:
     for kv in ("bf16", "kivi_k8v4", "kivi_k4v4"):
         qsa = by_label[f"independent_qsa_{kv}"]
         hhsa = by_label[f"hhsa_phase5_{kv}"]
-        assert qsa["mode"] == "qsa" and hhsa["mode"] == "phase5"
+        assert qsa["mode"] == "phase5" and qsa["group_size"] == 1
+        assert hhsa["mode"] == "phase5" and hhsa["group_size"] == 4
         assert qsa["follower_to_leader"] is None
         assert hhsa["follower_to_leader"] == DEFAULT_F2L
         for k in ("kv_cache_mode", "fast_runtime", "prefill_mode", "indexer_dtype"):
