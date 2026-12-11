@@ -614,11 +614,17 @@ try:
                     cwd="/app",
                     capture_output=True,
                     text=True,
-                    check=True,
+                    check=False,
                 )
                 (out_dir / f"rows_restore_{split}.log").write_text(
                     proc.stdout + "\n" + proc.stderr, encoding="utf-8"
                 )
+                volume.commit()
+                if proc.returncode != 0:
+                    tail = (proc.stderr or proc.stdout or "")[-1200:]
+                    raise RuntimeError(
+                        f"rows_restore {split} exited with {proc.returncode}: {tail}"
+                    )
                 restored.append(
                     {
                         "split": split,

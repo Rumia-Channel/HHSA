@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import time
 import urllib.error
@@ -44,20 +45,31 @@ def _fetch_page(dataset: str, config: str, split: str, offset: int, length: int)
     query = urllib.parse.urlencode(
         {"dataset": dataset, "config": config, "split": split, "offset": offset, "length": length}
     )
-    req = urllib.request.Request(f"{ROWS_URL}?{query}", headers={"User-Agent": USER_AGENT})
+    headers = {"User-Agent": USER_AGENT}
+    hf_token = os.environ.get("HF_TOKEN") or os.environ.get("HUGGING_FACE_HUB_TOKEN")
+    if hf_token:
+        headers["Authorization"] = f"Bearer {hf_token}"
+    req = urllib.request.Request(f"{ROWS_URL}?{query}", headers=headers)
     delay = 2.0
-    for attempt in range(6):
+    for attempt in range(8):
         try:
             with urllib.request.urlopen(req, timeout=60) as resp:
                 payload = json.loads(resp.read())
             if "rows" not in payload:
                 raise RuntimeError(f"rows API error for {dataset} offset {offset}: {payload!r}")
             return payload
+        except urllib.error.HTTPError as exc:
+            if attempt == 7:
+                raise
+            retry_after = exc.headers.get("Retry-After") if exc.headers else None
+            sleep_s = float(retry_after) if retry_after and retry_after.isdigit() else delay
+            time.sleep(max(sleep_s, delay))
+            delay = min(delay * 2, 60.0)
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, RuntimeError) as exc:
-            if attempt == 5:
+            if attempt == 7:
                 raise
             time.sleep(delay)
-            delay *= 2
+            delay = min(delay * 2, 60.0)
     raise AssertionError("unreachable")
 
 
