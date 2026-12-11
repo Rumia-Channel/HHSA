@@ -447,3 +447,26 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 1. **Phase 8A Step 1（ローカルコード監査・互換性修正・単体テスト）**:
    - `src/hhsa/eval/e2e_benchmark.py`（および関連ユーティリティ）の `vocab_size` 解決を `getattr(cfg, "vocab_size", None) or getattr(getattr(cfg, "text_config", None), "vocab_size", None)` 等でネスト `Config` 互換化し、単体テストを追加する。
    - ローカルおよび回収アーカイブ内の未コミット Phase 8 試作（StaticCache/Graph、GAD+Recall 蒸留）と学習済み `.pt` チェックポイントの実在・SHA-256 を監査し、15 項目分離プロファイラ拡張（`profile_stages.py`）へ進む。
+
+
+## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
+
+### 1. サルベージ回収の事実（新規実装成果とは明確に分離）
+- 回収元: `C:\Users\rumia\Downloads\HHSA`（コピー元は無改変保全）。
+- 回収件数・容量: **76 ファイル / 3,213,722,727 B（2.99 GiB）**。全ファイルでコピー元との **SHA-256 完全一致（不一致 0 件）**・回収 `.py` 全ファイルの構文検証（エラー 0 件）を確認済み。
+- 最新ドキュメント 5 本（`AGENTS.md`, `README.md`, `STATUS.md`, `docs/hhsa_optimization_roadmap.md`, `docs/hhsa_phase8_11_roadmap.md`）および Windows XPU 向け `pyproject.toml` / `uv.lock` は上書きせず保全済み。
+- **9B チェックポイント照合**: `runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt`（`84,433,811 B`, SHA-256 `a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98`）および `trainer_state.pt`（`168,892,595 B`, SHA-256 `7d7fa3839ec443d7901f130425d2628b80066f6817bd89a52a48ce5001d32098`）が既存 `train_manifest.yaml` と完全一致。
+- **回収された試作実装（未実機 CUDA 検証）**:
+  - Phase 8A/8D: `src/hhsa/cache/static_decode_graph.py`, `tests/test_phase8_runtime_graph.py`, `hf_kivi_cache.py` / `triton_kivi_sparse.py` / `sparse_attention.py` / `e2e_benchmark.py`（`language_model_config()`・`cache_argument` 対応含む）の改修。
+  - Phase 8B: `src/hhsa/core/adaptive_budget.py`, `src/hhsa/training/gad_recall_distillation.py`, `src/hhsa/eval/phase8_ablation_eval.py`, `configs/gad_recall_distill.yaml`, `tests/test_gad_recall_distillation.py`, `tests/test_phase8_adaptive_temporal.py`。
+  - Phase 10A: `src/hhsa/adapters/hybrid.py`（`Gemma4Adapter`）, `configs/phase3_gemma4_e2b{,_qat}.yaml`, `tests/test_gemma4_adapter.py`（※ `attention_k_eq_v=true` 12B/26B 契約は未実装）。
+- **チェックポイント台帳**: ディスク上の全 55 本の `.pt`（51 indexer + 4 `trainer_state.pt`、すべて `.gitignore` により Git 未追跡）を [`runs/phase8_modal/checkpoint_ledger.json`](runs/phase8_modal/checkpoint_ledger.json) に台帳化。ロード互換性・Resume 互換性はローカル PC に `torch` 未導入のため **`unverified_pending_cuda_probe`** として記録。
+
+### 2. ローカル新規改修・Modal 実行基盤構築（非課金）
+- `src/hhsa/eval/profile_stages.py`: `e2e_benchmark.py` の `language_model_config()`・`cache_forward_kwargs()` を重複実装せず再利用し、既存 10 段階スキーマを後方互換維持したまま **15 項目分離プロファイリング（`stages_15` / `STAGE15_KEYS`）** を追加（非 MoE モデルは `not_applicable` 明示、GPU Device Time と Host 派生オーバーヘッドの非重複計上）。`tests/test_profile_stages.py` に単体テスト追加。
+- Modal 実行基盤を新設: `configs/modal/{gpu_profiles,experiments}.yaml`, `scripts/modal/{images,app,stage_checkpoints,fetch_artifacts}.py`, [`docs/modal_experiment_plan.md`](docs/modal_experiment_plan.md), `runs/phase8_modal/{checkpoint_ledger.json,cost_ledger.jsonl,manifest_template.json,README.md}`。
+- 予算再配分: `Qwen3.5-9B` 再蒸留と試作再構築が不要となったため、第 1 波（CPU 準備＋S-3 CUDA 回帰＋S-1 9B E2E＋S-2 15 項目プロファイル＋A-5 StaticCache/Graph＋A-1 LFM3 診断＋Blackwell 検証）の timeout 上限合計を **$9.89（想定実測 ~$7.02 / 無料枠 $30.00・実費 $0.00）** に再設計。
+
+### 3. 残存する未検証事項（Modal 初回承認後に検証）
+- ローカル PC (`RUMIA-VIVOBOOK`) には `torch` / `triton` / `pytest` / `modal` CLI が未導入のため、全ユニットテスト実行・チェックポイントのロード互換性／Resume 互換性・CUDA Ampere/Blackwell 実機数値一致はすべて未検証。
+- `Modal` 側の `modal setup`・`huggingface-secret` 登録・Workspace Budget (`<= $30`) / Spend Limit (`$0`) の設定はブラウザ／CLI 上で初回実行前に確認が必要。
