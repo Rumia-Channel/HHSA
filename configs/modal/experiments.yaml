@@ -39,7 +39,10 @@ experiments:
       - runs/phase7_mi300x/r2_lfm3_17b_5m_s42/indexer.pt
     command:
       - pytest
-      - -q
+      - -v
+      - -rs
+      - -s
+      - tests/test_modal_cuda_env.py
       - tests/test_triton_sparse.py
       - tests/test_triton_kivi_sparse.py
       - tests/test_phase8_runtime_graph.py
