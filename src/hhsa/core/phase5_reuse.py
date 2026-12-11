@@ -12,6 +12,12 @@ import torch.nn.functional as F
 
 from hhsa.cache.candidate_cache import CandidateCache, CandidatePoolEntry
 from hhsa.cache.hf_kivi_cache import sparse_attention_from_kivi_slots
+from hhsa.core.adaptive_budget import (
+    TemporalDecodePoolCache,
+    compute_adaptive_pool_blocks,
+    compute_adaptive_topk_blocks,
+    select_blocks_with_budget,
+)
 from hhsa.core.compressor import aggregate_teacher_to_blocks
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
 from hhsa.core.hierarchical_indexer import (
@@ -97,6 +103,65 @@ class Phase5Config:
     # the general path keeps that path's own Indexer bookkeeping rules, and fixed-reuse layers
     # are intentionally left without Indexer state here.
     prefill_mode: str = "sparse"
+    # ---------------------------------------------------------------------------------
+    # Phase 8 / 8C opt-in mechanisms (Candidates F, G, I). All defaults are inert and
+    # preserve the accepted Phase 5 / Wave 1 behaviour exactly. Mechanisms are strictly
+    # teacher-free: only causal Indexer block scores, causal masks and the query hidden
+    # state are inspected. Only one mechanism may be enabled at a time unless
+    # `allow_combined_phase8=True` is set explicitly.
+    # ---------------------------------------------------------------------------------
+    # Candidate F: per-query Adaptive Top-K token budget `K_q`.
+    adaptive_topk_enabled: bool = False
+    min_token_budget: int | None = None
+    max_token_budget: int | None = None
+    adaptive_topk_high_thresh: float = 0.65
+    adaptive_topk_low_thresh: float = 0.30
+    adaptive_topk_base_blocks: int | None = None
+    # Candidate G: per-query Adaptive leader candidate pool `C_q`.
+    adaptive_pool_enabled: bool = False
+    min_candidate_budget: int | None = None
+    max_candidate_budget: int | None = None
+    adaptive_pool_high_thresh: float = 0.65
+    adaptive_pool_low_thresh: float = 0.30
+    adaptive_pool_base_blocks: int | None = None
+    # Candidate I: Decode temporal candidate reuse. `1` disables the mechanism entirely.
+    temporal_decode_reuse_interval: int = 1
+    temporal_drift_threshold: float = 0.05
+    # Explicit escape hatch for a later, separate combined-mechanism experiment. The 8C
+    # acceptance contract evaluates one mechanism at a time, so combinations are rejected
+    # unless the caller deliberately opts in.
+    allow_combined_phase8: bool = False
+
+    def phase8_enabled_mechanisms(self) -> tuple[str, ...]:
+        """Names of the currently active 8C mechanisms (F, G and/or I)."""
+        active: list[str] = []
+        if self.adaptive_topk_enabled:
+            active.append("F")
+        if self.adaptive_pool_enabled:
+            active.append("G")
+        if int(self.temporal_decode_reuse_interval) > 1:
+            active.append("I")
+        return tuple(active)
+
+    @property
+    def adaptive_topk_min_budget(self) -> int | None:
+        """Alias for the Candidate F lower bound."""
+        return self.min_token_budget
+
+    @property
+    def adaptive_topk_max_budget(self) -> int | None:
+        """Alias for the Candidate F upper bound."""
+        return self.max_token_budget
+
+    @property
+    def adaptive_pool_min_budget(self) -> int | None:
+        """Alias for the Candidate G lower bound."""
+        return self.min_candidate_budget
+
+    @property
+    def adaptive_pool_max_budget(self) -> int | None:
+        """Alias for the Candidate G upper bound."""
+        return self.max_candidate_budget
 
     def validate(self) -> None:
         if self.group_size < 1:
@@ -131,6 +196,86 @@ class Phase5Config:
                     raise ValueError(
                         f"layer_mode_overrides[{lid}] must be in {VALID_LAYER_MODES}, got {mode!r}"
                     )
+        self._validate_phase8()
+
+    def _validate_phase8(self) -> None:
+        active = self.phase8_enabled_mechanisms()
+        if len(active) > 1 and not self.allow_combined_phase8:
+            raise ValueError(
+                "Phase 8 / 8C mechanisms must be evaluated one at a time: "
+                f"got {active}; set allow_combined_phase8=True only for a deliberate "
+                "combined-mechanism experiment."
+            )
+        if self.adaptive_topk_enabled:
+            lo = self.min_token_budget
+            hi = self.max_token_budget
+            if lo is not None and lo < 1:
+                raise ValueError(f"min_token_budget must be >= 1, got {lo}")
+            if lo is not None and lo > self.token_budget:
+                raise ValueError(
+                    f"min_token_budget ({lo}) must be <= token_budget ({self.token_budget})"
+                )
+            if hi is not None and hi < self.token_budget:
+                raise ValueError(
+                    f"max_token_budget ({hi}) must be >= token_budget ({self.token_budget})"
+                )
+            if lo is not None and hi is not None and hi < lo:
+                raise ValueError(
+                    f"max_token_budget ({hi}) must be >= min_token_budget ({lo})"
+                )
+            self._validate_thresholds(
+                "adaptive_topk", self.adaptive_topk_high_thresh, self.adaptive_topk_low_thresh
+            )
+            if self.adaptive_topk_base_blocks is not None and self.adaptive_topk_base_blocks < 1:
+                raise ValueError(
+                    "adaptive_topk_base_blocks must be >= 1, got "
+                    f"{self.adaptive_topk_base_blocks}"
+                )
+        if self.adaptive_pool_enabled:
+            lo_c = self.min_candidate_budget
+            hi_c = self.max_candidate_budget
+            if lo_c is not None and lo_c < self.token_budget:
+                raise ValueError(
+                    f"min_candidate_budget ({lo_c}) must be >= token_budget ({self.token_budget})"
+                )
+            if lo_c is not None and lo_c > self.candidate_budget:
+                raise ValueError(
+                    f"min_candidate_budget ({lo_c}) must be <= candidate_budget ({self.candidate_budget})"
+                )
+            if hi_c is not None and hi_c < self.candidate_budget:
+                raise ValueError(
+                    f"max_candidate_budget ({hi_c}) must be >= candidate_budget ({self.candidate_budget})"
+                )
+            if lo_c is not None and hi_c is not None and hi_c < lo_c:
+                raise ValueError(
+                    f"max_candidate_budget ({hi_c}) must be >= min_candidate_budget ({lo_c})"
+                )
+            self._validate_thresholds(
+                "adaptive_pool", self.adaptive_pool_high_thresh, self.adaptive_pool_low_thresh
+            )
+            if self.adaptive_pool_base_blocks is not None and self.adaptive_pool_base_blocks < 1:
+                raise ValueError(
+                    "adaptive_pool_base_blocks must be >= 1, got "
+                    f"{self.adaptive_pool_base_blocks}"
+                )
+        if int(self.temporal_decode_reuse_interval) < 1:
+            raise ValueError(
+                "temporal_decode_reuse_interval must be >= 1, got "
+                f"{self.temporal_decode_reuse_interval}"
+            )
+        if float(self.temporal_drift_threshold) < 0.0:
+            raise ValueError(
+                "temporal_drift_threshold must be >= 0, got "
+                f"{self.temporal_drift_threshold}"
+            )
+
+    @staticmethod
+    def _validate_thresholds(name: str, high: float, low: float) -> None:
+        if not (0.0 <= float(low) < float(high) <= 1.0):
+            raise ValueError(
+                f"{name} requires 0 <= low_thresh < high_thresh <= 1, got "
+                f"low={low}, high={high}"
+            )
 
 
 @dataclass(frozen=True)
@@ -1095,19 +1240,68 @@ class Phase5ReuseBackend:
         self._ephemeral_cache: CandidateCache | None = None
         self.last_exec_codes: dict[int, torch.LongTensor] = {}
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
-        self.runtime_stats: dict[str, int] = {
+        self._temporal_pool_cache = TemporalDecodePoolCache(
+            interval=int(config.temporal_decode_reuse_interval),
+            drift_threshold=float(config.temporal_drift_threshold),
+            block_size=int(indexer_bank.config.block_size),
+        )
+        self._effective_k_sum = 0.0
+        self._effective_k_count = 0
+        self._effective_c_sum = 0.0
+        self._effective_c_count = 0
+        self.runtime_stats: dict[str, float] = {
             "fast_calls": 0,
             "fast_decode_calls": 0,
             "dense_prefill_calls": 0,
             "legacy_calls": 0,
+            "effective_k_mean": 0.0,
+            "effective_c_mean": 0.0,
+            "temporal_reuse_hits": 0,
+            "temporal_refresh_steps": 0,
         }
 
     def reset_runtime_stats(self) -> None:
         """Reset dispatch counters used to verify fast-path vs legacy execution."""
-        self.runtime_stats["fast_calls"] = 0
-        self.runtime_stats["fast_decode_calls"] = 0
-        self.runtime_stats["dense_prefill_calls"] = 0
-        self.runtime_stats["legacy_calls"] = 0
+        for key in (
+            "fast_calls",
+            "fast_decode_calls",
+            "dense_prefill_calls",
+            "legacy_calls",
+            "temporal_reuse_hits",
+            "temporal_refresh_steps",
+        ):
+            self.runtime_stats[key] = 0
+        self.runtime_stats["effective_k_mean"] = 0.0
+        self.runtime_stats["effective_c_mean"] = 0.0
+        self._effective_k_sum = 0.0
+        self._effective_k_count = 0
+        self._effective_c_sum = 0.0
+        self._effective_c_count = 0
+
+    def reset_state(self, request_id: str | None = None) -> int:
+        """Clear Candidate I temporal state (and the ephemeral cache when global).
+
+        Returns the number of removed ``(request_id, layer_idx)`` temporal entries.
+        """
+        removed = self._temporal_pool_cache.reset_state(request_id)
+        if request_id is None:
+            self._ephemeral_cache = None
+        return removed
+
+    @property
+    def temporal_pool_cache(self) -> TemporalDecodePoolCache:
+        """Expose Candidate I state for diagnostics/tests without mutating selection."""
+        return self._temporal_pool_cache
+
+    def _record_effective_k(self, value: float) -> None:
+        self._effective_k_sum += float(value)
+        self._effective_k_count += 1
+        self.runtime_stats["effective_k_mean"] = self._effective_k_sum / self._effective_k_count
+
+    def _record_effective_c(self, value: float) -> None:
+        self._effective_c_sum += float(value)
+        self._effective_c_count += 1
+        self.runtime_stats["effective_c_mean"] = self._effective_c_sum / self._effective_c_count
 
     def _resolve_cache_and_req(self, inputs: AttentionInputs) -> tuple[CandidateCache, str]:
         req_id = str(inputs.request_id) if inputs.request_id else "default"
@@ -1217,6 +1411,11 @@ class Phase5ReuseBackend:
         """
         cfg = self.config
         if not cfg.fast_runtime:
+            return False
+        # Phase 8 / 8C mechanisms deliberately use the validated general selection path so
+        # their per-query budgets and temporal state cannot diverge from the reference
+        # implementation. With the default flags this check is inert.
+        if cfg.phase8_enabled_mechanisms():
             return False
         if self.diagnostics is not None or observer is not None:
             return False
@@ -2102,6 +2301,268 @@ class Phase5ReuseBackend:
             diagnostics={"attn_weights": None},
         )
 
+    def _resolved_topk_bounds(self, block_size: int) -> tuple[int, int]:
+        """Candidate F bounds resolved against `token_budget` (inert when disabled)."""
+        cfg = self.config
+        r = max(1, int(block_size))
+        base = int(cfg.token_budget)
+        lo = int(cfg.min_token_budget) if cfg.min_token_budget is not None else max(r, base // 2)
+        hi = int(cfg.max_token_budget) if cfg.max_token_budget is not None else max(base, base * 2)
+        lo = max(r, min(lo, base))
+        hi = max(base, hi)
+        return lo, hi
+
+    def _resolved_pool_bounds(self) -> tuple[int, int]:
+        """Candidate G bounds resolved against `candidate_budget` (inert when disabled)."""
+        cfg = self.config
+        base = int(cfg.candidate_budget)
+        lo = (
+            int(cfg.min_candidate_budget)
+            if cfg.min_candidate_budget is not None
+            else max(int(cfg.token_budget), base // 2)
+        )
+        hi = (
+            int(cfg.max_candidate_budget)
+            if cfg.max_candidate_budget is not None
+            else max(base, base * 2)
+        )
+        lo = max(int(cfg.token_budget), min(lo, base))
+        hi = max(base, hi)
+        return lo, hi
+
+    @torch.no_grad()
+    def _select_final_blocks(
+        self,
+        block_scores: torch.Tensor,
+        blk_pos: torch.LongTensor,
+        blk_elig_chunk: torch.BoolTensor,
+        q_pos_chunk: torch.LongTensor,
+        key_positions: torch.LongTensor,
+        mask_chunk: torch.BoolTensor,
+        token_to_block: torch.LongTensor | None,
+        token_budget: int,
+        block_size: int,
+        *,
+        is_contiguous_blocks: bool,
+        return_positions: bool,
+    ) -> tuple[torch.BoolTensor, torch.BoolTensor, torch.LongTensor | None]:
+        """Final Top-K block selection: fixed selector or opt-in Candidate F."""
+        cfg = self.config
+        r = max(1, int(block_size))
+        if not cfg.adaptive_topk_enabled:
+            return select_topk_blocks_from_scores(
+                block_scores,
+                blk_pos,
+                blk_elig_chunk,
+                q_pos_chunk,
+                key_positions,
+                mask_chunk,
+                token_to_block if token_to_block is not None else key_positions,
+                int(token_budget),
+                r,
+                is_contiguous_blocks=is_contiguous_blocks,
+                return_positions=return_positions,
+            )
+        lo_k, hi_k = self._resolved_topk_bounds(r)
+        result = compute_adaptive_topk_blocks(
+            block_scores,
+            blk_elig_chunk,
+            block_size=r,
+            token_budget=int(token_budget),
+            min_token_budget=lo_k,
+            max_token_budget=hi_k,
+            high_thresh=float(cfg.adaptive_topk_high_thresh),
+            low_thresh=float(cfg.adaptive_topk_low_thresh),
+            base_top_blocks=cfg.adaptive_topk_base_blocks,
+            mandatory_sink_blocks=int(cfg.mandatory_sink_blocks),
+            query_positions=q_pos_chunk,
+            key_positions=key_positions,
+            effective_mask=mask_chunk,
+            block_positions=blk_pos,
+            token_to_block=token_to_block,
+            is_contiguous_blocks=is_contiguous_blocks,
+            return_positions=return_positions,
+            positions_width=max(int(token_budget), hi_k),
+        )
+        self._record_effective_k(float(result.effective_k.float().mean().item()))
+        return result.sel_mask, result.selected_blocks, result.sel_positions
+
+
+    @torch.no_grad()
+    def _candidate_scores_as_block_scores(
+        self,
+        cand_scores: torch.Tensor,
+        cand_slot_idx: torch.LongTensor,
+        cand_elig: torch.BoolTensor,
+        num_blocks: int,
+    ) -> torch.Tensor:
+        """Scatter compact candidate scores back to physical block slots.
+
+        Ineligible/padded candidates are routed to a sentinel column. Duplicate valid slots
+        keep the maximum score (the candidate mapper normally deduplicates them already);
+        every block outside the candidate pool stays at ``-inf`` and is ineligible in the
+        adaptive selector.
+        """
+        if cand_scores.ndim != 3:
+            raise ValueError(f"cand_scores must be [B, Tq, M], got {tuple(cand_scores.shape)}")
+        if cand_slot_idx.shape != cand_scores.shape or cand_elig.shape != cand_scores.shape:
+            raise ValueError(
+                "cand_slot_idx/cand_elig must match cand_scores, got "
+                f"{tuple(cand_slot_idx.shape)} / {tuple(cand_elig.shape)} vs {tuple(cand_scores.shape)}"
+            )
+        n_blk = max(0, int(num_blocks))
+        buf = torch.full(
+            (*cand_scores.shape[:-1], n_blk + 1),
+            float("-inf"),
+            dtype=torch.float32,
+            device=cand_scores.device,
+        )
+        if n_blk == 0 or cand_scores.shape[-1] == 0:
+            return buf[..., :n_blk]
+        safe_slots = cand_slot_idx.to(device=cand_scores.device, dtype=torch.long).clamp(min=0, max=n_blk - 1)
+        sentinel = torch.full_like(safe_slots, n_blk)
+        scatter_index = torch.where(cand_elig.to(torch.bool), safe_slots, sentinel)
+        masked_scores = cand_scores.detach().to(torch.float32).masked_fill(
+            ~cand_elig.to(torch.bool), float("-inf")
+        )
+        buf.scatter_reduce_(dim=-1, index=scatter_index, src=masked_scores, reduce="amax")
+        return buf[..., :n_blk]
+
+    @torch.no_grad()
+    def _select_final_blocks_from_candidates(
+        self,
+        cand_scores: torch.Tensor,
+        cand_slot_idx: torch.LongTensor,
+        cand_block_positions: torch.LongTensor,
+        cand_elig: torch.BoolTensor,
+        pool_blks: torch.BoolTensor,
+        blk_pos: torch.LongTensor,
+        blk_elig_chunk: torch.BoolTensor,
+        q_pos_chunk: torch.LongTensor,
+        key_positions: torch.LongTensor,
+        mask_chunk: torch.BoolTensor,
+        token_to_block: torch.LongTensor | None,
+        token_budget: int,
+        block_size: int,
+        *,
+        is_contiguous_blocks: bool,
+        return_positions: bool,
+    ) -> tuple[torch.BoolTensor, torch.BoolTensor, torch.LongTensor | None]:
+        """Final Top-K selection inside a leader pool, with optional adaptive ``K_q``.
+
+        The fixed path is byte-for-byte the accepted Phase 5 candidate reranker. When
+        Candidate F is enabled, only the already-scored candidate blocks are eligible for
+        the concentration statistic and for selection; blocks outside the leader pool are
+        never re-scored or selected. This lets follower layers shrink ``K_q`` (or use a
+        wider part of the existing pool on diffuse rows) without breaking hierarchical
+        candidate isolation.
+        """
+        cfg = self.config
+        r = max(1, int(block_size))
+        if not cfg.adaptive_topk_enabled:
+            return select_topk_blocks_from_candidates(
+                cand_scores,
+                cand_slot_idx,
+                cand_block_positions,
+                cand_elig,
+                blk_elig_chunk,
+                q_pos_chunk,
+                key_positions,
+                mask_chunk,
+                token_to_block,
+                int(token_budget),
+                r,
+                is_contiguous_blocks=is_contiguous_blocks,
+                return_positions=return_positions,
+            )
+
+        full_scores = self._candidate_scores_as_block_scores(
+            cand_scores,
+            cand_slot_idx,
+            cand_elig,
+            int(blk_elig_chunk.shape[-1]),
+        )
+        candidate_elig = pool_blks & blk_elig_chunk
+        lo_k, hi_k = self._resolved_topk_bounds(r)
+        result = compute_adaptive_topk_blocks(
+            full_scores,
+            candidate_elig,
+            block_size=r,
+            token_budget=int(token_budget),
+            min_token_budget=lo_k,
+            max_token_budget=hi_k,
+            high_thresh=float(cfg.adaptive_topk_high_thresh),
+            low_thresh=float(cfg.adaptive_topk_low_thresh),
+            base_top_blocks=cfg.adaptive_topk_base_blocks,
+            mandatory_sink_blocks=int(cfg.mandatory_sink_blocks),
+            query_positions=q_pos_chunk,
+            key_positions=key_positions,
+            effective_mask=mask_chunk,
+            block_positions=blk_pos,
+            token_to_block=token_to_block,
+            is_contiguous_blocks=is_contiguous_blocks,
+            return_positions=return_positions,
+            positions_width=max(int(token_budget), hi_k),
+        )
+        if result.sel_mask is None:
+            raise RuntimeError("Candidate F candidate reranking did not produce a token mask")
+        self._record_effective_k(float(result.effective_k.float().mean().item()))
+        return result.sel_mask, result.selected_blocks, result.sel_positions
+
+    @torch.no_grad()
+    def _select_pool_blocks(
+        self,
+        pool_scores: torch.Tensor,
+        blk_pos: torch.LongTensor,
+        blk_elig_chunk: torch.BoolTensor,
+        q_pos_chunk: torch.LongTensor,
+        key_positions: torch.LongTensor,
+        mask_chunk: torch.BoolTensor,
+        token_to_block: torch.LongTensor | None,
+        candidate_budget: int,
+        block_size: int,
+        *,
+        is_contiguous_blocks: bool,
+    ) -> torch.BoolTensor:
+        """Leader candidate-pool selection: fixed selector or opt-in Candidate G."""
+        cfg = self.config
+        r = max(1, int(block_size))
+        if not cfg.adaptive_pool_enabled:
+            _, pool_blocks_mask, _ = select_topk_blocks_from_scores(
+                pool_scores,
+                blk_pos,
+                blk_elig_chunk,
+                q_pos_chunk,
+                key_positions,
+                mask_chunk,
+                token_to_block if token_to_block is not None else key_positions,
+                int(candidate_budget),
+                r,
+                is_contiguous_blocks=is_contiguous_blocks,
+                return_positions=False,
+            )
+            return pool_blocks_mask
+        lo_c, hi_c = self._resolved_pool_bounds()
+        result = compute_adaptive_pool_blocks(
+            pool_scores,
+            blk_elig_chunk,
+            block_size=r,
+            token_budget=int(cfg.token_budget),
+            candidate_budget=int(candidate_budget),
+            min_candidate_budget=lo_c,
+            max_candidate_budget=hi_c,
+            high_thresh=float(cfg.adaptive_pool_high_thresh),
+            low_thresh=float(cfg.adaptive_pool_low_thresh),
+            base_candidate_blocks=cfg.adaptive_pool_base_blocks,
+            mandatory_sink_blocks=int(cfg.mandatory_sink_blocks),
+            query_positions=q_pos_chunk,
+            key_positions=key_positions,
+            effective_mask=mask_chunk,
+            block_positions=blk_pos,
+        )
+        self._record_effective_c(float(result.candidate_budget.float().mean().item()))
+        return result.selected_blocks
+
     @torch.no_grad()
     def __call__(
         self,
@@ -2201,6 +2662,10 @@ class Phase5ReuseBackend:
             ]
 
         need_q_repr = self.config.adaptive_mode in ("query_drift_reuse", "query_drift_refresh")
+        # Candidate I state is bound to a Prefill/Decode sequence: a new multi-token Prefill
+        # invalidates every cached Decode pool for this request.
+        if self._temporal_pool_cache.enabled and tq > 1:
+            self._temporal_pool_cache.reset_state(request_id)
         out_full = torch.empty((b, hq, tq, dv), dtype=inputs.query.dtype, device=inputs.query.device)
         attn_chunks: list[torch.Tensor] | None = [] if inputs.return_attn_probs else None
         pos_chunks: list[torch.Tensor] | None = [] if self.return_selected_positions else None
@@ -2238,79 +2703,217 @@ class Phase5ReuseBackend:
             reidx_active_kl = torch.zeros((b, tqc), dtype=torch.bool, device=dev)
 
             if plan.is_leader or plan.base_mode == "full":
-                idx_scores = (
-                    layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
-                    if n_blk > 0
-                    else torch.empty((b, tqc, 0), dtype=torch.float32, device=dev)
+                # Candidate I (opt-in) only ever touches single-token Decode on leader/full
+                # layers, and never when teacher diagnostics or probability capture are
+                # active (partial union scores are not a valid full-search teacher signal).
+                temporal_active = bool(
+                    self._temporal_pool_cache.enabled
+                    and tq == 1
+                    and b == 1
+                    and not inputs.training
+                    and self.diagnostics is None
+                    and observer is None
+                    and not inputs.return_attn_probs
                 )
-                sel_mask, sel_blocks_chunk, sel_pos = select_topk_blocks_from_scores(
-                    idx_scores,
-                    blk_pos,
-                    blk_elig_chunk,
-                    q_pos_chunk,
-                    inputs.key_positions,
-                    mask_chunk,
-                    token_to_block if token_to_block is not None else inputs.key_positions,
-                    self.config.token_budget,
-                    r,
-                    is_contiguous_blocks=is_contig,
-                    return_positions=self.return_selected_positions,
+                temporal_decision = None
+                if temporal_active:
+                    temporal_decision = self._temporal_pool_cache.begin_step(
+                        request_id,
+                        layer_idx,
+                        query_position=q_pos_chunk[0, 0],
+                        query_hidden=h_chunk[0, 0],
+                    )
+                temporal_reuse = bool(
+                    temporal_decision is not None and not temporal_decision.refresh
                 )
-                exec_code.fill_(0)
-                raw_scored = ind_blk_cnt
-                full_scores_kl = idx_scores
-                full_active_kl.fill_(True)
-
-                if not plan.is_last_in_group:
-                    if start == 0:
-                        cand_cache.release_group(request_id, plan.group_id)
-                    pool_scores = apply_mandatory_sink_priority(
-                        idx_scores,
-                        blk_pos,
-                        blk_elig_chunk,
-                        block_size=r,
+                pool_blocks_mask: torch.BoolTensor | None = None
+                if temporal_reuse:
+                    q_pos_int = int(q_pos_chunk[0, 0].item())
+                    q_blk_int = q_pos_int // r
+                    union_ids = self._temporal_pool_cache.build_union_pool(
+                        request_id,
+                        layer_idx,
+                        cur_q_blk=q_blk_int,
+                        n_blk=n_blk,
                         mandatory_sink_blocks=self.config.mandatory_sink_blocks,
                     )
-                    _, pool_blocks_mask, _ = select_topk_blocks_from_scores(
-                        pool_scores,
+                    if int(union_ids.numel()) <= 0:
+                        temporal_reuse = False
+                    else:
+                        union_dev = union_ids.to(device=dev)
+                        union_slots = union_dev.view(1, 1, -1)
+                        union_scores = (
+                            layer_indexer.score_candidates(
+                                h_chunk, q_pos_chunk, blk_keys, union_slots
+                            )
+                            if n_blk > 0
+                            else torch.zeros(
+                                (1, 1, union_dev.numel()), dtype=torch.float32, device=dev
+                            )
+                        )
+                        tail_count_int = q_pos_int - q_blk_int * r + 1
+                        n_blocks_q_int = max(
+                            0,
+                            (
+                                int(self.config.token_budget)
+                                - min(tail_count_int, int(self.config.token_budget))
+                            )
+                            // r,
+                        )
+                        union_pos = blk_pos[0].to(device=dev, dtype=torch.long).gather(0, union_dev)
+                        union_elig = torch.ones_like(union_scores, dtype=torch.bool)
+                        sel_union_mask, _ = select_blocks_with_budget(
+                            union_scores,
+                            union_elig,
+                            n_blocks_q_int,
+                            block_size=r,
+                            block_positions=union_pos.view(1, -1),
+                            mandatory_sink_blocks=0,
+                        )
+                        sel_ids = union_slots[sel_union_mask].reshape(-1)
+                        sel_blocks_chunk = torch.zeros_like(blk_elig_chunk)
+                        sel_blocks_chunk[0, 0, sel_ids] = True
+                        sel_blocks_chunk = sel_blocks_chunk & blk_elig_chunk
+                        sel_mask, sel_blocks_chunk, sel_pos = _expand_selected_blocks_to_mask(
+                            sel_blocks_chunk,
+                            blk_elig_chunk,
+                            q_pos_chunk,
+                            inputs.key_positions,
+                            mask_chunk,
+                            token_to_block,
+                            token_budget=self.config.token_budget,
+                            block_size=r,
+                            is_contiguous_blocks=is_contig,
+                            return_positions=self.return_selected_positions,
+                        )
+                        # Followers receive the causal union as their candidate pool, capped
+                        # to the configured candidate budget (still strictly causal).
+                        max_pool_blocks = max(
+                            0,
+                            (
+                                int(self.config.candidate_budget)
+                                - min(tail_count_int, int(self.config.candidate_budget))
+                            )
+                            // r,
+                        )
+                        pool_union_mask, _ = select_blocks_with_budget(
+                            union_scores,
+                            union_elig,
+                            max_pool_blocks,
+                            block_size=r,
+                            block_positions=union_pos.view(1, -1),
+                            mandatory_sink_blocks=0,
+                        )
+                        pool_ids = union_slots[pool_union_mask].reshape(-1)
+                        pool_blocks_mask = torch.zeros_like(blk_elig_chunk)
+                        if int(pool_ids.numel()) > 0:
+                            pool_blocks_mask[0, 0, pool_ids] = True
+                        pool_blocks_mask = pool_blocks_mask & blk_elig_chunk
+                        exec_code.fill_(2)
+                        raw_scored.fill_(float(union_dev.numel()))
+                        self.runtime_stats["temporal_reuse_hits"] += 1
+                        self._temporal_pool_cache.record_reuse(
+                            request_id, layer_idx, union_block_ids=pool_ids
+                        )
+
+                if not temporal_reuse:
+                    idx_scores = (
+                        layer_indexer.score_chunk(h_chunk, q_pos_chunk, blk_keys)
+                        if n_blk > 0
+                        else torch.empty((b, tqc, 0), dtype=torch.float32, device=dev)
+                    )
+                    sel_mask, sel_blocks_chunk, sel_pos = self._select_final_blocks(
+                        idx_scores,
                         blk_pos,
                         blk_elig_chunk,
                         q_pos_chunk,
                         inputs.key_positions,
                         mask_chunk,
-                        token_to_block if token_to_block is not None else inputs.key_positions,
-                        self.config.candidate_budget,
+                        token_to_block,
+                        self.config.token_budget,
                         r,
                         is_contiguous_blocks=is_contig,
-                        return_positions=False,
+                        return_positions=self.return_selected_positions,
                     )
-                    is_full_pool = bool(pool_blocks_mask.equal(blk_elig_chunk))
-                    cand_pos_c, cand_seg_c = extract_candidate_pool_from_mask(
-                        pool_blocks_mask, blk_pos, blk_seg_ids
-                    )
-                    psel_pos_c, psel_seg_c = extract_candidate_pool_from_mask(
-                        sel_blocks_chunk, blk_pos, blk_seg_ids
-                    )
-                    cand_cache.put_chunk(
-                        CandidatePoolEntry(
-                            request_id=request_id,
-                            group_id=plan.group_id,
-                            leader_layer=plan.leader_layer,
-                            chunk_start=start,
-                            chunk_end=end,
-                            block_size=r,
-                            candidate_budget=self.config.candidate_budget,
-                            is_full_pool=is_full_pool,
-                            block_positions=cand_pos_c,
-                            block_doc_ids=cand_seg_c,
-                            query_positions=q_pos_chunk,
-                            query_doc_ids=q_doc_chunk,
-                            prev_sel_block_positions=psel_pos_c,
-                            prev_sel_block_doc_ids=psel_seg_c,
-                            prev_q_repr=q_norm_cur,
-                            leader_q_repr=q_norm_cur,
+                    exec_code.fill_(0)
+                    raw_scored = ind_blk_cnt
+                    full_scores_kl = idx_scores
+                    full_active_kl.fill_(True)
+
+                    if not plan.is_last_in_group:
+                        if start == 0:
+                            cand_cache.release_group(request_id, plan.group_id)
+                        pool_scores = (
+                            idx_scores
+                            if self.config.adaptive_pool_enabled
+                            else apply_mandatory_sink_priority(
+                                idx_scores,
+                                blk_pos,
+                                blk_elig_chunk,
+                                block_size=r,
+                                mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                            )
                         )
-                    )
+                        pool_blocks_mask = self._select_pool_blocks(
+                            pool_scores,
+                            blk_pos,
+                            blk_elig_chunk,
+                            q_pos_chunk,
+                            inputs.key_positions,
+                            mask_chunk,
+                            token_to_block,
+                            self.config.candidate_budget,
+                            r,
+                            is_contiguous_blocks=is_contig,
+                        )
+
+                    if temporal_active:
+                        cached_mask = (
+                            (pool_blocks_mask | sel_blocks_chunk)
+                            if pool_blocks_mask is not None
+                            else sel_blocks_chunk
+                        )
+                        cached_ids = torch.nonzero(
+                            cached_mask[0, 0], as_tuple=False
+                        ).flatten().cpu()
+                        self._temporal_pool_cache.record_refresh(
+                            request_id,
+                            layer_idx,
+                            pool_block_ids=cached_ids,
+                            query_position=q_pos_chunk[0, 0],
+                            query_hidden=h_chunk[0, 0],
+                        )
+                        self.runtime_stats["temporal_refresh_steps"] += 1
+
+                if pool_blocks_mask is not None:
+                    if not plan.is_last_in_group:
+                        is_full_pool = bool(pool_blocks_mask.equal(blk_elig_chunk))
+                        cand_pos_c, cand_seg_c = extract_candidate_pool_from_mask(
+                            pool_blocks_mask, blk_pos, blk_seg_ids
+                        )
+                        psel_pos_c, psel_seg_c = extract_candidate_pool_from_mask(
+                            sel_blocks_chunk, blk_pos, blk_seg_ids
+                        )
+                        cand_cache.put_chunk(
+                            CandidatePoolEntry(
+                                request_id=request_id,
+                                group_id=plan.group_id,
+                                leader_layer=plan.leader_layer,
+                                chunk_start=start,
+                                chunk_end=end,
+                                block_size=r,
+                                candidate_budget=self.config.candidate_budget,
+                                is_full_pool=is_full_pool,
+                                block_positions=cand_pos_c,
+                                block_doc_ids=cand_seg_c,
+                                query_positions=q_pos_chunk,
+                                query_doc_ids=q_doc_chunk,
+                                prev_sel_block_positions=psel_pos_c,
+                                prev_sel_block_doc_ids=psel_seg_c,
+                                prev_q_repr=q_norm_cur,
+                                leader_q_repr=q_norm_cur,
+                            )
+                        )
                 elif self.config.release_after_group and not plan.is_leader and end == tq:
                     cand_cache.release_group(request_id, plan.group_id)
             else:
@@ -2372,14 +2975,14 @@ class Phase5ReuseBackend:
                             if n_blk > 0
                             else torch.empty((b, tqc, 0), dtype=torch.float32, device=dev)
                         )
-                        sel_mask, sel_blocks_chunk, sel_pos = select_topk_blocks_from_scores(
+                        sel_mask, sel_blocks_chunk, sel_pos = self._select_final_blocks(
                             idx_scores,
                             blk_pos,
                             blk_elig_chunk,
                             q_pos_chunk,
                             inputs.key_positions,
                             mask_chunk,
-                            token_to_block if token_to_block is not None else inputs.key_positions,
+                            token_to_block,
                             self.config.token_budget,
                             r,
                             is_contiguous_blocks=is_contig,
@@ -2402,11 +3005,13 @@ class Phase5ReuseBackend:
                         c_scores = layer_indexer.score_candidates(
                             h_chunk, q_pos_chunk, blk_keys, c_slot
                         )
-                        sel_mask, sel_blocks_chunk, sel_pos = select_topk_blocks_from_candidates(
+                        sel_mask, sel_blocks_chunk, sel_pos = self._select_final_blocks_from_candidates(
                             c_scores,
                             c_slot,
                             entry.block_positions,
                             c_elig,
+                            pool_blks,
+                            blk_pos,
                             blk_elig_chunk,
                             q_pos_chunk,
                             inputs.key_positions,
@@ -2489,11 +3094,13 @@ class Phase5ReuseBackend:
                             c_sub = _score_candidates_subset(
                                 layer_indexer, h_chunk, q_pos_chunk, blk_keys, c_slot, reidx_q
                             )
-                            _, reidx_blks, _ = select_topk_blocks_from_candidates(
+                            _, reidx_blks, _ = self._select_final_blocks_from_candidates(
                                 c_sub,
                                 c_slot,
                                 entry.block_positions,
                                 c_elig,
+                                pool_blks,
+                                blk_pos,
                                 blk_elig_chunk,
                                 q_pos_chunk,
                                 inputs.key_positions,
@@ -2584,25 +3191,28 @@ class Phase5ReuseBackend:
                         full_active_kl = need_refresh
 
                         if not plan.is_last_in_group:
-                            p_scores = apply_mandatory_sink_priority(
-                                f_sub,
-                                blk_pos,
-                                blk_elig_chunk,
-                                block_size=r,
-                                mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                            p_scores = (
+                                f_sub
+                                if self.config.adaptive_pool_enabled
+                                else apply_mandatory_sink_priority(
+                                    f_sub,
+                                    blk_pos,
+                                    blk_elig_chunk,
+                                    block_size=r,
+                                    mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                                )
                             )
-                            _, p_blks_ref, _ = select_topk_blocks_from_scores(
+                            p_blks_ref = self._select_pool_blocks(
                                 p_scores,
                                 blk_pos,
                                 blk_elig_chunk,
                                 q_pos_chunk,
                                 inputs.key_positions,
                                 mask_chunk,
-                                token_to_block if token_to_block is not None else inputs.key_positions,
+                                token_to_block,
                                 self.config.candidate_budget,
                                 r,
                                 is_contiguous_blocks=is_contig,
-                                return_positions=False,
                             )
                             ref_pos, ref_doc = extract_candidate_pool_from_mask(
                                 p_blks_ref, blk_pos, blk_seg_ids
@@ -2622,11 +3232,13 @@ class Phase5ReuseBackend:
                         c_sub = _score_candidates_subset(
                             layer_indexer, h_chunk, q_pos_chunk, blk_keys, c_slot, reidx_q
                         )
-                        _, reidx_blks, _ = select_topk_blocks_from_candidates(
+                        _, reidx_blks, _ = self._select_final_blocks_from_candidates(
                             c_sub,
                             c_slot,
                             entry.block_positions,
                             c_elig,
+                            pool_blks,
+                            blk_pos,
                             blk_elig_chunk,
                             q_pos_chunk,
                             inputs.key_positions,
@@ -2671,11 +3283,13 @@ class Phase5ReuseBackend:
                     c_scores = layer_indexer.score_candidates(
                         h_chunk, q_pos_chunk, blk_keys, c_slot
                     )
-                    _, reidx_blks, _ = select_topk_blocks_from_candidates(
+                    _, reidx_blks, _ = self._select_final_blocks_from_candidates(
                         c_scores,
                         c_slot,
                         entry.block_positions,
                         c_elig,
+                        pool_blks,
+                        blk_pos,
                         blk_elig_chunk,
                         q_pos_chunk,
                         inputs.key_positions,
@@ -2736,25 +3350,28 @@ class Phase5ReuseBackend:
                         merged_blks = torch.where(need_refresh.unsqueeze(-1), ref_blks, reidx_blks)
 
                         if not plan.is_last_in_group:
-                            p_scores = apply_mandatory_sink_priority(
-                                f_sub,
-                                blk_pos,
-                                blk_elig_chunk,
-                                block_size=r,
-                                mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                            p_scores = (
+                                f_sub
+                                if self.config.adaptive_pool_enabled
+                                else apply_mandatory_sink_priority(
+                                    f_sub,
+                                    blk_pos,
+                                    blk_elig_chunk,
+                                    block_size=r,
+                                    mandatory_sink_blocks=self.config.mandatory_sink_blocks,
+                                )
                             )
-                            _, p_blks_ref, _ = select_topk_blocks_from_scores(
+                            p_blks_ref = self._select_pool_blocks(
                                 p_scores,
                                 blk_pos,
                                 blk_elig_chunk,
                                 q_pos_chunk,
                                 inputs.key_positions,
                                 mask_chunk,
-                                token_to_block if token_to_block is not None else inputs.key_positions,
+                                token_to_block,
                                 self.config.candidate_budget,
                                 r,
                                 is_contiguous_blocks=is_contig,
-                                return_positions=False,
                             )
                             ref_pos, ref_doc = extract_candidate_pool_from_mask(
                                 p_blks_ref, blk_pos, blk_seg_ids
@@ -2880,7 +3497,28 @@ class Phase5ReuseBackend:
 
         if exec_chunks is not None:
             self.last_exec_codes[layer_idx] = torch.cat(exec_chunks, dim=1)
-        selected_positions = torch.cat(pos_chunks, dim=1) if pos_chunks is not None else None
+        if pos_chunks is not None and pos_chunks:
+            # Candidate F can widen the per-query position width on full-search chunks while
+            # candidate-rerank chunks keep the fixed `token_budget` width. Pad every chunk to
+            # the layer-wide maximum (always `-1`, the existing "unused" sentinel) before the
+            # concatenation so positional capture stays correct for adaptive budgets.
+            pos_width = max(int(chunk.shape[-1]) for chunk in pos_chunks)
+            if any(int(chunk.shape[-1]) != pos_width for chunk in pos_chunks):
+                pos_chunks = [
+                    F.pad(
+                        chunk,
+                        (0, pos_width - int(chunk.shape[-1])),
+                        value=-1,
+                    )
+                    for chunk in pos_chunks
+                ]
+            selected_positions = torch.cat(pos_chunks, dim=1)
+        elif pos_chunks is not None:
+            selected_positions = torch.empty(
+                (b, tq, 0), dtype=torch.long, device=inputs.query.device
+            )
+        else:
+            selected_positions = None
         if selected_positions is not None and self.record_last_scores:
             self.last_selected_positions[layer_idx] = selected_positions.detach().cpu()
 

@@ -27,7 +27,7 @@ _BACKEND_NAME = "hhsa_full_attention"
 
 
 def _pass_native_inputs(_module: nn.Module, args: tuple, kwargs: dict) -> tuple[tuple, dict]:
-    # Both pinned native implementations pass their extra kwargs to AttentionInterface.
+    # The native implementations pass their extra kwargs to AttentionInterface.
     # The hidden states and internally-created cache otherwise go out of scope there.
     hidden = args[0] if args else kwargs["hidden_states"]
     cache = args[3] if len(args) > 3 else kwargs.get("cache", kwargs.get("past_key_values"))
@@ -57,7 +57,7 @@ def _attention_forward(
         valid = torch.ones((), dtype=torch.bool, device=query.device).expand(batch, tq, tk)
     else:
         if attention_mask.ndim != 4 or attention_mask.shape[1] != 1:
-            raise ValueError("HHSA hybrid adapter expects an eager mask with one head axis")
+            raise ValueError("HHSA hybrid adapter expects an attention mask with one head axis")
         mask = attention_mask[:, 0]
         valid = (mask if mask.dtype == torch.bool else mask == 0).expand(batch, tq, tk)
 
@@ -83,7 +83,7 @@ def _attention_forward(
         training=module.training,
         dropout_p=dropout,
         return_attn_probs=bool(kwargs.get("output_attentions", False)),
-        all_valid_mask=(attention_mask is None),
+        all_valid_mask=attention_mask is None or adapter._unpadded_depth.get() > 0,
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")
@@ -92,6 +92,7 @@ def _attention_forward(
 def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
     unsupported = (
         "attention_mask", "position_ids", "pixel_values", "pixel_values_videos",
+        "input_features", "input_features_mask",
         "image_grid_thw", "video_grid_thw", "mm_token_type_ids", "mm_encoder_outputs",
     )
     if len(args) > 1 or any(kwargs.get(key) is not None for key in unsupported):
@@ -100,6 +101,25 @@ def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
         cache = kwargs.get(name)
         if cache is not None and not isinstance(cache, DynamicCache):
             raise ValueError("HHSA hybrid adapter requires an append-only DynamicCache")
+
+
+def _passthrough_kv_shared_inputs(
+    hidden_states: torch.Tensor,
+    per_layer_inputs: torch.Tensor | None,
+    position_embeddings: Any,
+    causal_mask_mapping: Any,
+    logits_to_keep: int | torch.Tensor,
+    cache: Any,
+    **_kwargs: Any,
+) -> tuple[Any, Any, Any, Any]:
+    """Keep every prompt token visible to HHSA before native KV-shared layers run.
+
+    Gemma 4 slices these inputs to the last `logits_to_keep` rows because its KV-shared
+    layers write no cache. HHSA still needs the full prefill to populate
+    `IndexerKVCache`, so the adapter installs this pass-through and restores the native
+    bound method on uninstall.
+    """
+    return hidden_states, per_layer_inputs, position_embeddings, causal_mask_mapping
 
 
 class _HybridAdapter(BaseModelAdapter):
@@ -112,6 +132,10 @@ class _HybridAdapter(BaseModelAdapter):
         self._handles: list[RemovableHandle] = []
         self._indexer_caches: WeakKeyDictionary[DynamicCache, IndexerKVCache] = WeakKeyDictionary()
         self._forward_pools: ContextVar[tuple[CandidateCache, ...]] = ContextVar("hhsa_pools", default=())
+        # Balanced around the guarded forward: `_begin_forward` increments before the
+        # guard can raise and the always-call end hook decrements, so only calls that pass
+        # the guard reach an attention forward with a positive depth.
+        self._unpadded_depth: ContextVar[int] = ContextVar("hhsa_unpadded_depth", default=0)
 
     def _indexer_state(self, cache: DynamicCache) -> IndexerKVCache:
         if not isinstance(cache, DynamicCache):
@@ -123,7 +147,10 @@ class _HybridAdapter(BaseModelAdapter):
         return state
 
     def _begin_forward(self, model: nn.Module, args: tuple, kwargs: dict) -> None:
+        # Push/increment before the guard: the always-call forward hook still runs when
+        # the guard raises, so both stacks must be balanced on the failure path too.
         self._forward_pools.set((*self._forward_pools.get(), CandidateCache()))
+        self._unpadded_depth.set(self._unpadded_depth.get() + 1)
         _guard_text_forward(model, args, kwargs)
 
     def _end_forward(self, _model: nn.Module, _args: tuple, _kwargs: dict, _output: Any) -> None:
@@ -131,6 +158,9 @@ class _HybridAdapter(BaseModelAdapter):
         if pools:
             pools[-1].clear()
             self._forward_pools.set(pools[:-1])
+        depth = self._unpadded_depth.get()
+        if depth:
+            self._unpadded_depth.set(depth - 1)
 
     def _decoder(self, model: nn.Module) -> nn.Module:
         raise NotImplementedError
@@ -144,15 +174,19 @@ class _HybridAdapter(BaseModelAdapter):
             for i, layer_type in enumerate(decoder.config.layer_types)
             if layer_type == "full_attention"
         ]
-        if not targets or decoder.config._attn_implementation != "eager":
-            raise ValueError("HHSA hybrid adapter requires an eager model with full-attention layers")
+        if not targets or decoder.config._attn_implementation not in ("eager", "sdpa"):
+            raise ValueError(
+                "HHSA hybrid adapter requires a model with full-attention layers using "
+                "'eager' or 'sdpa'"
+            )
         if any(hasattr(target, "_hhsa_adapter") for target in targets):
             raise RuntimeError("An HHSA adapter is already installed on this model")
 
         AttentionInterface.register(_BACKEND_NAME, _attention_forward)
         config = copy(decoder.config)
         config._attn_implementation = _BACKEND_NAME
-        # The decoder keeps its eager config for native mask construction and all other mixers.
+        # The decoder keeps its native eager/sdpa config for native mask construction and
+        # all other mixers.
         for target in targets:
             self._original_configs[target] = target.config
             target.config = config
@@ -230,3 +264,86 @@ class Lfm3Adapter(_HybridAdapter):
         if model.config.model_type != self.model_family:
             raise ValueError(f"Expected an LFM3 model, got {model.config.model_type!r}")
         return model.model
+
+
+class Gemma4Adapter(_HybridAdapter):
+    """Gemma 4 text hosts: MQA global attention plus native cross-layer KV sharing.
+
+    Full-attention layers use `global_head_dim` (512 on E2B) and the global KV-head count
+    (1 for MQA), which differ from the sliding-layer `head_dim`/`num_key_value_heads`.
+    """
+
+    model_family = "gemma4"
+
+    def __init__(self) -> None:
+        super().__init__()
+        # (module, attribute, previous instance override, whether an override existed)
+        self._kv_slice_overrides: list[tuple[nn.Module, str, Any, bool]] = []
+
+    def _decoder(self, model: nn.Module) -> nn.Module:
+        if model.config.model_type == self.model_family:
+            return model.model.language_model
+        if model.config.model_type == "gemma4_text":
+            return model.model
+        raise ValueError(f"Expected a Gemma4 model, got {model.config.model_type!r}")
+
+    def install(self, model: nn.Module) -> nn.Module:
+        model = super().install(model)
+        decoder = self._decoder(model)
+        name = "_maybe_slice_kv_shared_inputs"
+        self._kv_slice_overrides.append(
+            (decoder, name, decoder.__dict__.get(name), name in decoder.__dict__)
+        )
+        decoder._maybe_slice_kv_shared_inputs = _passthrough_kv_shared_inputs
+        return model
+
+    def uninstall(self, model: nn.Module) -> nn.Module:
+        model = super().uninstall(model)
+        for decoder, name, previous, had_override in reversed(self._kv_slice_overrides):
+            if had_override:
+                setattr(decoder, name, previous)
+            else:
+                decoder.__dict__.pop(name, None)
+        self._kv_slice_overrides.clear()
+        return model
+
+    def get_model_spec(self, model: nn.Module) -> ModelSpec:
+        config = self._decoder(model).config
+        layer_config = self._full_attention_layer_config(config)
+        rope = config.rope_parameters or {}
+        return ModelSpec(
+            model_family=self.model_family,
+            num_layers=config.num_hidden_layers,
+            num_q_heads=config.num_attention_heads,
+            num_kv_heads=int(
+                getattr(config, "num_global_key_value_heads", None)
+                or layer_config.num_key_value_heads
+            ),
+            head_dim=int(getattr(config, "global_head_dim", None) or layer_config.head_dim),
+            hidden_size=config.hidden_size,
+            max_position_embeddings=config.max_position_embeddings,
+            rope_theta=rope.get("full_attention", rope).get("rope_theta"),
+            vocab_size=config.vocab_size,
+            sliding_window=getattr(config, "sliding_window", None),
+        )
+
+    @staticmethod
+    def _full_attention_layer_config(config: Any) -> Any:
+        """Resolve the effective full-attention geometry from the config.
+
+        Transformers 5.24 consumes `global_head_dim` / `num_global_key_value_heads` in
+        `__post_init__` and exposes the effective values through `per_layer_config`; on
+        such heterogeneous configs reading `config.head_dim` raises an ambiguity error.
+        Older configs simply carry the values as plain attributes.
+        """
+        per_layer = getattr(config, "per_layer_config", None)
+        if per_layer is None:
+            return config
+        for idx, layer_type in enumerate(getattr(config, "layer_types", None) or ()):
+            if layer_type != "full_attention":
+                continue
+            try:
+                return per_layer[idx]
+            except (IndexError, KeyError, TypeError):
+                return config
+        return config

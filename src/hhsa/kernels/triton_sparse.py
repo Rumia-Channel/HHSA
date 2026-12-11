@@ -125,9 +125,11 @@ def triton_available() -> bool:
 
 
 # Valid explicit `block_k` range (Wave 1 Step 1e): 16 keeps the tile wide enough for a
-# useful reduction, 256 matches the largest supported head dimension.
+# useful reduction. The 256 ceiling bounds the key tile only; head dimensions are a
+# separate limit (see `_MAX_HEAD_DIM`), so a 512-wide host does not need a 512-wide tile.
 _MIN_BLOCK_K = 16
 _MAX_BLOCK_K = 256
+_MAX_HEAD_DIM = 512
 
 
 def _validate_block_k(block_k: int) -> None:
@@ -179,6 +181,9 @@ def triton_sparse_attention(
     in-kernel tile). It must be a power of two in [16, 256]; the effective tile is
     ``min(block_k, next_power_of_2(K))`` so selections with fewer than 16 slots stay legal.
     ``None`` (default) keeps the original ``min(64, next_power_of_2(K))`` behavior exactly.
+
+    Head dims are limited separately from the key tile: ``D`` and ``Dv`` must each be in
+    ``[1, 512]`` (Gemma 4 full-attention layers use ``global_head_dim=512``).
     """
     if block_k is not None:
         # Validated before the device checks so a malformed config fails identically on
@@ -197,8 +202,10 @@ def triton_sparse_attention(
     dv = v.shape[-1]
     if bk != b or v.shape[0] != b or v.shape[1] != hkv or v.shape[2] != tk:
         raise ValueError("k/v shape mismatch with q")
-    if dk != d or not (0 < d <= 256 and 0 < dv <= 256):
-        raise ValueError("q/k head dims must match; q/v head dims must be in [1, 256]")
+    if dk != d or not (0 < d <= _MAX_HEAD_DIM and 0 < dv <= _MAX_HEAD_DIM):
+        raise ValueError(
+            f"q/k head dims must match; q/v head dims must be in [1, {_MAX_HEAD_DIM}]"
+        )
     if not hkv or not hq or hq % hkv:
         raise ValueError("Hq and Hkv must be positive, and Hq divisible by Hkv")
     if sel_idx.ndim != 3 or sel_idx.shape[:2] != (b, tq) or sel_idx.dtype not in (torch.int32, torch.int64):

@@ -1,0 +1,2526 @@
+"""Phase 8 Subsystem 8B: Group-Aware long-context recall distillation (GAD x recall losses).
+
+Trains both indexer roles produced by ``build_layer_search_schedule`` jointly under
+hierarchical candidate sharing (``g=4`` default):
+
+* **Leaders** (``role == "full"``) score the complete causal completed-block grid
+  (``k_blk < q_blk``), optimize block-aggregated KL (full or Top-K restricted) plus
+  Answer Mass and Decoy Margin on labelled synthetic recall-grid rows, and export a
+  detached Top-``C`` candidate pool ``C_l`` (always containing causal mandatory sink
+  blocks ``0 .. mandatory_sink_blocks - 1``) to followers in their group.
+* **Followers** (``role == "reindex"``) restrict candidates to ``C_l`` intersected with
+  causal completed blocks, re-normalize teacher block probabilities over ``C_l`` with a
+  ``sum > 1e-12`` empty/zero-mass guard (strictly NaN-free), and optimize candidate-
+  restricted KL / Restricted-KL, Answer Mass (over ``gold_blocks ∩ C_l``), and Decoy
+  Margin (between ``gold_blocks ∩ C_l`` and ``(decoy_blocks \\ gold_blocks) ∩ C_l``).
+
+The trainer supports staged sequence-length curricula, balanced multi-file synthetic +
+general mixing, frozen-backbone SHA-256 verification, ``leader_gold_pool_recall``
+diagnostics, weights-only ``--init-checkpoint`` warm starts, and D1 strict
+``trainer_state.pt`` ``--resume``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import math
+import random
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Iterable, Mapping, Sequence
+
+import torch
+import yaml
+
+from hhsa.core.compressor import (
+    aggregate_teacher_to_blocks,
+    compress_keys_to_blocks,
+    is_contiguous_arange,
+)
+from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
+from hhsa.core.hierarchical_indexer import (
+    HierarchicalConfig,
+    LayerSearchPlan,
+    apply_mandatory_sink_priority,
+    build_layer_search_schedule,
+    extract_candidate_pool_from_mask,
+    map_candidate_pool_to_block_slots,
+)
+from hhsa.core.indexer import IndexerBank, IndexerConfig, TokenIndexer, compute_indexer_kl_loss
+from hhsa.core.observer import AttentionObserver
+from hhsa.core.selector import select_topk_blocks_from_scores
+from hhsa.kernels.torch_reference import dense_attention_reference, repeat_kv
+from hhsa.recall_grid.tokenize import HFTokenizerAdapter
+from hhsa.training.distillation import (
+    TRAINER_STATE_FILENAME,
+    _append_jsonl,
+    _cosine_warmup_lr_multiplier,
+    build_train_token_windows,
+    build_trainer_state,
+    compute_backbone_fingerprint,
+    fingerprint_token_windows,
+    resolve_resume_inputs,
+    restore_rng_state,
+    save_trainer_state,
+    validate_strict_resume_state,
+    verify_checkpoint_sha256,
+)
+from hhsa.training.host_loading import load_host_backbone
+from hhsa.training.recall_distillation import (
+    SampleRecallLabels,
+    _load_recall_jsonl,
+    _prepare_recall_sample,
+    compute_answer_mass_loss,
+    compute_decoy_margin_loss,
+    compute_restricted_kl_loss,
+    sample_kl_query_rows,
+)
+from hhsa.utils.device import (
+    empty_cache,
+    get_device,
+    get_environment_info,
+    max_memory_allocated,
+    max_memory_reserved,
+    reset_peak_memory_stats,
+    set_seed,
+    synchronize,
+)
+from hhsa.utils.run_log import checkpoint_artifacts, make_run_record, save_json, save_run_manifest
+
+
+# ---------------------------------------------------------------------------
+# Public configuration / curriculum contracts
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GADRecallLossConfig:
+    """Loss weights for the GAD recall distillation objectives.
+
+    ``lambda_kl`` scales the (full or Top-K restricted) block KL, ``lambda_answer`` the
+    Answer Mass Loss, and ``mu_margin`` the Decoy Margin Loss. ``restrict_kl`` switches
+    both leader and follower KL terms to the current Top-K block restriction.
+    """
+
+    lambda_kl: float = 1.0
+    lambda_answer: float = 0.0
+    mu_margin: float = 0.0
+    margin: float = 2.0
+    restrict_kl: bool = False
+    restrict_topk_blocks: int = 128
+    kl_rows: int | None = None
+    teacher_pool: str = "sum"
+
+    def validate(self) -> None:
+        if not math.isfinite(float(self.lambda_kl)) or self.lambda_kl < 0.0:
+            raise ValueError(f"lambda_kl must be a finite value >= 0, got {self.lambda_kl}")
+        if not math.isfinite(float(self.lambda_answer)) or self.lambda_answer < 0.0:
+            raise ValueError(f"lambda_answer must be a finite value >= 0, got {self.lambda_answer}")
+        if not math.isfinite(float(self.mu_margin)) or self.mu_margin < 0.0:
+            raise ValueError(f"mu_margin must be a finite value >= 0, got {self.mu_margin}")
+        if not math.isfinite(float(self.margin)) or self.margin < 0.0:
+            raise ValueError(f"margin must be a finite value >= 0, got {self.margin}")
+        if self.kl_rows is not None and int(self.kl_rows) < 1:
+            raise ValueError(f"kl_rows must be >= 1 when provided, got {self.kl_rows}")
+        if self.restrict_topk_blocks < 2:
+            raise ValueError(
+                f"restrict_topk_blocks must be >= 2, got {self.restrict_topk_blocks}"
+            )
+        if self.teacher_pool not in ("sum", "max"):
+            raise ValueError(f"teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "lambda_kl": float(self.lambda_kl),
+            "lambda_answer": float(self.lambda_answer),
+            "mu_margin": float(self.mu_margin),
+            "margin": float(self.margin),
+            "restrict_kl": bool(self.restrict_kl),
+            "restrict_topk_blocks": int(self.restrict_topk_blocks),
+            "kl_rows": (int(self.kl_rows) if self.kl_rows is not None else None),
+            "teacher_pool": str(self.teacher_pool),
+        }
+
+
+GADRecallConfig = GADRecallLossConfig
+GADRecallDistillationConfig = GADRecallLossConfig
+GADLossConfig = GADRecallLossConfig
+
+
+@dataclass(frozen=True)
+class GADRecallHierarchicalConfig:
+    """Optional explicit hierarchy knobs for callers that do not build ``HierarchicalConfig``."""
+
+    group_size: int = 4
+    candidate_budget: int = 2048
+    token_budget: int = 512
+    mandatory_sink_blocks: int = 1
+    warmup_full_layers: int = 0
+    release_after_group: bool = True
+    follower_to_leader: Mapping[int, int] | None = None
+    reuse_layers: tuple[int, ...] = ()
+    skip_reuse_layers: bool = False
+
+    def to_hierarchical_config(self) -> HierarchicalConfig:
+        mapping = (
+            {int(f): int(l) for f, l in self.follower_to_leader.items()}
+            if self.follower_to_leader is not None
+            else None
+        )
+        return HierarchicalConfig(
+            group_size=int(self.group_size),
+            candidate_budget=int(self.candidate_budget),
+            token_budget=int(self.token_budget),
+            release_after_group=bool(self.release_after_group),
+            mandatory_sink_blocks=int(self.mandatory_sink_blocks),
+            warmup_full_layers=int(self.warmup_full_layers),
+            follower_to_leader=mapping,
+        )
+
+
+@dataclass(frozen=True)
+class CurriculumStage:
+    """One sequence-length stage of the staged curriculum."""
+
+    seq_len: int
+    tokens: int
+
+    def to_dict(self) -> dict[str, int]:
+        return {"seq_len": int(self.seq_len), "tokens": int(self.tokens)}
+
+
+LengthStage = CurriculumStage
+
+
+def build_length_curriculum(
+    training_cfg: Mapping[str, Any] | None = None,
+    *,
+    seq_len_override: int | None = None,
+    max_tokens: int | None = None,
+    target_tokens: int | None = None,
+) -> list[CurriculumStage]:
+    """Resolve the optional multi-stage length curriculum.
+
+    ``--seq-len`` disables the configured curriculum and forces one stage at that length;
+    ``--max-tokens`` caps the summed stage token budget (and provides the budget when a
+    single ad-hoc stage is requested).
+    """
+    cfg = dict(training_cfg or {})
+    raw_stages = cfg.get("stages")
+
+    if seq_len_override is not None:
+        seq = int(seq_len_override)
+        if seq < 1:
+            raise ValueError(f"seq_len override must be >= 1, got {seq_len_override}")
+        if max_tokens is not None:
+            budget = int(max_tokens)
+        elif target_tokens is not None:
+            budget = int(target_tokens)
+        elif raw_stages:
+            budget = int(sum(int(stage.get("tokens", 0)) for stage in raw_stages))
+        else:
+            budget = int(cfg.get("target_tokens", seq))
+        if budget < 1:
+            raise ValueError(f"curriculum token budget must be >= 1, got {budget}")
+        return [CurriculumStage(seq_len=seq, tokens=budget)]
+
+    stages: list[CurriculumStage] = []
+    if raw_stages:
+        if not isinstance(raw_stages, Sequence) or isinstance(raw_stages, (str, bytes)):
+            raise ValueError("training.stages must be a list of {seq_len, tokens} mappings")
+        for index, raw in enumerate(raw_stages):
+            if not isinstance(raw, Mapping):
+                raise ValueError(f"training.stages[{index}] must be a mapping")
+            if "seq_len" not in raw or "tokens" not in raw:
+                raise ValueError(
+                    f"training.stages[{index}] must define both 'seq_len' and 'tokens'"
+                )
+            seq, tokens = int(raw["seq_len"]), int(raw["tokens"])
+            if seq < 1 or tokens < 1:
+                raise ValueError(
+                    f"training.stages[{index}] values must be >= 1, "
+                    f"got seq_len={seq}, tokens={tokens}"
+                )
+            stages.append(CurriculumStage(seq_len=seq, tokens=tokens))
+    else:
+        seq = int(cfg.get("seq_len", 8192))
+        tokens = int(target_tokens if target_tokens is not None else cfg.get("target_tokens", seq))
+        if seq < 1 or tokens < 1:
+            raise ValueError(f"curriculum values must be >= 1, got seq_len={seq}, tokens={tokens}")
+        stages = [CurriculumStage(seq_len=seq, tokens=tokens)]
+
+    if max_tokens is not None:
+        remaining = int(max_tokens)
+        if remaining < 1:
+            raise ValueError(f"max_tokens must be >= 1, got {max_tokens}")
+        capped: list[CurriculumStage] = []
+        for stage in stages:
+            if remaining <= 0:
+                break
+            take = min(stage.tokens, remaining)
+            if take > 0:
+                capped.append(CurriculumStage(seq_len=stage.seq_len, tokens=take))
+                remaining -= take
+        stages = capped
+        if not stages:
+            raise ValueError("max_tokens leaves no curriculum stage")
+    return stages
+
+
+def resolve_length_curriculum(
+    config: Mapping[str, Any],
+    *,
+    seq_len_override: int | None = None,
+    max_tokens: int | None = None,
+) -> list[CurriculumStage]:
+    """Resolve ``config['training']`` (or a bare training mapping) into stages."""
+    if not isinstance(config, Mapping):
+        raise ValueError("config must be a mapping")
+    training = config.get("training") if isinstance(config.get("training"), Mapping) else config
+    return build_length_curriculum(
+        training,  # type: ignore[arg-type]
+        seq_len_override=seq_len_override,
+        max_tokens=max_tokens,
+    )
+
+
+build_gad_recall_curriculum = build_length_curriculum
+resolve_gad_recall_curriculum = resolve_length_curriculum
+
+
+def validate_length_curriculum(
+    stages: Sequence[CurriculumStage], *, block_size: int = 1
+) -> None:
+    """Reject stages that cannot provide complete micro-blocks."""
+    if not stages:
+        raise ValueError("curriculum must contain at least one stage")
+    r = max(1, int(block_size))
+    for index, stage in enumerate(stages):
+        if stage.seq_len < 1 or stage.tokens < 1:
+            raise ValueError(f"stage {index} must have positive seq_len/tokens")
+        if stage.seq_len % r != 0:
+            raise ValueError(
+                f"stage {index} seq_len={stage.seq_len} must be divisible by block_size={r}"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Hierarchical schedule / candidate-pool helpers
+# ---------------------------------------------------------------------------
+
+
+def build_gad_recall_schedule(
+    sparse_layers: Iterable[int],
+    group_size: int = 4,
+    *,
+    warmup_full_layers: int = 0,
+    follower_to_leader: Mapping[int, int] | None = None,
+    reuse_layers: Iterable[int] | None = None,
+    skip_reuse_layers: bool = False,
+) -> dict[int, LayerSearchPlan]:
+    """Build the GAD schedule and optionally remove Phase-5 reuse followers.
+
+    The default (``skip_reuse_layers=False``) trains every follower as ``reindex`` so the
+    resulting checkpoint serves both Phase 4 ``g=4`` and selective/adaptive Phase 5 reuse.
+    When ``skip_reuse_layers=True``, layers in ``reuse_layers`` are dropped from the
+    distillation schedule (leaders cannot be dropped without orphaning followers) and
+    ``is_last_in_group`` is recomputed per group so candidate pools still release cleanly.
+    """
+    mapping = (
+        {int(f): int(l) for f, l in follower_to_leader.items()}
+        if follower_to_leader is not None
+        else None
+    )
+    schedule = build_layer_search_schedule(
+        sparse_layers,
+        int(group_size),
+        warmup_full_layers=int(warmup_full_layers),
+        follower_to_leader=mapping,
+    )
+    reuse = {int(index) for index in reuse_layers or ()}
+    if not reuse:
+        return schedule
+    unknown = reuse.difference(schedule)
+    if unknown:
+        raise ValueError(f"reuse_layers={sorted(unknown)} are not in the sparse layer set")
+    if not skip_reuse_layers:
+        return schedule
+
+    for index in sorted(reuse):
+        if schedule[index].mode != "reindex":
+            raise ValueError(
+                f"reuse layer {index} is a group leader; skipping it would orphan its followers"
+            )
+    kept = {index: plan for index, plan in schedule.items() if index not in reuse}
+    last_by_group: dict[int, int] = {}
+    for index, plan in kept.items():
+        last_by_group[plan.group_id] = max(last_by_group.get(plan.group_id, -1), index)
+    return {
+        index: LayerSearchPlan(
+            layer_idx=plan.layer_idx,
+            group_id=plan.group_id,
+            mode=plan.mode,
+            leader_layer=plan.leader_layer,
+            is_last_in_group=(index == last_by_group[plan.group_id]),
+        )
+        for index, plan in kept.items()
+    }
+
+
+build_gad_schedule = build_gad_recall_schedule
+
+
+def _broadcast_block_mask(block_mask: torch.Tensor, valid_mask: torch.Tensor) -> torch.BoolTensor:
+    """Broadcast a `[B, N]` block mask across query rows or validate a 3-D mask."""
+    if block_mask.ndim == 2:
+        if block_mask.shape[0] == valid_mask.shape[0]:
+            return block_mask[:, None, :].expand_as(valid_mask).to(torch.bool)
+        if valid_mask.shape[0] == 1 and block_mask.shape[0] == valid_mask.shape[1]:
+            return block_mask[None, :, :].expand_as(valid_mask).to(torch.bool)
+        raise ValueError(
+            f"2-D block mask {tuple(block_mask.shape)} cannot broadcast to "
+            f"{tuple(valid_mask.shape)}"
+        )
+    if block_mask.ndim == 3:
+        if block_mask.shape != valid_mask.shape:
+            raise ValueError(
+                f"block mask shape {tuple(block_mask.shape)} != valid mask {tuple(valid_mask.shape)}"
+            )
+        return block_mask.to(torch.bool)
+    raise ValueError(f"block mask must be 2-D or 3-D, got shape {tuple(block_mask.shape)}")
+
+
+@torch.no_grad()
+def mandatory_sink_block_mask(
+    block_eligible_mask: torch.BoolTensor,
+    block_positions: torch.LongTensor,
+    *,
+    block_size: int,
+    mandatory_sink_blocks: int,
+) -> torch.BoolTensor:
+    """Return the earliest ``mandatory_sink_blocks`` causal completed blocks per query row."""
+    s = int(mandatory_sink_blocks)
+    if s <= 0 or block_eligible_mask.shape[-1] == 0:
+        return torch.zeros_like(block_eligible_mask)
+    r = max(1, int(block_size))
+    bpos = block_positions[:, None, :].expand_as(block_eligible_mask)
+    sentinel = 1 << 60
+    min_pos = torch.where(
+        block_eligible_mask,
+        bpos.clamp_min(0),
+        torch.full_like(bpos, sentinel),
+    ).amin(dim=-1, keepdim=True)
+    sink_span = s * r
+    return block_eligible_mask & (bpos >= min_pos) & (bpos < (min_pos + sink_span))
+
+
+@torch.no_grad()
+def select_leader_candidate_pool(
+    block_scores: torch.Tensor,
+    block_positions: torch.LongTensor,
+    block_eligible_mask: torch.BoolTensor,
+    query_positions: torch.LongTensor,
+    key_positions: torch.LongTensor,
+    effective_mask: torch.BoolTensor,
+    token_to_block: torch.LongTensor | None,
+    *,
+    candidate_budget: int = 2048,
+    block_size: int = 4,
+    mandatory_sink_blocks: int = 1,
+    is_contiguous_blocks: bool | None = None,
+) -> torch.BoolTensor:
+    """Select the leader's detached Top-``candidate_budget`` completed-block pool.
+
+    Causal mandatory sink blocks are prioritized inside the budget and unioned afterwards
+    so sinks remain present even under tiny budgets. The returned boolean mask is detached.
+    """
+    num_blks = block_eligible_mask.shape[-1]
+    if num_blks == 0:
+        return torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+    r = max(1, int(block_size))
+    if is_contiguous_blocks is None:
+        expected_blks = key_positions.shape[1] // r if r > 1 else key_positions.shape[1]
+        is_contig = is_contiguous_arange(key_positions) and (num_blks == expected_blks)
+    else:
+        is_contig = bool(is_contiguous_blocks)
+
+    if token_to_block is not None:
+        token_to_block_ref = token_to_block
+    elif r == 1:
+        token_to_block_ref = key_positions
+    else:
+        raw_blk = torch.div(key_positions, r, rounding_mode="floor")
+        token_to_block_ref = torch.where(
+            (key_positions >= 0) & (raw_blk < num_blks),
+            raw_blk,
+            torch.full_like(raw_blk, -1),
+        )
+
+    boosted = apply_mandatory_sink_priority(
+        block_scores,
+        block_positions,
+        block_eligible_mask,
+        block_size=r,
+        mandatory_sink_blocks=int(mandatory_sink_blocks),
+    )
+    _, pool_blocks, _ = select_topk_blocks_from_scores(
+        boosted,
+        block_positions,
+        block_eligible_mask,
+        query_positions,
+        key_positions,
+        effective_mask,
+        token_to_block_ref,
+        int(candidate_budget),
+        r,
+        is_contiguous_blocks=is_contig,
+        return_positions=False,
+    )
+    sinks = mandatory_sink_block_mask(
+        block_eligible_mask,
+        block_positions,
+        block_size=r,
+        mandatory_sink_blocks=int(mandatory_sink_blocks),
+    )
+    return (pool_blocks | sinks) & block_eligible_mask
+
+
+@torch.no_grad()
+def _leader_pool_recall_stats(
+    pool_blocks_mask: torch.BoolTensor,
+    block_eligible_mask: torch.BoolTensor,
+    gold_block_mask: torch.Tensor,
+    question_row_mask: torch.BoolTensor | None = None,
+) -> tuple[int, int, int]:
+    """Return ``(captured_gold_blocks, causal_gold_blocks, active_query_rows)``."""
+    if pool_blocks_mask.ndim == 2:
+        pool_blocks_mask = pool_blocks_mask.unsqueeze(0)
+    if block_eligible_mask.ndim == 2:
+        block_eligible_mask = block_eligible_mask.unsqueeze(0)
+    if pool_blocks_mask.shape != block_eligible_mask.shape:
+        raise ValueError(
+            f"pool mask {tuple(pool_blocks_mask.shape)} != eligible mask "
+            f"{tuple(block_eligible_mask.shape)}"
+        )
+    if pool_blocks_mask.shape[-1] == 0:
+        return 0, 0, 0
+    gold_valid = _broadcast_block_mask(gold_block_mask, block_eligible_mask) & block_eligible_mask
+    b, tq, _ = block_eligible_mask.shape
+    if question_row_mask is None:
+        qrows = torch.ones((b, tq), dtype=torch.bool, device=block_eligible_mask.device)
+    else:
+        qrows = question_row_mask.unsqueeze(0) if question_row_mask.ndim == 1 else question_row_mask
+        if qrows.shape != (b, tq):
+            raise ValueError(f"question_row_mask shape {tuple(qrows.shape)} != {(b, tq)}")
+        qrows = qrows.to(device=block_eligible_mask.device, dtype=torch.bool)
+
+    active = qrows & gold_valid.any(dim=-1)
+    active_count = int(active.sum().item())
+    if active_count == 0:
+        return 0, 0, 0
+    active_3d = active.unsqueeze(-1)
+    captured = int((pool_blocks_mask & gold_valid & active_3d).sum().item())
+    total = int((gold_valid & active_3d).sum().item())
+    return captured, total, active_count
+
+
+@torch.no_grad()
+def compute_leader_gold_pool_recall(
+    pool_blocks_mask: torch.BoolTensor,
+    block_eligible_mask: torch.BoolTensor,
+    gold_block_mask: torch.Tensor,
+    question_row_mask: torch.BoolTensor | None = None,
+) -> tuple[float, int]:
+    """Fraction of causal gold blocks captured in the leader pool ``C_l``.
+
+    Returns ``(recall, active_query_rows)``. Rows without a causal gold block are
+    excluded; when no row is active returns ``(0.0, 0)`` (never NaN).
+    """
+    captured, total, rows = _leader_pool_recall_stats(
+        pool_blocks_mask, block_eligible_mask, gold_block_mask, question_row_mask
+    )
+    return (float(captured) / float(total) if total > 0 else 0.0), rows
+
+
+@torch.no_grad()
+def leader_gold_pool_recall(
+    pool_blocks_mask: torch.BoolTensor,
+    block_eligible_mask: torch.BoolTensor,
+    gold_block_mask: torch.Tensor,
+    question_row_mask: torch.BoolTensor | None = None,
+) -> float:
+    """Metric-only convenience wrapper around :func:`compute_leader_gold_pool_recall`."""
+    recall, _rows = compute_leader_gold_pool_recall(
+        pool_blocks_mask, block_eligible_mask, gold_block_mask, question_row_mask
+    )
+    return float(recall)
+
+
+compute_leader_pool_recall = compute_leader_gold_pool_recall
+select_leader_pool = select_leader_candidate_pool
+
+
+def renormalize_teacher_to_candidates(
+    teacher_probs: torch.Tensor,
+    cand_slot_idx: torch.LongTensor,
+    candidate_mask: torch.BoolTensor,
+) -> torch.Tensor:
+    """Gather teacher block probabilities onto candidate slots and re-normalize.
+
+    Rows with ``sum <= 1e-12`` inside ``candidate_mask`` (including empty pools) return
+    exact FP32 zeros so no NaN/Inf can enter downstream losses.
+    """
+    if teacher_probs.ndim == 2:
+        teacher_probs = teacher_probs.unsqueeze(0)
+    if cand_slot_idx.ndim == 2:
+        cand_slot_idx = cand_slot_idx.unsqueeze(0)
+        candidate_mask = candidate_mask.unsqueeze(0)
+    if candidate_mask.ndim != 3:
+        raise ValueError("candidate_mask must be [B, Tq, M]")
+    if cand_slot_idx.shape != candidate_mask.shape:
+        raise ValueError(
+            f"candidate slot shape {tuple(cand_slot_idx.shape)} != mask {tuple(candidate_mask.shape)}"
+        )
+    b, tq, m = cand_slot_idx.shape
+    if m == 0 or teacher_probs.shape[-1] == 0:
+        return torch.zeros((b, tq, m), dtype=torch.float32, device=teacher_probs.device)
+    gathered = torch.gather(
+        teacher_probs.detach().to(torch.float32),
+        dim=-1,
+        index=cand_slot_idx.clamp_min(0).to(teacher_probs.device),
+    )
+    masked = gathered.masked_fill(~candidate_mask, 0.0)
+    mass = masked.sum(dim=-1, keepdim=True)
+    return torch.where(mass > 1e-12, masked / mass.clamp_min(1e-12), torch.zeros_like(masked))
+
+
+# ---------------------------------------------------------------------------
+# Distillation backend
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class _LeaderPoolState:
+    layer_idx: int
+    group_id: int
+    pool_blocks_mask: torch.BoolTensor
+    num_blocks: int
+
+
+class GADRecallDistillationBackend:
+    """Frozen-backbone GAD backend combining leader/follower recall distillation.
+
+    Computes block keys once per layer and streams dense teacher aggregation, leader pool
+    selection, candidate-restricted follower scoring, and loss backward chunk-by-chunk
+    without buffering full ``[B, Tq, N_blk]`` teacher matrices across chunks. All loss
+    denominators are precomputed over the whole sequence so gradients are invariant to
+    ``query_chunk_size``.
+    """
+
+    def __init__(
+        self,
+        indexer_bank: IndexerBank,
+        loss_config: GADRecallLossConfig | None = None,
+        group_size: int = 4,
+        *,
+        candidate_budget: int = 2048,
+        token_budget: int = 512,
+        mandatory_sink_blocks: int = 1,
+        follower_to_leader: Mapping[int, int] | None = None,
+        warmup_full_layers: int = 0,
+        release_after_group: bool | None = None,
+        reuse_layers: Iterable[int] | None = None,
+        skip_reuse_layers: bool = False,
+        config: GADRecallLossConfig | None = None,
+        hierarchical_config: HierarchicalConfig | GADRecallHierarchicalConfig | None = None,
+        hcfg: HierarchicalConfig | GADRecallHierarchicalConfig | None = None,
+        grad_accum_steps: int = 1,
+        backward_enabled: bool = True,
+        teacher_pool: str | None = None,
+    ) -> None:
+        if loss_config is not None and config is not None:
+            raise ValueError("Pass either loss_config or config, not both")
+        lcfg = loss_config or config or GADRecallLossConfig()
+        lcfg.validate()
+        self.loss_config = lcfg
+        self.indexer_bank = indexer_bank
+        self.grad_accum_steps = max(1, int(grad_accum_steps))
+        self.backward_enabled = bool(backward_enabled)
+
+        resolved_hcfg = hierarchical_config or hcfg
+        if isinstance(resolved_hcfg, GADRecallHierarchicalConfig):
+            resolved_hcfg = resolved_hcfg.to_hierarchical_config()
+        if resolved_hcfg is None:
+            mapping = (
+                {int(f): int(l) for f, l in follower_to_leader.items()}
+                if follower_to_leader is not None
+                else None
+            )
+            resolved_hcfg = HierarchicalConfig(
+                group_size=int(group_size),
+                candidate_budget=int(candidate_budget),
+                token_budget=int(token_budget),
+                release_after_group=True if release_after_group is None else bool(release_after_group),
+                mandatory_sink_blocks=int(mandatory_sink_blocks),
+                warmup_full_layers=int(warmup_full_layers),
+                follower_to_leader=mapping,
+            )
+        resolved_hcfg.validate()
+        self.hierarchical_config = resolved_hcfg
+        self.group_size = int(resolved_hcfg.group_size)
+        self.candidate_budget = int(resolved_hcfg.candidate_budget)
+        self.token_budget = int(resolved_hcfg.token_budget)
+        self.mandatory_sink_blocks = int(resolved_hcfg.mandatory_sink_blocks)
+        self.release_after_group = (
+            bool(resolved_hcfg.release_after_group)
+            if release_after_group is None
+            else bool(release_after_group)
+        )
+        self.reuse_layers = tuple(sorted({int(i) for i in reuse_layers or ()}))
+        self.skip_reuse_layers = bool(skip_reuse_layers)
+        self.schedule = build_gad_recall_schedule(
+            indexer_bank.layer_indices,
+            self.group_size,
+            warmup_full_layers=resolved_hcfg.warmup_full_layers,
+            follower_to_leader=resolved_hcfg.follower_to_leader,
+            reuse_layers=self.reuse_layers,
+            skip_reuse_layers=self.skip_reuse_layers,
+        )
+        if not self.schedule:
+            raise ValueError("GAD recall schedule is empty after reuse-layer filtering")
+        self.teacher_pool = str(
+            teacher_pool
+            or lcfg.teacher_pool
+            or getattr(indexer_bank.config, "teacher_pool", "sum")
+        )
+        if self.teacher_pool not in ("sum", "max"):
+            raise ValueError(f"teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
+        self._first_schedule_layer = min(self.schedule)
+        self._leader_states: dict[int, _LeaderPoolState] = {}
+        self.last_layer_metrics: dict[int, dict[str, float]] = {}
+        self.last_leader_gold_pool_recall = 0.0
+        self.last_leader_gold_pool_recall_by_layer: dict[int, float] = {}
+        self._pool_captured = 0
+        self._pool_total = 0
+        self._pool_rows = 0
+        self._current_labels: SampleRecallLabels | None = None
+        self._current_step = 0
+        self._current_seed = 42
+
+    @property
+    def leader_pool_masks(self) -> dict[int, torch.BoolTensor]:
+        """Detached candidate-pool masks currently held per active group id."""
+        return {gid: state.pool_blocks_mask for gid, state in self._leader_states.items()}
+
+    def reset_step_stats(self) -> None:
+        self._leader_states.clear()
+        self.last_layer_metrics.clear()
+        self.last_leader_gold_pool_recall = 0.0
+        self.last_leader_gold_pool_recall_by_layer.clear()
+        self._pool_captured = 0
+        self._pool_total = 0
+        self._pool_rows = 0
+
+    def set_step_context(
+        self,
+        *,
+        labels: SampleRecallLabels | None,
+        step: int,
+        seed: int = 42,
+    ) -> None:
+        self._current_labels = labels
+        self._current_step = int(step)
+        self._current_seed = int(seed)
+        self.reset_step_stats()
+
+    def _compress_block_keys(
+        self,
+        layer_indexer: TokenIndexer,
+        hidden_det: torch.Tensor,
+        q_pos: torch.LongTensor,
+        k_pos: torch.LongTensor,
+        effective_mask: torch.BoolTensor,
+    ) -> tuple[torch.Tensor, Any | None]:
+        r = int(self.indexer_bank.config.block_size)
+        if r == 1:
+            return layer_indexer.project_k(hidden_det, k_pos), None
+        raw_k = layer_indexer.project_k_raw(hidden_det)
+        comp = compress_keys_to_blocks(
+            raw_k,
+            q_pos,
+            k_pos,
+            effective_mask,
+            r,
+            k_norm=layer_indexer.k_norm,
+            rope_theta=layer_indexer.config.rope_theta,
+            rotary_dim=layer_indexer.config.rotary_dim,
+            pre_pool_k_norm=layer_indexer.config.pre_pool_k_norm,
+            rms_norm_eps=layer_indexer.config.rms_norm_eps,
+        )
+        return comp.block_keys, comp
+
+    @staticmethod
+    def _label_block_mask(
+        block_ids: Iterable[int], num_blocks: int, device: torch.device, batch: int
+    ) -> torch.BoolTensor:
+        mask = torch.zeros((batch, num_blocks), dtype=torch.bool, device=device)
+        valid = [int(bid) for bid in block_ids if 0 <= int(bid) < num_blocks]
+        if valid:
+            mask[:, valid] = True
+        return mask
+
+    def _answer_and_decoy_masks(
+        self, num_blocks: int, device: torch.device, batch: int
+    ) -> tuple[torch.BoolTensor, torch.BoolTensor]:
+        labels = self._current_labels
+        if labels is None or num_blocks == 0:
+            empty = torch.zeros((batch, num_blocks), dtype=torch.bool, device=device)
+            return empty, empty
+        return (
+            self._label_block_mask(labels.answer_block_ids, num_blocks, device, batch),
+            self._label_block_mask(labels.decoy_block_ids, num_blocks, device, batch),
+        )
+
+    def _question_row_mask(
+        self, batch: int, seq_len: int, device: torch.device
+    ) -> torch.BoolTensor:
+        mask = torch.zeros((batch, seq_len), dtype=torch.bool, device=device)
+        labels = self._current_labels
+        if labels is not None and labels.question_end_token > labels.question_start_token:
+            start = max(0, min(seq_len, int(labels.question_start_token)))
+            end = max(start, min(seq_len, int(labels.question_end_token)))
+            mask[:, start:end] = True
+        return mask
+
+    def __call__(
+        self,
+        inputs: AttentionInputs,
+        query_chunk_size: int | None = None,
+        observer: AttentionObserver | None = None,
+    ) -> AttentionOutput:
+        validate_attention_inputs(inputs)
+        layer_idx = int(inputs.layer_idx)
+        plan = self.schedule.get(layer_idx)
+        if plan is None or not self.indexer_bank.has_layer(layer_idx):
+            return dense_attention_reference(
+                inputs, query_chunk_size=query_chunk_size, observer=observer
+            )
+        if inputs.hidden_states is None:
+            raise ValueError("GADRecallDistillationBackend requires inputs.hidden_states.")
+        if inputs.hidden_states.shape[1] != inputs.key.shape[2]:
+            raise ValueError(
+                "GAD recall distillation requires Tq == Tk "
+                f"(hidden {inputs.hidden_states.shape[1]} != Tk {inputs.key.shape[2]})"
+            )
+        if layer_idx == self._first_schedule_layer:
+            self.reset_step_stats()
+
+        layer_indexer = self.indexer_bank.get_layer(layer_idx)
+        r = int(self.indexer_bank.config.block_size)
+        b, hq, tq, _d = inputs.query.shape
+        _bk, hkv, tk, _dk = inputs.key.shape
+        dv = inputs.value.shape[-1]
+        n_rep = hq // hkv
+        device = inputs.query.device
+        is_leader = plan.mode == "full"
+        lcfg = self.loss_config
+
+        logical_causal = (
+            (inputs.query_positions[:, :, None] >= 0)
+            & (inputs.key_positions[:, None, :] >= 0)
+            & (inputs.key_positions[:, None, :] <= inputs.query_positions[:, :, None])
+        )
+        effective_mask = inputs.valid_mask & logical_causal
+
+        if query_chunk_size is None or query_chunk_size <= 0 or tq <= query_chunk_size:
+            chunk_bounds = [(0, tq)]
+        else:
+            chunk_bounds = [
+                (start, min(start + query_chunk_size, tq))
+                for start in range(0, tq, query_chunk_size)
+            ]
+
+        q_row_mask = self._question_row_mask(b, tq, device)
+        kl_row_sel = sample_kl_query_rows(
+            tq,
+            q_row_mask if self._current_labels is not None else None,
+            kl_rows=lcfg.kl_rows,
+            seed=self._current_seed,
+            step=self._current_step,
+            device=device,
+        )
+
+        out_full = torch.empty((b, hq, tq, dv), dtype=inputs.query.dtype, device=device)
+        hidden_det = inputs.hidden_states.detach()
+
+        with torch.no_grad():
+            k_rep = repeat_kv(inputs.key, n_rep)
+            v_rep = repeat_kv(inputs.value, n_rep)
+            k_rep_t = k_rep.transpose(2, 3)
+
+        # Compress/project block keys ONCE per layer (grad-enabled only when backward runs).
+        grad_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+        with grad_ctx:
+            k_full, comp = self._compress_block_keys(
+                layer_indexer, hidden_det, inputs.query_positions, inputs.key_positions, effective_mask
+            )
+        if r == 1:
+            n_blk = tk
+            blk_pos = inputs.key_positions
+            blk_elig_full = effective_mask
+            tok2blk: torch.LongTensor | None = None
+            blk_seg: torch.LongTensor | None = None
+            is_contig = True
+            k_blk_all: torch.LongTensor | None = None
+        else:
+            assert comp is not None
+            n_blk = comp.num_blocks
+            blk_pos = comp.block_positions
+            blk_elig_full = comp.block_eligible_mask
+            tok2blk = comp.token_to_block
+            blk_seg = comp.block_segment_ids
+            is_contig = comp.is_contiguous_blocks
+            k_blk_all = torch.div(inputs.key_positions, r, rounding_mode="floor")
+
+        ans_blk, dec_blk = self._answer_and_decoy_masks(n_blk, device, b)
+
+        # Resolve follower candidate mask and precompute chunk-invariant global denominators.
+        leader_pool: _LeaderPoolState | None = None
+        pool_eff_full: torch.BoolTensor | None = None
+        if not is_leader:
+            leader_pool = self._leader_states.get(plan.group_id)
+            if leader_pool is None:
+                raise RuntimeError(
+                    f"Missing leader candidate pool for group {plan.group_id} at "
+                    f"follower layer {layer_idx}"
+                )
+            if leader_pool.pool_blocks_mask.shape != (b, tq, n_blk):
+                raise RuntimeError(
+                    f"Leader pool shape {tuple(leader_pool.pool_blocks_mask.shape)} != "
+                    f"follower block grid {(b, tq, n_blk)} at layer {layer_idx}"
+                )
+            pool_eff_full = leader_pool.pool_blocks_mask & blk_elig_full
+            valid_full = pool_eff_full
+        else:
+            valid_full = blk_elig_full
+
+        with torch.no_grad():
+            if n_blk > 0:
+                total_kl = int(
+                    ((valid_full & kl_row_sel[None, :, None]).sum(dim=-1) >= 2).sum().item()
+                )
+                ans_valid_full = ans_blk[:, None, :] & valid_full
+                total_answer = int(
+                    (q_row_mask & ans_valid_full.any(dim=-1) & (valid_full.sum(dim=-1) >= 2))
+                    .sum()
+                    .item()
+                )
+                dec_clean_full = dec_blk[:, None, :] & valid_full & (~ans_valid_full)
+                total_margin = int(
+                    (q_row_mask & ans_valid_full.any(dim=-1) & dec_clean_full.any(dim=-1))
+                    .sum()
+                    .item()
+                )
+                if not is_leader:
+                    assert pool_eff_full is not None
+                    cand_blocks_total = int(pool_eff_full.sum().item())
+                    cand_rows_total = int((pool_eff_full.sum(dim=-1) > 0).sum().item())
+                else:
+                    cand_blocks_total = 0
+                    cand_rows_total = 0
+            else:
+                total_kl = 0
+                total_answer = 0
+                total_margin = 0
+                cand_blocks_total = 0
+                cand_rows_total = 0
+
+        accum = max(1, self.grad_accum_steps)
+        kl_scale = float(lcfg.lambda_kl) / (max(1, total_kl) * accum)
+        ans_scale = float(lcfg.lambda_answer) / (max(1, total_answer) * accum)
+        margin_scale = float(lcfg.mu_margin) / (max(1, total_margin) * accum)
+
+        need_leader_pool_tensor = is_leader and (not plan.is_last_in_group)
+        pool_mask: torch.BoolTensor | None = (
+            torch.zeros((b, tq, n_blk), dtype=torch.bool, device=device)
+            if need_leader_pool_tensor
+            else None
+        )
+        measure_leader_recall = is_leader and (self._current_labels is not None) and (n_blk > 0)
+
+        if n_blk > 0 and self.backward_enabled and k_full.requires_grad:
+            k_leaf = k_full.detach().requires_grad_(True)
+        else:
+            k_leaf = k_full
+
+        kl_sum_val = 0.0
+        kl_cnt_val = 0
+        ans_sum_val = 0.0
+        ans_cnt_val = 0
+        margin_sum_val = 0.0
+        margin_cnt_val = 0
+        overlap_blocks = 0
+        total_decoy_blocks = 0
+        leader_pool_captured = 0
+        leader_pool_total = 0
+        leader_pool_rows = 0
+        leader_pool_blocks_sum = 0
+        leader_pool_cand_rows = 0
+
+        for start, end in chunk_bounds:
+            q_pos_c = inputs.query_positions[:, start:end]
+            mask_c = effective_mask[:, start:end, :]
+            with torch.no_grad():
+                q_chunk = inputs.query[:, :, start:end, :]
+                scores = torch.matmul(q_chunk, k_rep_t) * inputs.scaling
+                dense_scores_fp32 = scores.to(torch.float32).masked_fill(
+                    ~mask_c[:, None, :, :], float("-inf")
+                )
+                has_valid = mask_c[:, None, :, :].any(dim=-1, keepdim=True)
+                dense_probs_fp32 = torch.softmax(dense_scores_fp32, dim=-1)
+                dense_probs_fp32 = torch.where(
+                    has_valid, dense_probs_fp32, torch.zeros_like(dense_probs_fp32)
+                )
+                teacher_a = dense_probs_fp32.mean(dim=1)
+                if observer is not None:
+                    observer.on_attention_chunk(
+                        layer_idx, q_pos_c, inputs.key_positions, dense_probs_fp32, mask_c
+                    )
+                out_full[:, :, start:end, :] = torch.matmul(
+                    dense_probs_fp32.to(inputs.query.dtype), v_rep
+                )
+
+            if n_blk == 0:
+                continue
+
+            q_row_c = q_row_mask[:, start:end]
+            kl_sel_c = kl_row_sel[start:end]
+            blk_elig_c = blk_elig_full[:, start:end, :]
+            has_q_c = bool(q_row_c.any().item())
+            need_kl_c = lcfg.lambda_kl > 0.0 and bool(kl_sel_c.any().item())
+            need_ans_c = lcfg.lambda_answer > 0.0 and total_answer > 0 and has_q_c
+            need_mar_c = lcfg.mu_margin > 0.0 and total_margin > 0 and has_q_c
+            need_loss_c = need_kl_c or need_ans_c or need_mar_c
+            need_pool_c = need_leader_pool_tensor or (measure_leader_recall and has_q_c)
+
+            if not need_loss_c and not need_pool_c:
+                continue
+
+            # Aggregate dense teacher onto blocks only when KL needs it.
+            teacher_c: torch.Tensor | None = None
+            if need_kl_c:
+                with torch.no_grad():
+                    if r == 1:
+                        teacher_c = aggregate_teacher_to_blocks(
+                            teacher_a,
+                            mask_c,
+                            inputs.key_positions,
+                            n_blk,
+                            blk_elig_c,
+                            block_size=1,
+                            is_contiguous=True,
+                            mode=self.teacher_pool,
+                        )
+                    else:
+                        assert k_blk_all is not None and tok2blk is not None
+                        q_blk_c = torch.div(q_pos_c, r, rounding_mode="floor")
+                        comp_valid_c = mask_c & (k_blk_all[:, None, :] < q_blk_c[:, :, None])
+                        teacher_c = aggregate_teacher_to_blocks(
+                            teacher_a,
+                            comp_valid_c,
+                            tok2blk,
+                            n_blk,
+                            blk_elig_c,
+                            block_size=r,
+                            is_contiguous=is_contig,
+                            mode=self.teacher_pool,
+                        )
+
+            h_c = hidden_det[:, start:end, :]
+            if is_leader:
+                score_ctx = (
+                    torch.enable_grad()
+                    if (need_loss_c and self.backward_enabled)
+                    else torch.no_grad()
+                )
+                with score_ctx:
+                    idx_scores = layer_indexer.score_chunk(h_c, q_pos_c, k_leaf)
+                if need_pool_c:
+                    with torch.no_grad():
+                        pool_c = select_leader_candidate_pool(
+                            idx_scores.detach(),
+                            blk_pos,
+                            blk_elig_c,
+                            q_pos_c,
+                            inputs.key_positions,
+                            mask_c,
+                            tok2blk,
+                            candidate_budget=self.candidate_budget,
+                            block_size=r,
+                            mandatory_sink_blocks=self.mandatory_sink_blocks,
+                            is_contiguous_blocks=is_contig,
+                        )
+                        if pool_mask is not None:
+                            pool_mask[:, start:end, :] = pool_c
+                            leader_pool_blocks_sum += int(pool_c.sum().item())
+                            leader_pool_cand_rows += int((pool_c.sum(dim=-1) > 0).sum().item())
+                        if measure_leader_recall and has_q_c:
+                            c_cap, c_tot, c_rows = _leader_pool_recall_stats(
+                                pool_c, blk_elig_c, ans_blk, q_row_c
+                            )
+                            leader_pool_captured += c_cap
+                            leader_pool_total += c_tot
+                            leader_pool_rows += c_rows
+                if not need_loss_c:
+                    continue
+                valid_c = blk_elig_c
+                teacher_target = teacher_c
+                ans_mask_c: torch.BoolTensor = ans_blk
+                dec_mask_c: torch.BoolTensor = dec_blk
+            else:
+                assert pool_eff_full is not None
+                with torch.no_grad():
+                    pool_c = pool_eff_full[:, start:end, :]
+                    cand_pos, cand_seg = extract_candidate_pool_from_mask(pool_c, blk_pos, blk_seg)
+                    cand_slot_idx, cand_elig, _ = map_candidate_pool_to_block_slots(
+                        cand_pos,
+                        cand_seg,
+                        blk_pos,
+                        blk_seg,
+                        blk_elig_c,
+                        block_size=r,
+                        is_contiguous_blocks=is_contig,
+                    )
+                    teacher_target = (
+                        renormalize_teacher_to_candidates(teacher_c, cand_slot_idx, cand_elig)
+                        if teacher_c is not None
+                        else None
+                    )
+                    safe_slots = cand_slot_idx.clamp_min(0)
+                    ans_mask_c = (
+                        torch.gather(
+                            ans_blk[:, None, :].expand(b, end - start, n_blk),
+                            dim=-1,
+                            index=safe_slots,
+                        )
+                        & cand_elig
+                    )
+                    dec_mask_c = (
+                        torch.gather(
+                            dec_blk[:, None, :].expand(b, end - start, n_blk),
+                            dim=-1,
+                            index=safe_slots,
+                        )
+                        & cand_elig
+                    )
+                    valid_c = cand_elig
+
+                score_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+                with score_ctx:
+                    idx_scores = layer_indexer.score_candidates(h_c, q_pos_c, k_leaf, cand_slot_idx)
+
+            loss_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+            with loss_ctx:
+                chunk_loss = (idx_scores.to(torch.float32) * 0.0).sum()
+                has_grad_term = False
+
+                if need_kl_c and teacher_target is not None:
+                    has_t_mass = teacher_target.sum(dim=-1) > 1e-12
+                    kl_mask_c = valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
+                    if lcfg.restrict_kl:
+                        kl_s, kl_c = compute_restricted_kl_loss(
+                            idx_scores, teacher_target, kl_mask_c, lcfg.restrict_topk_blocks
+                        )
+                    else:
+                        kl_s, kl_c = compute_indexer_kl_loss(idx_scores, teacher_target, kl_mask_c)
+                    kl_sum_val += float(kl_s.detach().item())
+                    kl_cnt_val += int(kl_c)
+                    if kl_c > 0:
+                        chunk_loss = chunk_loss + kl_s * kl_scale
+                        has_grad_term = True
+
+                if need_ans_c:
+                    ans_s, ans_c = compute_answer_mass_loss(idx_scores, valid_c, ans_mask_c, q_row_c)
+                    ans_sum_val += float(ans_s.detach().item())
+                    ans_cnt_val += int(ans_c)
+                    if ans_c > 0:
+                        chunk_loss = chunk_loss + ans_s * ans_scale
+                        has_grad_term = True
+
+                if need_mar_c:
+                    m_s, m_c, ov = compute_decoy_margin_loss(
+                        idx_scores,
+                        valid_c,
+                        ans_mask_c,
+                        dec_mask_c,
+                        q_row_c,
+                        margin=float(lcfg.margin),
+                    )
+                    margin_sum_val += float(m_s.detach().item())
+                    margin_cnt_val += int(m_c)
+                    if is_leader:
+                        overlap_blocks = max(overlap_blocks, int(ov["overlap_blocks"]))
+                        total_decoy_blocks = max(total_decoy_blocks, int(ov["total_decoy_blocks"]))
+                    else:
+                        overlap_blocks += int(ov["overlap_blocks"])
+                        total_decoy_blocks += int(ov["total_decoy_blocks"])
+                    if m_c > 0:
+                        chunk_loss = chunk_loss + m_s * margin_scale
+                        has_grad_term = True
+
+                if self.backward_enabled and has_grad_term:
+                    chunk_loss.backward()
+
+        if self.backward_enabled and n_blk > 0 and k_full.requires_grad and k_leaf.grad is not None:
+            k_full.backward(k_leaf.grad)
+
+        if pool_mask is not None:
+            self._leader_states[plan.group_id] = _LeaderPoolState(
+                layer_idx=layer_idx,
+                group_id=plan.group_id,
+                pool_blocks_mask=pool_mask.detach(),
+                num_blocks=n_blk,
+            )
+            cand_blocks_total = leader_pool_blocks_sum
+            cand_rows_total = leader_pool_cand_rows
+        elif not is_leader and self.release_after_group and plan.is_last_in_group:
+            self._leader_states.pop(plan.group_id, None)
+
+        if measure_leader_recall:
+            self._pool_captured += leader_pool_captured
+            self._pool_total += leader_pool_total
+            self._pool_rows += leader_pool_rows
+            layer_recall = (
+                float(leader_pool_captured) / float(leader_pool_total)
+                if leader_pool_total > 0
+                else 0.0
+            )
+            self.last_leader_gold_pool_recall_by_layer[layer_idx] = layer_recall
+            self.last_leader_gold_pool_recall = (
+                float(self._pool_captured) / float(self._pool_total)
+                if self._pool_total > 0
+                else 0.0
+            )
+        else:
+            layer_recall = 0.0
+
+        avg_pool_blocks = float(cand_blocks_total) / float(max(1, cand_rows_total))
+        self.last_layer_metrics[layer_idx] = {
+            "is_leader": 1.0 if is_leader else 0.0,
+            "kl": (kl_sum_val / kl_cnt_val) if kl_cnt_val > 0 else 0.0,
+            "kl_active_rows": float(kl_cnt_val),
+            "answer_loss": (ans_sum_val / ans_cnt_val) if ans_cnt_val > 0 else 0.0,
+            "answer_active_rows": float(ans_cnt_val),
+            "margin_loss": (margin_sum_val / margin_cnt_val) if margin_cnt_val > 0 else 0.0,
+            "margin_active_rows": float(margin_cnt_val),
+            "overlap_blocks": float(overlap_blocks),
+            "total_decoy_blocks": float(total_decoy_blocks),
+            "candidate_pool_blocks": avg_pool_blocks,
+            "candidate_pool_tokens": float(r) * avg_pool_blocks,
+            "candidate_pool_rows": float(cand_rows_total),
+            "leader_gold_pool_recall": float(layer_recall),
+            "leader_gold_pool_captured": float(leader_pool_captured),
+            "leader_gold_pool_total": float(leader_pool_total),
+            "leader_gold_pool_rows": float(leader_pool_rows),
+        }
+        return AttentionOutput(output=out_full, selected_positions=None, diagnostics={})
+
+
+GADRecallBackend = GADRecallDistillationBackend
+GroupAwareRecallDistillationBackend = GADRecallDistillationBackend
+GADRecallTrainer = GADRecallDistillationBackend
+
+
+# ---------------------------------------------------------------------------
+# Config / loss resolution helpers
+# ---------------------------------------------------------------------------
+
+
+def load_gad_recall_config(path: Path | str) -> dict[str, Any]:
+    """Load and minimally validate a GAD recall YAML config."""
+    config_path = Path(path)
+    if not config_path.is_file():
+        raise ValueError(f"GAD recall config not found: {config_path}")
+    payload = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"GAD recall config {config_path} must contain a mapping")
+    if not isinstance(payload.get("arms"), Mapping) or not payload["arms"]:
+        raise ValueError(f"GAD recall config {config_path} must define at least one arm")
+    return payload
+
+
+def resolve_arm(config: Mapping[str, Any], arm: str) -> dict[str, Any]:
+    """Return the requested pre-registered arm mapping."""
+    arms = config.get("arms")
+    if not isinstance(arms, Mapping):
+        raise ValueError("config has no 'arms' mapping")
+    if arm not in arms:
+        raise ValueError(f"Unknown arm {arm!r}; available: {sorted(str(k) for k in arms)}")
+    value = arms[arm]
+    if not isinstance(value, Mapping):
+        raise ValueError(f"arm {arm!r} must be a mapping")
+    return dict(value)
+
+
+def build_loss_config(
+    arm_cfg: Mapping[str, Any],
+    *,
+    block_size: int = 4,
+    token_budget: int = 512,
+    default_teacher_pool: str = "sum",
+) -> GADRecallLossConfig:
+    """Materialize the arm's loss hyperparameters with GAD defaults."""
+    r = max(1, int(block_size))
+    raw_topk = arm_cfg.get("restrict_topk_blocks")
+    config = GADRecallLossConfig(
+        lambda_kl=float(arm_cfg.get("lambda_kl", 1.0)),
+        lambda_answer=float(arm_cfg.get("lambda_answer", 0.0)),
+        mu_margin=float(arm_cfg.get("mu_margin", 0.0)),
+        margin=float(arm_cfg.get("margin", 2.0)),
+        restrict_kl=bool(arm_cfg.get("restrict_kl", False)),
+        restrict_topk_blocks=int(
+            raw_topk if raw_topk is not None else max(2, int(token_budget) // r)
+        ),
+        kl_rows=(int(arm_cfg["kl_rows"]) if arm_cfg.get("kl_rows") is not None else None),
+        teacher_pool=str(arm_cfg.get("teacher_pool", default_teacher_pool)),
+    )
+    config.validate()
+    return config
+
+
+def verify_frozen_backbone(model: torch.nn.Module, expected_sha256: str) -> str:
+    """Recompute the backbone fingerprint and raise when it differs."""
+    actual = compute_backbone_fingerprint(model)
+    if str(actual) != str(expected_sha256):
+        raise RuntimeError(
+            "Frozen backbone weights changed during GAD recall distillation: "
+            f"before={expected_sha256}, after={actual}"
+        )
+    return actual
+
+
+# ---------------------------------------------------------------------------
+# Data plan (multi-file synthetic interleaving + multi-stage curriculum)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _TrainSample:
+    ids: list[int]
+    labels: SampleRecallLabels | None
+    source: str
+    source_index: int
+    source_file: str = ""
+
+
+@dataclass
+class _StagePlan:
+    index: int
+    seq_len: int
+    tokens: int
+    steps: int
+    schedule: list[_TrainSample]
+    fingerprint: str
+    general_available: int
+    synthetic_available: int
+
+
+@dataclass(frozen=True)
+class _PreparedSyntheticBucket:
+    source_file: str
+    samples: list[tuple[list[int], SampleRecallLabels]]
+
+
+def _read_and_prepare_synthetic_buckets(
+    paths: Sequence[Path],
+    tokenizer: Any,
+    tokenizer_adapter: HFTokenizerAdapter,
+    *,
+    block_size: int,
+    max_seq_len: int,
+) -> list[_PreparedSyntheticBucket]:
+    """Load multiple recall_grid train files once and tokenize up to ``max_seq_len``."""
+    buckets: list[_PreparedSyntheticBucket] = []
+    for path in paths:
+        p = Path(path)
+        raw = _load_recall_jsonl(p)
+        prepared: list[tuple[list[int], SampleRecallLabels]] = []
+        for item in raw:
+            split = item.get("split")
+            if split != "train":
+                raise ValueError(
+                    f"Refusing to train on non-train split item {item.get('id')} "
+                    f"(split={split!r}) from {p}; expected split=='train'"
+                )
+            sample = _prepare_recall_sample(
+                item,
+                tokenizer,
+                tokenizer_adapter,
+                block_size=int(block_size),
+                max_seq_len=int(max_seq_len),
+            )
+            if sample is not None:
+                prepared.append(sample)
+        buckets.append(_PreparedSyntheticBucket(source_file=p.name, samples=prepared))
+    return buckets
+
+
+def _stage_sample_plan(
+    *,
+    stage_index: int,
+    stage: CurriculumStage,
+    train_jsonl: Path,
+    tokenizer: Any,
+    synthetic_buckets: Sequence[_PreparedSyntheticBucket],
+    synthetic_ratio: float,
+    seed: int,
+) -> _StagePlan:
+    steps = max(1, int(stage.tokens) // int(stage.seq_len))
+    general_windows: list[list[int]] = []
+    if synthetic_ratio < 1.0:
+        general_windows = build_train_token_windows(
+            train_jsonl, tokenizer, seq_len=int(stage.seq_len), seed=seed + stage_index * 1009
+        )
+        if not general_windows:
+            raise ValueError(
+                f"No general training windows of length {stage.seq_len} could be built from "
+                f"{train_jsonl}; a mixed arm needs general text"
+            )
+
+    # Filter each source file to samples fitting this stage's seq_len, shuffle
+    # deterministically per source, and round-robin interleave so EN/JA files stay balanced.
+    active_buckets: list[tuple[str, list[tuple[list[int], SampleRecallLabels]]]] = []
+    if synthetic_ratio > 0.0:
+        for bucket_idx, bucket in enumerate(synthetic_buckets):
+            fitting = [pair for pair in bucket.samples if len(pair[0]) <= int(stage.seq_len)]
+            if fitting:
+                shuf_rng = random.Random(
+                    int(seed) + 1337 + stage_index * 65_537 + bucket_idx * 997
+                )
+                shuf_rng.shuffle(fitting)
+                active_buckets.append((bucket.source_file, fitting))
+        if not active_buckets:
+            raise ValueError(
+                f"No valid synthetic recall-grid samples fit seq_len={stage.seq_len}; "
+                "refusing to train a synthetic arm on general text only"
+            )
+
+    rng = random.Random(int(seed) + 777 + stage_index * 104_729)
+    schedule: list[_TrainSample] = []
+    general_index = 0
+    synthetic_index = 0
+    bucket_cursors = [0] * len(active_buckets)
+    for _step in range(steps):
+        use_synthetic = (synthetic_ratio > 0.0) and (rng.random() < synthetic_ratio)
+        if use_synthetic:
+            b_idx = synthetic_index % len(active_buckets)
+            src_file, samples = active_buckets[b_idx]
+            ids, labels = samples[bucket_cursors[b_idx] % len(samples)]
+            bucket_cursors[b_idx] += 1
+            schedule.append(
+                _TrainSample(
+                    ids=list(ids),
+                    labels=labels,
+                    source="synthetic",
+                    source_index=synthetic_index,
+                    source_file=src_file,
+                )
+            )
+            synthetic_index += 1
+        else:
+            ids = general_windows[general_index % len(general_windows)]
+            schedule.append(
+                _TrainSample(
+                    ids=list(ids),
+                    labels=None,
+                    source="general",
+                    source_index=general_index,
+                    source_file="",
+                )
+            )
+            general_index += 1
+
+    token_fp = fingerprint_token_windows([sample.ids for sample in schedule])
+    label_digest = hashlib.sha256(
+        repr([(sample.source, sample.source_file, repr(sample.labels)) for sample in schedule]).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+    fingerprint = hashlib.sha256(f"{token_fp}:{label_digest}".encode("utf-8")).hexdigest()
+    return _StagePlan(
+        index=int(stage_index),
+        seq_len=int(stage.seq_len),
+        tokens=int(stage.tokens),
+        steps=steps,
+        schedule=schedule,
+        fingerprint=fingerprint,
+        general_available=len(general_windows),
+        synthetic_available=sum(len(samples) for _name, samples in active_buckets),
+    )
+
+
+@dataclass
+class _FlatStep:
+    stage_index: int
+    stage_step: int
+    sample: _TrainSample
+
+
+def _flatten_stages(stages: Sequence[_StagePlan]) -> list[_FlatStep]:
+    return [
+        _FlatStep(stage_index=stage.index, stage_step=local_step, sample=sample)
+        for stage in stages
+        for local_step, sample in enumerate(stage.schedule)
+    ]
+
+
+def _consumed_counts(flat: Sequence[_FlatStep], opt_step: int) -> dict[str, int]:
+    prefix = flat[: max(0, min(int(opt_step), len(flat)))]
+    return {
+        "next_general_index": sum(1 for step in prefix if step.sample.source == "general"),
+        "next_synthetic_index": sum(1 for step in prefix if step.sample.source == "synthetic"),
+        "tokens_seen": sum(len(step.sample.ids) for step in prefix),
+    }
+
+
+def _cursor_for_step(
+    flat: Sequence[_FlatStep], stages: Sequence[_StagePlan], opt_step: int
+) -> dict[str, Any]:
+    counts = _consumed_counts(flat, opt_step)
+    if opt_step < len(flat):
+        next_stage_index = flat[opt_step].stage_index
+        next_stage_step = flat[opt_step].stage_step
+    else:
+        next_stage_index = len(stages)
+        next_stage_step = 0
+    return {
+        "kind": "stage_step",
+        "next_global_step": int(opt_step),
+        "next_stage_index": int(next_stage_index),
+        "next_stage_step": int(next_stage_step),
+        **counts,
+    }
+
+
+def _stage_tokens_before(flat: Sequence[_FlatStep], opt_step: int, stage_index: int) -> int:
+    prefix = flat[: max(0, min(int(opt_step), len(flat)))]
+    return sum(
+        len(step.sample.ids) for step in prefix if int(step.stage_index) == int(stage_index)
+    )
+
+
+def _resolve_stage_query_chunk_size(
+    config: Mapping[str, Any], seq_len: int, default_qc: int
+) -> int:
+    gpu_safety = config.get("gpu_safety")
+    if isinstance(gpu_safety, Mapping):
+        chunk_map = gpu_safety.get("chunk_sizes")
+        if isinstance(chunk_map, Mapping):
+            for key in (int(seq_len), str(int(seq_len))):
+                if key in chunk_map and chunk_map[key] is not None:
+                    return max(1, int(chunk_map[key]))
+    return max(1, int(default_qc))
+
+
+# ---------------------------------------------------------------------------
+# Trainer
+# ---------------------------------------------------------------------------
+
+
+def _indexer_config_from_cfg(config: Mapping[str, Any]) -> IndexerConfig:
+    raw = config.get("indexer") if isinstance(config.get("indexer"), Mapping) else {}
+    assert isinstance(raw, Mapping)
+    return IndexerConfig(
+        num_q_heads=int(raw.get("num_q_heads", 4)),
+        num_k_heads=int(raw.get("num_k_heads", 1)),
+        head_dim=int(raw.get("head_dim", 64)),
+        use_head_weights=bool(raw.get("use_head_weights", True)),
+        positive_head_weights=bool(raw.get("positive_head_weights", True)),
+        use_qk_norm=bool(raw.get("use_qk_norm", True)),
+        rope_theta=float(raw.get("rope_theta", 1_000_000.0)),
+        rms_norm_eps=float(raw.get("rms_norm_eps", 1e-6)),
+        block_size=int(raw.get("block_size", 4)),
+        teacher_pool=str(raw.get("teacher_pool", "sum")),
+        block_rope_position=str(raw.get("block_rope_position", "start")),
+        partial_rotary_factor=float(raw.get("partial_rotary_factor", 1.0)),
+        pre_pool_k_norm=bool(raw.get("pre_pool_k_norm", False)),
+    )
+
+
+def _resolve_strict_resume_inputs(
+    *,
+    resume: Path | None,
+    resume_state: Path | None,
+    resume_dir: Path | None,
+    expect_checkpoint_sha256: str | None = None,
+) -> dict[str, Any] | None:
+    provided = [
+        name
+        for name, value in (
+            ("resume", resume),
+            ("resume_state", resume_state),
+            ("resume_dir", resume_dir),
+        )
+        if value is not None
+    ]
+    if not provided:
+        return None
+    if len(provided) > 1:
+        raise ValueError(f"Strict resume sources are mutually exclusive; got {', '.join(provided)}")
+    if resume is not None:
+        path = Path(resume)
+        if path.is_dir():
+            info = resolve_resume_inputs(
+                resume_dir=path, expect_checkpoint_sha256=expect_checkpoint_sha256
+            )
+        elif path.name == TRAINER_STATE_FILENAME or path.suffix == ".pt":
+            info = resolve_resume_inputs(
+                resume_state=path, expect_checkpoint_sha256=expect_checkpoint_sha256
+            )
+        else:
+            raise ValueError(
+                f"--resume must be a {TRAINER_STATE_FILENAME} or a run directory containing one: {path}"
+            )
+    elif resume_state is not None:
+        info = resolve_resume_inputs(
+            resume_state=Path(resume_state), expect_checkpoint_sha256=expect_checkpoint_sha256
+        )
+    else:
+        assert resume_dir is not None
+        info = resolve_resume_inputs(
+            resume_dir=Path(resume_dir), expect_checkpoint_sha256=expect_checkpoint_sha256
+        )
+    if not info.get("strict") or info.get("state") is None:
+        raise ValueError(
+            "--resume performs a D1 strict trainer_state.pt resume; weight-only warm "
+            "starts must use --init-checkpoint"
+        )
+    return info
+
+
+def run_gad_recall_distillation(
+    *,
+    config_path: Path | str,
+    arm: str,
+    run_dir: Path | str | None = None,
+    out_dir: Path | str | None = None,
+    run_id: str | None = None,
+    init_checkpoint: Path | str | None = None,
+    resume_checkpoint: Path | str | None = None,
+    resume: Path | str | None = None,
+    resume_state: Path | str | None = None,
+    resume_dir: Path | str | None = None,
+    expect_checkpoint_sha256: str | None = None,
+    max_opt_steps: int | None = None,
+    max_tokens: int | None = None,
+    seq_len: int | None = None,
+    seed: int = 42,
+    host: str | None = None,
+    model_root: Path | str | None = None,
+    device: str | None = None,
+    prefer_device: str | None = None,
+    recall_train_files: Sequence[Path | str] | None = None,
+    recall_train_data: Path | str | None = None,
+    max_steps: int | None = None,
+    lr: float | None = None,
+    grad_accum_steps: int = 1,
+    batch_size: int | str = 1,
+    save_every_steps: int | None = None,
+    log_every_steps: int = 1,
+) -> dict[str, Any]:
+    """Run GAD x Answer Mass / Decoy Margin / Restricted-KL distillation.
+
+    ``init_checkpoint`` (or legacy ``resume_checkpoint``) is a weights-only warm start
+    that starts a fresh optimizer at step 0. ``resume`` / ``resume_state`` / ``resume_dir``
+    perform D1 strict resume from ``trainer_state.pt`` and are mutually exclusive with a
+    warm start. A fresh ``IndexerBank`` is initialized from ``ModelSpec`` if neither is given.
+    """
+    config = load_gad_recall_config(config_path)
+    arm_cfg = resolve_arm(config, arm)
+    if run_dir is None and out_dir is None:
+        run_dir = Path("runs/phase8_gad_recall") / (run_id or f"{arm}_s{seed}")
+    output_dir = Path(run_dir if run_dir is not None else out_dir)
+    if max_opt_steps is not None and int(max_opt_steps) < 1:
+        raise ValueError(f"max_opt_steps must be >= 1 when provided, got {max_opt_steps}")
+    if max_steps is not None and int(max_steps) < 1:
+        raise ValueError(f"max_steps must be >= 1 when provided, got {max_steps}")
+    if int(grad_accum_steps) != 1:
+        raise ValueError(
+            "GAD recall distillation advances one sequence per optimizer step so D1 "
+            "resume cursors stay exact; grad_accum_steps must be 1"
+        )
+    if batch_size != 1 and str(batch_size) != "1":
+        raise ValueError(
+            f"GAD recall distillation trains batch_size=1 sequences; got batch_size={batch_size!r}"
+        )
+
+    strict_resume = _resolve_strict_resume_inputs(
+        resume=Path(resume) if resume is not None else None,
+        resume_state=Path(resume_state) if resume_state is not None else None,
+        resume_dir=Path(resume_dir) if resume_dir is not None else None,
+        expect_checkpoint_sha256=expect_checkpoint_sha256,
+    )
+    warm_start = init_checkpoint if init_checkpoint is not None else resume_checkpoint
+    if strict_resume is not None and warm_start is not None:
+        raise ValueError(
+            "--init-checkpoint (weights-only) and --resume (strict trainer_state.pt) "
+            "cannot be combined"
+        )
+    warm_start_sha: str | None = None
+    if warm_start is not None:
+        warm_start = Path(warm_start)
+        warm_start_sha = verify_checkpoint_sha256(
+            warm_start, expect_checkpoint_sha256, context="GAD init checkpoint"
+        )
+    elif expect_checkpoint_sha256 is not None and strict_resume is None:
+        raise ValueError("--expect-checkpoint-sha256 requires --init-checkpoint or --resume")
+
+    set_seed(seed)
+    resolved_device = get_device(prefer_device or device)
+    dtype = torch.bfloat16 if resolved_device.type in ("cuda", "xpu") else torch.float32
+    env_info = get_environment_info(resolved_device)
+
+    model_cfg = config.get("model") or {}
+    model_repo = str(model_cfg.get("repo") or model_cfg.get("repo_id"))
+    model_rev = str(model_cfg["revision"]) if model_cfg.get("revision") is not None else None
+    training_cfg = config.get("training") or {}
+    hierarchical_cfg = config.get("hierarchical") or {}
+    indexer_cfg = config.get("indexer") or {}
+    gpu_safety_cfg = config.get("gpu_safety") or {}
+    cooldown_s = max(0.0, float(gpu_safety_cfg.get("inter_step_cooldown_seconds", 0.0)))
+
+    default_qc = int(training_cfg.get("query_chunk_size", 256))
+    group_size = int(hierarchical_cfg.get("group_size", 4))
+    candidate_budget = int(hierarchical_cfg.get("candidate_budget", 2048))
+    token_budget = int(hierarchical_cfg.get("token_budget", 512))
+    mandatory_sink_blocks = int(hierarchical_cfg.get("mandatory_sink_blocks", 1))
+    warmup_full_layers = int(hierarchical_cfg.get("warmup_full_layers", 0))
+    release_after_group = bool(hierarchical_cfg.get("release_after_group", True))
+    raw_f2l = hierarchical_cfg.get("follower_to_leader")
+    follower_to_leader = (
+        {int(f): int(l) for f, l in raw_f2l.items()} if isinstance(raw_f2l, Mapping) else None
+    )
+    reuse_layers = tuple(sorted({int(i) for i in (hierarchical_cfg.get("reuse_layers") or ())}))
+    skip_reuse_layers = bool(hierarchical_cfg.get("skip_reuse_layers", False))
+
+    stages = resolve_length_curriculum(
+        config,
+        seq_len_override=(int(seq_len) if seq_len is not None else None),
+        max_tokens=(int(max_tokens) if max_tokens is not None else None),
+    )
+    base_lr = float(lr if lr is not None else arm_cfg.get("lr", training_cfg.get("lr", 5e-5)))
+    min_lr_ratio = float(training_cfg.get("min_lr_ratio", 0.1))
+    warmup_ratio = float(training_cfg.get("warmup_ratio", 0.1))
+    weight_decay = float(training_cfg.get("weight_decay", 0.01))
+    grad_clip = float(training_cfg.get("grad_clip", 1.0))
+    synthetic_ratio = float(arm_cfg.get("synthetic_ratio", 0.0))
+    if not (0.0 <= synthetic_ratio <= 1.0):
+        raise ValueError(f"synthetic_ratio must be in [0, 1], got {synthetic_ratio}")
+
+    host_bb = load_host_backbone(
+        host_key=host,
+        model_repo=model_repo,
+        model_rev=model_rev,
+        model_root=Path(model_root) if model_root is not None else None,
+        device=resolved_device,
+        dtype=dtype,
+        query_chunk_size=_resolve_stage_query_chunk_size(config, stages[0].seq_len, default_qc),
+    )
+    model, tokenizer, adapter = host_bb.model, host_bb.tokenizer, host_bb.adapter
+    model.eval()
+    for parameter in model.parameters():
+        parameter.requires_grad_(False)
+    backbone_sha_before = compute_backbone_fingerprint(model)
+    model_sha = str(host_bb.model_sha) if host_bb.model_sha is not None else None
+
+    parent_meta: dict[str, Any] = {}
+    if strict_resume is not None:
+        assert strict_resume["indexer_path"] is not None
+        indexer_bank, parent_meta = IndexerBank.load_checkpoint(
+            Path(strict_resume["indexer_path"]), map_location=resolved_device
+        )
+        indexer_bank = indexer_bank.to(device=resolved_device, dtype=torch.float32)
+    elif warm_start is not None:
+        indexer_bank, parent_meta = IndexerBank.load_checkpoint(
+            warm_start, map_location=resolved_device
+        )
+        indexer_bank = indexer_bank.to(device=resolved_device, dtype=torch.float32)
+    else:
+        spec = adapter.get_model_spec(model)
+        sparse_layers = indexer_cfg.get("sparse_layers")
+        if sparse_layers is None:
+            sparse_layers = adapter.full_attention_layers(model)
+        indexer_bank = IndexerBank.from_model_spec(
+            spec,
+            _indexer_config_from_cfg(config),
+            sparse_layers=[int(layer) for layer in sparse_layers],
+        ).to(device=resolved_device, dtype=torch.float32)
+    indexer_bank.train()
+    r = int(indexer_bank.config.block_size)
+    validate_length_curriculum(stages, block_size=r)
+
+    parent_tokens_seen = int(parent_meta.get("tokens_seen", 0))
+    if strict_resume is not None:
+        stored_config = dict((strict_resume.get("state") or {}).get("config") or {})
+        if "parent_tokens_seen" in stored_config:
+            parent_tokens_seen = int(stored_config["parent_tokens_seen"])
+
+    eff_token_budget = int(indexer_cfg.get("token_budget", token_budget))
+    loss_config = build_loss_config(
+        arm_cfg,
+        block_size=r,
+        token_budget=eff_token_budget,
+        default_teacher_pool=str(
+            arm_cfg.get(
+                "teacher_pool", indexer_cfg.get("teacher_pool", indexer_bank.config.teacher_pool)
+            )
+        ),
+    )
+    hcfg = HierarchicalConfig(
+        group_size=group_size,
+        candidate_budget=candidate_budget,
+        token_budget=eff_token_budget,
+        release_after_group=release_after_group,
+        mandatory_sink_blocks=mandatory_sink_blocks,
+        warmup_full_layers=warmup_full_layers,
+        follower_to_leader=follower_to_leader,
+    )
+    hcfg.validate()
+
+    base_run_config: dict[str, Any] = {
+        "arm": str(arm),
+        "model_sha": model_sha,
+        "backbone_sha256": str(backbone_sha_before),
+        "block_size": int(r),
+        "group_size": int(group_size),
+        "candidate_budget": int(candidate_budget),
+        "token_budget": int(hcfg.token_budget),
+        "mandatory_sink_blocks": int(mandatory_sink_blocks),
+        "warmup_full_layers": int(warmup_full_layers),
+        "reuse_layers": list(reuse_layers),
+        "skip_reuse_layers": skip_reuse_layers,
+        "follower_to_leader": (
+            {str(f): int(l) for f, l in sorted(follower_to_leader.items())}
+            if follower_to_leader is not None
+            else None
+        ),
+        "loss_config": loss_config.to_dict(),
+        "grad_clip": float(grad_clip),
+        "synthetic_ratio": float(synthetic_ratio),
+        "max_tokens": (int(max_tokens) if max_tokens is not None else None),
+        "seq_len_override": (int(seq_len) if seq_len is not None else None),
+        "max_steps": (int(max_steps) if max_steps is not None else None),
+        "grad_accum_steps": int(grad_accum_steps),
+        "stage_tokens": [stage.to_dict() for stage in stages],
+    }
+    if strict_resume is not None:
+        assert strict_resume["state"] is not None
+        validate_strict_resume_state(
+            strict_resume["state"],
+            trainer="gad_recall_distillation",
+            seed=seed,
+            run_config=base_run_config,
+        )
+        stored_opt_step = int(strict_resume["state"].get("opt_step", 0))
+        if max_opt_steps is not None and stored_opt_step >= int(max_opt_steps):
+            raise ValueError(
+                f"max_opt_steps={max_opt_steps} is not greater than the resumed "
+                f"opt_step={stored_opt_step}"
+            )
+
+    train_dir = Path(
+        (config.get("corpus") or {}).get("train_dir")
+        or (config.get("train_corpus") or {}).get("output_dir", "data/train_corpus_v1")
+    )
+    train_jsonl = train_dir / "train.jsonl"
+    train_manifest = train_dir / "manifest.yaml"
+    train_dataset_sha: str | None = None
+    if train_manifest.is_file():
+        manifest_payload = yaml.safe_load(train_manifest.read_text(encoding="utf-8"))
+        if isinstance(manifest_payload, Mapping):
+            train_dataset_sha = manifest_payload.get("train_dataset_sha")
+
+    raw_recall_files = recall_train_files if recall_train_files is not None else recall_train_data
+    if raw_recall_files is None:
+        corpus_cfg = config.get("corpus") or {}
+        raw_recall_files = corpus_cfg.get("recall_train_files") or corpus_cfg.get(
+            "recall_train_file"
+        )
+    if raw_recall_files is None:
+        recall_paths: list[Path] = []
+    elif isinstance(raw_recall_files, (str, Path)):
+        recall_paths = [Path(raw_recall_files)]
+    else:
+        recall_paths = [Path(p) for p in raw_recall_files]
+
+    synthetic_buckets: list[_PreparedSyntheticBucket] = []
+    if synthetic_ratio > 0.0:
+        tokenizer_adapter = HFTokenizerAdapter(tokenizer, desc=host or model_repo)
+        synthetic_buckets = _read_and_prepare_synthetic_buckets(
+            recall_paths,
+            tokenizer,
+            tokenizer_adapter,
+            block_size=r,
+            max_seq_len=max(stage.seq_len for stage in stages),
+        )
+
+    stage_plans = [
+        _stage_sample_plan(
+            stage_index=index,
+            stage=stage,
+            train_jsonl=train_jsonl,
+            tokenizer=tokenizer,
+            synthetic_buckets=synthetic_buckets,
+            synthetic_ratio=synthetic_ratio,
+            seed=seed,
+        )
+        for index, stage in enumerate(stages)
+    ]
+    flat = _flatten_stages(stage_plans)
+    if max_steps is not None:
+        flat = flat[: int(max_steps)]
+    if not flat:
+        raise ValueError("GAD recall training plan is empty")
+    stage_fingerprints = [stage.fingerprint for stage in stage_plans]
+    if strict_resume is not None:
+        assert strict_resume["state"] is not None
+        validate_strict_resume_state(
+            strict_resume["state"],
+            trainer="gad_recall_distillation",
+            seed=seed,
+            run_config={},
+            extra={"stage_fingerprints": stage_fingerprints, "flat_length": len(flat)},
+        )
+
+    backend = GADRecallDistillationBackend(
+        indexer_bank,
+        loss_config,
+        hierarchical_config=hcfg,
+        release_after_group=release_after_group,
+        reuse_layers=reuse_layers,
+        skip_reuse_layers=skip_reuse_layers,
+        grad_accum_steps=int(grad_accum_steps),
+        backward_enabled=True,
+        teacher_pool=loss_config.teacher_pool,
+    )
+    adapter.set_attention_backend(backend)
+    adapter.install(model)
+    optimizer = torch.optim.AdamW(
+        indexer_bank.parameters(),
+        lr=base_lr,
+        betas=(0.9, 0.95),
+        weight_decay=weight_decay,
+    )
+    optimizer.zero_grad(set_to_none=True)
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    log_path = output_dir / "train_steps.jsonl"
+    if log_path.exists() and strict_resume is None:
+        log_path.unlink()
+    reset_peak_memory_stats(resolved_device)
+    t_start = time.perf_counter()
+
+    total_steps = len(flat)
+    warmup_steps = max(0, int(round(total_steps * warmup_ratio)))
+    scheduler_state = {
+        "total_steps": int(total_steps),
+        "warmup_steps": int(warmup_steps),
+        "min_lr_ratio": float(min_lr_ratio),
+        "base_lr": float(base_lr),
+    }
+
+    pool_captured_total = 0
+    pool_total_total = 0
+    pool_rows_total = 0
+    pool_captured_by_layer: dict[int, int] = {}
+    pool_total_by_layer: dict[int, int] = {}
+
+    if strict_resume is not None:
+        state = strict_resume["state"]
+        assert state is not None
+        cursor = dict(state.get("data_cursor") or {})
+        if cursor.get("kind") != "stage_step":
+            raise ValueError(
+                f"Unsupported GAD trainer_state data_cursor kind: {cursor.get('kind')!r}"
+            )
+        opt_step = int(state.get("opt_step", 0))
+        if int(cursor.get("next_global_step", opt_step)) != opt_step:
+            raise ValueError(
+                "trainer_state data_cursor next_global_step is inconsistent with opt_step"
+            )
+        if opt_step < 0 or opt_step > len(flat):
+            raise ValueError(
+                f"trainer_state opt_step={opt_step} is outside the current plan [0, {len(flat)}]"
+            )
+        if cursor.get("next_stage_index") is not None:
+            exp_stage = flat[opt_step].stage_index if opt_step < len(flat) else len(stage_plans)
+            exp_local = flat[opt_step].stage_step if opt_step < len(flat) else 0
+            if int(cursor["next_stage_index"]) != exp_stage or int(
+                cursor.get("next_stage_step", 0)
+            ) != exp_local:
+                raise ValueError(
+                    "trainer_state stage cursor does not match the rebuilt curriculum: "
+                    f"stored=({cursor['next_stage_index']},{cursor.get('next_stage_step')}) "
+                    f"expected=({exp_stage},{exp_local})"
+                )
+        consumed = _consumed_counts(flat, opt_step)
+        if int(state.get("tokens_seen", 0)) != consumed["tokens_seen"]:
+            raise ValueError(
+                "trainer_state tokens_seen does not match the rebuilt plan "
+                f"({state.get('tokens_seen')} != {consumed['tokens_seen']})"
+            )
+        cur_stage = flat[opt_step].stage_index if opt_step < len(flat) else len(stage_plans)
+        exp_stage_tok = (
+            _stage_tokens_before(flat, opt_step, cur_stage) if cur_stage < len(stage_plans) else 0
+        )
+        if int(state.get("stage_tokens_seen", exp_stage_tok)) != exp_stage_tok:
+            raise ValueError(
+                "trainer_state stage_tokens_seen does not match the rebuilt plan "
+                f"({state.get('stage_tokens_seen')} != {exp_stage_tok})"
+            )
+        for key in ("next_general_index", "next_synthetic_index"):
+            if key in cursor and int(cursor[key]) != consumed[key]:
+                raise ValueError(
+                    f"trainer_state data_cursor {key}={cursor[key]} is inconsistent with "
+                    f"the rebuilt plan (expected {consumed[key]})"
+                )
+        stored_scheduler = dict(state.get("scheduler") or {})
+        if stored_scheduler:
+            stored_base_lr = float(stored_scheduler.get("base_lr", base_lr))
+            if lr is not None and not math.isclose(float(lr), stored_base_lr, rel_tol=1e-9, abs_tol=1e-12):
+                raise ValueError(
+                    f"Strict resume lr mismatch: requested lr={lr} != trainer_state base_lr={stored_base_lr}"
+                )
+            scheduler_state = {
+                "total_steps": int(stored_scheduler.get("total_steps", total_steps)),
+                "warmup_steps": int(stored_scheduler.get("warmup_steps", warmup_steps)),
+                "min_lr_ratio": float(stored_scheduler.get("min_lr_ratio", min_lr_ratio)),
+                "base_lr": stored_base_lr,
+            }
+        try:
+            optimizer.load_state_dict(state["optimizer"])
+        except (KeyError, ValueError) as exc:
+            raise ValueError(
+                "trainer_state.pt optimizer state is incompatible with the current IndexerBank"
+            ) from exc
+        optimizer.zero_grad(set_to_none=True)
+        restore_rng_state(state["rng"])
+        stored_extra = dict(state.get("extra") or {})
+        pool_captured_total = int(stored_extra.get("leader_gold_pool_captured", 0))
+        pool_total_total = int(stored_extra.get("leader_gold_pool_total", 0))
+        pool_rows_total = int(stored_extra.get("leader_gold_pool_rows", 0))
+        pool_captured_by_layer = {
+            int(k): int(v)
+            for k, v in (stored_extra.get("leader_gold_pool_captured_by_layer") or {}).items()
+        }
+        pool_total_by_layer = {
+            int(k): int(v)
+            for k, v in (stored_extra.get("leader_gold_pool_total_by_layer") or {}).items()
+        }
+        tokens_seen = int(state.get("tokens_seen", consumed["tokens_seen"]))
+        start_step = opt_step
+        resumed_sha = strict_resume.get("resumed_from_sha256")
+        resumed_from_sha256 = str(resumed_sha) if resumed_sha is not None else None
+        strict = True
+    else:
+        opt_step = 0
+        tokens_seen = 0
+        start_step = 0
+        resumed_from_sha256 = warm_start_sha
+        strict = False
+
+    if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+        raise ValueError(
+            f"max_opt_steps={max_opt_steps} is not greater than the resumed opt_step={opt_step}"
+        )
+
+    sched_total = int(scheduler_state["total_steps"])
+    sched_warmup = int(scheduler_state["warmup_steps"])
+    sched_min_ratio = float(scheduler_state["min_lr_ratio"])
+    sched_base_lr = float(scheduler_state["base_lr"])
+    current_lr = sched_base_lr
+    last_step_metrics: dict[str, Any] = {}
+    status = "ok"
+    failure_reason: str | None = None
+    save_every = max(1, int(save_every_steps or training_cfg.get("save_every_steps", 50)))
+    log_every = max(1, int(log_every_steps))
+
+    def _save_checkpoint(next_opt_step: int) -> Path:
+        optimizer.zero_grad(set_to_none=True)
+        next_stage = flat[next_opt_step].stage_index if next_opt_step < len(flat) else len(stage_plans)
+        stage_tok = (
+            _stage_tokens_before(flat, next_opt_step, next_stage)
+            if next_stage < len(stage_plans)
+            else 0
+        )
+        recall_so_far = (
+            float(pool_captured_total) / float(pool_total_total) if pool_total_total > 0 else 0.0
+        )
+        checkpoint_meta = {
+            "run_id": output_dir.name,
+            "phase": 8,
+            "subsystem": "8B",
+            "arm": str(arm),
+            "seed": int(seed),
+            "host": host,
+            "model_repo": model_repo,
+            "model_revision": model_rev,
+            "model_sha": model_sha,
+            "backbone_sha": backbone_sha_before,
+            "block_size": r,
+            "group_size": group_size,
+            "candidate_budget": candidate_budget,
+            "token_budget": hcfg.token_budget,
+            "mandatory_sink_blocks": mandatory_sink_blocks,
+            "tokens_seen": int(tokens_seen),
+            "stage_tokens_seen": int(stage_tok),
+            "opt_steps": int(next_opt_step),
+            "planned_steps": int(len(flat)),
+            "status": status,
+            "strict_resume": strict,
+            "resumed_from_sha256": resumed_from_sha256,
+            "leader_gold_pool_recall": recall_so_far,
+            "leader_gold_pool_captured": int(pool_captured_total),
+            "leader_gold_pool_total": int(pool_total_total),
+            "leader_gold_pool_rows": int(pool_rows_total),
+        }
+        indexer_bank.save_checkpoint(output_dir / "indexer.pt", metadata=checkpoint_meta)
+        trainer_state = build_trainer_state(
+            trainer="gad_recall_distillation",
+            run_id=output_dir.name,
+            seed=seed,
+            config={
+                **base_run_config,
+                "flat_length": int(len(flat)),
+                "stage_fingerprints": stage_fingerprints,
+                "parent_tokens_seen": int(parent_tokens_seen),
+            },
+            optimizer=optimizer,
+            lr=current_lr,
+            opt_step=int(next_opt_step),
+            tokens_seen=int(tokens_seen),
+            stage_tokens_seen=int(stage_tok),
+            data_cursor=_cursor_for_step(flat, stage_plans, next_opt_step),
+            indexer_checkpoint=output_dir / "indexer.pt",
+            scheduler=scheduler_state,
+            best_metric=(recall_so_far if pool_total_total > 0 else None),
+            best_metric_name="leader_gold_pool_recall",
+            extra={
+                "stage_fingerprints": stage_fingerprints,
+                "flat_length": int(len(flat)),
+                "leader_gold_pool_captured": int(pool_captured_total),
+                "leader_gold_pool_total": int(pool_total_total),
+                "leader_gold_pool_rows": int(pool_rows_total),
+                "leader_gold_pool_captured_by_layer": {
+                    str(k): int(v) for k, v in sorted(pool_captured_by_layer.items())
+                },
+                "leader_gold_pool_total_by_layer": {
+                    str(k): int(v) for k, v in sorted(pool_total_by_layer.items())
+                },
+            },
+            named_parameters=indexer_bank.named_parameters(),
+        )
+        return save_trainer_state(output_dir / TRAINER_STATE_FILENAME, trainer_state)
+
+    active_stage_index = -1
+    backbone_module = model.model if hasattr(model, "model") else model
+    try:
+        for global_step in range(start_step, len(flat)):
+            if max_opt_steps is not None and opt_step >= int(max_opt_steps):
+                break
+            planned = flat[global_step]
+            stage = stage_plans[planned.stage_index]
+            if planned.stage_index != active_stage_index:
+                adapter.set_query_chunk_size(
+                    _resolve_stage_query_chunk_size(config, stage.seq_len, default_qc)
+                )
+                active_stage_index = planned.stage_index
+
+            sample = planned.sample
+            current_lr = sched_base_lr * _cosine_warmup_lr_multiplier(
+                global_step, sched_total, sched_warmup, sched_min_ratio
+            )
+            for param_group in optimizer.param_groups:
+                param_group["lr"] = current_lr
+
+            optimizer.zero_grad(set_to_none=True)
+            backend.set_step_context(labels=sample.labels, step=global_step, seed=seed)
+            input_ids = torch.tensor([sample.ids], dtype=torch.long, device=resolved_device)
+            with torch.no_grad():
+                backbone_module(input_ids=input_ids, use_cache=False)
+
+            grad_norm = float(
+                torch.nn.utils.clip_grad_norm_(indexer_bank.parameters(), grad_clip).item()
+            )
+            if not math.isfinite(grad_norm):
+                raise RuntimeError(f"Non-finite gradient norm {grad_norm} at step {global_step}")
+            optimizer.step()
+            opt_step += 1
+            tokens_seen += len(sample.ids)
+
+            layer_metrics = backend.last_layer_metrics
+            layer_values = list(layer_metrics.values())
+            leader_values = [v for v in layer_values if v.get("is_leader", 0.0) > 0.0]
+            follower_values = [v for v in layer_values if v.get("is_leader", 0.0) == 0.0]
+
+            def _avg(vals: list[dict[str, float]], key: str) -> float:
+                return sum(float(v.get(key, 0.0)) for v in vals) / max(1, len(vals))
+
+            mean_kl = _avg(layer_values, "kl")
+            mean_answer = _avg(layer_values, "answer_loss")
+            mean_margin = _avg(layer_values, "margin_loss")
+            step_pool_captured = sum(
+                int(v.get("leader_gold_pool_captured", 0.0)) for v in leader_values
+            )
+            step_pool_total = sum(int(v.get("leader_gold_pool_total", 0.0)) for v in leader_values)
+            step_pool_rows = sum(int(v.get("leader_gold_pool_rows", 0.0)) for v in leader_values)
+            pool_captured_total += step_pool_captured
+            pool_total_total += step_pool_total
+            pool_rows_total += step_pool_rows
+            for layer_idx, value in layer_metrics.items():
+                if value.get("leader_gold_pool_total", 0.0) > 0.0:
+                    pool_captured_by_layer[layer_idx] = pool_captured_by_layer.get(
+                        layer_idx, 0
+                    ) + int(value["leader_gold_pool_captured"])
+                    pool_total_by_layer[layer_idx] = pool_total_by_layer.get(layer_idx, 0) + int(
+                        value["leader_gold_pool_total"]
+                    )
+            step_pool_recall = (
+                float(step_pool_captured) / float(step_pool_total) if step_pool_total > 0 else 0.0
+            )
+            last_step_metrics = {
+                "step": int(opt_step),
+                "stage_index": int(planned.stage_index),
+                "stage_step": int(planned.stage_step),
+                "seq_len": int(stage.seq_len),
+                "tokens_seen": int(tokens_seen),
+                "lr": float(current_lr),
+                "grad_norm": float(grad_norm),
+                "mean_kl": float(mean_kl),
+                "mean_answer_loss": float(mean_answer),
+                "mean_margin_loss": float(mean_margin),
+                "leader_mean_kl": float(_avg(leader_values, "kl")),
+                "follower_mean_kl": float(_avg(follower_values, "kl")),
+                "leader_mean_answer_loss": float(_avg(leader_values, "answer_loss")),
+                "follower_mean_answer_loss": float(_avg(follower_values, "answer_loss")),
+                "leader_mean_margin_loss": float(_avg(leader_values, "margin_loss")),
+                "follower_mean_margin_loss": float(_avg(follower_values, "margin_loss")),
+                "leader_gold_pool_recall": float(step_pool_recall),
+                "leader_gold_pool_captured": int(step_pool_captured),
+                "leader_gold_pool_total": int(step_pool_total),
+                "leader_gold_pool_rows": int(step_pool_rows),
+                "mean_candidate_pool_tokens": float(_avg(follower_values, "candidate_pool_tokens")),
+            }
+            if opt_step % log_every == 0 or opt_step == 1 or opt_step == len(flat):
+                _append_jsonl(
+                    log_path,
+                    {
+                        "type": "train",
+                        **last_step_metrics,
+                        "stage": int(planned.stage_index),
+                        "source": sample.source,
+                        "source_file": sample.source_file,
+                        "layers": {
+                            str(lid): {k: float(val) for k, val in metrics.items()}
+                            for lid, metrics in sorted(layer_metrics.items())
+                        },
+                    },
+                )
+                print(
+                    f"[GAD {arm}] step {opt_step}/{len(flat)} stage={planned.stage_index} "
+                    f"L={stage.seq_len} ({sample.source[:3]}) tok={tokens_seen:,} "
+                    f"kl={mean_kl:.4f} ans={mean_answer:.4f} mar={mean_margin:.4f} "
+                    f"poolGoldRec={step_pool_recall:.3f} gn={grad_norm:.3f}",
+                    flush=True,
+                )
+
+            is_stage_end = (
+                global_step + 1 >= len(flat)
+                or flat[global_step + 1].stage_index != planned.stage_index
+            )
+            within_limit = max_opt_steps is None or opt_step < int(max_opt_steps)
+            if opt_step % save_every == 0 or is_stage_end or (not within_limit):
+                _save_checkpoint(opt_step)
+            if cooldown_s > 0.0:
+                time.sleep(cooldown_s)
+            if not within_limit:
+                break
+    finally:
+        backend.reset_step_stats()
+        adapter.uninstall(model)
+
+    synchronize(resolved_device)
+    elapsed_s = time.perf_counter() - t_start
+    backbone_sha_after = compute_backbone_fingerprint(model)
+    backbone_preserved = str(backbone_sha_after) == str(backbone_sha_before)
+    if not backbone_preserved:
+        status = "failed"
+        failure_reason = (
+            "Frozen backbone weights changed during GAD recall distillation: "
+            f"before={backbone_sha_before}, after={backbone_sha_after}"
+        )
+
+    final_stage_index = flat[opt_step].stage_index if opt_step < len(flat) else len(stage_plans)
+    stage_tokens_seen = (
+        _stage_tokens_before(flat, opt_step, final_stage_index)
+        if final_stage_index < len(stage_plans)
+        else 0
+    )
+    trainer_state_path = _save_checkpoint(opt_step)
+    ckpts = checkpoint_artifacts(output_dir, ("indexer.pt", TRAINER_STATE_FILENAME))
+    artifact_paths = [
+        str(log_path.as_posix()),
+        str((output_dir / "train_summary.json").as_posix()),
+        *[entry["path"] for entry in ckpts],
+    ]
+
+    stage_summaries = [
+        {
+            "index": int(stage.index),
+            "seq_len": int(stage.seq_len),
+            "tokens_budget": int(stage.tokens),
+            "steps": sum(1 for step in flat if int(step.stage_index) == int(stage.index)),
+            "tokens": sum(
+                len(step.sample.ids) for step in flat if int(step.stage_index) == int(stage.index)
+            ),
+            "fingerprint": stage.fingerprint,
+            "general_available": int(stage.general_available),
+            "synthetic_available": int(stage.synthetic_available),
+        }
+        for stage in stage_plans
+    ]
+    leader_gold_pool_recall_total = (
+        float(pool_captured_total) / float(pool_total_total) if pool_total_total > 0 else 0.0
+    )
+    leader_gold_pool_recall_by_layer = {
+        lid: (
+            float(pool_captured_by_layer[lid]) / float(pool_total_by_layer[lid])
+            if pool_total_by_layer.get(lid, 0) > 0
+            else 0.0
+        )
+        for lid in sorted(pool_total_by_layer)
+    }
+    summary = {
+        "run_id": output_dir.name,
+        "phase": 8,
+        "subsystem": "8B",
+        "status": status,
+        "failure_reason": failure_reason,
+        "arm": str(arm),
+        "seed": int(seed),
+        "host": host,
+        "model_repo": model_repo,
+        "model_revision": model_rev,
+        "model_sha": model_sha,
+        "backbone_sha_before": backbone_sha_before,
+        "backbone_sha_after": backbone_sha_after,
+        "backbone_preserved": bool(backbone_preserved),
+        "block_size": int(r),
+        "group_size": int(group_size),
+        "candidate_budget": int(candidate_budget),
+        "token_budget": int(hcfg.token_budget),
+        "mandatory_sink_blocks": int(mandatory_sink_blocks),
+        "warmup_full_layers": int(warmup_full_layers),
+        "release_after_group": bool(release_after_group),
+        "skip_reuse_layers": bool(skip_reuse_layers),
+        "reuse_layers": list(reuse_layers),
+        "loss_config": loss_config.to_dict(),
+        "synthetic_ratio": float(synthetic_ratio),
+        "stages": stage_summaries,
+        "planned_steps": int(len(flat)),
+        "opt_steps": int(opt_step),
+        "tokens_seen": int(tokens_seen),
+        "stage_tokens_seen": int(stage_tokens_seen),
+        "parent_tokens_seen": int(parent_tokens_seen),
+        "init_checkpoint": str(Path(warm_start).as_posix()) if warm_start is not None else None,
+        "strict_resume": bool(strict),
+        "resumed_from_sha256": resumed_from_sha256,
+        "resumed_from": (
+            str(Path(strict_resume["indexer_path"]).as_posix())
+            if strict_resume is not None and strict_resume.get("indexer_path")
+            else None
+        ),
+        "general_steps": sum(1 for step in flat[:opt_step] if step.sample.source == "general"),
+        "synthetic_steps": sum(1 for step in flat[:opt_step] if step.sample.source == "synthetic"),
+        "leader_gold_pool_recall": float(leader_gold_pool_recall_total),
+        "leader_gold_pool_captured": int(pool_captured_total),
+        "leader_gold_pool_total": int(pool_total_total),
+        "leader_gold_pool_rows": int(pool_rows_total),
+        "leader_gold_pool_recall_by_layer": leader_gold_pool_recall_by_layer,
+        "final_step": last_step_metrics or None,
+        "elapsed_s": float(elapsed_s),
+        "peak_vram_allocated_bytes": max_memory_allocated(resolved_device),
+        "peak_vram_reserved_bytes": max_memory_reserved(resolved_device),
+        "checkpoint_files": ckpts,
+        "checkpoint_artifacts": ckpts,
+        "artifact_paths": artifact_paths,
+        "trainer_state_path": str(trainer_state_path.as_posix()),
+        "scheduler": scheduler_state,
+    }
+    save_json(output_dir / "train_summary.json", summary)
+
+    record = make_run_record(
+        run_id=output_dir.name,
+        phase=8,
+        status="passed" if status == "ok" else status,
+        seed=seed,
+        environment=env_info,
+        model_sha=model_sha,
+        tokenizer_sha=model_sha,
+        dataset_sha=train_dataset_sha,
+        config={
+            "dtype": (
+                "bf16_backbone_fp32_indexer"
+                if resolved_device.type in ("cuda", "xpu")
+                else "fp32"
+            ),
+            "sequence_length": int(stages[0].seq_len),
+            "sequence_lengths": [int(stage.seq_len) for stage in stages],
+            "block_size": int(r),
+            "token_budget": int(hcfg.token_budget),
+            "candidate_budget": int(candidate_budget),
+            "group_size": int(group_size),
+            "mandatory_sink_blocks": int(mandatory_sink_blocks),
+            "sparse_layers": indexer_bank.layer_indices,
+            "kv_mode": "independent",
+            "train_tokens": int(tokens_seen),
+            "arm": str(arm),
+            "loss_config": loss_config.to_dict(),
+            "leader_gold_pool_recall": float(leader_gold_pool_recall_total),
+        },
+        metrics={
+            "peak_vram_bytes": max_memory_allocated(resolved_device),
+            "leader_gold_pool_recall": float(leader_gold_pool_recall_total),
+        },
+        failure_reason=failure_reason,
+        artifact_paths=artifact_paths,
+        checkpoint_files=ckpts,
+    )
+    record["strict_resume"] = bool(strict)
+    record["resumed_from_sha256"] = resumed_from_sha256
+    record["init_checkpoint"] = summary["init_checkpoint"]
+    record["leader_gold_pool_recall_by_layer"] = leader_gold_pool_recall_by_layer
+    save_run_manifest(output_dir, record, "manifest.yaml")
+    save_run_manifest(output_dir, record, "train_manifest.yaml")
+    empty_cache(resolved_device)
+
+    if not backbone_preserved:
+        raise RuntimeError(failure_reason)
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Phase 8 / 8B: Group-Aware long-context recall distillation "
+            "(GAD x Answer Mass / Decoy Margin / Restricted KL)."
+        )
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/gad_recall_distill.yaml"),
+        help="GAD recall distillation YAML config",
+    )
+    parser.add_argument("--arm", type=str, required=True, help="Pre-registered arm name")
+    parser.add_argument(
+        "--init-checkpoint",
+        type=Path,
+        default=None,
+        help="Weights-only warm start (e.g. runs/phase4_hierarchical/.../indexer.pt)",
+    )
+    parser.add_argument(
+        "--resume",
+        type=Path,
+        default=None,
+        help="D1 strict resume from trainer_state.pt or a run directory containing one",
+    )
+    parser.add_argument(
+        "--host",
+        type=str,
+        default=None,
+        help="Registered pinned host key (requires --model-root); omit for legacy Qwen3",
+    )
+    parser.add_argument(
+        "--model-root",
+        type=Path,
+        default=None,
+        help="Root of local org/model/revision folders (required with --host)",
+    )
+    parser.add_argument(
+        "--run-dir",
+        type=Path,
+        default=None,
+        help="Output run directory (default: runs/phase8_gad_recall/<arm>_s<seed>)",
+    )
+    parser.add_argument(
+        "--max-tokens",
+        type=int,
+        default=None,
+        help="Override/cap the total curriculum token budget",
+    )
+    parser.add_argument(
+        "--seq-len",
+        type=int,
+        default=None,
+        help="Force a single sequence length (disables the staged curriculum)",
+    )
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", type=str, default=None, help="cpu, cuda, cuda:0, xpu, ...")
+    parser.add_argument("--max-opt-steps", type=int, default=None)
+    parser.add_argument("--max-steps", type=int, default=None)
+    parser.add_argument("--lr", type=float, default=None)
+    parser.add_argument("--grad-accum-steps", type=int, default=1)
+    parser.add_argument("--save-every-steps", type=int, default=None)
+    parser.add_argument("--log-every-steps", type=int, default=1)
+    parser.add_argument(
+        "--expect-checkpoint-sha256",
+        type=str,
+        default=None,
+        help="Expected SHA-256 of the strict-resume indexer.pt",
+    )
+    parser.add_argument(
+        "--recall-train-file",
+        type=Path,
+        action="append",
+        default=None,
+        help="Override synthetic recall-grid train file(s); repeatable",
+    )
+    args = parser.parse_args()
+    run_dir = (
+        args.run_dir
+        if args.run_dir is not None
+        else Path("runs/phase8_gad_recall") / f"{args.arm}_s{args.seed}"
+    )
+    run_gad_recall_distillation(
+        config_path=args.config,
+        arm=args.arm,
+        run_dir=run_dir,
+        init_checkpoint=args.init_checkpoint,
+        resume=args.resume,
+        expect_checkpoint_sha256=args.expect_checkpoint_sha256,
+        max_opt_steps=args.max_opt_steps,
+        max_tokens=args.max_tokens,
+        seq_len=args.seq_len,
+        seed=args.seed,
+        host=args.host,
+        model_root=args.model_root,
+        device=args.device,
+        recall_train_files=args.recall_train_file,
+        max_steps=args.max_steps,
+        lr=args.lr,
+        grad_accum_steps=args.grad_accum_steps,
+        save_every_steps=args.save_every_steps,
+        log_every_steps=args.log_every_steps,
+    )
+
+
+if __name__ == "__main__":
+    main()

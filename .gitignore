@@ -9,17 +9,18 @@ wheels/
 
 # Virtual environments
 .venv
+.venv-modal/
 
 # Large weights and corpus jsonl data (keep manifest.yaml and runs/*/*.yaml, *.json trackable)
 *.pt
 *.bin
 *.safetensors
-# Indexer checkpoints are small (~74MB worst case) and irreplaceable; the 2026-11-30
-# instance loss proved un-tracked weights do not survive. Whitelist them under runs/.
-!runs/**/indexer.pt
-!runs/**/indexer_best.pt
+# Trained indexer checkpoints and trainer states are managed via external storage / Modal Volume
+# and tracked by SHA-256 ledger (runs/phase8_modal/checkpoint_ledger.json), never committed to Git.
+runs/phase8_modal/.active_lock
 data/eval_corpus_v1/*.jsonl
 data/train_corpus_v1/*.jsonl
+runs/phase7_mi300x/derived/*.jsonl
 runs/hardware_batch_profile.json
 # CocoIndex Code (ccc)
 /.cocoindex_code/

@@ -1,7 +1,7 @@
 """Host-aware backbone loading for distillation trainers.
 
 The trainers historically hardcoded Qwen3-0.6B hub loading and Qwen3Adapter.
-New hosts (Qwen3.5, LFM3, 9B) use locally pinned weights under
+New hosts (Qwen3.5, LFM3, Gemma 4 E2B, 9B) use locally pinned weights under
 <model-root>/<org>/<model>/<revision>, the pinned loader class, and their own
 adapters - all resolved through the same HOSTS registry used by the Phase 7
 portability/eval harness, so host facts are defined exactly once.
@@ -52,6 +52,8 @@ def load_host_backbone(
     benchmarks with ``Qwen3Adapter`` and Wave 1 ``fast_runtime=True``, pass
     ``attn_implementation="sdpa"`` so Hugging Face skips materializing a 4D
     causal mask tensor and passes ``attention_mask=None`` into the adapter.
+    Registered in-tree hosts (Qwen3.5, Gemma 4) forward the requested
+    implementation; remote-code backbones (LFM3) always load eager attention.
     """
     if host_key is None:
         local_dir = (
@@ -98,7 +100,9 @@ def load_host_backbone(
         local_files_only=True,
         trust_remote_code=host.remote_code,
         dtype=dtype,
-        attn_implementation="eager",
+        # Remote-code backbones (LFM3) only ship an eager attention implementation;
+        # in-tree hosts (Gemma 4, Qwen3.5) may opt into SDPA for the Wave 1 runtime.
+        attn_implementation=("eager" if host.remote_code else attn_implementation),
     ).to(device)
     adapter = host.adapter()
     adapter.set_query_chunk_size(query_chunk_size)

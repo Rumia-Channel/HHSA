@@ -1,0 +1,132 @@
+# Phase 8 / Subsystem 8B: Group-Aware long-context recall distillation.
+#
+# Leaders (role="full") search the complete causal completed-block grid and export a
+# detached Top-C candidate pool C_l; followers (role="reindex") rerank only C_l.  Both
+# roles are trained jointly with block KL (full or restricted) plus optional Answer Mass
+# and Decoy Margin losses on labelled synthetic recall-grid rows.
+#
+# Arms are pre-registered here; one variable changes per arm (docs/long_context_indexer_training.md §5).
+# Arm B general KL -> C mix KL -> D + Answer Mass -> E + Decoy Margin -> F + Restricted KL.
+
+phase: 8
+subsystem: "8B"
+description: >-
+  GAD x Answer Mass / Decoy Margin / Restricted-KL long-context Indexer distillation
+  with g=4 hierarchical candidate sharing, staged 8K->16K curriculum, leader candidate
+  pool diagnostics, frozen-backbone SHA-256 checks, and D1 strict trainer_state.pt resume.
+
+model:
+  repo: "Qwen/Qwen3-0.6B-Base"
+  revision: "da87bfb608c14b7cf20ba1ce41287e8de496c0cd"
+
+corpus:
+  train_dir: "data/train_corpus_v1"
+  # All synthetic files are train-split only; dev/test/E/V/F1/F2 are rejected by the loader.
+  recall_train_files:
+    - "data/recall_grid/train_en_8k_s42.jsonl.gz"
+    - "data/recall_grid/train_ja_8k_s42.jsonl.gz"
+
+indexer:
+  block_size: 4
+  token_budget: 512
+  teacher_pool: "sum"
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  block_rope_position: "start"
+
+hierarchical:
+  group_size: 4
+  candidate_budget: 2048
+  token_budget: 512
+  mandatory_sink_blocks: 1
+  warmup_full_layers: 0
+  release_after_group: true
+  # Optional Phase-5 reuse followers. Default false trains every follower as "reindex"
+  # so one checkpoint serves both g=4 hierarchical and selective/adaptive reuse.
+  reuse_layers: []
+  skip_reuse_layers: false
+
+training:
+  # Staged sequence-length curriculum. --seq-len forces a single stage and --max-tokens
+  # caps the summed token budget at the CLI.
+  stages:
+    - seq_len: 8192
+      tokens: 524288
+    - seq_len: 16384
+      tokens: 524288
+  target_tokens: 1048576
+  lr: 5.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 256
+  save_every_steps: 50
+
+arms:
+  # Arm B: general text KL continuation only (control, no synthetic data).
+  gad_B_general_kl:
+    synthetic_ratio: 0.0
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm C: general + synthetic recall mix, KL only.
+  gad_C_mix_kl:
+    synthetic_ratio: 0.5
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm D: Arm C + Answer Mass Loss on the labelled question rows.
+  gad_D_mix_answer:
+    synthetic_ratio: 0.5
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm E: Arm D + Decoy Margin Loss.
+  gad_E_mix_answer_margin:
+    synthetic_ratio: 0.5
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    teacher_pool: sum
+
+  # Arm F: Arm E + Restricted KL over the current Top-K blocks.
+  gad_F_mix_answer_margin_rkl:
+    synthetic_ratio: 0.5
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_topk_blocks: 128
+    teacher_pool: sum
+
+# Frozen evaluation/diagnostic defaults. No validation corpus is used by this trainer;
+# downstream Phase 8 evaluation consumes the emitted checkpoint + manifests.
+gpu_safety:
+  lm_head_chunk_size: 512
+  inter_step_cooldown_seconds: 0.0
+  max_vram_fraction: 0.85
+  chunk_sizes:
+    8192: 128
+    16384: 128

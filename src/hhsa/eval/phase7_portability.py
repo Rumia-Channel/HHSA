@@ -17,7 +17,7 @@ import torch.nn.functional as F
 import yaml
 from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
-from hhsa.adapters.hybrid import Lfm3Adapter, Qwen35Adapter
+from hhsa.adapters.hybrid import Gemma4Adapter, Lfm3Adapter, Qwen35Adapter
 from hhsa.core.oracle import OracleAttentionBackend, OracleConfig, OracleDiagnostics
 from hhsa.utils.device import get_environment_info, set_seed
 from hhsa.utils.run_log import make_run_record, save_run_manifest
@@ -27,7 +27,7 @@ from hhsa.utils.run_log import make_run_record, save_run_manifest
 class Host:
     repo: str
     revision: str
-    adapter: type[Qwen35Adapter] | type[Lfm3Adapter]
+    adapter: type[Qwen35Adapter] | type[Lfm3Adapter] | type[Gemma4Adapter]
     cache_argument: str
     remote_code: bool = False
 
@@ -42,6 +42,16 @@ HOSTS = {
     "lfm3": Host(
         "LiquidAI/LFM3-1.7B-Base", "7bca5038823c0d0f14efe06439109354a10e014c",
         Lfm3Adapter, "past_key_values", remote_code=True,
+    ),
+    # Gemma 4 E2B: global (full-attention) head_dim=512, MQA Hkv=1, and trailing
+    # KV-shared layers that reuse the last full-attention layer's K/V.
+    "gemma4-e2b": Host(
+        "google/gemma-4-E2B", "433813a669639fd7eaa83155828e9000ed357d53", Gemma4Adapter, "cache"
+    ),
+    # Same architecture on the 4-bit QAT (quantized, then unquantized to BF16) checkpoint.
+    "gemma4-e2b-qat": Host(
+        "google/gemma-4-E2B-it-qat-q4_0-unquantized",
+        "6befbaca7398925921802abd1f277b495b78b738", Gemma4Adapter, "cache",
     ),
 }
 SEED = 42

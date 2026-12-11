@@ -18,6 +18,7 @@ import torch.nn.functional as F
 import yaml
 
 from hhsa.adapters.base import BaseModelAdapter
+from hhsa.eval.phase7_portability import HOSTS
 from hhsa.training.host_loading import load_host_backbone
 from hhsa.core.compressor import aggregate_teacher_to_blocks, compress_keys_to_blocks
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
@@ -1577,7 +1578,7 @@ def main() -> None:
     parser.add_argument("--no-lr-scale", action="store_true")
     parser.add_argument("--cooldown-ms", type=float, default=None)
     parser.add_argument("--device", type=str, default=None)
-    parser.add_argument("--host", type=str, default=None, choices=[None, "qwen35", "qwen35-9b", "lfm3"],
+    parser.add_argument("--host", type=str, default=None, choices=[None, *HOSTS],
                         help="Registered pinned host; requires --model-root. Omit for legacy Qwen3 hub loading")
     parser.add_argument("--model-root", type=Path, default=None,
                         help="Root of local org/model/revision folders (required with --host)")

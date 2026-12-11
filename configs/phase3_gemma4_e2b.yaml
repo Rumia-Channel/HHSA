@@ -1,0 +1,54 @@
+phase: 7
+description: R2 Independent QSA r=4 Indexer distillation on Gemma 4 E2B (global head_dim=512, MQA Hkv=1, KV-shared full-attention layers)
+
+model:
+  repo_id: google/gemma-4-E2B
+  revision: 433813a669639fd7eaa83155828e9000ed357d53
+
+train_corpus:
+  output_dir: data/train_corpus_v1
+  exclude_eval_dir: data/eval_corpus_v1
+
+eval_corpus:
+  dir: data/eval_corpus_v1
+  dataset_sha: 64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812
+  split: dev
+  screen_docs_per_domain: 4
+
+indexer:
+  block_size: 4
+  teacher_pool: sum
+  block_rope_position: start
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  rms_norm_eps: 1.0e-6
+  token_budget: 512
+
+training:
+  seeds: [42, 43, 44]
+  seq_len: 4096
+  batch_size: 1
+  grad_accum_steps: 1
+  lr: 1.0e-3
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.05
+  weight_decay: 0.01
+  betas: [0.9, 0.95]
+  grad_clip_norm: 1.0
+  eval_every_tokens: 1000000
+  log_every_steps: 20
+
+eval:
+  lm_head_chunk_size: 512
+
+safety:
+  chunk_sizes:
+    "2048": 256
+    "4096": 256
+    "8192": 256

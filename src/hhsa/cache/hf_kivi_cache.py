@@ -91,6 +91,7 @@ __all__ = [
     "HFKiviDynamicCache",
     "HHSAKiviCache",
     "KIVI_CACHE_MODES",
+    "KiviLayerDecodeView",
     "KiviLayerGeometry",
     "make_kivi_cache_for_mode",
     "sparse_attention_from_kivi_slots",
@@ -123,6 +124,98 @@ class KiviLayerGeometry:
     head_dim_k: int
     head_dim_v: int
     orig_dtype: torch.dtype
+
+
+@dataclass(frozen=True)
+class KiviLayerDecodeView:
+    """Direct references to one layer's Decode-path tensors plus scalar lengths.
+
+    Returned by `HHSAKiviCache.layer_decode_view`. Unlike `live_tensors`, it builds no
+    `{f"layer{lid}.{name}": tensor}` dict and formats no key strings: every tensor field is
+    the layer's own storage (a reference, never a copy) and every length is a Python `int`
+    already held by the cache. A per-token Decode planner can therefore read a layer without
+    an extra allocation and without any device synchronization.
+
+    The length fields mirror `HHSAKiviCache.tokens` / `sink_tokens` / `quantized_tokens` /
+    `residual_tokens`; `num_*` are aliases for kernel-side naming. `k_quant_*` / `v_quant_*`
+    are aliases that mirror the `k_quant.payload` / `v_quant.payload` layout names.
+    """
+
+    layer_idx: int
+    batch_size: int
+    num_kv_heads: int
+    head_dim_k: int
+    head_dim_v: int
+    orig_dtype: torch.dtype
+    tokens: int
+    sink_tokens: int
+    quantized_tokens: int
+    residual_tokens: int
+    sink_k: torch.Tensor | None = None
+    sink_v: torch.Tensor | None = None
+    residual_k: torch.Tensor | None = None
+    residual_v: torch.Tensor | None = None
+    k_payload: torch.Tensor | None = None
+    k_scale: torch.Tensor | None = None
+    k_zero_point: torch.Tensor | None = None
+    v_payload: torch.Tensor | None = None
+    v_scale: torch.Tensor | None = None
+    v_zero_point: torch.Tensor | None = None
+
+    @property
+    def num_tokens(self) -> int:
+        """Alias of `tokens`."""
+        return int(self.tokens)
+
+    @property
+    def num_sink(self) -> int:
+        """Alias of `sink_tokens`."""
+        return int(self.sink_tokens)
+
+    @property
+    def num_quantized(self) -> int:
+        """Alias of `quantized_tokens`."""
+        return int(self.quantized_tokens)
+
+    @property
+    def num_residual(self) -> int:
+        """Alias of `residual_tokens`."""
+        return int(self.residual_tokens)
+
+    @property
+    def k_quant_payload(self) -> torch.Tensor | None:
+        return self.k_payload
+
+    @property
+    def k_quant_scale(self) -> torch.Tensor | None:
+        return self.k_scale
+
+    @property
+    def k_quant_zero_point(self) -> torch.Tensor | None:
+        return self.k_zero_point
+
+    @property
+    def v_quant_payload(self) -> torch.Tensor | None:
+        return self.v_payload
+
+    @property
+    def v_quant_scale(self) -> torch.Tensor | None:
+        return self.v_scale
+
+    @property
+    def v_quant_zero_point(self) -> torch.Tensor | None:
+        return self.v_zero_point
+
+    @property
+    def geometry(self) -> KiviLayerGeometry:
+        """`layer_geometry` equivalent built from the view (no cache lookup)."""
+        return KiviLayerGeometry(
+            batch_size=int(self.batch_size),
+            num_kv_heads=int(self.num_kv_heads),
+            head_dim_k=int(self.head_dim_k),
+            head_dim_v=int(self.head_dim_v),
+            orig_dtype=self.orig_dtype,
+        )
 
 
 @dataclass
@@ -259,6 +352,13 @@ class HHSAKiviCache:
         `QuantizedKVConfig` with `key_quant_axis='per_channel'`, `value_quant_axis='per_token'`,
         the desired `key_bits` / `value_bits` (8 or 4), `group_size` (time groups for Keys and
         head-dim groups for INT4 Values), `quantize_recent_window` and `sink_tokens`.
+    use_fast_decode_plan:
+        Opt-in Phase 8A flag (default `False`). When `True`, `sparse_attention_from_kivi_slots`
+        builds its single-token fused-Decode launch plan from `layer_decode_view` with
+        `fast_plan=True` instead of the validated dict-based path, and only for callers that
+        already pass `strict_validation=False`. `False` keeps the Phase 0-7 behavior exactly.
+        A config object that exposes its own boolean `use_fast_decode_plan` field also
+        enables it (the two are OR-ed), so a future `HHSAKiviConfig` can carry the flag.
 
     Notes
     -----
@@ -271,7 +371,12 @@ class HHSAKiviCache:
       purpose. `gather_dequantize_slots` is the E3 path and never calls it.
     """
 
-    def __init__(self, config: QuantizedKVConfig) -> None:
+    def __init__(
+        self,
+        config: QuantizedKVConfig,
+        *,
+        use_fast_decode_plan: bool = False,
+    ) -> None:
         if not isinstance(config, QuantizedKVConfig):
             raise TypeError(
                 f"config must be a QuantizedKVConfig, got {type(config).__name__}"
@@ -287,12 +392,25 @@ class HHSAKiviCache:
                 "HHSAKiviCache requires value_quant_axis='per_token' "
                 f"(KIVI per-token Value quantization), got {config.value_quant_axis!r}"
             )
+        if not isinstance(use_fast_decode_plan, bool):
+            raise TypeError(
+                "use_fast_decode_plan must be a bool, got "
+                f"{type(use_fast_decode_plan).__name__}"
+            )
+        config_fast_plan = getattr(config, "use_fast_decode_plan", False)
+        if not isinstance(config_fast_plan, bool):
+            raise TypeError(
+                "config.use_fast_decode_plan must be a bool, got "
+                f"{type(config_fast_plan).__name__}"
+            )
         self.config = config
         self.group_size = int(config.group_size)
         self.recent_window = int(config.quantize_recent_window)
         self.sink_capacity = int(config.sink_tokens)
         self.key_bits = int(config.effective_key_bits)
         self.value_bits = int(config.effective_value_bits)
+        #: Opt-in zero-dict fused-Decode plan (Phase 8A). `False` keeps the validated path.
+        self.use_fast_decode_plan: bool = bool(use_fast_decode_plan or config_fast_plan)
         self._layers: dict[int, _LayerKiviState] = {}
         self._peak_live_bytes = 0
 
@@ -368,6 +486,45 @@ class HHSAKiviCache:
             for name, tensor in self._layers[lid].tensors():
                 out[f"layer{lid}.{name}"] = tensor
         return out
+
+    def layer_decode_view(self, layer_idx: int) -> KiviLayerDecodeView:
+        """Zero-dict, zero-sync view of `layer_idx`'s live Decode-path tensors.
+
+        Unlike `live_tensors(layer_idx)`, this allocates no `{"layer0.sink_k": ...}` dict and
+        formats no key strings: it returns one frozen `KiviLayerDecodeView` holding direct
+        tensor references (never copies) and the layer's Python-int lengths. It does not
+        touch device memory, so it never forces a GPU synchronization.
+
+        This is the accessor the opt-in fast Decode plan uses
+        (`triton_kivi_sparse.triton_kivi_sparse_attention(..., fast_plan=True)`); the default
+        validated path keeps using `live_tensors`.
+        """
+        state = self._state(layer_idx)
+        lid = int(layer_idx)
+        kq = state.k_quant
+        vq = state.v_quant
+        return KiviLayerDecodeView(
+            layer_idx=lid,
+            batch_size=int(state.batch_size),
+            num_kv_heads=int(state.num_kv_heads),
+            head_dim_k=int(state.head_dim_k),
+            head_dim_v=int(state.head_dim_v),
+            orig_dtype=state.orig_dtype,
+            tokens=int(state.num_tokens),
+            sink_tokens=int(state.num_sink),
+            quantized_tokens=int(state.num_quantized),
+            residual_tokens=int(state.num_residual),
+            sink_k=state.sink_k,
+            sink_v=state.sink_v,
+            residual_k=state.residual_k,
+            residual_v=state.residual_v,
+            k_payload=None if kq is None else kq.payload,
+            k_scale=None if kq is None else kq.scale,
+            k_zero_point=None if kq is None else kq.zero_point,
+            v_payload=None if vq is None else vq.payload,
+            v_scale=None if vq is None else vq.scale,
+            v_zero_point=None if vq is None else vq.zero_point,
+        )
 
     # ------------------------------------------------------------------ mutation
 
@@ -944,11 +1101,18 @@ class HFKiviDynamicCache(Cache):
       helper of the same name, so the property is safe here.
     """
 
-    def __init__(self, config: QuantizedKVConfig) -> None:
+    def __init__(
+        self,
+        config: QuantizedKVConfig,
+        *,
+        use_fast_decode_plan: bool = False,
+    ) -> None:
         # `Cache.__init__` requires a layer list or a replication class; this cache owns its
         # storage directly instead, so the base attributes are initialized explicitly.
         self.config = config
-        self.kivi = HHSAKiviCache(config)
+        self.kivi = HHSAKiviCache(
+            config, use_fast_decode_plan=use_fast_decode_plan
+        )
         self.layers: list[Any] = []
         self.layer_class_to_replicate = None
         self.offloading = False
@@ -1073,13 +1237,15 @@ def make_kivi_cache_for_mode(
     group_size: int = 64,
     recent_window: int = 128,
     sink_tokens: int = 4,
+    use_fast_decode_plan: bool = False,
 ) -> HFKiviDynamicCache:
     """Build an `HFKiviDynamicCache` for a `--kv-cache-mode` name.
 
     `mode` must be one of `KIVI_CACHE_MODES` (`kivi_k8v8`, `kivi_k8v4`, `kivi_k4v4`).
     `group_size` is the KIVI time-group size for Keys and the head-dim group size for INT4
     Values, `recent_window` keeps the newest tokens in the original dtype, and `sink_tokens`
-    keeps the first tokens exact.
+    keeps the first tokens exact. `use_fast_decode_plan` opts into the Phase 8A zero-dict
+    fused-Decode plan (default `False`, i.e. the unchanged validated plan).
     """
     if mode not in KIVI_CACHE_MODES:
         raise ValueError(
@@ -1096,7 +1262,7 @@ def make_kivi_cache_for_mode(
         quantize_recent_window=int(recent_window),
         sink_tokens=int(sink_tokens),
     )
-    return HFKiviDynamicCache(config)
+    return HFKiviDynamicCache(config, use_fast_decode_plan=use_fast_decode_plan)
 
 
 def _triton_kivi_decode(
@@ -1118,6 +1284,10 @@ def _triton_kivi_decode(
     unchanged PyTorch native-GQA path, so the fused path can never raise where the reference
     would have succeeded. Slots on another device or in another integer representation also
     fall back: the reference accepts them by copying/converting them itself.
+
+    `fast_plan` is `cache.use_fast_decode_plan and not strict_validation`, i.e. the opt-in
+    zero-dict launch plan is used only for callers that already certified the cache layout and
+    the slot range. `strict_validation=True` always uses the validated planner.
     """
     if not torch.is_tensor(sel_slots):
         return None
@@ -1164,8 +1334,17 @@ def _triton_kivi_decode(
     kernel = triton_kivi_sparse_attention
     if kernel is None:  # pragma: no cover - excluded by the availability check above
         return None
+    # Phase 8A: the zero-dict plan is opt-in on the cache and only for the zero-sync caller
+    # (`strict_validation=False`), so the default path keeps the validated plan byte-for-byte.
+    fast_plan = bool(kivi_cache.use_fast_decode_plan and not strict_validation)
     return kernel(
-        query, kivi_cache, layer_idx, sel_slots, float(scale), unique_slots=True
+        query,
+        kivi_cache,
+        layer_idx,
+        sel_slots,
+        float(scale),
+        unique_slots=True,
+        fast_plan=fast_plan,
     )
 
 

@@ -88,6 +88,36 @@ HhsaFactory = Callable[[], tuple[torch.nn.Module, Any | None, BaseModelAdapter]]
 CacheFactory = Callable[[], Any]
 
 
+def cache_forward_kwargs(cache_argument: str, cache: Any | None) -> dict[str, Any]:
+    """Return the host-specific cache keyword argument for a model forward call.
+
+    In-tree hosts (``Qwen3.5``, ``Gemma 4``) expose the cache as ``cache``; older
+    remote-code hosts (``LFM3``) expect ``past_key_values``. The registry's
+    ``Host.cache_argument`` is the single source of truth for both this kwarg and
+    the output attribute looked up after each call.
+    """
+    if cache is None:
+        return {}
+    return {str(cache_argument): cache}
+
+
+def language_model_config(config: Any) -> Any:
+    """Resolve the text sub-config of a multimodal host (e.g. ``Gemma4Config``).
+
+    Multimodal wrappers keep ``vocab_size``/``max_position_embeddings`` on their
+    language-model sub-config only, so benchmark geometry must be read there.
+    """
+    getter = getattr(config, "get_text_config", None)
+    if callable(getter):
+        try:
+            text_config = getter(decoder=True)
+        except TypeError:  # pragma: no cover - older transformers without decoder=
+            text_config = getter()
+        if text_config is not None:
+            return text_config
+    return config
+
+
 def parse_lengths(raw: Sequence[int] | None) -> list[int]:
     """Validate and normalize benchmark lengths, keeping order and dropping duplicates."""
     if raw is None:
@@ -226,12 +256,15 @@ def run_generation_once(
     device: torch.device,
     adapter: BaseModelAdapter | None = None,
     cache_factory: CacheFactory | None = None,
+    cache_argument: str = "cache",
 ) -> dict[str, Any]:
     """Run one prefill + greedy generation pass and return synchronized timings.
 
     `cache_factory` is opt-in: `None` keeps the accepted BF16 `DynamicCache` path. Phase 6
     Step 3b passes an `HFKiviDynamicCache` factory so the HHSA arms replace the KV cache
-    instead of holding a second BF16 copy next to a quantized payload.
+    instead of holding a second BF16 copy next to a quantized payload. `cache_argument`
+    selects the host-specific cache kwarg/output attribute (`cache` for Gemma 4 and
+    Qwen3.5, `past_key_values` for remote-code LFM3).
     """
     if gen_tokens < 1:
         raise ValueError(f"gen_tokens must be >= 1, got {gen_tokens}")
@@ -239,7 +272,17 @@ def run_generation_once(
     synchronize(device)
 
     started = time.perf_counter()
-    output = model(input_ids=input_ids, cache=cache, use_cache=True, logits_to_keep=1)
+    output = model(
+        input_ids=input_ids,
+        use_cache=True,
+        logits_to_keep=1,
+        **cache_forward_kwargs(cache_argument, cache),
+    )
+    # Keep whichever cache the host actually populated (same object for the standard
+    # path; the authoritative cache class for remote-code hosts that wrap/replace it).
+    returned_cache = getattr(output, cache_argument, None)
+    if returned_cache is not None:
+        cache = returned_cache
     synchronize(device)
     prefill_end = time.perf_counter()
 
@@ -250,7 +293,15 @@ def run_generation_once(
     decode_ms: list[float] = []
     for _ in range(gen_tokens - 1):
         step_start = time.perf_counter()
-        output = model(input_ids=next_token, cache=cache, use_cache=True, logits_to_keep=1)
+        output = model(
+            input_ids=next_token,
+            use_cache=True,
+            logits_to_keep=1,
+            **cache_forward_kwargs(cache_argument, cache),
+        )
+        returned_cache = getattr(output, cache_argument, None)
+        if returned_cache is not None:
+            cache = returned_cache
         next_token = output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
         synchronize(device)
         decode_ms.append((time.perf_counter() - step_start) * 1000.0)
@@ -288,13 +339,15 @@ def benchmark_arm(
     adapter: BaseModelAdapter | None = None,
     cache_factory: CacheFactory | None = None,
     kv_cache_mode: str = "bf16",
+    cache_argument: str = "cache",
 ) -> dict[str, Any]:
     """Measure one arm across lengths; per-length OOM/errors are recorded, never raised."""
-    max_positions = getattr(model.config, "max_position_embeddings", None)
+    text_config = language_model_config(model.config)
+    max_positions = getattr(text_config, "max_position_embeddings", None)
     if max_positions is None:
         max_positions = max(lengths) + gen_tokens
     max_positions = int(max_positions)
-    vocab_size = int(model.config.vocab_size)
+    vocab_size = int(text_config.vocab_size)
     rows: dict[str, Any] = {}
     for length in lengths:
         try:
@@ -313,6 +366,7 @@ def benchmark_arm(
                     device=device,
                     adapter=adapter,
                     cache_factory=cache_factory,
+                    cache_argument=cache_argument,
                 )
             synchronize(device)
             empty_cache(device)
@@ -331,6 +385,7 @@ def benchmark_arm(
                     device=device,
                     adapter=adapter,
                     cache_factory=cache_factory,
+                    cache_argument=cache_argument,
                 )
                 prefill.append(measured["prefill_ms"])
                 ttft.append(measured["ttft_ms"])
@@ -441,6 +496,7 @@ def build_sparse_backend(
     group_size: int = DEFAULT_GROUP_SIZE,
     follower_mode: str = "reuse",
     layer_mode_overrides: dict[int, str] | None = None,
+    follower_to_leader: dict[int, int] | None = None,
     mandatory_sink_blocks: int = 1,
     warmup_full_layers: int = 0,
     fast_runtime: bool = False,
@@ -476,6 +532,7 @@ def build_sparse_backend(
             mandatory_sink_blocks=int(mandatory_sink_blocks),
             default_follower_mode=str(follower_mode),
             layer_mode_overrides=dict(layer_mode_overrides) if layer_mode_overrides else None,
+            follower_to_leader=dict(follower_to_leader) if follower_to_leader else None,
             fast_runtime=bool(fast_runtime),
             strict_validation=bool(strict_validation),
             prefill_mode=str(prefill_mode),
@@ -677,6 +734,7 @@ def run_e2e_benchmark(
     group_size: int = DEFAULT_GROUP_SIZE,
     follower_mode: str = "reuse",
     layer_mode_overrides: dict[int, str] | None = None,
+    follower_to_leader: dict[int, int] | None = None,
     mandatory_sink_blocks: int = 1,
     fast_runtime: bool = False,
     strict_validation: bool = True,
@@ -746,6 +804,9 @@ def run_e2e_benchmark(
             raise ValueError(f"Unknown host {host!r}; registered hosts: {sorted(HOSTS)}")
         pinned = HOSTS[host]
         model_repo, model_revision = pinned.repo, pinned.revision
+    # Host cache kwarg/output attribute (`cache` for Gemma 4 / Qwen3.5, the legacy
+    # `past_key_values` for remote-code LFM3).
+    cache_argument = "cache" if host is None else HOSTS[host].cache_argument
     dense_factory = dense_factory or _default_dense_factory(
         host=host,
         model_repo=model_repo,
@@ -754,7 +815,14 @@ def run_e2e_benchmark(
         device=device,
         dtype=dtype,
     )
-    hhsa_attn_impl = "sdpa" if host is None else "eager"
+    # Wave 1 fast_runtime requires SDPA so Hugging Face passes attention_mask=None and
+    # the adapter's all_valid_mask path stays valid. In-tree hosts can opt in; remote-code
+    # backbones (LFM3) only implement eager attention and stay eager.
+    hhsa_attn_impl = (
+        "sdpa"
+        if host is None or (fast_runtime and not HOSTS[host].remote_code)
+        else "eager"
+    )
     hhsa_factory = hhsa_factory or _default_hhsa_factory(
         host=host,
         model_repo=model_repo,
@@ -794,6 +862,7 @@ def run_e2e_benchmark(
         "model_repo": model_repo,
         "model_revision": model_revision,
         "host": host,
+        "cache_argument": cache_argument,
         "mode": mode,
         "checkpoint": str(checkpoint) if checkpoint is not None else None,
         "lengths": normalized_lengths,
@@ -819,6 +888,11 @@ def run_e2e_benchmark(
             if layer_mode_overrides
             else None
         ),
+        "follower_to_leader": (
+            {str(k): int(v) for k, v in sorted(follower_to_leader.items())}
+            if follower_to_leader
+            else None
+        ),
         "triton_available": bool(triton_available()),
         "arms": {},
         "comparison": {},
@@ -836,6 +910,7 @@ def run_e2e_benchmark(
             repeats=repeats,
             device=device,
             seed=seed,
+            cache_argument=cache_argument,
         )
         report["arms"][DENSE_ARM]["attn_implementation"] = str(
             getattr(dense_model.config, "_attn_implementation", "sdpa")
@@ -913,6 +988,7 @@ def run_e2e_benchmark(
                     group_size=group_size,
                     follower_mode=follower_mode,
                     layer_mode_overrides=layer_mode_overrides,
+                    follower_to_leader=follower_to_leader,
                     mandatory_sink_blocks=mandatory_sink_blocks,
                     fast_runtime=fast_runtime,
                     strict_validation=strict_validation,
@@ -930,6 +1006,7 @@ def run_e2e_benchmark(
                     adapter=adapter,
                     cache_factory=kivi_cache_factory,
                     kv_cache_mode=kv_cache_mode,
+                    cache_argument=cache_argument,
                 )
                 report["arms"][arm]["core_kernel"] = kernel
                 report["arms"][arm]["backend"] = type(backend).__name__
@@ -990,6 +1067,15 @@ def build_parser() -> argparse.ArgumentParser:
         type=str,
         default=None,
         help="Comma-separated layer indices to override to 'reuse' mode (for phase5 selective reuse).",
+    )
+    parser.add_argument(
+        "--follower-to-leader",
+        type=str,
+        default=None,
+        help=(
+            "Explicit selective follower->leader mapping as 'follower:leader,...' "
+            "(e.g. '11:7,19:15,23:15,31:27'). Overrides uniform --group-size partitioning."
+        ),
     )
     parser.add_argument("--mandatory-sink-blocks", type=int, default=1)
     parser.add_argument(
@@ -1139,6 +1225,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         except ValueError as exc:
             parser.error(f"Invalid --reuse-layers {args.reuse_layers!r}: {exc}")
 
+    follower_to_leader: dict[int, int] | None = None
+    if args.follower_to_leader:
+        try:
+            follower_to_leader = {}
+            for tok in str(args.follower_to_leader).split(","):
+                tok = tok.strip()
+                if not tok:
+                    continue
+                f_str, l_str = tok.split(":", 1)
+                follower_to_leader[int(f_str.strip())] = int(l_str.strip())
+        except ValueError as exc:
+            parser.error(f"Invalid --follower-to-leader {args.follower_to_leader!r}: {exc}")
+
     report = run_e2e_benchmark(
         out=args.out,
         lengths=lengths,
@@ -1161,6 +1260,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         group_size=args.group_size,
         follower_mode=args.follower_mode,
         layer_mode_overrides=layer_mode_overrides,
+        follower_to_leader=follower_to_leader,
         mandatory_sink_blocks=args.mandatory_sink_blocks,
         fast_runtime=bool(args.fast_runtime),
         strict_validation=not bool(args.no_strict_validation),

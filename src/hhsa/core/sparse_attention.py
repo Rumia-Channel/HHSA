@@ -433,6 +433,37 @@ def _as_out_dtype(tensor: torch.Tensor, out_dtype: torch.dtype) -> torch.Tensor:
     return tensor.to(out_dtype)
 
 
+def _select_triton_decode_schedule(
+    tq_c: int,
+    ksel: int,
+    n_rep_c: int,
+    head_dim: int,
+    *,
+    is_hip: bool,
+    rocm_single_kernel_decode: bool = False,
+) -> tuple[bool, bool, int | None]:
+    """Select `(split_k, grouped, block_k)` for the Triton sparse core kernel.
+
+    Phase 7 default (the branch accepted for Gate 7):
+
+    * `split_k = tq_c == 1 and ksel >= 64` (one-token Decode parallelizes key tiles).
+    * `grouped = (not split_k) and n_rep_c <= 2 and head_dim <= 128` (share K/V tile loads
+      only when the query-head group stays small enough to avoid VGPR spills).
+    * `block_k = None` (the kernel derives its own key-tile width).
+
+    Phase 8A opt-in (`rocm_single_kernel_decode=True`) on CDNA3/HIP: a one-token Decode whose
+    selection is short (`ksel <= 512`) runs as ONE kernel with no split-K partial merge and no
+    grouping, using a 128-wide key tile (`W1.5m` measured `block_k=128, split_k=False` as the
+    best CDNA3 Decode shape). The flag defaults to False, so callers that do not opt in keep
+    the exact Phase 7 schedule and therefore strict=True checkpoint/parity behavior.
+    """
+    if rocm_single_kernel_decode and is_hip and int(tq_c) == 1 and int(ksel) <= 512:
+        return False, False, 128
+    split_k = int(tq_c) == 1 and int(ksel) >= 64
+    grouped = (not split_k) and int(n_rep_c) <= 2 and int(head_dim) <= 128
+    return split_k, grouped, None
+
+
 def run_sparse_core_chunk(
     *,
     q_chunk: torch.Tensor,
@@ -455,6 +486,7 @@ def run_sparse_core_chunk(
     v_raw: torch.Tensor | None = None,
     max_slots: int | None = None,
     sel_slots: torch.IntTensor | None = None,
+    rocm_single_kernel_decode: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor | None, torch.Tensor | None]:
     """Execute reference dense-mask softmax OR real Triton sparse gather/split-K kernel.
 
@@ -464,6 +496,10 @@ def run_sparse_core_chunk(
     (`extract_unique_slot_indices`, which needs a host-visible maximum count). When
     `core_kernel == "dense_mask"` and `sel_mask` is None it is scattered into a chunk-local
     `[B, Tq_c, Tk]` mask, never a full-prefill `[B, Tq, Tk]` one.
+
+    `rocm_single_kernel_decode` is a Phase 8A opt-in (default False): on HIP it selects the
+    single-kernel `block_k=128, split_k=False, grouped=False` Decode schedule via
+    `_select_triton_decode_schedule`. With the default False the Phase 7 schedule is unchanged.
     """
     if sel_mask is None and sel_slots is None:
         raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
@@ -492,9 +528,14 @@ def run_sparse_core_chunk(
             raise ValueError("run_sparse_core_chunk requires either sel_mask or sel_slots")
         tq_c = int(q_chunk.shape[2])
         n_rep_c = int(q_chunk.shape[1]) // int(k_raw.shape[1])
-        use_split_k = tq_c == 1 and slots.shape[-1] >= 64
-        # Empirically verified on MI300X (CDNA3): avoid grouped=True on D=256 or n_rep>=4 to prevent VGPR spills.
-        use_grouped = (not use_split_k) and (n_rep_c <= 2) and (int(q_chunk.shape[-1]) <= 128)
+        use_split_k, use_grouped, block_k = _select_triton_decode_schedule(
+            tq_c,
+            int(slots.shape[-1]),
+            n_rep_c,
+            int(q_chunk.shape[-1]),
+            is_hip=torch.version.hip is not None,
+            rocm_single_kernel_decode=rocm_single_kernel_decode,
+        )
         chunk_out = triton_sparse_attention(
             q_chunk,
             k_raw,
@@ -503,6 +544,7 @@ def run_sparse_core_chunk(
             scaling,
             grouped=use_grouped,
             split_k=use_split_k,
+            block_k=block_k,
         )
         # Wave 1 Step 1e: skip the `.to()` dispatch entirely when the kernel already returned
         # the requested output dtype (the common BF16 Decode case).
@@ -914,6 +956,7 @@ class IndexedSparseAttentionBackend:
         return_selected_positions: bool = False,
         record_last_scores: bool = False,
         core_kernel: str = "dense_mask",
+        rocm_single_kernel_decode: bool = False,
     ) -> None:
         if core_kernel not in ("dense_mask", "triton"):
             raise ValueError(f"core_kernel must be 'dense_mask' or 'triton', got {core_kernel!r}")
@@ -923,6 +966,8 @@ class IndexedSparseAttentionBackend:
         self.return_selected_positions = return_selected_positions
         self.record_last_scores = record_last_scores
         self.core_kernel = core_kernel
+        # Phase 8A opt-in (default False): HIP single-kernel Decode schedule for `core_kernel="triton"`.
+        self.rocm_single_kernel_decode = bool(rocm_single_kernel_decode)
         self.last_scores: dict[int, torch.Tensor] = {}
         self.last_selected_positions: dict[int, torch.LongTensor] = {}
 
@@ -1057,6 +1102,7 @@ class IndexedSparseAttentionBackend:
                 k_raw=inputs.key,
                 v_raw=inputs.value,
                 max_slots=self.token_budget,
+                rocm_single_kernel_decode=self.rocm_single_kernel_decode,
             )
 
             if self.diagnostics is not None:
@@ -1095,3 +1141,8 @@ class IndexedSparseAttentionBackend:
             selected_positions=selected_positions,
             diagnostics={"attn_weights": torch.cat(attn_chunks, dim=2) if attn_chunks is not None else None},
         )
+
+
+# Descriptive Phase 8A contract name for the learned-Indexer sparse backend; the class keeps its
+# historical `IndexedSparseAttentionBackend` name, so this alias must not become a second class.
+LearnedIndexerSparseBackend = IndexedSparseAttentionBackend
