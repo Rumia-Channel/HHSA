@@ -94,7 +94,7 @@ def _bench_static_sparse_graph_qwen35_9b_shape(
 
         # Verify numerical parity on first step after prefill
         buf_eager.load_inputs(k_new, v_new, idx_raw, query=q_step, idx_query=idx_q)
-        out_eager = buf_eager.step().clone()
+        out_eager = buf_eager.compute().clone()
         runner.load_inputs(k_new, v_new, idx_raw, query=q_step, idx_query=idx_q)
         out_graph = runner.replay().clone()
         synchronize(device)
@@ -102,7 +102,7 @@ def _bench_static_sparse_graph_qwen35_9b_shape(
 
         # Warmup 4 steps each
         for _ in range(4):
-            buf_eager.step()
+            buf_eager.compute()
             runner.replay()
         synchronize(device)
 
@@ -112,7 +112,7 @@ def _bench_static_sparse_graph_qwen35_9b_shape(
         t_w0 = time.perf_counter()
         ev_s.record()
         for _ in range(steps):
-            buf_eager.step()
+            buf_eager.compute()
         ev_e.record()
         synchronize(device)
         eager_wall_ms = (time.perf_counter() - t_w0) * 1000.0 / steps
