@@ -241,3 +241,59 @@ experiments:
       - "32"
       - --warmup-steps
       - "3"
+
+  s1_stage_b_opt_smoke:
+    priority: S1-opt-smoke
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 900
+    description: "Short A100-80GB Smoke for Optimized Stage B (4K/32K, gen=32, rep=2) + Audits #1-#7 (Dense HF Static vs Fair Split-K Triton Dense vs IndepQSA Mode E vs HHSA selective_g4 Mode E, zero CUPTI)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_stage_b_optimized
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --smoke
+
+  s1_stage_b_opt_formal:
+    priority: S1-opt-formal
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 2400
+    description: "Formal Optimized Stage B Comparison on A100-80GB (2K/4K/8K/16K/32K, gen_tokens=128, repeats=5) + Audits #1-#7 (Dense HF Static, Fair Split-K Triton Dense, IndepQSA Mode E, HHSA selective_g4 Mode E, zero CUPTI)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_stage_b_optimized
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --lengths
+      - "2048"
+      - "4096"
+      - "8192"
+      - "16384"
+      - "32768"
+      - --gen-tokens
+      - "128"
+      - --repeats
+      - "5"
+      - --warmup-steps
+      - "3"
+      - --parity-lengths
+      - "4096"
+      - "16384"
+      - --parity-gen-tokens
+      - "128"
