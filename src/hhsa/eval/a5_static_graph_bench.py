@@ -31,8 +31,9 @@ from hhsa.cache.static_decode_graph import (
     StaticSparseDecodeBuffer,
 )
 from hhsa.eval.e2e_benchmark import synthesize_prompt
-from hhsa.eval.phase7_portability import HOSTS
 from hhsa.utils.device import set_seed, synchronize
+
+QWEN3_06B_REPO = "Qwen/Qwen3-0.6B-Base"
 
 
 def _log(t0: float, msg: str) -> None:
@@ -162,20 +163,25 @@ def _bench_full_model_static_graph_qwen3_06b(
     t0: float,
 ) -> dict[str, Any]:
     """Measure full-model decode latency: DynamicCache Eager vs StaticCache Eager vs StaticCache + CUDAGraph."""
-    host_info = HOSTS["qwen3-0.6b"]
-    local_dir = model_root / host_info.repo / host_info.revision
-    model_path = str(local_dir) if local_dir.is_dir() else host_info.repo
-    _log(t0, f"Part 2: Loading Qwen3-0.6B-Base from {model_path}")
+    local_root = model_root / QWEN3_06B_REPO
+    model_path = QWEN3_06B_REPO
+    if local_root.is_dir():
+        subdirs = [p for p in local_root.iterdir() if p.is_dir() and (p / "config.json").is_file()]
+        if subdirs:
+            model_path = str(subdirs[0])
+        elif (local_root / "config.json").is_file():
+            model_path = str(local_root)
+    _log(t0, f"Part 2: Loading {QWEN3_06B_REPO} from {model_path}")
     model = AutoModelForCausalLM.from_pretrained(
         model_path,
-        torch_dtype=torch.bfloat16,
+        dtype=torch.bfloat16,
         attn_implementation="sdpa",
     ).to(device).eval()
     vocab_size = int(model.config.vocab_size)
 
     results: dict[str, Any] = {
-        "model": host_info.repo,
-        "revision": host_info.revision,
+        "model": QWEN3_06B_REPO,
+        "model_path": model_path,
         "decode_steps": decode_steps,
         "lengths": {},
     }
@@ -189,25 +195,26 @@ def _bench_full_model_static_graph_qwen3_06b(
         dyn_cache = DynamicCache(config=model.config)
         out = model(input_ids=prompt, past_key_values=dyn_cache, use_cache=True, logits_to_keep=1)
         tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
-        dyn_tokens: list[int] = [int(tok.item())]
         # Warmup 2 steps
         for _ in range(2):
             out = model(input_ids=tok, past_key_values=dyn_cache, use_cache=True, logits_to_keep=1)
             tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        dyn_tok_buf = torch.empty((decode_steps,), device=device, dtype=torch.long)
         synchronize(device)
         ev_s = torch.cuda.Event(enable_timing=True)
         ev_e = torch.cuda.Event(enable_timing=True)
         t_w0 = time.perf_counter()
         ev_s.record()
-        for _ in range(decode_steps):
+        for step in range(decode_steps):
             out = model(input_ids=tok, past_key_values=dyn_cache, use_cache=True, logits_to_keep=1)
             tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
-            dyn_tokens.append(int(tok.item()))
+            dyn_tok_buf[step] = tok.squeeze()
         ev_e.record()
         synchronize(device)
         dyn_wall_ms = (time.perf_counter() - t_w0) * 1000.0 / decode_steps
         dyn_gpu_ms = float(ev_s.elapsed_time(ev_e)) / decode_steps
-        del dyn_cache, out
+        dyn_tokens = dyn_tok_buf.tolist()
+        del dyn_cache, out, dyn_tok_buf
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -222,29 +229,29 @@ def _bench_full_model_static_graph_qwen3_06b(
             logits_to_keep=1,
         )
         tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
-        stat_tokens: list[int] = [int(tok.item())]
         cur_pos = seq_len
         for _ in range(2):
             cp = torch.tensor([cur_pos], device=device, dtype=torch.long)
             out = model(input_ids=tok, past_key_values=stat_cache, cache_position=cp, use_cache=True, logits_to_keep=1)
             tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
             cur_pos += 1
+        stat_tok_buf = torch.empty((decode_steps,), device=device, dtype=torch.long)
+        cp_steps = [torch.tensor([cur_pos + step], device=device, dtype=torch.long) for step in range(decode_steps)]
         synchronize(device)
         ev_ss = torch.cuda.Event(enable_timing=True)
         ev_se = torch.cuda.Event(enable_timing=True)
         t_sw0 = time.perf_counter()
         ev_ss.record()
-        for _ in range(decode_steps):
-            cp = torch.tensor([cur_pos], device=device, dtype=torch.long)
-            out = model(input_ids=tok, past_key_values=stat_cache, cache_position=cp, use_cache=True, logits_to_keep=1)
+        for step in range(decode_steps):
+            out = model(input_ids=tok, past_key_values=stat_cache, cache_position=cp_steps[step], use_cache=True, logits_to_keep=1)
             tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
-            stat_tokens.append(int(tok.item()))
-            cur_pos += 1
+            stat_tok_buf[step] = tok.squeeze()
         ev_se.record()
         synchronize(device)
         stat_wall_ms = (time.perf_counter() - t_sw0) * 1000.0 / decode_steps
         stat_gpu_ms = float(ev_ss.elapsed_time(ev_se)) / decode_steps
-        del stat_cache, out
+        stat_tokens = stat_tok_buf.tolist()
+        del stat_cache, out, stat_tok_buf, cp_steps
         gc.collect()
         torch.cuda.empty_cache()
 
@@ -266,7 +273,6 @@ def _bench_full_model_static_graph_qwen3_06b(
             static_tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
             static_cp = torch.tensor([seq_len], device=device, dtype=torch.long)
             static_out_tok = torch.empty_like(static_tok)
-            graph_tokens.append(int(static_tok.item()))
 
             def _graph_step() -> None:
                 o = model(
@@ -280,31 +286,33 @@ def _bench_full_model_static_graph_qwen3_06b(
                 static_tok.copy_(static_out_tok)
                 static_cp.add_(1)
 
-            # Warmup 2 steps on side stream before capture
+            # Warmup 1 step on side stream before capture, then 1 step during capture (=2 steps total before timed loop)
             stream = torch.cuda.Stream(device=device)
             stream.wait_stream(torch.cuda.current_stream(device))
             with torch.cuda.stream(stream):
-                for _ in range(2):
-                    _graph_step()
+                _graph_step()
             torch.cuda.current_stream(device).wait_stream(stream)
-            # Capture graph
+            # Capture graph (executes step 2 during capture)
             g = torch.cuda.CUDAGraph()
             with torch.cuda.graph(g, stream=stream):
                 _graph_step()
             graph_captured = True
 
+            graph_tok_buf = torch.empty((decode_steps,), device=device, dtype=torch.long)
             synchronize(device)
             ev_gs = torch.cuda.Event(enable_timing=True)
             ev_ge = torch.cuda.Event(enable_timing=True)
             t_gw0 = time.perf_counter()
             ev_gs.record()
-            for _ in range(decode_steps):
+            for step in range(decode_steps):
                 g.replay()
+                graph_tok_buf[step] = static_out_tok.squeeze()
             ev_ge.record()
             synchronize(device)
             graph_wall_ms = (time.perf_counter() - t_gw0) * 1000.0 / decode_steps
             graph_gpu_ms = float(ev_gs.elapsed_time(ev_ge)) / decode_steps
-            del g, g_cache, out
+            graph_tokens = graph_tok_buf.tolist()
+            del g, g_cache, out, graph_tok_buf
         except Exception as exc:
             graph_error = f"{type(exc).__name__}: {exc}"
         gc.collect()
@@ -328,6 +336,7 @@ def _bench_full_model_static_graph_qwen3_06b(
             "static_cuda_graph": {
                 "captured": graph_captured,
                 "error": graph_error,
+                "exact_token_match_vs_dynamic": (graph_tokens == dyn_tokens) if graph_captured else None,
                 "wall_ms_per_tok": round(graph_wall_ms, 4) if graph_wall_ms is not None else None,
                 "gpu_event_ms_per_tok": round(graph_gpu_ms, 4) if graph_gpu_ms is not None else None,
                 "host_gap_ms_per_tok": (
