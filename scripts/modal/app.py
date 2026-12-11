@@ -4,12 +4,13 @@ Enforces:
 - modal.App + @app.function() (no Modal Sandbox)
 - Explicit cpu=(request, limit) [physical cores] and memory=(request_mib, limit_mib) [MiB]
 - retries=0, max_containers=1, min_containers=0, scaledown_window=2
-- Inter-experiment local mutual exclusion lock (.active_lock)
+- Inter-experiment local mutual exclusion lock (.active_lock) with post-lock TOCTOU budget check
+- Active enforcement of first_wave_provisional_cap_usd ($3.00) and monthly hard_stop_usd ($29.00)
 - Explicit volume.reload() before reads and try/finally volume.commit() after writes
+- Local <-> Volume cost ledger synchronization on success, failure, and interruption
 - Full reproducibility metadata (Git SHA, dirty flag, git diff SHA-256, transferred source SHA-256,
   config SHA-256, Modal Image ID, Modal SDK version)
 - Separated cost accounting (Function compute estimate vs Build/Init/Idle/Volume/Egress/Transfer/Excess)
-- Pre-flight budget guard rejecting launches exceeding hard_stop_usd
 """
 
 from __future__ import annotations
@@ -29,13 +30,47 @@ from typing import Any, Iterator
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_THIS_PARENTS = Path(__file__).resolve().parents
+REPO_ROOT = _THIS_PARENTS[2] if len(_THIS_PARENTS) > 2 else Path("/app")
 _CONTAINER_APP_ROOT = Path("/app")
-_EFFECTIVE_ROOT = REPO_ROOT if (REPO_ROOT / "configs" / "modal" / "gpu_profiles.yaml").is_file() else _CONTAINER_APP_ROOT
+_EFFECTIVE_ROOT = (
+    REPO_ROOT
+    if (REPO_ROOT / "configs" / "modal" / "gpu_profiles.yaml").is_file()
+    else _CONTAINER_APP_ROOT
+)
 GPU_PROFILES_PATH = _EFFECTIVE_ROOT / "configs" / "modal" / "gpu_profiles.yaml"
 EXPERIMENTS_PATH = _EFFECTIVE_ROOT / "configs" / "modal" / "experiments.yaml"
 LOCAL_COST_LEDGER = REPO_ROOT / "runs" / "phase8_modal" / "cost_ledger.jsonl"
 LOCAL_LOCK_PATH = REPO_ROOT / "runs" / "phase8_modal" / ".active_lock"
+
+# Pinned frozen corpus restoration specs (must always pass --config and --expect-sha; eval before train).
+CORPUS_RESTORE_SPECS: dict[str, dict[str, str]] = {
+    "eval": {
+        "config": "configs/phase0.yaml",
+        "expect_sha": "64811f17405e899a29ba23be493e858798369cff7b08d3358fb7188155f50812",
+    },
+    "train": {
+        "config": "configs/phase2.yaml",
+        "expect_sha": "e1d0b416d3dfedbdb2a0c404a0e4bb0bb2265d0c5443c657b10b95faaa0b6bff",
+    },
+}
+
+
+def build_rows_restore_command(split: str, python_exe: str = sys.executable) -> list[str]:
+    """Build exact hhsa.eval.rows_restore CLI command with mandatory --config and --expect-sha."""
+    if split not in CORPUS_RESTORE_SPECS:
+        raise ValueError(f"Unsupported corpus split {split!r}; expected one of {sorted(CORPUS_RESTORE_SPECS)}")
+    spec = CORPUS_RESTORE_SPECS[split]
+    return [
+        python_exe,
+        "-m",
+        "hhsa.eval.rows_restore",
+        split,
+        "--config",
+        spec["config"],
+        "--expect-sha",
+        spec["expect_sha"],
+    ]
 
 
 def load_yaml(path: Path) -> dict[str, Any]:
@@ -70,11 +105,21 @@ def read_cumulative_cost_usd(ledger_path: Path) -> float:
             row = json.loads(line)
             val = row.get("dashboard_actual_workspace_spend_usd")
             if val is None:
-                val = row.get("function_estimated_cost_usd", row.get("estimated_cost_usd", 0.0))
+                val = row.get(
+                    "function_max_cost_at_limit_usd",
+                    row.get("function_estimated_cost_usd", row.get("estimated_cost_usd", 0.0)),
+                )
             total += float(val or 0.0)
         except (ValueError, TypeError):
             continue
     return round(total, 6)
+
+
+def append_cost_ledger_entry(ledger_path: Path, entry: dict[str, Any]) -> None:
+    """Append a single JSONL record to a local or Volume cost ledger safely."""
+    ledger_path.parent.mkdir(parents=True, exist_ok=True)
+    with ledger_path.open("a", encoding="utf-8") as lf:
+        lf.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
 def _sha256_file(path: Path) -> str:
@@ -180,7 +225,7 @@ def validate_launch_plan(
     cost_ledger_path: Path = LOCAL_COST_LEDGER,
     budget_cap_override: float | None = None,
 ) -> dict[str, Any]:
-    """Validate experiment spec, resource limits, and budget guard without launching Modal."""
+    """Validate experiment spec, resource limits, and active budget cap without launching Modal."""
     gpu_cfg = load_yaml(gpu_profiles_path)
     exp_cfg = load_yaml(experiments_path)
     if experiment not in exp_cfg.get("experiments", {}):
@@ -193,21 +238,31 @@ def validate_launch_plan(
         raise ValueError(f"Unknown profile {prof_name!r}")
     prof_cfg = gpu_cfg["profiles"][prof_name]
     rates = gpu_cfg["compute_rates"]
-    eff_timeout = int(timeout_s) if int(timeout_s) > 0 else int(spec.get("timeout_s", prof_cfg["default_timeout_s"]))
+    eff_timeout = (
+        int(timeout_s)
+        if int(timeout_s) > 0
+        else int(spec.get("timeout_s", prof_cfg["default_timeout_s"]))
+    )
     eff_run_id = run_id or f"{experiment}_{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}"
 
     cum_usd = read_cumulative_cost_usd(cost_ledger_path)
     max_req_usd = estimate_cost_usd(profile_cfg=prof_cfg, rates=rates, wall_s=eff_timeout, use_limits=False)
     max_lim_usd = estimate_cost_usd(profile_cfg=prof_cfg, rates=rates, wall_s=eff_timeout, use_limits=True)
-    hard_stop = (
-        float(budget_cap_override)
-        if budget_cap_override is not None
-        else float(gpu_cfg["budget"]["hard_stop_usd"])
-    )
-    if cum_usd + max_lim_usd > hard_stop:
+
+    budget_cfg = gpu_cfg["budget"]
+    hard_stop = float(budget_cfg["hard_stop_usd"])
+    provisional_cap = budget_cfg.get("first_wave_provisional_cap_usd")
+    if budget_cap_override is not None:
+        effective_cap = float(budget_cap_override)
+    elif provisional_cap is not None:
+        effective_cap = min(hard_stop, float(provisional_cap))
+    else:
+        effective_cap = hard_stop
+
+    if cum_usd + max_lim_usd > effective_cap:
         raise RuntimeError(
             f"BUDGET_REJECTED: cumulative (${cum_usd:.2f}) + max_at_limit (${max_lim_usd:.2f}) "
-            f"exceeds hard_stop (${hard_stop:.2f})."
+            f"exceeds active_cap (${effective_cap:.2f}; hard_stop=${hard_stop:.2f})."
         )
 
     return {
@@ -222,7 +277,11 @@ def validate_launch_plan(
         "max_function_cost_at_request_usd": max_req_usd,
         "max_function_cost_at_limit_usd": max_lim_usd,
         "hard_stop_usd": hard_stop,
-        "cpu_tuple": (float(prof_cfg["cpu_cores"]), float(prof_cfg.get("cpu_limit", prof_cfg["cpu_cores"]))),
+        "active_cap_usd": effective_cap,
+        "cpu_tuple": (
+            float(prof_cfg["cpu_cores"]),
+            float(prof_cfg.get("cpu_limit", prof_cfg["cpu_cores"])),
+        ),
         "memory_mib_tuple": (
             int(prof_cfg["memory_gib"] * 1024),
             int(prof_cfg.get("memory_limit_gib", prof_cfg["memory_gib"]) * 1024),
@@ -326,9 +385,9 @@ def _execute_in_container(
             )
         exit_code = int(proc.returncode)
         status = "ok" if exit_code == 0 else "failed"
-    except Exception as exc:
+    except BaseException as exc:
         error_msg = f"{type(exc).__name__}: {exc}"
-        status = "error"
+        status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "error"
     finally:
         wall_s = time.perf_counter() - t0
         est_req_usd = estimate_cost_usd(profile_cfg=profile_cfg, rates=rates, wall_s=wall_s, use_limits=False)
@@ -383,35 +442,91 @@ def _execute_in_container(
         (out_dir / "manifest.json").write_text(
             json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
         )
-        vol_ledger = Path("/vol/runs/phase8_modal/cost_ledger.jsonl")
-        vol_ledger.parent.mkdir(parents=True, exist_ok=True)
-        with vol_ledger.open("a", encoding="utf-8") as lf:
-            lf.write(
-                json.dumps(
-                    {
-                        "timestamp_utc": finished_utc,
-                        "run_id": run_id,
-                        "experiment_id": experiment_id,
-                        "profile": profile_name,
-                        "gpu_type": profile_cfg.get("modal_gpu"),
-                        "status": status,
-                        "wall_s": round(wall_s, 3),
-                        "function_estimated_cost_usd": est_req_usd,
-                        "function_max_cost_at_limit_usd": est_lim_usd,
-                        "dashboard_actual_workspace_spend_usd": None,
-                    },
-                    ensure_ascii=False,
-                )
-                + "\n"
-            )
+        append_cost_ledger_entry(
+            Path("/vol/runs/phase8_modal/cost_ledger.jsonl"),
+            {
+                "timestamp_utc": finished_utc,
+                "run_id": run_id,
+                "experiment_id": experiment_id,
+                "profile": profile_name,
+                "gpu_type": profile_cfg.get("modal_gpu"),
+                "status": status,
+                "wall_s": round(wall_s, 3),
+                "function_estimated_cost_usd": est_req_usd,
+                "function_max_cost_at_limit_usd": est_lim_usd,
+                "dashboard_actual_workspace_spend_usd": None,
+                "source": "volume_container",
+            },
+        )
         volume.commit()
 
     return manifest
 
 
+def _record_local_run_outcome(
+    *,
+    ledger_path: Path,
+    plan: dict[str, Any],
+    wall_s: float,
+    result: dict[str, Any] | None,
+    status_override: str | None = None,
+) -> dict[str, Any]:
+    """Synchronize run outcome to local cost_ledger.jsonl on success, failure, or interruption."""
+    finished_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if result is not None and isinstance(result, dict):
+        ca = result.get("cost_accounting") or {}
+        timing = result.get("timing") or {}
+        entry = {
+            "timestamp_utc": result.get("finished_utc") or finished_utc,
+            "run_id": plan["eff_run_id"],
+            "experiment_id": plan["experiment"],
+            "profile": plan["profile"],
+            "gpu_type": plan["profile_cfg"].get("modal_gpu"),
+            "status": status_override or result.get("status", "ok"),
+            "wall_s": float(timing.get("container_wall_s", round(wall_s, 3))),
+            "function_estimated_cost_usd": float(
+                ca.get(
+                    "function_estimated_cost_usd",
+                    estimate_cost_usd(
+                        profile_cfg=plan["profile_cfg"], rates=plan["rates"], wall_s=wall_s, use_limits=False
+                    ),
+                )
+            ),
+            "function_max_cost_at_limit_usd": float(
+                ca.get(
+                    "function_max_cost_at_limit_usd",
+                    estimate_cost_usd(
+                        profile_cfg=plan["profile_cfg"], rates=plan["rates"], wall_s=wall_s, use_limits=True
+                    ),
+                )
+            ),
+            "dashboard_actual_workspace_spend_usd": None,
+            "source": "local_synced_from_remote",
+        }
+    else:
+        entry = {
+            "timestamp_utc": finished_utc,
+            "run_id": plan["eff_run_id"],
+            "experiment_id": plan["experiment"],
+            "profile": plan["profile"],
+            "gpu_type": plan["profile_cfg"].get("modal_gpu"),
+            "status": status_override or "error",
+            "wall_s": round(wall_s, 3),
+            "function_estimated_cost_usd": estimate_cost_usd(
+                profile_cfg=plan["profile_cfg"], rates=plan["rates"], wall_s=wall_s, use_limits=False
+            ),
+            "function_max_cost_at_limit_usd": estimate_cost_usd(
+                profile_cfg=plan["profile_cfg"], rates=plan["rates"], wall_s=wall_s, use_limits=True
+            ),
+            "dashboard_actual_workspace_spend_usd": None,
+            "source": "local_fallback_on_error_or_interrupt",
+        }
+    append_cost_ledger_entry(ledger_path, entry)
+    return entry
+
+
 try:
     import modal
-    from scripts.modal.images import build_cpu_prep_image, build_cuda_image
 
     _CFG = load_yaml(GPU_PROFILES_PATH)
     _VOL_CFG = _CFG["volume"]
@@ -423,11 +538,21 @@ try:
     volume = modal.Volume.from_name(_VOL_CFG["name"], create_if_missing=True)
     hf_secret = modal.Secret.from_name(_HF_SECRET_NAME)
 
-    cpu_image = build_cpu_prep_image()
-    ampere_image = build_cuda_image(arch="ampere")
-    blackwell_image = build_cuda_image(arch="blackwell")
+    if modal.is_local():
+        from scripts.modal.images import build_cpu_prep_image, build_cuda_image
+
+        cpu_image = build_cpu_prep_image()
+        ampere_image = build_cuda_image(arch="ampere")
+        blackwell_image = build_cuda_image(arch="blackwell")
+    else:
+        cpu_image = modal.Image.debian_slim()
+        ampere_image = modal.Image.debian_slim()
+        blackwell_image = modal.Image.debian_slim()
 
     _cpu_p = _PROFILES["cpu_prep"]
+    _a10_p = _PROFILES["a10"]
+    _a100_p = _PROFILES["a100_80gb"]
+    _rtx_p = _PROFILES["rtx_pro_6000"]
 
     @app.function(
         image=cpu_image,
@@ -444,20 +569,31 @@ try:
     def prep_models_and_corpus(
         hosts: list[str],
         restore_corpora: list[str],
+        pinned_hosts: dict[str, dict[str, str]],
         run_id: str,
         repro: dict[str, Any],
     ) -> dict[str, Any]:
         """CPU-only: download pinned HF weights and restore frozen eval/train corpora."""
         from huggingface_hub import snapshot_download
 
-        exp_cfg = load_yaml(EXPERIMENTS_PATH)
-        pinned = exp_cfg["pinned_hosts"]
         t0 = time.perf_counter()
+        started_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         volume.reload()
+        out_dir = Path(_VOL_CFG["runs_dir"]) / "prep_models_and_corpus" / run_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        corpora_vol = Path(_VOL_CFG["corpora_dir"])
+        corpora_vol.mkdir(parents=True, exist_ok=True)
+        app_data = Path("/app/data")
+        if not app_data.exists():
+            app_data.symlink_to(corpora_vol)
+
         downloaded = []
+        restored = []
+        status = "ok"
+        error_msg = None
         try:
             for host_key in hosts:
-                info = pinned[host_key]
+                info = pinned_hosts[host_key]
                 repo, rev = info["repo"], info["revision"]
                 local_dir = Path(_VOL_CFG["models_dir"]) / repo / rev
                 local_dir.mkdir(parents=True, exist_ok=True)
@@ -465,40 +601,91 @@ try:
                     repo_id=repo,
                     revision=rev,
                     local_dir=str(local_dir),
-                    local_dir_use_symlinks=False,
                 )
-                downloaded.append({"host": host_key, "repo": repo, "revision": rev})
+                total_bytes = sum(p.stat().st_size for p in local_dir.rglob("*") if p.is_file())
+                downloaded.append(
+                    {"host": host_key, "repo": repo, "revision": rev, "bytes": total_bytes}
+                )
+                volume.commit()
             for split in restore_corpora:
-                subprocess.run(
-                    [sys.executable, "-m", "hhsa.eval.rows_restore", split, "--out-root", _VOL_CFG["corpora_dir"]],
+                cmd = build_rows_restore_command(split, python_exe=sys.executable)
+                proc = subprocess.run(
+                    cmd,
                     cwd="/app",
+                    capture_output=True,
+                    text=True,
                     check=True,
                 )
+                (out_dir / f"rows_restore_{split}.log").write_text(
+                    proc.stdout + "\n" + proc.stderr, encoding="utf-8"
+                )
+                restored.append(
+                    {
+                        "split": split,
+                        "expect_sha": CORPUS_RESTORE_SPECS[split]["expect_sha"],
+                        "status": "ok",
+                    }
+                )
+                volume.commit()
+        except BaseException as exc:
+            status = "interrupted" if isinstance(exc, KeyboardInterrupt) else "error"
+            error_msg = f"{type(exc).__name__}: {exc}"
         finally:
             wall_s = time.perf_counter() - t0
+            finished_utc = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             est_req = estimate_cost_usd(profile_cfg=_cpu_p, rates=_RATES, wall_s=wall_s, use_limits=False)
             est_lim = estimate_cost_usd(profile_cfg=_cpu_p, rates=_RATES, wall_s=wall_s, use_limits=True)
+            manifest = {
+                "schema_version": "1.1",
+                "run_id": run_id,
+                "experiment_id": "prep_models_and_corpus",
+                "status": status,
+                "error": error_msg,
+                "started_utc": started_utc,
+                "finished_utc": finished_utc,
+                "downloaded": downloaded,
+                "corpora": restored,
+                "reproducibility": {
+                    **repro,
+                    "modal_image_id": os.environ.get("MODAL_IMAGE_ID"),
+                    "modal_sdk_version": getattr(modal, "__version__", None),
+                },
+                "timing": {"container_wall_s": round(wall_s, 3)},
+                "cost_accounting": {
+                    "function_estimated_cost_usd": est_req,
+                    "function_max_cost_at_limit_usd": est_lim,
+                    "image_build_usd": None,
+                    "container_init_usd": None,
+                    "teardown_idle_usd": None,
+                    "volume_storage_usd": None,
+                    "network_egress_usd": None,
+                    "checkpoint_transfer_usd": None,
+                    "cpu_ram_excess_usd": None,
+                    "other_workspace_usd": None,
+                    "dashboard_actual_workspace_spend_usd": None,
+                },
+            }
+            (out_dir / "manifest.json").write_text(
+                json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+            )
+            append_cost_ledger_entry(
+                Path(_VOL_CFG["runs_dir"]) / "cost_ledger.jsonl",
+                {
+                    "timestamp_utc": finished_utc,
+                    "run_id": run_id,
+                    "experiment_id": "prep_models_and_corpus",
+                    "profile": "cpu_prep",
+                    "gpu_type": None,
+                    "status": status,
+                    "wall_s": round(wall_s, 3),
+                    "function_estimated_cost_usd": est_req,
+                    "function_max_cost_at_limit_usd": est_lim,
+                    "dashboard_actual_workspace_spend_usd": None,
+                    "source": "volume_container",
+                },
+            )
             volume.commit()
-        return {
-            "status": "ok",
-            "run_id": run_id,
-            "downloaded": downloaded,
-            "corpora": restore_corpora,
-            "wall_s": round(wall_s, 3),
-            "reproducibility": {
-                **repro,
-                "modal_image_id": os.environ.get("MODAL_IMAGE_ID"),
-                "modal_sdk_version": getattr(modal, "__version__", None),
-            },
-            "cost_accounting": {
-                "function_estimated_cost_usd": est_req,
-                "function_max_cost_at_limit_usd": est_lim,
-            },
-        }
-
-    _a10_p = _PROFILES["a10"]
-    _a100_p = _PROFILES["a100_80gb"]
-    _rtx_p = _PROFILES["rtx_pro_6000"]
+        return manifest
 
     @app.function(
         image=ampere_image,
@@ -616,48 +803,74 @@ try:
         run_id: str = "",
         dry_run: bool = False,
     ) -> None:
-        plan = validate_launch_plan(
+        # Fast pre-flight check before lock acquisition
+        preview_plan = validate_launch_plan(
             experiment=experiment,
             profile=profile,
             timeout_s=timeout_s,
             run_id=run_id,
         )
         print(
-            f"[Modal Guard] experiment={plan['experiment']} profile={plan['profile']} "
-            f"cpu={plan['cpu_tuple']} mem_mib={plan['memory_mib_tuple']} "
-            f"scaledown={plan['scaledown_window_s']}s timeout={plan['eff_timeout_s']}s "
-            f"max_cost_at_limit=${plan['max_function_cost_at_limit_usd']:.2f} "
-            f"cumulative=${plan['cumulative_usd']:.2f} hard_stop=${plan['hard_stop_usd']:.2f}"
+            f"[Modal Guard] experiment={preview_plan['experiment']} profile={preview_plan['profile']} "
+            f"cpu={preview_plan['cpu_tuple']} mem_mib={preview_plan['memory_mib_tuple']} "
+            f"scaledown={preview_plan['scaledown_window_s']}s timeout={preview_plan['eff_timeout_s']}s "
+            f"max_cost_at_limit=${preview_plan['max_function_cost_at_limit_usd']:.2f} "
+            f"cumulative=${preview_plan['cumulative_usd']:.2f} active_cap=${preview_plan['active_cap_usd']:.2f}"
         )
         if dry_run:
             print("[Modal Guard] --dry-run enabled; no remote container launched.")
             return
 
         repro = collect_git_reproducibility(REPO_ROOT)
-        spec = plan["spec"]
         with experiment_mutex(LOCAL_LOCK_PATH, experiment_id=experiment):
-            if experiment == "prep_models_and_corpus":
-                exp_all = load_yaml(EXPERIMENTS_PATH)
-                res = prep_models_and_corpus.remote(
-                    hosts=list(spec["hosts"]),
-                    restore_corpora=list(spec["restore_corpora"]),
-                    pinned_hosts=dict(exp_all["pinned_hosts"]),
-                    run_id=plan["eff_run_id"],
-                    repro=repro,
-                )
-            else:
-                if "command" not in spec:
-                    raise SystemExit(
-                        f"Experiment {experiment!r} is a multi-arm preset; invoke its specific arm command or runner."
+            # Re-validate budget AFTER acquiring mutex to prevent TOCTOU races.
+            plan = validate_launch_plan(
+                experiment=experiment,
+                profile=profile,
+                timeout_s=timeout_s,
+                run_id=preview_plan["eff_run_id"],
+            )
+            spec = plan["spec"]
+            t_local = time.perf_counter()
+            res: dict[str, Any] | None = None
+            status_override: str | None = None
+            try:
+                if experiment == "prep_models_and_corpus":
+                    exp_all = load_yaml(EXPERIMENTS_PATH)
+                    res = prep_models_and_corpus.remote(
+                        hosts=list(spec["hosts"]),
+                        restore_corpora=list(spec["restore_corpora"]),
+                        pinned_hosts=dict(exp_all["pinned_hosts"]),
+                        run_id=plan["eff_run_id"],
+                        repro=repro,
                     )
-                runner = _RUNNERS[plan["profile"]]
-                res = runner.with_options(timeout=plan["eff_timeout_s"]).remote(
-                    experiment_id=experiment,
-                    run_id=plan["eff_run_id"],
-                    command=list(spec["command"]),
-                    repro=repro,
-                    timeout_s=plan["eff_timeout_s"],
-                    checkpoint_relpaths=list(spec.get("required_checkpoints", [])),
+                else:
+                    if "command" not in spec:
+                        raise SystemExit(
+                            f"Experiment {experiment!r} is a multi-arm preset; invoke its specific arm command or runner."
+                        )
+                    runner = _RUNNERS[plan["profile"]]
+                    res = runner.with_options(timeout=plan["eff_timeout_s"]).remote(
+                        experiment_id=experiment,
+                        run_id=plan["eff_run_id"],
+                        command=list(spec["command"]),
+                        repro=repro,
+                        timeout_s=plan["eff_timeout_s"],
+                        checkpoint_relpaths=list(spec.get("required_checkpoints", [])),
+                    )
+            except KeyboardInterrupt:
+                status_override = "interrupted"
+                raise
+            except Exception:
+                status_override = "error"
+                raise
+            finally:
+                _record_local_run_outcome(
+                    ledger_path=LOCAL_COST_LEDGER,
+                    plan=plan,
+                    wall_s=time.perf_counter() - t_local,
+                    result=res,
+                    status_override=status_override,
                 )
         print(json.dumps(res, indent=2, ensure_ascii=False))
 
@@ -687,6 +900,7 @@ def _local_cli(argv: list[str] | None = None) -> int:
                 "scaledown_window_s": plan["scaledown_window_s"],
                 "eff_timeout_s": plan["eff_timeout_s"],
                 "max_function_cost_at_limit_usd": plan["max_function_cost_at_limit_usd"],
+                "active_cap_usd": plan["active_cap_usd"],
                 "dry_run": bool(args.dry_run),
             },
             indent=2,
