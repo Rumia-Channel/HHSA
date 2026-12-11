@@ -133,28 +133,64 @@ def _summarize_samples(values: list[float]) -> dict[str, Any]:
     }
 
 
-def _snapshot_gdn_inplace_refs(cache: Any) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """Capture `(live_gpu_tensor, cloned_backup)` pairs for in-place GDN state restoration."""
-    pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
+def _restore_gdn_states_inplace(cache: Any, snap: Mapping[str, torch.Tensor]) -> int:
+    """Restore GDN conv_states & recurrent_states into the CURRENT live tensors of `cache` in-place.
+
+    Traverses `cache.layers` fresh after CUDA Graph capture so even if warmup rebound a tensor
+    attribute, we copy into the exact GPU address captured by the CUDA Graph.
+    """
+    restored = 0
     layers = getattr(cache, "layers", None)
     if not layers:
-        return pairs
-    for layer in layers:
-        for attr in ("conv_states", "recurrent_states"):
+        return restored
+    for idx, layer in enumerate(layers):
+        for attr, prefix in (("conv_states", "conv"), ("recurrent_states", "rec")):
             st = getattr(layer, attr, None)
             if st is None:
                 continue
-            if isinstance(st, torch.Tensor):
-                pairs.append((st, st.detach().clone()))
-            elif isinstance(st, Mapping):
-                for v in st.values():
-                    if isinstance(v, torch.Tensor):
-                        pairs.append((v, v.detach().clone()))
+            if isinstance(st, Mapping):
+                for k, v in st.items():
+                    key = f"L{idx}.{prefix}.{k}"
+                    if isinstance(v, torch.Tensor) and key in snap:
+                        v.copy_(snap[key].to(device=v.device, dtype=v.dtype))
+                        restored += 1
             elif isinstance(st, (list, tuple)):
-                for v in st:
-                    if isinstance(v, torch.Tensor):
-                        pairs.append((v, v.detach().clone()))
-    return pairs
+                for k, v in enumerate(st):
+                    key = f"L{idx}.{prefix}.{k}"
+                    if isinstance(v, torch.Tensor) and key in snap:
+                        v.copy_(snap[key].to(device=v.device, dtype=v.dtype))
+                        restored += 1
+    return restored
+
+
+def _measure_static_cache_mib(cache: Any) -> float:
+    """Measure exact materialized bytes of StaticCache (KV + GDN states) after prefill."""
+    total_bytes = 0
+    seen_ptrs: set[int] = set()
+    layers = getattr(cache, "layers", None)
+    if not layers:
+        return 0.0
+
+    def _add(t: Any) -> None:
+        nonlocal total_bytes
+        if isinstance(t, torch.Tensor) and t.is_cuda:
+            ptr = int(t.data_ptr())
+            if ptr not in seen_ptrs:
+                seen_ptrs.add(ptr)
+                total_bytes += t.numel() * t.element_size()
+
+    for layer in layers:
+        for attr in ("keys", "values", "key_cache", "value_cache", "conv_states", "recurrent_states"):
+            obj = getattr(layer, attr, None)
+            if isinstance(obj, torch.Tensor):
+                _add(obj)
+            elif isinstance(obj, Mapping):
+                for v in obj.values():
+                    _add(v)
+            elif isinstance(obj, (list, tuple)):
+                for v in obj:
+                    _add(v)
+    return round(total_bytes / (1024.0**2), 2)
 
 
 def _restore_inplace_pairs(pairs: list[tuple[torch.Tensor, torch.Tensor]]) -> None:
@@ -753,7 +789,7 @@ def run_audit4_parity_and_tasks(
                 )
                 first_tok_g = out_pre_g.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
 
-                gdn_backup = _snapshot_gdn_inplace_refs(cache_graph)
+                gdn_post_prefill = snapshot_gdn_states(cache_graph)
                 idx_backup = (
                     _snapshot_indexer_tail(backend, start_blk) if kind == "sparse" else []
                 )
@@ -769,7 +805,10 @@ def run_audit4_parity_and_tasks(
                 audit = runner.capture(first_tok_g, start_pos=seq_len, warmup_steps=2)
                 assert audit.captured and not audit.fallback_to_eager, f"Graph capture failed: {audit}"
 
-                _restore_inplace_pairs(gdn_backup)
+                restored_n = _restore_gdn_states_inplace(cache_graph, gdn_post_prefill)
+                assert restored_n == len(gdn_post_prefill), (
+                    f"GDN restore count mismatch: {restored_n} != {len(gdn_post_prefill)}"
+                )
                 _restore_inplace_pairs(idx_backup)
                 runner.reset_cursor(first_tok_g, seq_len)
 
@@ -855,7 +894,7 @@ def run_audit4_parity_and_tasks(
                         else ""
                     ),
                 )
-                del runner, cache_graph, gdn_backup, idx_backup
+                del runner, cache_graph, gdn_post_prefill, idx_backup
                 gc.collect()
                 torch.cuda.empty_cache()
 
@@ -1236,6 +1275,39 @@ def main() -> int:
         },
         "audit4_parity_and_tasks": {},
     }
+
+    # One-time global model JIT compile warmup (fla / causal_conv1d / Triton) excluded from Arm 1 TTFT
+    _log(t0, "Running one-time global model JIT warmup (L=512 prefill + 2 decode steps)...")
+    synchronize(device)
+    t_jit0 = time.perf_counter()
+    with torch.inference_mode():
+        jit_prompt = synthesize_prompt(512, vocab_size=vocab_size, seed=0, device=device)
+        jit_cache = StaticCache(config=model.config, max_cache_len=544)
+        jit_out = model(
+            input_ids=jit_prompt,
+            cache_position=torch.arange(512, device=device, dtype=torch.long),
+            use_cache=True,
+            logits_to_keep=1,
+            **{host.cache_argument: jit_cache},
+        )
+        jit_tok = jit_out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        for s in range(2):
+            jit_out = model(
+                input_ids=jit_tok,
+                cache_position=torch.tensor([512 + s], device=device, dtype=torch.long),
+                use_cache=True,
+                logits_to_keep=1,
+                **{host.cache_argument: jit_cache},
+            )
+            jit_tok = jit_out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        del jit_prompt, jit_cache, jit_out, jit_tok
+    synchronize(device)
+    global_jit_compile_ms = round((time.perf_counter() - t_jit0) * 1000.0, 3)
+    gc.collect()
+    torch.cuda.empty_cache()
+    _log(t0, f"Global model JIT warmup finished in {global_jit_compile_ms:.1f} ms")
+
+    report["global_model_jit_compile_ms"] = global_jit_compile_ms
 
     _log(t0, "=== Arm 1/4: dense_bf16_hf_static_graph (Native HF StaticCache SDPA + Graph) ===")
     for seq_len in args.lengths:
