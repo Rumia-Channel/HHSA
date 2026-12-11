@@ -484,13 +484,14 @@ def main() -> int:
             max_cache_len = seq_len + args.decode_steps + args.warmup_steps + 16
 
             legacy_backend = build_sparse_backend(
-                bank,
                 mode="phase5",
+                bank=bank,
+                core_kernel="triton",
                 group_size=4 if f2l else 1,
                 token_budget=512,
                 candidate_budget=2048,
                 mandatory_sink_blocks=1,
-                default_follower_mode="reuse",
+                follower_mode="reuse",
                 follower_to_leader=f2l if f2l else None,
                 fast_runtime=True,
                 prefill_mode="dense_sdpa",
