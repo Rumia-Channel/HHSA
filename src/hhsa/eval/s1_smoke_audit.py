@@ -440,6 +440,7 @@ def _run_hybrid_kivi_smoke_audit(
     ref_tokens: list[int] = [int(ref_next.item())]
     ref_dec_logits: list[torch.Tensor] = []
     pre_full_gdn = [lid for lid in gdn_layers if lid < full_attn_layers[0]]
+    ref_pre_gdn_prefill_snap = _collect_gdn_states_snapshot(ref_cache, pre_full_gdn)
     for _ in range(decode_steps - 1):
         ref_out = model(
             input_ids=ref_next,
@@ -454,7 +455,6 @@ def _run_hybrid_kivi_smoke_audit(
         ref_next = lg.argmax(dim=-1, keepdim=True)
         ref_tokens.append(int(ref_next.item()))
     synchronize(device)
-    ref_pre_gdn_snap = _collect_gdn_states_snapshot(ref_cache, pre_full_gdn)
     del ref_cache, ref_out
     gc.collect()
     torch.cuda.empty_cache()
@@ -486,6 +486,7 @@ def _run_hybrid_kivi_smoke_audit(
         if getattr(out, cache_arg, None) is not None:
             kivi_cache = getattr(out, cache_arg)
         prefill_logits = out.logits[:, -1, :].detach().float()
+        kivi_pre_gdn_prefill_snap = _collect_gdn_states_snapshot(kivi_cache, pre_full_gdn)
         nan_inf = 0 if torch.isfinite(prefill_logits).all() else 1
         prefill_max_diff = float((prefill_logits - ref_prefill_logits).abs().max().item())
         tok = prefill_logits.argmax(dim=-1, keepdim=True)
@@ -539,12 +540,11 @@ def _run_hybrid_kivi_smoke_audit(
             isinstance(kivi_cache.layers[lid], LinearAttentionLayer)
             for lid in gdn_layers
         )
-        kivi_pre_gdn_snap = _collect_gdn_states_snapshot(kivi_cache, pre_full_gdn)
         pre_gdn_max_diff = 0.0
         pre_gdn_keys_checked = 0
         for lid in pre_full_gdn:
-            for k_name, ref_t in ref_pre_gdn_snap.get(lid, {}).items():
-                got_t = kivi_pre_gdn_snap.get(lid, {}).get(k_name)
+            for k_name, ref_t in ref_pre_gdn_prefill_snap.get(lid, {}).items():
+                got_t = kivi_pre_gdn_prefill_snap.get(lid, {}).get(k_name)
                 if got_t is None or got_t.shape != ref_t.shape:
                     pre_gdn_max_diff = float("inf")
                 else:
