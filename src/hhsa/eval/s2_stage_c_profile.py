@@ -400,7 +400,6 @@ def main() -> int:
         strict_validation=True,
         prefill_mode="dense_sdpa",
         indexer_dtype="bfloat16",
-        skip_dense_mask=True,
     )
     _log(t0, "Part 1 complete; starting Part 2 deep decode diagnostic (BF16 + K8V4 + K4V4 + Leader/Follower)")
 
