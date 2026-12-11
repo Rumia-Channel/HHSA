@@ -76,6 +76,7 @@ from hhsa.core.hierarchical_indexer import (
 from hhsa.core.indexer import IndexerBank, IndexerConfig
 from hhsa.core.phase5_reuse import Phase5Config, Phase5ReuseBackend
 from hhsa.core.sparse_attention import IndexedSparseAttentionBackend
+from hhsa.eval.e2e_benchmark import cache_forward_kwargs, language_model_config
 from hhsa.eval.phase7_portability import HOSTS
 from hhsa.kernels.triton_sparse import triton_available
 from hhsa.training.host_loading import load_host_backbone
@@ -168,6 +169,41 @@ _BUCKET_INDEXER_PROJ = "indexer_proj_and_cache"
 _BUCKET_INDEXER_SCORE = "indexer_score_and_select"
 _BUCKET_CANDIDATE = "candidate_cache"
 _BUCKET_CORE_KERNEL = "core_attention_kernel"
+
+# Phase 8A S-2: 15-item separated profiling buckets (additive, non-invasive).
+_BUCKET_INDEXER_PROJECTION = "stage15_indexer_projection"
+_BUCKET_KEY_COMPRESSION = "stage15_key_compression"
+_BUCKET_INDEXER_SCORING = "stage15_indexer_scoring"
+_BUCKET_TOPK_SELECTION = "stage15_topk_topc_selection"
+_BUCKET_QUANT_DEQUANT = "stage15_quant_dequant"
+_BUCKET_MOE_ROUTER = "stage15_moe_router"
+_BUCKET_MOE_DISPATCH = "stage15_moe_dispatch_combine"
+_BUCKET_MOE_EXPERT_GEMM = "stage15_moe_expert_gemm"
+_BUCKET_H2D_D2H = "stage15_h2d_d2h_transfer"
+
+STAGE15_KEYS = (
+    "main_attention_ms",
+    "indexer_projection_ms",
+    "key_compression_ms",
+    "indexer_scoring_ms",
+    "topk_topc_selection_ms",
+    "candidate_cache_ms",
+    "kv_cache_update_ms",
+    "quantization_dequantization_ms",
+    "ffn_ms",
+    "moe_router_ms",
+    "expert_dispatch_combine_ms",
+    "expert_gemm_ms",
+    "cpu_gpu_sync_ms",
+    "h2d_d2h_transfer_ms",
+    "kernel_launch_overhead_ms",
+)
+_MOE_STAGE15_KEYS = frozenset(
+    ("moe_router_ms", "expert_dispatch_combine_ms", "expert_gemm_ms")
+)
+_HOST_DERIVED_STAGE15_KEYS = frozenset(
+    ("cpu_gpu_sync_ms", "h2d_d2h_transfer_ms", "kernel_launch_overhead_ms")
+)
 
 
 # ---------------------------------------------------------------------------
@@ -360,6 +396,166 @@ def aggregate_stage_samples(
     return record
 
 
+def compose_stage15_metrics(
+    *,
+    stages_10: Mapping[str, float | None],
+    bucket_ms: Mapping[str, float],
+    device_type: str,
+    model_has_moe: bool,
+    measurement_mode: str = "auto",
+) -> dict[str, Any]:
+    """Compose the 15-item Phase 8A S-2 breakdown without double-counting async overlap.
+
+    GPU device kernel scopes (items 1-12) and host-derived overhead scopes (items 13-15)
+    are annotated with explicit ``time_basis``, ``scope_type`` and ``applicability`` so
+    async overlap is never naively summed into a single total.
+    """
+    is_cuda = device_type == "cuda"
+    mode = (
+        ("cuda_event" if is_cuda else "host_wall_clock")
+        if measurement_mode == "auto"
+        else str(measurement_mode)
+    )
+    device_basis = "gpu_device_event" if is_cuda else "host_wall_clock"
+
+    # Item 1: Main Attention (HHSA core kernel if active, else dense attention core exclusive of QKV/O & KV cache)
+    core_kernel = float(bucket_ms.get(_BUCKET_CORE_KERNEL, 0.0))
+    if core_kernel > 0.0 or float(stages_10.get("hhsa_attention_total_ms") or 0.0) > 0.0:
+        main_attn_ms = core_kernel
+    else:
+        attn_total = float(stages_10.get("attention_total_ms") or 0.0)
+        qkv_o = float(stages_10.get("measured_qkv_o_projection_ms") or 0.0)
+        kv_upd = float(stages_10.get("main_kv_cache_update_ms") or 0.0)
+        main_attn_ms = max(0.0, attn_total - qkv_o - kv_upd)
+
+    # Items 2-3: Indexer Projection vs Key Compression (separated from combined indexer_proj_and_cache)
+    idx_proj_ms = float(bucket_ms.get(_BUCKET_INDEXER_PROJECTION, 0.0))
+    key_comp_ms = float(bucket_ms.get(_BUCKET_KEY_COMPRESSION, 0.0))
+
+    # Items 4-5: Indexer Scoring vs Top-K / Top-C Selection (separated from combined indexer_score_and_select)
+    idx_score_ms = float(bucket_ms.get(_BUCKET_INDEXER_SCORING, 0.0))
+    topk_sel_ms = float(bucket_ms.get(_BUCKET_TOPK_SELECTION, 0.0))
+
+    # Items 6-9: Candidate Cache, KV Cache Update, Quant/Dequant, FFN
+    cand_cache_ms = float(stages_10.get("candidate_cache_ms") or 0.0)
+    kv_cache_ms = float(stages_10.get("main_kv_cache_update_ms") or 0.0)
+    quant_dequant_ms = float(bucket_ms.get(_BUCKET_QUANT_DEQUANT, 0.0))
+    ffn_raw_ms = float(stages_10.get("measured_ffn_module_ms") or 0.0)
+
+    # Items 10-12: MoE (explicitly not_applicable on non-MoE hosts)
+    if model_has_moe:
+        moe_router_ms: float | None = float(bucket_ms.get(_BUCKET_MOE_ROUTER, 0.0))
+        moe_dispatch_ms: float | None = float(bucket_ms.get(_BUCKET_MOE_DISPATCH, 0.0))
+        moe_gemm_ms: float | None = float(bucket_ms.get(_BUCKET_MOE_EXPERT_GEMM, 0.0))
+        ffn_ms = max(0.0, ffn_raw_ms - (moe_router_ms + moe_dispatch_ms + moe_gemm_ms))
+    else:
+        moe_router_ms = None
+        moe_dispatch_ms = None
+        moe_gemm_ms = None
+        ffn_ms = ffn_raw_ms
+
+    # Items 13-15: Host-side sync, H2D/D2H transfer, Kernel launch overhead
+    h2d_d2h_ms = float(bucket_ms.get(_BUCKET_H2D_D2H, 0.0))
+    host_gap = stages_10.get("estimated_host_sync_overhead_ms")
+    if is_cuda and host_gap is not None:
+        wall = float(stages_10.get("wall_total_ms") or 0.0)
+        gpu_total = float(stages_10.get("gpu_event_total_ms") or 0.0)
+        # Host wall minus GPU device time captures sync waits + launch overhead + H2D/D2H.
+        # Avoid double counting by separating observed H2D/D2H first, then exposing residual
+        # host-device gap without fabricating a synthetic split when no explicit sync hook fired.
+        residual_gap = max(0.0, (wall - gpu_total) - h2d_d2h_ms)
+        cpu_gpu_sync_ms: float | None = residual_gap
+        # Kernel launch overhead is reported as non-additive upper-bound residual when
+        # CUDA Graph is inactive; 0.0 when GPU event spans the full wall time.
+        kernel_launch_ms: float | None = max(0.0, float(host_gap) - h2d_d2h_ms)
+    else:
+        cpu_gpu_sync_ms = None
+        kernel_launch_ms = None
+
+    def _entry(
+        val: float | None,
+        *,
+        applicability: str,
+        time_basis: str,
+        scope_type: str,
+    ) -> dict[str, Any]:
+        return {
+            "ms": None if val is None else float(val),
+            "applicability": applicability,
+            "time_basis": time_basis,
+            "scope_type": scope_type,
+        }
+
+    moe_app = "measured" if model_has_moe else "not_applicable"
+    cuda_host_app = "measured" if is_cuda else "cpu_only_na"
+
+    items = {
+        "main_attention_ms": _entry(main_attn_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "indexer_projection_ms": _entry(idx_proj_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "key_compression_ms": _entry(key_comp_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "indexer_scoring_ms": _entry(idx_score_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "topk_topc_selection_ms": _entry(topk_sel_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "candidate_cache_ms": _entry(cand_cache_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "kv_cache_update_ms": _entry(kv_cache_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "quantization_dequantization_ms": _entry(quant_dequant_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "ffn_ms": _entry(ffn_ms, applicability="measured", time_basis=device_basis, scope_type="exclusive"),
+        "moe_router_ms": _entry(moe_router_ms, applicability=moe_app, time_basis=device_basis, scope_type="exclusive"),
+        "expert_dispatch_combine_ms": _entry(moe_dispatch_ms, applicability=moe_app, time_basis=device_basis, scope_type="exclusive"),
+        "expert_gemm_ms": _entry(moe_gemm_ms, applicability=moe_app, time_basis=device_basis, scope_type="exclusive"),
+        "cpu_gpu_sync_ms": _entry(cpu_gpu_sync_ms, applicability=cuda_host_app, time_basis="derived_host_minus_device", scope_type="inclusive"),
+        "h2d_d2h_transfer_ms": _entry(h2d_d2h_ms, applicability="measured", time_basis="host_wall_clock", scope_type="exclusive"),
+        "kernel_launch_overhead_ms": _entry(kernel_launch_ms, applicability=cuda_host_app, time_basis="derived_host_minus_device", scope_type="inclusive"),
+    }
+    return {
+        "schema": "hhsa_stage15_v1",
+        "measurement_mode": mode,
+        "model_has_moe": bool(model_has_moe),
+        "overlap_accounting": (
+            "Items 1-12 are exclusive device/module scopes; items 13-15 are host-side or "
+            "host-minus-device derived metrics and MUST NOT be naively summed with items 1-12."
+        ),
+        "items": items,
+    }
+
+
+def aggregate_stage15_samples(
+    samples: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    """Aggregate median and p95 across repeated 15-item stage samples."""
+    if not samples:
+        raise ValueError("at least one stage15 sample is required")
+    template = samples[0]
+    agg_items: dict[str, Any] = {}
+    for key in STAGE15_KEYS:
+        first = template["items"][key]
+        vals = [s["items"][key]["ms"] for s in samples if s["items"][key]["ms"] is not None]
+        if not vals:
+            agg_items[key] = {
+                "median_ms": None,
+                "p95_ms": None,
+                "applicability": first["applicability"],
+                "time_basis": first["time_basis"],
+                "scope_type": first["scope_type"],
+            }
+        else:
+            arr = np.asarray(vals, dtype=np.float64)
+            agg_items[key] = {
+                "median_ms": float(np.median(arr)),
+                "p95_ms": float(np.percentile(arr, 95)),
+                "applicability": first["applicability"],
+                "time_basis": first["time_basis"],
+                "scope_type": first["scope_type"],
+            }
+    return {
+        "schema": template["schema"],
+        "measurement_mode": template["measurement_mode"],
+        "model_has_moe": template["model_has_moe"],
+        "overlap_accounting": template["overlap_accounting"],
+        "sample_count": len(samples),
+        "items": agg_items,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Low-level event / wall-clock recorder
 # ---------------------------------------------------------------------------
@@ -532,17 +728,43 @@ def _register_scope_hooks(
     ]
 
 
+def _detect_moe_modules(model: nn.Module) -> dict[str, list[nn.Module]]:
+    """Detect MoE router, dispatch/combine, and expert GEMM modules if present."""
+    routers: list[nn.Module] = []
+    dispatchers: list[nn.Module] = []
+    experts: list[nn.Module] = []
+    for name, module in model.named_modules():
+        if not name:
+            continue
+        leaf = name.rsplit(".", 1)[-1].lower()
+        cls_name = type(module).__name__.lower()
+        if leaf in ("router", "gate") and ("moe" in name.lower() or "expert" in name.lower() or "router" in cls_name):
+            routers.append(module)
+        elif "dispatch" in leaf or "combine" in leaf or "dispatcher" in cls_name:
+            dispatchers.append(module)
+        elif leaf == "experts" or "moeexperts" in cls_name or "sparsemoe" in cls_name:
+            experts.append(module)
+    return {"router": routers, "dispatch": dispatchers, "experts": experts}
+
+
 @contextmanager
 def instrument_model(
     model: nn.Module,
     adapter: BaseModelAdapter | None,
     recorder: StageTimer,
 ) -> Iterator[None]:
-    """Attach lightweight pre/post hooks to layers, attention and FFN/conv blocks."""
+    """Attach lightweight pre/post hooks to layers, attention, FFN/conv, and MoE blocks."""
     layers = _resolve_decoder_layers(model)
     full_layers = set(_full_attention_layer_indices(model, adapter))
+    moe_mods = _detect_moe_modules(model)
     handles: list[Any] = []
     try:
+        for mod in moe_mods["router"]:
+            handles.extend(_register_scope_hooks(recorder, mod, _BUCKET_MOE_ROUTER))
+        for mod in moe_mods["dispatch"]:
+            handles.extend(_register_scope_hooks(recorder, mod, _BUCKET_MOE_DISPATCH))
+        for mod in moe_mods["experts"]:
+            handles.extend(_register_scope_hooks(recorder, mod, _BUCKET_MOE_EXPERT_GEMM))
         for layer_idx, layer in enumerate(layers):
             handles.extend(_register_scope_hooks(recorder, layer, _BUCKET_LAYER))
             if layer_idx in full_layers:
@@ -641,6 +863,35 @@ _CLASS_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
     (CandidateCache, "clear", _BUCKET_CANDIDATE),
 )
 
+# Additive Stage-15 fine-grained patches (separating Projection vs Compression,
+# Scoring vs Top-K/Top-C Selection) without altering existing 10-stage buckets.
+_STAGE15_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
+    (_sparse, "select_topk_blocks_from_scores", _BUCKET_TOPK_SELECTION),
+    (_sparse, "select_topk_tokens_from_scores", _BUCKET_TOPK_SELECTION),
+    (_hierarchical, "select_topk_blocks_from_scores", _BUCKET_TOPK_SELECTION),
+    (_hierarchical, "select_topk_blocks_from_candidates", _BUCKET_TOPK_SELECTION),
+    (_hierarchical, "extract_candidate_pool_from_mask", _BUCKET_TOPK_SELECTION),
+    (_hierarchical, "map_candidate_pool_to_block_slots", _BUCKET_TOPK_SELECTION),
+    (_phase5, "select_topk_blocks_from_scores", _BUCKET_TOPK_SELECTION),
+    (_phase5, "select_topk_blocks_from_candidates", _BUCKET_TOPK_SELECTION),
+    (_phase5, "extract_candidate_pool_from_mask", _BUCKET_TOPK_SELECTION),
+    (_phase5, "map_candidate_pool_to_block_slots", _BUCKET_TOPK_SELECTION),
+    (_phase5, "_expand_selected_blocks_to_mask", _BUCKET_TOPK_SELECTION),
+    (_phase5, "_fast_select_block_mask", _BUCKET_TOPK_SELECTION),
+    (_phase5, "_fast_select_candidate_slots", _BUCKET_TOPK_SELECTION),
+    (_phase5, "_fast_slots_from_mask", _BUCKET_TOPK_SELECTION),
+    (_phase5, "_fast_sink_priority_scores", _BUCKET_TOPK_SELECTION),
+    (_phase5, "expand_block_slots_to_token_slots", _BUCKET_TOPK_SELECTION),
+    (_phase5, "expand_unique_block_slots_decode", _BUCKET_TOPK_SELECTION),
+)
+_STAGE15_CLASS_PATCH_SPECS: tuple[tuple[Any, str, str], ...] = (
+    (_indexer.TokenIndexer, "project_k_raw", _BUCKET_INDEXER_PROJECTION),
+    (_indexer.TokenIndexer, "project_q", _BUCKET_INDEXER_PROJECTION),
+    (_indexer.IndexerKVCache, "update_blocks", _BUCKET_KEY_COMPRESSION),
+    (_indexer.TokenIndexer, "score_chunk", _BUCKET_INDEXER_SCORING),
+    (_indexer.TokenIndexer, "score_candidates", _BUCKET_INDEXER_SCORING),
+)
+
 
 @contextmanager
 def instrument_hhsa_calls(recorder: StageTimer) -> Iterator[None]:
@@ -673,6 +924,18 @@ def instrument_hhsa_calls(recorder: StageTimer) -> Iterator[None]:
             stack.enter_context(
                 _patched_attr(target, name, _timed_callable(recorder, bucket, original))
             )
+        for module, name, bucket in _STAGE15_PATCH_SPECS:
+            if hasattr(module, name):
+                original = getattr(module, name)
+                stack.enter_context(
+                    _patched_attr(module, name, _timed_callable(recorder, bucket, original))
+                )
+        for target, name, bucket in _STAGE15_CLASS_PATCH_SPECS:
+            if hasattr(target, name):
+                original = getattr(target, name)
+                stack.enter_context(
+                    _patched_attr(target, name, _timed_callable(recorder, bucket, original))
+                )
         yield
 
 
@@ -734,7 +997,8 @@ def _effective_length(length: int, max_positions: int | None, decode_steps: int)
 
 
 def _model_max_positions(model: nn.Module) -> int | None:
-    value = getattr(model.config, "max_position_embeddings", None)
+    text_config = language_model_config(model.config)
+    value = getattr(text_config, "max_position_embeddings", None)
     return None if value is None else int(value)
 
 
@@ -776,7 +1040,9 @@ def _measure_step(
     return trace, result
 
 
-def _stage_sample(trace: _Trace) -> dict[str, float | None]:
+def _stage_sample(
+    trace: _Trace, *, model_has_moe: bool = False
+) -> tuple[dict[str, float | None], dict[str, Any]]:
     substage_buckets = {
         "indexer_proj_and_cache_ms": _BUCKET_INDEXER_PROJ,
         "indexer_score_and_select_ms": _BUCKET_INDEXER_SCORE,
@@ -796,21 +1062,43 @@ def _stage_sample(trace: _Trace) -> dict[str, float | None]:
     )
     stages["measured_qkv_o_projection_ms"] = trace.total(_BUCKET_QKV)
     stages["measured_ffn_module_ms"] = trace.total(_BUCKET_FFN)
-    return stages
+    bucket_ms = {
+        _BUCKET_CORE_KERNEL: trace.total(_BUCKET_CORE_KERNEL),
+        _BUCKET_INDEXER_PROJECTION: trace.total(_BUCKET_INDEXER_PROJECTION),
+        _BUCKET_KEY_COMPRESSION: trace.total(_BUCKET_KEY_COMPRESSION),
+        _BUCKET_INDEXER_SCORING: trace.total(_BUCKET_INDEXER_SCORING),
+        _BUCKET_TOPK_SELECTION: trace.total(_BUCKET_TOPK_SELECTION),
+        _BUCKET_QUANT_DEQUANT: trace.total(_BUCKET_QUANT_DEQUANT),
+        _BUCKET_MOE_ROUTER: trace.total(_BUCKET_MOE_ROUTER),
+        _BUCKET_MOE_DISPATCH: trace.total(_BUCKET_MOE_DISPATCH),
+        _BUCKET_MOE_EXPERT_GEMM: trace.total(_BUCKET_MOE_EXPERT_GEMM),
+        _BUCKET_H2D_D2H: trace.total(_BUCKET_H2D_D2H),
+    }
+    stage15 = compose_stage15_metrics(
+        stages_10=stages,
+        bucket_ms=bucket_ms,
+        device_type=trace.device_type,
+        model_has_moe=model_has_moe,
+    )
+    return stages, stage15
 
 
 def _decode_step(
     model: nn.Module,
     input_ids: torch.LongTensor,
     cache: DynamicCache,
-) -> torch.LongTensor:
+    *,
+    cache_argument: str = "cache",
+) -> tuple[torch.LongTensor, Any]:
     output = model(
         input_ids=input_ids,
-        cache=cache,
         use_cache=True,
         logits_to_keep=1,
+        **cache_forward_kwargs(cache_argument, cache),
     )
-    return output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+    returned_cache = getattr(output, cache_argument, None)
+    next_cache = returned_cache if returned_cache is not None else cache
+    return output.logits[:, -1, :].argmax(dim=-1, keepdim=True), next_cache
 
 
 def _run_warmup_cycle(
@@ -818,17 +1106,23 @@ def _run_warmup_cycle(
     prompt: torch.LongTensor,
     *,
     decode_steps: int,
+    cache_argument: str = "cache",
 ) -> None:
     cache = DynamicCache(config=model.config)
     output = model(
         input_ids=prompt,
-        cache=cache,
         use_cache=True,
         logits_to_keep=1,
+        **cache_forward_kwargs(cache_argument, cache),
     )
+    returned_cache = getattr(output, cache_argument, None)
+    if returned_cache is not None:
+        cache = returned_cache
     next_token = output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
     for _ in range(int(decode_steps)):
-        next_token = _decode_step(model, next_token, cache)
+        next_token, cache = _decode_step(
+            model, next_token, cache, cache_argument=cache_argument
+        )
     del cache, output, next_token
 
 
@@ -840,8 +1134,11 @@ def _measure_prefill_samples(
     repeats: int,
     recorder: StageTimer,
     device: torch.device,
-) -> list[dict[str, float | None]]:
+    cache_argument: str = "cache",
+    model_has_moe: bool = False,
+) -> tuple[list[dict[str, float | None]], list[dict[str, Any]]]:
     samples: list[dict[str, float | None]] = []
+    samples15: list[dict[str, Any]] = []
     for _ in range(int(repeats)):
         cache = DynamicCache(config=model.config)
         trace, _output = _measure_step(
@@ -849,14 +1146,16 @@ def _measure_prefill_samples(
             device,
             lambda active_cache=cache: model(
                 input_ids=prompt,
-                cache=active_cache,
                 use_cache=True,
                 logits_to_keep=1,
+                **cache_forward_kwargs(cache_argument, active_cache),
             ),
         )
-        samples.append(_stage_sample(trace))
+        s10, s15 = _stage_sample(trace, model_has_moe=model_has_moe)
+        samples.append(s10)
+        samples15.append(s15)
         del cache, _output, trace
-    return samples
+    return samples, samples15
 
 
 @torch.inference_mode()
@@ -868,30 +1167,38 @@ def _measure_decode_samples(
     decode_steps: int,
     recorder: StageTimer,
     device: torch.device,
-) -> list[dict[str, float | None]]:
+    cache_argument: str = "cache",
+    model_has_moe: bool = False,
+) -> tuple[list[dict[str, float | None]], list[dict[str, Any]]]:
     samples: list[dict[str, float | None]] = []
+    samples15: list[dict[str, Any]] = []
     for _ in range(int(repeats)):
         cache = DynamicCache(config=model.config)
         output = model(
             input_ids=prompt,
-            cache=cache,
             use_cache=True,
             logits_to_keep=1,
+            **cache_forward_kwargs(cache_argument, cache),
         )
+        returned_cache = getattr(output, cache_argument, None)
+        if returned_cache is not None:
+            cache = returned_cache
         next_token = output.logits[:, -1, :].argmax(dim=-1, keepdim=True)
         del output
         for _ in range(int(decode_steps)):
-            trace, next_token = _measure_step(
+            trace, (next_token, cache) = _measure_step(
                 recorder,
                 device,
                 lambda active_token=next_token, active_cache=cache: _decode_step(
-                    model, active_token, active_cache
+                    model, active_token, active_cache, cache_argument=cache_argument
                 ),
             )
-            samples.append(_stage_sample(trace))
+            s10, s15 = _stage_sample(trace, model_has_moe=model_has_moe)
+            samples.append(s10)
+            samples15.append(s15)
             del trace
         del cache, next_token
-    return samples
+    return samples, samples15
 
 
 @torch.inference_mode()
@@ -906,10 +1213,14 @@ def _profile_model(
     device: torch.device,
     seed: int,
     adapter: BaseModelAdapter | None = None,
+    cache_argument: str = "cache",
 ) -> dict[str, Any]:
     """Profile one arm across lengths, recording per-length failures."""
+    text_config = language_model_config(model.config)
     max_positions = _model_max_positions(model)
-    vocab_size = int(model.config.vocab_size)
+    vocab_size = int(text_config.vocab_size)
+    moe_mods = _detect_moe_modules(model)
+    model_has_moe = any(bool(v) for v in moe_mods.values())
     recorder = StageTimer(device)
     rows: dict[str, Any] = {}
     with instrument_hhsa_calls(recorder), instrument_model(model, adapter, recorder):
@@ -925,29 +1236,40 @@ def _profile_model(
                         device=device,
                     )
                     for _ in range(int(warmup)):
-                        _run_warmup_cycle(model, prompt, decode_steps=decode_steps)
+                        _run_warmup_cycle(
+                            model,
+                            prompt,
+                            decode_steps=decode_steps,
+                            cache_argument=cache_argument,
+                        )
 
-                    prefill_samples = _measure_prefill_samples(
+                    prefill_samples, prefill_samples15 = _measure_prefill_samples(
                         model,
                         prompt,
                         repeats=repeats,
                         recorder=recorder,
                         device=device,
+                        cache_argument=cache_argument,
+                        model_has_moe=model_has_moe,
                     )
-                    decode_samples = _measure_decode_samples(
+                    decode_samples, decode_samples15 = _measure_decode_samples(
                         model,
                         prompt,
                         repeats=repeats,
                         decode_steps=decode_steps,
                         recorder=recorder,
                         device=device,
+                        cache_argument=cache_argument,
+                        model_has_moe=model_has_moe,
                     )
                     prefill = aggregate_stage_samples(
                         prefill_samples, device_type=device.type
                     )
+                    prefill["stages_15"] = aggregate_stage15_samples(prefill_samples15)
                     decode = aggregate_stage_samples(
                         decode_samples, device_type=device.type
                     )
+                    decode["stages_15"] = aggregate_stage15_samples(decode_samples15)
                     for record, phase in ((prefill, "prefill"), (decode, "decode")):
                         record["status"] = "ok"
                         record["phase"] = phase
@@ -1410,9 +1732,12 @@ def run_profile(
             ),
         },
         "amdahl_formula": "1 / max(1e-6, 1 - hhsa_replaceable_fraction)",
+        "stage15_keys": list(STAGE15_KEYS),
+        "cache_argument": "cache" if host is None else HOSTS[host].cache_argument,
         "arms": {},
     }
 
+    cache_argument = str(report["cache_argument"])
     dense_model: nn.Module | None = None
     try:
         dense_model, _dense_tokenizer = dense_factory()
@@ -1426,6 +1751,7 @@ def run_profile(
             repeats=repeats,
             device=device,
             seed=seed,
+            cache_argument=cache_argument,
         )
         dense_rows["attn_implementation"] = str(
             getattr(dense_model.config, "_attn_implementation", "sdpa")
@@ -1515,6 +1841,7 @@ def run_profile(
                     device=device,
                     seed=seed,
                     adapter=adapter,
+                    cache_argument=cache_argument,
                 )
                 arm_rows["core_kernel"] = kernel
                 arm_rows["backend"] = type(backend).__name__

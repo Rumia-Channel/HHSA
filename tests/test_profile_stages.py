@@ -545,3 +545,81 @@ def test_cpu_other_sparse_modes(scratch_dir: Path, mode: str) -> None:
         assert record["hhsa_substage_sum_ms"] > 0.0
         assert record["stage_sum_rel_error"] <= 0.1
     assert sorted(path.name for path in scratch_dir.iterdir()) == ["profile.json"]
+
+
+def test_stage15_non_moe_and_cuda_semantics() -> None:
+    from hhsa.eval.profile_stages import (
+        STAGE15_KEYS,
+        aggregate_stage15_samples,
+        compose_stage15_metrics,
+    )
+
+    stages_10 = {
+        "wall_total_ms": 10.0,
+        "gpu_event_total_ms": 8.5,
+        "estimated_host_sync_overhead_ms": 1.5,
+        "attention_total_ms": 4.0,
+        "measured_qkv_o_projection_ms": 1.0,
+        "main_kv_cache_update_ms": 0.5,
+        "hhsa_attention_total_ms": 2.5,
+        "candidate_cache_ms": 0.2,
+        "measured_ffn_module_ms": 3.0,
+    }
+    bucket_ms = {
+        "core_attention_kernel": 1.2,
+        "stage15_indexer_projection": 0.3,
+        "stage15_key_compression": 0.2,
+        "stage15_indexer_scoring": 0.4,
+        "stage15_topk_topc_selection": 0.2,
+        "stage15_quant_dequant": 0.0,
+        "stage15_h2d_d2h_transfer": 0.1,
+    }
+    s1 = compose_stage15_metrics(
+        stages_10=stages_10,
+        bucket_ms=bucket_ms,
+        device_type="cuda",
+        model_has_moe=False,
+    )
+    assert s1["schema"] == "hhsa_stage15_v1"
+    assert s1["measurement_mode"] == "cuda_event"
+    assert s1["model_has_moe"] is False
+    for key in STAGE15_KEYS:
+        assert key in s1["items"]
+    for moe_key in ("moe_router_ms", "expert_dispatch_combine_ms", "expert_gemm_ms"):
+        assert s1["items"][moe_key]["ms"] is None
+        assert s1["items"][moe_key]["applicability"] == "not_applicable"
+    assert s1["items"]["main_attention_ms"]["ms"] == pytest.approx(1.2)
+    assert s1["items"]["cpu_gpu_sync_ms"]["ms"] == pytest.approx(1.4)
+    assert s1["items"]["h2d_d2h_transfer_ms"]["ms"] == pytest.approx(0.1)
+
+    agg = aggregate_stage15_samples([s1, s1])
+    assert agg["sample_count"] == 2
+    assert agg["items"]["moe_router_ms"]["median_ms"] is None
+    assert agg["items"]["main_attention_ms"]["median_ms"] == pytest.approx(1.2)
+
+
+def test_stage15_moe_and_nested_text_config() -> None:
+    from types import SimpleNamespace
+    from hhsa.eval.profile_stages import _model_max_positions, compose_stage15_metrics
+
+    class _NestedCfg:
+        def get_text_config(self, decoder: bool = True):
+            return SimpleNamespace(vocab_size=248320, max_position_embeddings=262144)
+
+    fake_model = SimpleNamespace(config=_NestedCfg())
+    assert _model_max_positions(fake_model) == 262144
+
+    s_moe = compose_stage15_metrics(
+        stages_10={"wall_total_ms": 10.0, "gpu_event_total_ms": None, "measured_ffn_module_ms": 5.0},
+        bucket_ms={
+            "stage15_moe_router": 0.5,
+            "stage15_moe_dispatch_combine": 0.7,
+            "stage15_moe_expert_gemm": 2.3,
+        },
+        device_type="cpu",
+        model_has_moe=True,
+    )
+    assert s_moe["model_has_moe"] is True
+    assert s_moe["items"]["moe_router_ms"]["applicability"] == "measured"
+    assert s_moe["items"]["ffn_ms"]["ms"] == pytest.approx(1.5)
+    assert s_moe["items"]["cpu_gpu_sync_ms"]["applicability"] == "cpu_only_na"
