@@ -1,0 +1,546 @@
+{
+  "schema_version": "1.1",
+  "timing_method": "cuda_event_and_wall_clock_zero_cupti",
+  "timing_caveat": "CUDA Event spans on Eager runs include inter-kernel GPU idle time and are NOT pure GPU compute time.",
+  "p02_kernel_microbenchmark": {
+    "shape": {
+      "Hq": 4,
+      "Hk": 1,
+      "D": 128,
+      "r": 4,
+      "K": 512,
+      "C": 2048
+    },
+    "lengths": {
+      "4096": {
+        "eager_1layer_wall_ms": 0.2676,
+        "eager_1layer_cuda_event_ms": 0.2668,
+        "fused_1layer_wall_ms": 0.2576,
+        "fused_1layer_cuda_event_ms": 0.257,
+        "speedup_wall_x": 1.039,
+        "projected_4leader_fused_wall_ms": 1.0305,
+        "projected_8leader_fused_wall_ms": 2.061
+      }
+    }
+  },
+  "p01_p03_qwen35_9b": {
+    "dense_bf16": {
+      "4096": {
+        "A_dynamic_eager": {
+          "status": "ok",
+          "prefill_ms": 54332.806,
+          "audit": {
+            "mode": "dynamic_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 34.9366,
+          "cuda_event_ms_per_tok": 34.9341,
+          "tok_s": 28.62,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ]
+        },
+        "B_static_eager": {
+          "status": "ok",
+          "prefill_ms": 337.92,
+          "audit": {
+            "mode": "static_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 36.0927,
+          "cuda_event_ms_per_tok": 36.0903,
+          "tok_s": 27.71,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_A": true,
+          "gdn_parity_vs_A": {
+            "keys_match": true,
+            "bit_exact": false,
+            "max_abs_diff": 0.25,
+            "key_count": 48
+          }
+        },
+        "C_static_full_graph": {
+          "status": "ok",
+          "prefill_ms": 325.719,
+          "audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 16,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 16.91,
+          "cuda_event_ms_per_tok": 16.904,
+          "tok_s": 59.14,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_A": true,
+          "gdn_parity_vs_A": {
+            "keys_match": true,
+            "bit_exact": false,
+            "max_abs_diff": 0.25,
+            "key_count": 48
+          }
+        },
+        "C_static_partial_graph": {
+          "status": "ok",
+          "prefill_ms": 348.078,
+          "audit": {
+            "mode": "partial_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 136,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 38.096,
+          "cuda_event_ms_per_tok": 38.094,
+          "tok_s": 26.25,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ]
+        }
+      }
+    },
+    "hhsa_selective_g4_bf16": {
+      "4096": {
+        "A_dynamic_eager_legacy": {
+          "status": "ok",
+          "prefill_ms": 344.759,
+          "audit": {
+            "mode": "dynamic_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 120.8432,
+          "cuda_event_ms_per_tok": 120.8404,
+          "tok_s": 8.28,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ]
+        },
+        "D_dynamic_fused_eager": {
+          "status": "ok",
+          "prefill_ms": 326.631,
+          "audit": {
+            "mode": "dynamic_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 69.4779,
+          "cuda_event_ms_per_tok": 69.4751,
+          "tok_s": 14.39,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_A": true,
+          "gdn_parity_vs_A": {
+            "keys_match": true,
+            "bit_exact": false,
+            "max_abs_diff": 0.171875,
+            "key_count": 48
+          }
+        },
+        "B_static_fused_eager": {
+          "status": "ok",
+          "prefill_ms": 327.12,
+          "audit": {
+            "mode": "static_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 45.399,
+          "cuda_event_ms_per_tok": 45.3965,
+          "tok_s": 22.03,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_D": true,
+          "gdn_parity_vs_D": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          }
+        },
+        "C_partial_graph": {
+          "status": "ok",
+          "prefill_ms": 327.056,
+          "audit": {
+            "mode": "partial_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 136,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 36.7309,
+          "cuda_event_ms_per_tok": 36.7291,
+          "tok_s": 27.22,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_B": true
+        },
+        "E_static_fused_full_graph": {
+          "status": "ok",
+          "prefill_ms": 339.623,
+          "audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 16,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 15.9839,
+          "cuda_event_ms_per_tok": 15.9786,
+          "tok_s": 62.56,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_B": true,
+          "gdn_parity_vs_B": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          }
+        }
+      }
+    },
+    "independent_qsa_bf16": {
+      "4096": {
+        "A_dynamic_eager_legacy": {
+          "status": "ok",
+          "prefill_ms": 342.974,
+          "audit": {
+            "mode": "dynamic_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 55.1455,
+          "cuda_event_ms_per_tok": 55.1429,
+          "tok_s": 18.13,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ]
+        },
+        "D_dynamic_fused_eager": {
+          "status": "ok",
+          "prefill_ms": 324.879,
+          "audit": {
+            "mode": "dynamic_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 48.624,
+          "cuda_event_ms_per_tok": 48.6213,
+          "tok_s": 20.57,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_A": true,
+          "gdn_parity_vs_A": {
+            "keys_match": true,
+            "bit_exact": false,
+            "max_abs_diff": 0.1875,
+            "key_count": 48
+          }
+        },
+        "B_static_fused_eager": {
+          "status": "ok",
+          "prefill_ms": 330.828,
+          "audit": {
+            "mode": "static_eager",
+            "captured": false,
+            "fallback_to_eager": false,
+            "graph_replay_count": 0,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 50.963,
+          "cuda_event_ms_per_tok": 50.9604,
+          "tok_s": 19.62,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_D": true,
+          "gdn_parity_vs_D": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          }
+        },
+        "C_partial_graph": {
+          "status": "ok",
+          "prefill_ms": 363.157,
+          "audit": {
+            "mode": "partial_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 136,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 37.2013,
+          "cuda_event_ms_per_tok": 37.1993,
+          "tok_s": 26.88,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_B": true
+        },
+        "E_static_fused_full_graph": {
+          "status": "ok",
+          "prefill_ms": 335.687,
+          "audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 16,
+            "capture_error": null
+          },
+          "wall_ms_per_tok": 16.9021,
+          "cuda_event_ms_per_tok": 16.8945,
+          "tok_s": 59.16,
+          "tokens": [
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15,
+            15
+          ],
+          "exact_token_match_vs_B": true,
+          "gdn_parity_vs_B": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          }
+        }
+      }
+    }
+  }
+}

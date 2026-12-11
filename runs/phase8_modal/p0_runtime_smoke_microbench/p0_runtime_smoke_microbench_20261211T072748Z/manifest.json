@@ -1,0 +1,91 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p0_runtime_smoke_microbench_20261211T072748Z",
+  "experiment_id": "p0_runtime_smoke_microbench",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-11T07:27:59Z",
+  "finished_utc": "2026-12-11T07:29:50Z",
+  "reproducibility": {
+    "git_commit_sha": "9e628ede07517579a4ef82a9bbdc23391c289c50",
+    "git_dirty": true,
+    "git_diff_sha256": "28b6b9f8c5db56769cddada41722368e117343458c6de858440a724591e28698",
+    "transferred_source_sha256": "89c8d22348fa523b2dbaab770b3381e7c064ed8e9e17503ffdb3269c2e902a95",
+    "experiment_config_sha256": "2789420f9cd39fd503a381bdc109daf8cd58d7ac8b8be9bf91aa301386603e57",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a100_80gb",
+    "gpu_type": "A100-80GB",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cpu_request_cores": 8.0,
+    "cpu_limit_cores": 8.0,
+    "memory_request_mib": 65536,
+    "memory_limit_mib": 65536,
+    "scaledown_window_s": 2,
+    "timeout_s": 600,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [
+    {
+      "path": "runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+      "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+      "bytes": 84433811
+    }
+  ],
+  "command": [
+    "python",
+    "-m",
+    "hhsa.eval.p0_runtime_ablation",
+    "--out-dir",
+    "/vol/runs/phase8_modal/p0_runtime_smoke_microbench/p0_runtime_smoke_microbench_20261211T072748Z",
+    "--model-root",
+    "/vol/models",
+    "--checkpoint",
+    "/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "--smoke"
+  ],
+  "timing": {
+    "container_wall_s": 111.045
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.110365,
+    "function_max_cost_at_limit_usd": 0.110365,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "p0_runtime_ablation.json",
+    "stdout_stderr.log"
+  ]
+}
