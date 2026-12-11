@@ -1,0 +1,55 @@
+{
+  "audit_date_utc": "2026-12-11",
+  "target_run": "s1_qwen35_9b_e2e_smoke_20261211T025845Z",
+  "original_files_preserved": [
+    "runs/phase8_modal/s1_qwen35_9b_e2e_smoke/s1_qwen35_9b_e2e_smoke_20261211T025845Z/e2e_qwen35_9b_smoke_bf16.json",
+    "runs/phase8_modal/s1_qwen35_9b_e2e_smoke/s1_qwen35_9b_e2e_smoke_20261211T025845Z/s1_smoke_audit.json"
+  ],
+  "root_cause": "Reporting misinterpretation in prior chat summary only (no bug in checkpoint, IndexerBank, or e2e_benchmark.py memory accounting). The prior summary conflated Indexer rotary_dim=64 (head_dim=128 * partial_rotary_factor=0.5) with head_dim=64, and observed ~256 B/token actual Indexer KV bytes, which numerically equals both (8 layers * 64 * 2 / 4) and (4 active Leader layers * 128 * 2 / 4).",
+  "verified_ground_truth": {
+    "checkpoint_path": "runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "hidden_size": 4096,
+    "num_hidden_layers": 32,
+    "sparse_layers": [3, 7, 11, 15, 19, 23, 27, 31],
+    "indexer_num_q_heads": 4,
+    "indexer_num_k_heads": 1,
+    "indexer_head_dim": 128,
+    "indexer_partial_rotary_factor": 0.5,
+    "indexer_rotary_dim": 64,
+    "indexer_block_size": 4,
+    "indexer_pre_pool_k_norm": true,
+    "indexer_teacher_pool": "sum",
+    "indexer_q_proj_weight_shape": [512, 4096],
+    "indexer_k_proj_weight_shape": [128, 4096],
+    "indexer_w_proj_weight_shape": [4, 4096],
+    "indexer_params_total": 21104672,
+    "indexer_bf16_resident_bytes": 42209344,
+    "indexer_bf16_resident_mib": 40.254,
+    "measured_indexer_vram_delta_mib": 40.26,
+    "backbone_full_attn_head_dim": 256,
+    "backbone_partial_rotary_factor": 0.25,
+    "backbone_rotary_dim": 64,
+    "cache_dtype": "bfloat16",
+    "theoretical_indexer_kv_bytes_per_token_all_8_layers_bf16": 512,
+    "selective_g4_active_leader_layers": [3, 7, 15, 27],
+    "selective_g4_reuse_follower_layers": [11, 19, 23, 31],
+    "theoretical_indexer_kv_bytes_per_token_4_leaders_bf16": 256,
+    "exact_active_bytes_formula": "4 * (floor(T/4) * 1 * 128 * 2 + (T % 4) * 1 * 128 * 2)",
+    "measured_vs_exact_2079": {
+      "kv_len": 2079,
+      "completed_blocks": 519,
+      "pending_tokens": 3,
+      "exact_bytes": 534528,
+      "measured_bytes": 534528,
+      "delta_bytes": 0
+    },
+    "measured_vs_exact_4127": {
+      "kv_len": 4127,
+      "completed_blocks": 1031,
+      "pending_tokens": 3,
+      "exact_bytes": 1058816,
+      "measured_bytes": 1058816,
+      "delta_bytes": 0
+    }
+  }
+}

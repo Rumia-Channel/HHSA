@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import gc
 import hashlib
+import importlib.util
 import inspect
 import json
 import sys
@@ -25,6 +26,7 @@ from typing import Any
 import numpy as np
 import torch
 from transformers import DynamicCache
+from transformers.utils.import_utils import is_flash_linear_attention_available
 
 from hhsa.eval.e2e_benchmark import (
     DENSE_ARM,
@@ -45,7 +47,7 @@ SELECTIVE_G4_MAP: dict[int, int] = {11: 7, 19: 15, 23: 15, 31: 27}
 
 
 def _backbone_fingerprint(model: torch.nn.Module) -> dict[str, Any]:
-    """Deterministic SHA-256 fingerprint over representative Backbone parameters."""
+    """Deterministic SHA-256 over representative 34 tensors (fast sampling check)."""
     h = hashlib.sha256()
     checked: list[str] = []
     total_params = 0
@@ -68,40 +70,160 @@ def _backbone_fingerprint(model: torch.nn.Module) -> dict[str, Any]:
             checked.append(name)
     return {
         "sha256": h.hexdigest(),
+        "scope": "representative_34_tensors_sampling",
         "total_params": int(total_params),
         "fingerprinted_tensors": len(checked),
     }
 
 
+def _backbone_full_sha256(model: torch.nn.Module) -> dict[str, Any]:
+    """Full Backbone parameter SHA-256 over every parameter tensor (AGENTS.md preservation check)."""
+    h = hashlib.sha256()
+    tensor_count = 0
+    total_params = 0
+    for name, param in sorted(model.named_parameters(), key=lambda kv: kv[0]):
+        total_params += param.numel()
+        tensor_count += 1
+        t_cpu = param.detach().to("cpu").contiguous().view(torch.uint8)
+        h.update(name.encode("utf-8"))
+        h.update(str(tuple(param.shape)).encode("utf-8"))
+        h.update(str(param.dtype).encode("utf-8"))
+        h.update(t_cpu.numpy().tobytes())
+    return {
+        "sha256": h.hexdigest(),
+        "scope": "full_backbone_all_parameters",
+        "total_params": int(total_params),
+        "hashed_tensors": int(tensor_count),
+    }
+
+
+def _inspect_kernel_wrapper(fn: Any) -> dict[str, Any]:
+    """Inspect a `@use_kernel_func_from_hub_with_fallback` wrapped callable's closure."""
+    if fn is None:
+        return {"present": False, "resolved_external": False, "implementation": None}
+    cur = fn
+    seen: set[int] = set()
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        closure = getattr(cur, "__closure__", None)
+        code = getattr(cur, "__code__", None)
+        if closure and code and code.co_freevars:
+            free_map = {
+                name: cell.cell_contents
+                for name, cell in zip(code.co_freevars, closure)
+            }
+            if "is_new_implementation" in free_map and "implementation" in free_map:
+                impl = free_map["implementation"]
+                impl_name = (
+                    f"{getattr(impl, '__module__', '?')}.{getattr(impl, '__qualname__', getattr(impl, '__name__', repr(impl)))}"
+                    if impl is not None
+                    else None
+                )
+                return {
+                    "present": True,
+                    "resolved_external": bool(free_map["is_new_implementation"]),
+                    "implementation": impl_name,
+                }
+        cur = getattr(cur, "__wrapped__", None)
+    return {
+        "present": True,
+        "resolved_external": False,
+        "implementation": f"{getattr(fn, '__module__', '?')}.{getattr(fn, '__qualname__', repr(fn))}",
+    }
+
+
 def _inspect_native_gdn_fast_path(decoder: torch.nn.Module) -> dict[str, Any]:
-    """Inspect whether Qwen3.5 GDN layers resolve native causal-conv1d and FLA fast paths."""
+    """Inspect Qwen3.5 GDN native causal-conv1d & FLA dispatch across all 7 states (transformers 5.24+)."""
+    import transformers
+
+    fla_installed = importlib.util.find_spec("fla") is not None
+    fla_version: str | None = None
+    fla_import_ok = False
+    fla_import_error: str | None = None
+    if fla_installed:
+        try:
+            import fla  # type: ignore[import-not-found]
+            fla_version = str(getattr(fla, "__version__", "unknown"))
+            fla_import_ok = True
+        except Exception as exc:
+            fla_import_error = f"{type(exc).__name__}: {exc}"
+
+    conv1d_installed = importlib.util.find_spec("causal_conv1d") is not None
+    conv1d_version: str | None = None
+    if conv1d_installed:
+        try:
+            import causal_conv1d  # type: ignore[import-not-found]
+            conv1d_version = str(getattr(causal_conv1d, "__version__", "unknown"))
+        except Exception:
+            pass
+
     info: dict[str, Any] = {
         "numpy_version": str(np.__version__),
         "torch_version": str(torch.__version__),
+        "transformers_version": str(transformers.__version__),
         "cuda_version": str(torch.version.cuda),
+        "fla_installed": fla_installed,
+        "fla_version": fla_version,
+        "fla_import_ok": fla_import_ok,
+        "fla_import_error": fla_import_error,
+        "is_flash_linear_attention_available": bool(is_flash_linear_attention_available()),
+        "causal_conv1d_installed": conv1d_installed,
+        "causal_conv1d_version": conv1d_version,
         "gdn_module": None,
-        "is_fast_path_available": None,
-        "causal_conv1d_fn_present": None,
-        "causal_conv1d_update_present": None,
-        "chunk_gated_delta_rule_present": None,
-        "fused_recurrent_gated_delta_rule_present": None,
         "gdn_layer0_class": None,
+        "rmsnorm_gated_class": None,
+        "rmsnorm_gated_kernelized": None,
+        "kernels": {},
+        "prefill_gdn_backend": "unknown",
+        "decode_gdn_backend": "unknown",
+        "dispatch_state_summary": "unknown",
     }
     try:
         layer0 = decoder.layers[0]
         gdn = getattr(layer0, "linear_attn", None)
         if gdn is not None:
             info["gdn_layer0_class"] = type(gdn).__name__
+            norm_mod = getattr(gdn, "norm", None)
+            if norm_mod is not None:
+                info["rmsnorm_gated_class"] = type(norm_mod).__name__
+                info["rmsnorm_gated_kernelized"] = bool(
+                    getattr(norm_mod, "_is_kernelized", False)
+                )
             mod = inspect.getmodule(type(gdn))
             if mod is not None:
                 info["gdn_module"] = mod.__name__
-                info["is_fast_path_available"] = bool(getattr(mod, "is_fast_path_available", False))
-                info["causal_conv1d_fn_present"] = getattr(mod, "causal_conv1d_fn", None) is not None
-                info["causal_conv1d_update_present"] = getattr(mod, "causal_conv1d_update", None) is not None
-                info["chunk_gated_delta_rule_present"] = getattr(mod, "chunk_gated_delta_rule", None) is not None
-                info["fused_recurrent_gated_delta_rule_present"] = (
-                    getattr(mod, "fused_recurrent_gated_delta_rule", None) is not None
+                conv_fn = _inspect_kernel_wrapper(getattr(mod, "causal_conv1d_fn", None))
+                conv_upd = _inspect_kernel_wrapper(getattr(mod, "causal_conv1d_update", None))
+                chunk_gdr = _inspect_kernel_wrapper(
+                    getattr(mod, "torch_chunk_gated_delta_rule", None)
                 )
+                rec_gdr = _inspect_kernel_wrapper(
+                    getattr(mod, "torch_recurrent_gated_delta_rule", None)
+                )
+                info["kernels"] = {
+                    "causal_conv1d_fn": conv_fn,
+                    "causal_conv1d_update": conv_upd,
+                    "chunk_gated_delta_rule": chunk_gdr,
+                    "fused_recurrent_gated_delta_rule": rec_gdr,
+                }
+                info["prefill_gdn_backend"] = (
+                    "fla_chunk" if chunk_gdr["resolved_external"] else "pytorch_fallback"
+                )
+                info["decode_gdn_backend"] = (
+                    "fla_fused_recurrent" if rec_gdr["resolved_external"] else "pytorch_fallback"
+                )
+                if not fla_installed:
+                    info["dispatch_state_summary"] = "1_fla_not_installed"
+                elif not fla_import_ok:
+                    info["dispatch_state_summary"] = "2_fla_import_failed"
+                elif chunk_gdr["resolved_external"] and rec_gdr["resolved_external"]:
+                    info["dispatch_state_summary"] = "5_6_transformers_resolved_fla_prefill_and_decode"
+                elif chunk_gdr["resolved_external"]:
+                    info["dispatch_state_summary"] = "5_fla_prefill_only_decode_pytorch_fallback"
+                elif rec_gdr["resolved_external"]:
+                    info["dispatch_state_summary"] = "6_fla_decode_only_prefill_pytorch_fallback"
+                else:
+                    info["dispatch_state_summary"] = "7_pytorch_fallback_despite_fla_installed"
     except Exception as exc:
         info["inspection_error"] = f"{type(exc).__name__}: {exc}"
     return info
@@ -141,6 +263,7 @@ def run_backbone_integration_audit(
     res_after_model = int(torch.cuda.memory_reserved(device))
 
     fp_before = _backbone_fingerprint(model)
+    full_sha_before = _backbone_full_sha256(model)
     decoder = adapter._decoder(model)
     text_cfg = language_model_config(model.config)
     layer_types = list(decoder.config.layer_types)
@@ -208,12 +331,58 @@ def run_backbone_integration_audit(
         adapter.set_attention_backend(backend)
 
         sched = getattr(backend, "schedule", None)
-        applied_leaders = list(getattr(sched, "leaders", ())) if sched is not None else None
-        applied_f2l = (
-            {str(k): int(v) for k, v in sorted(getattr(sched, "follower_to_leader", {}).items())}
-            if sched is not None
-            else None
-        )
+        if isinstance(sched, dict):
+            applied_leaders = sorted(
+                int(lid) for lid, plan in sched.items() if getattr(plan, "is_leader", False)
+            )
+            applied_f2l = {
+                str(lid): int(plan.leader_layer)
+                for lid, plan in sorted(sched.items())
+                if not getattr(plan, "is_leader", False)
+            }
+            layer_modes = {
+                str(lid): str(getattr(plan, "base_mode", "unknown"))
+                for lid, plan in sorted(sched.items())
+            }
+            full_search_layers = sorted(
+                int(lid) for lid, plan in sched.items() if getattr(plan, "base_mode", None) == "full"
+            )
+            reindex_layers = sorted(
+                int(lid) for lid, plan in sched.items() if getattr(plan, "base_mode", None) == "reindex"
+            )
+            reuse_layers = sorted(
+                int(lid) for lid, plan in sched.items() if getattr(plan, "base_mode", None) == "reuse"
+            )
+        else:
+            applied_leaders = list(getattr(sched, "leaders", ())) if sched is not None else None
+            applied_f2l = (
+                {str(k): int(v) for k, v in sorted(getattr(sched, "follower_to_leader", {}).items())}
+                if sched is not None
+                else None
+            )
+            layer_modes = {}
+            full_search_layers = []
+            reindex_layers = []
+            reuse_layers = []
+
+        active_kv_layers = sorted(set(full_search_layers) | set(reindex_layers))
+        idx_cfg = bank.config
+        indexer_config_audit = {
+            "num_q_heads": int(idx_cfg.num_q_heads),
+            "num_k_heads": int(idx_cfg.num_k_heads),
+            "head_dim": int(idx_cfg.head_dim),
+            "partial_rotary_factor": float(idx_cfg.partial_rotary_factor),
+            "rotary_dim": int(idx_cfg.rotary_dim),
+            "block_size": int(idx_cfg.block_size),
+            "pre_pool_k_norm": bool(idx_cfg.pre_pool_k_norm),
+            "parameter_count": int(bank.parameter_count()),
+            "all_sparse_layers": list(bank.layer_indices),
+            "active_indexer_kv_layers": active_kv_layers,
+            "theoretical_indexer_kv_bytes_per_token_all_layers_bf16": bank.kv_bytes_per_token(torch.bfloat16),
+            "theoretical_indexer_kv_bytes_per_token_active_layers_bf16": (
+                len(active_kv_layers) * int(idx_cfg.num_k_heads) * int(idx_cfg.head_dim) * 2
+            ) / max(1, int(idx_cfg.block_size)),
+        }
 
         # Short prefill + 32-token decode sanity check (NaN/Inf + cache contract + GDN states)
         vocab_size = int(text_cfg.vocab_size)
@@ -263,7 +432,11 @@ def run_backbone_integration_audit(
         adapter.uninstall(model)
 
     fp_after = _backbone_fingerprint(model)
-    backbone_non_destructive = fp_before["sha256"] == fp_after["sha256"]
+    full_sha_after = _backbone_full_sha256(model)
+    backbone_non_destructive = (
+        fp_before["sha256"] == fp_after["sha256"]
+        and full_sha_before["sha256"] == full_sha_after["sha256"]
+    )
 
     del model, backbone, adapter
     gc.collect()
@@ -287,6 +460,7 @@ def run_backbone_integration_audit(
             "alloc_after_indexer_mib": round(alloc_after_idx / (1024**2), 2),
             "indexer_alloc_delta_mib": round((alloc_after_idx - alloc_before_idx) / (1024**2), 2),
         },
+        "indexer_config_audit": indexer_config_audit,
         "architecture_verification": {
             "num_hidden_layers": len(layer_types),
             "full_attention_layers": full_attn_layers,
@@ -299,6 +473,10 @@ def run_backbone_integration_audit(
             "rope_parameters": rope_params,
             "applied_leaders": applied_leaders,
             "applied_follower_to_leader": applied_f2l,
+            "applied_layer_modes": layer_modes,
+            "full_search_layers": full_search_layers,
+            "reindex_layers": reindex_layers,
+            "reuse_layers": reuse_layers,
         },
         "native_acceleration": native_gdn_info,
         "sanity_generation": {
@@ -310,10 +488,20 @@ def run_backbone_integration_audit(
         },
         "backbone_non_destructive": {
             "verified": backbone_non_destructive,
-            "sha256_before": fp_before["sha256"],
-            "sha256_after": fp_after["sha256"],
-            "total_params": fp_before["total_params"],
-            "fingerprinted_tensors": fp_before["fingerprinted_tensors"],
+            "full_backbone_all_parameters": {
+                "verified": full_sha_before["sha256"] == full_sha_after["sha256"],
+                "sha256_before": full_sha_before["sha256"],
+                "sha256_after": full_sha_after["sha256"],
+                "total_params": full_sha_before["total_params"],
+                "hashed_tensors": full_sha_before["hashed_tensors"],
+            },
+            "representative_34_tensors_sampling": {
+                "verified": fp_before["sha256"] == fp_after["sha256"],
+                "sha256_before": fp_before["sha256"],
+                "sha256_after": fp_after["sha256"],
+                "total_params": fp_before["total_params"],
+                "fingerprinted_tensors": fp_before["fingerprinted_tensors"],
+            },
         },
     }
 
