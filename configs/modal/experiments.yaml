@@ -1,0 +1,162 @@
+# HHSA Phase 8A-8D Modal Experiment Presets (Post-Salvage Reallocated Plan)
+# Each experiment specifies its profile, timeout, required checkpoints, and smoke/formal commands.
+# Never launch formal runs before passing the corresponding smoke check.
+
+pinned_hosts:
+  qwen3-0.6b:
+    repo: Qwen/Qwen3-0.6B-Base
+    revision: da87bfb608c14b7cf20ba1ce41287e8de496c0cd
+  qwen35-0.8b:
+    repo: Qwen/Qwen3.5-0.8B-Base
+    revision: dc7cdfe2ee4154fa7e30f5b51ca41bfa40174e68
+  lfm3-1.7b:
+    repo: LiquidAI/LFM3-1.7B-Base
+    revision: 7bca5038823c0d0f14efe06439109354a10e014c
+  qwen35-9b:
+    repo: Qwen/Qwen3.5-9B-Base
+    revision: 68c46c4b3498877f3ef123c856ecfde50c39f404
+
+experiments:
+  prep_models_and_corpus:
+    priority: P0
+    phase: phase8a
+    profile: cpu_prep
+    timeout_s: 1800
+    description: "Download pinned HF models and restore eval/train corpora onto Modal Volume (CPU only)."
+    required_checkpoints: []
+    hosts: [qwen3-0.6b, qwen35-0.8b, lfm3-1.7b, qwen35-9b]
+    restore_corpora: [eval, train]
+
+  s3_cuda_regression:
+    priority: S-3
+    phase: phase8a
+    profile: a10
+    timeout_s: 1500
+    description: "CUDA Ampere regression suite for salvaged Phase 8A/8B/10A code, Triton Sparse, KIVI E3+A1, StaticCache, and checkpoint load/resume probes."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - runs/phase7_mi300x/r2_qwen35_08b_5m_s42/indexer.pt
+      - runs/phase7_mi300x/r2_lfm3_17b_5m_s42/indexer.pt
+    command:
+      - pytest
+      - -q
+      - tests/test_triton_sparse.py
+      - tests/test_triton_kivi_sparse.py
+      - tests/test_phase8_runtime_graph.py
+      - tests/test_phase8_adaptive_temporal.py
+      - tests/test_gad_recall_distillation.py
+      - tests/test_gemma4_adapter.py
+      - tests/test_profile_stages.py
+      - tests/test_e2e_sparse_integration.py
+
+  s1_qwen35_9b_e2e_smoke:
+    priority: S-1-smoke
+    phase: phase8a
+    profile: a100_80gb
+    timeout_s: 900
+    description: "Smoke test Qwen3.5-9B E2E benchmark (2K/4K, warmup=1, repeats=2) with salvaged trained Indexer."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    sharing_config: "selective_g4 (follower_to_leader=11:7,19:15,23:15,31:27; follower_mode=reuse; leaders=3,7,15,27)"
+    command:
+      - python
+      - -m
+      - hhsa.eval.e2e_benchmark
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --mode
+      - phase5
+      - --follower-mode
+      - reuse
+      - --follower-to-leader
+      - "11:7,19:15,23:15,31:27"
+      - --fast-runtime
+      - --prefill-mode
+      - dense_sdpa
+      - --indexer-dtype
+      - bfloat16
+      - --skip-dense-mask
+      - --length
+      - "2048"
+      - --length
+      - "4096"
+      - --gen-tokens
+      - "32"
+      - --warmup
+      - "1"
+      - --repeats
+      - "2"
+      - --device
+      - cuda
+      - --dtype
+      - bfloat16
+      - --out
+      - "{out_dir}/e2e_qwen35_9b_smoke_bf16.json"
+
+  s1_qwen35_9b_e2e_formal:
+    priority: S-1
+    phase: phase8a
+    profile: a100_80gb
+    timeout_s: 2700
+    description: "Formal Qwen3.5-9B E2E benchmark (2K/4K/8K/16K/32K): Dense SDPA vs Trained HHSA BF16 vs KIVI K8V4 vs KIVI K4V4."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    sharing_config: "selective_g4 (reuse=11,19,23,31) matching r2_qwen35_9b_eval_sel_s42"
+    kv_cache_modes: [bf16, kivi_k8v4, kivi_k4v4]
+    lengths: [2048, 4096, 8192, 16384, 32768]
+    gen_tokens: 128
+    warmup: 2
+    repeats: 5
+
+  s2_profile_stages_a10:
+    priority: S-2-small
+    phase: phase8a
+    profile: a10
+    timeout_s: 1800
+    description: "15-item separated stage profiling on A10 for Qwen3-0.6B, Qwen3.5-0.8B, LFM3-1.7B."
+    required_checkpoints:
+      - runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt
+      - runs/phase7_mi300x/r2_qwen35_08b_5m_s42/indexer.pt
+      - runs/phase7_mi300x/r2_lfm3_17b_5m_s42/indexer.pt
+    lengths: [2048, 4096, 8192]
+
+  s2_profile_stages_9b:
+    priority: S-2-9b
+    phase: phase8a
+    profile: a100_80gb
+    timeout_s: 1500
+    description: "15-item separated stage profiling on A100-80GB for Qwen3.5-9B-Base."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    lengths: [2048, 4096, 8192, 16384]
+
+  a5_static_cuda_graph_val:
+    priority: A-5
+    phase: phase8a
+    profile: a10
+    timeout_s: 1200
+    description: "StaticCache + CUDA Graph real-model Decode validation using salvaged static_decode_graph.py."
+    required_checkpoints:
+      - runs/phase4_hierarchical/p4b_c1_g4_s1_8k_s42/indexer.pt
+
+  a1_lfm3_layer18_diag:
+    priority: A-1
+    phase: phase8a
+    profile: a10
+    timeout_s: 1800
+    description: "LFM3-1.7B Layer 18 protection & Gate-aware Oracle single-variable diagnostics on dev split (never sealed test)."
+    required_checkpoints:
+      - runs/phase7_mi300x/r2_lfm3_17b_5m_s42/indexer.pt
+
+  blackwell_verify:
+    priority: B-1
+    phase: phase8c
+    profile: rtx_pro_6000
+    timeout_s: 1800
+    description: "RTX PRO 6000 (Blackwell) verification: CUDA regression, D=512 Sparse Decode, KIVI E3+A1, CUDA Graph, INT8/FP8 probe."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt

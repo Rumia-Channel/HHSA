@@ -1,0 +1,90 @@
+# Modal GPU & Compute Resource Profiles for HHSA Phase 8A-8D
+# Official rates verified against https://modal.com/pricing (2026-12-11).
+# Modal bills the greater of (request, actual usage) for CPU & RAM.
+# Therefore every profile declares explicit (request, limit) pairs:
+#   - cpu: physical cores -> cpu=(cpu_cores, cpu_limit)
+#   - memory: MiB -> memory=(memory_gib*1024, memory_limit_gib*1024)
+# Never hardcode GPU/CPU/RAM/timeout in Python; select profiles from here or CLI.
+
+budget:
+  monthly_credit_cap_usd: 30.00
+  target_out_of_pocket_usd: 0.00
+  first_wave_provisional_cap_usd: 3.00
+  warn_threshold_usd: 22.00
+  hard_stop_usd: 29.00
+
+compute_rates:
+  cpu_usd_per_core_sec: 0.0000131      # $0.04716 / physical core / hr
+  memory_usd_per_gib_sec: 0.00000222   # $0.007992 / GiB / hr
+
+volume:
+  name: hhsa-phase8-vol
+  mount_path: /vol
+  hf_cache_dir: /vol/hf_cache
+  models_dir: /vol/models
+  corpora_dir: /vol/data
+  checkpoints_dir: /vol/checkpoints
+  runs_dir: /vol/runs/phase8_modal
+
+secrets:
+  huggingface_secret_name: huggingface-secret
+
+profiles:
+  cpu_prep:
+    modal_gpu: null
+    arch: cpu
+    image_profile: cpu_prep
+    gpu_usd_per_sec: 0.0
+    cpu_cores: 4.0
+    cpu_limit: 4.0
+    memory_gib: 16
+    memory_limit_gib: 16
+    default_timeout_s: 1800
+    scaledown_window: 2
+    max_containers: 1
+    retries: 0
+
+  a10:
+    modal_gpu: A10
+    vram_gb: 24
+    arch: ampere
+    image_profile: cuda_ampere
+    gpu_usd_per_sec: 0.000275          # $0.9900 / hr
+    cpu_cores: 4.0
+    cpu_limit: 4.0
+    memory_gib: 32
+    memory_limit_gib: 32
+    default_timeout_s: 1800
+    scaledown_window: 2
+    max_containers: 1
+    retries: 0
+
+  a100_80gb:
+    modal_gpu: A100-80GB
+    vram_gb: 80
+    arch: ampere
+    image_profile: cuda_ampere
+    gpu_usd_per_sec: 0.000747          # $2.6892 / hr
+    cpu_cores: 8.0
+    cpu_limit: 8.0
+    memory_gib: 64
+    memory_limit_gib: 64
+    default_timeout_s: 2400
+    scaledown_window: 2
+    max_containers: 1
+    retries: 0
+
+  rtx_pro_6000:
+    modal_gpu: RTX-PRO-6000
+    vram_gb: 96
+    arch: blackwell
+    image_profile: cuda_blackwell
+    gpu_usd_per_sec: 0.000942          # $3.3912 / hr
+    cpu_cores: 8.0
+    cpu_limit: 8.0
+    memory_gib: 64
+    memory_limit_gib: 64
+    default_timeout_s: 1800
+    scaledown_window: 2
+    max_containers: 1
+    retries: 0
