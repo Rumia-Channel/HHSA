@@ -110,22 +110,20 @@ def measure_stage_scaling_breakdown(
     )
     lid0 = leader_layers[0]
     layer_idx_mod = bank.get_layer(lid0)
-    d_idx = int(bank.config.head_dim)
-    h_idx = int(bank.config.num_k_heads)
     # Populate indexer cache with seq_len blocks directly (fast synthetic fill for micro-scaling)
-    n_blocks = seq_len // int(bank.config.block_size)
-    k_blocks = backend.indexer_cache.block_keys_buf(lid0)
+    k_blocks = backend.indexer_cache.block_keys[lid0]
     k_blocks.normal_(0.0, 0.1)
-    q_idx = torch.randn((1, int(bank.config.num_q_heads), 1, d_idx), dtype=torch.bfloat16, device=device) * 0.1
-    w_idx = torch.ones((1, int(bank.config.num_q_heads), 1), dtype=torch.bfloat16, device=device)
     q_pos_buf = torch.tensor([seq_len], dtype=torch.long, device=device)
+    h_tok = torch.randn((1, 1, int(bank.config.hidden_size)), dtype=torch.bfloat16, device=device) * 0.1
+    q_idx = layer_idx_mod.project_q(h_tok, q_pos_buf.view(1, 1))
+    w_idx = layer_idx_mod.project_w(h_tok)
     # Use backend's static scratch buffers
     def _run_indexer():
         fused_leader_score_select_expand(
-            q_idx=q_idx,
-            w_idx=w_idx,
-            k_blocks=k_blocks,
-            q_pos_buf=q_pos_buf,
+            q_idx,
+            k_blocks,
+            w_idx,
+            q_pos_buf,
             block_size=backend.block_size,
             token_budget=backend.token_budget,
             candidate_budget=backend.candidate_budget,

@@ -1,0 +1,23 @@
+[StageB-Opt +   0.0s] Loading Qwen3.5-9B-Base from /vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404 on cuda...
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   1%|          | 9/760 [00:00<00:08, 89.23it/s]Loading weights:   3%|▎         | 22/760 [00:00<00:06, 110.55it/s]Loading weights:   4%|▍         | 34/760 [00:00<00:07, 98.55it/s] Loading weights:   6%|▌         | 46/760 [00:00<00:07, 94.30it/s]Loading weights:   8%|▊         | 64/760 [00:00<00:05, 120.32it/s]Loading weights:  12%|█▏        | 93/760 [00:00<00:03, 167.39it/s]Loading weights:  15%|█▍        | 111/760 [00:00<00:04, 132.13it/s]Loading weights:  17%|█▋        | 126/760 [00:01<00:05, 117.97it/s]Loading weights:  18%|█▊        | 139/760 [00:01<00:05, 113.32it/s]Loading weights:  20%|██        | 152/760 [00:01<00:06, 97.86it/s] Loading weights:  21%|██▏       | 163/760 [00:01<00:06, 97.70it/s]Loading weights:  25%|██▌       | 192/760 [00:01<00:04, 139.57it/s]Loading weights:  27%|██▋       | 208/760 [00:01<00:05, 106.74it/s]Loading weights:  30%|██▉       | 227/760 [00:01<00:04, 123.93it/s]Loading weights:  32%|███▏      | 244/760 [00:02<00:04, 126.03it/s]Loading weights:  35%|███▍      | 264/760 [00:02<00:03, 131.06it/s]Loading weights:  37%|███▋      | 279/760 [00:02<00:03, 135.34it/s]Loading weights:  39%|███▊      | 294/760 [00:02<00:03, 130.07it/s]Loading weights:  41%|████      | 312/760 [00:02<00:03, 132.37it/s]Loading weights:  43%|████▎     | 327/760 [00:02<00:03, 135.10it/s]Loading weights:  48%|████▊     | 365/760 [00:02<00:01, 198.12it/s]Loading weights:  54%|█████▍    | 413/760 [00:02<00:01, 270.45it/s]Loading weights:  60%|██████    | 456/760 [00:02<00:00, 305.36it/s]Loading weights:  65%|██████▌   | 497/760 [00:03<00:00, 330.04it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 240.25it/s]
+[StageB-Opt +  19.7s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt +  85.1s] Global JIT warmup done in 65370.8 ms
+[StageB-Opt +  85.1s] ================ Context Length L=65536 ================
+[StageB-Opt +  85.2s] Measuring stage scaling breakdown at L=65536...
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 528, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 395, in main
+    stage_breakdown = measure_stage_scaling_breakdown(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 120, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 117, in measure_stage_scaling_breakdown
+    k_blocks = backend.indexer_cache.block_keys_buf(lid0)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'StaticIndexerKVCache' object has no attribute 'block_keys_buf'. Did you mean: 'block_keys'?
+[W1212 06:19:17.100275174 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
