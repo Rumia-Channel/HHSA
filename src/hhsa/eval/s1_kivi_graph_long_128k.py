@@ -84,6 +84,7 @@ def measure_stage_scaling_breakdown(
     num_q_heads: int,
     num_kv_heads: int,
     head_dim: int,
+    hidden_size: int,
     k8v4_splits: int,
     k4v4_splits: int,
     device: torch.device,
@@ -114,7 +115,7 @@ def measure_stage_scaling_breakdown(
     k_blocks = backend.indexer_cache.block_keys(lid0)
     k_blocks.normal_(0.0, 0.1)
     q_pos_buf = torch.tensor([seq_len], dtype=torch.long, device=device)
-    h_tok = torch.randn((1, 1, int(bank.config.hidden_size)), dtype=torch.bfloat16, device=device) * 0.1
+    h_tok = torch.randn((1, 1, int(hidden_size)), dtype=torch.bfloat16, device=device) * 0.1
     q_idx = layer_idx_mod.project_q(h_tok, q_pos_buf.view(1, 1))
     w_idx = layer_idx_mod.project_w(h_tok)
     # Use backend's static scratch buffers
@@ -398,6 +399,7 @@ def main() -> int:
                 num_q_heads=num_q_heads,
                 num_kv_heads=num_kv_heads,
                 head_dim=head_dim,
+                hidden_size=int(text_cfg.hidden_size),
                 k8v4_splits=int(args.k8v4_splits),
                 k4v4_splits=int(args.k4v4_splits),
                 device=device,

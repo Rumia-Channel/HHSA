@@ -1,0 +1,23 @@
+[StageB-Opt +   0.0s] Loading Qwen3.5-9B-Base from /vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404 on cuda...
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   2%|▏         | 16/760 [00:00<00:08, 92.09it/s]Loading weights:   5%|▍         | 35/760 [00:00<00:05, 128.37it/s]Loading weights:   7%|▋         | 51/760 [00:00<00:05, 134.21it/s]Loading weights:   9%|▉         | 67/760 [00:00<00:05, 134.78it/s]Loading weights:  11%|█         | 84/760 [00:00<00:04, 139.77it/s]Loading weights:  13%|█▎        | 101/760 [00:00<00:04, 143.58it/s]Loading weights:  15%|█▌        | 116/760 [00:00<00:04, 129.54it/s]Loading weights:  17%|█▋        | 132/760 [00:00<00:04, 133.71it/s]Loading weights:  19%|█▉        | 146/760 [00:01<00:06, 97.82it/s] Loading weights:  21%|██        | 161/760 [00:01<00:05, 102.26it/s]Loading weights:  23%|██▎       | 173/760 [00:01<00:06, 95.02it/s] Loading weights:  24%|██▍       | 184/760 [00:01<00:06, 88.69it/s]Loading weights:  26%|██▌       | 195/760 [00:01<00:06, 90.61it/s]Loading weights:  27%|██▋       | 205/760 [00:01<00:07, 78.84it/s]Loading weights:  30%|███       | 228/760 [00:02<00:04, 111.25it/s]Loading weights:  32%|███▏      | 241/760 [00:02<00:04, 111.18it/s]Loading weights:  33%|███▎      | 253/760 [00:02<00:05, 98.96it/s] Loading weights:  35%|███▌      | 268/760 [00:02<00:04, 110.84it/s]Loading weights:  37%|███▋      | 280/760 [00:02<00:04, 105.70it/s]Loading weights:  39%|███▉      | 297/760 [00:02<00:03, 121.71it/s]Loading weights:  44%|████▍     | 336/760 [00:02<00:02, 190.11it/s]Loading weights:  48%|████▊     | 366/760 [00:02<00:01, 216.17it/s]Loading weights:  53%|█████▎    | 401/760 [00:02<00:01, 253.06it/s]Loading weights:  59%|█████▉    | 447/760 [00:03<00:01, 309.17it/s]Loading weights:  63%|██████▎   | 480/760 [00:03<00:00, 312.35it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 237.61it/s]
+[StageB-Opt +  20.3s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt +  83.7s] Global JIT warmup done in 63447.2 ms
+[StageB-Opt +  83.7s] ================ Context Length L=65536 ================
+[StageB-Opt +  83.9s] Measuring stage scaling breakdown at L=65536...
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 526, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 393, in main
+    stage_breakdown = measure_stage_scaling_breakdown(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 120, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 117, in measure_stage_scaling_breakdown
+    h_tok = torch.randn((1, 1, int(bank.config.hidden_size)), dtype=torch.bfloat16, device=device) * 0.1
+                                   ^^^^^^^^^^^^^^^^^^^^^^^
+AttributeError: 'IndexerConfig' object has no attribute 'hidden_size'
+[W1212 06:33:47.816108884 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
