@@ -1,0 +1,1050 @@
+{
+  "seq_len": 65536,
+  "num_samples_planned": 3,
+  "num_samples_completed_dense": 3,
+  "length_wall_s": 96.6,
+  "wall_s_per_sample_4arms": 32.2,
+  "estimated_usd_per_sample_4arms": 0.03201,
+  "task_summary": {
+    "dense_bf16_triton_splitk_graph": {
+      "mk_niah": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": null,
+        "indexer_recall_c2048_mean": null,
+        "k512_truncation_drop_mean": null
+      },
+      "multi_evidence_vt": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": null,
+        "indexer_recall_c2048_mean": null,
+        "k512_truncation_drop_mean": null
+      },
+      "paired_nll": {
+        "num_samples": 1,
+        "num_tokens": 64,
+        "mean_nll": 2.073389
+      }
+    },
+    "hhsa_bf16_g4_mode_e": {
+      "mk_niah": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.25
+      },
+      "multi_evidence_vt": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5833,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.1667
+      },
+      "paired_nll": {
+        "num_samples": 1,
+        "num_tokens": 64,
+        "mean_nll": 2.241877
+      }
+    },
+    "hhsa_k8v4_g4_mode_e": {
+      "mk_niah": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.25
+      },
+      "multi_evidence_vt": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5833,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.1667
+      },
+      "paired_nll": {
+        "num_samples": 1,
+        "num_tokens": 64,
+        "mean_nll": 2.247801
+      }
+    },
+    "hhsa_k4v4_g4_mode_e": {
+      "mk_niah": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.25
+      },
+      "multi_evidence_vt": {
+        "num_samples": 1,
+        "exact_match_rate": 1.0,
+        "per_needle_recall_mean": 1.0,
+        "decoy_confusion_rate": 0.0,
+        "indexer_recall_k512_mean": 0.5833,
+        "indexer_recall_c2048_mean": 0.75,
+        "k512_truncation_drop_mean": 0.1667
+      },
+      "paired_nll": {
+        "num_samples": 1,
+        "num_tokens": 64,
+        "mean_nll": 2.240212
+      }
+    }
+  },
+  "paired_nll_decomposition": {
+    "sparse_vs_dense": {
+      "count": 64,
+      "mean_delta": 0.168487,
+      "std_delta": 0.593995,
+      "median_delta": 0.02321,
+      "ci95": [
+        0.022959,
+        0.314016
+      ],
+      "cand_mean_nll": 2.241877,
+      "ref_mean_nll": 2.073389
+    },
+    "k8v4_vs_hhsa_bf16": {
+      "count": 64,
+      "mean_delta": 0.005925,
+      "std_delta": 0.084008,
+      "median_delta": -0.0,
+      "ci95": [
+        -0.014657,
+        0.026507
+      ],
+      "cand_mean_nll": 2.247801,
+      "ref_mean_nll": 2.241877
+    },
+    "k4v4_vs_hhsa_bf16": {
+      "count": 64,
+      "mean_delta": -0.001665,
+      "std_delta": 0.115183,
+      "median_delta": -8.6e-05,
+      "ci95": [
+        -0.029885,
+        0.026555
+      ],
+      "cand_mean_nll": 2.240212,
+      "ref_mean_nll": 2.241877
+    },
+    "k8v4_vs_dense": {
+      "count": 64,
+      "mean_delta": 0.174412,
+      "std_delta": 0.594079,
+      "median_delta": 0.031765,
+      "ci95": [
+        0.028863,
+        0.319961
+      ],
+      "cand_mean_nll": 2.247801,
+      "ref_mean_nll": 2.073389
+    },
+    "k4v4_vs_dense": {
+      "count": 64,
+      "mean_delta": 0.166822,
+      "std_delta": 0.583793,
+      "median_delta": 0.03081,
+      "ci95": [
+        0.023793,
+        0.309851
+      ],
+      "cand_mean_nll": 2.240212,
+      "ref_mean_nll": 2.073389
+    }
+  },
+  "step0_logits_decomposition": {
+    "dev_mk_niah_L65536_000": {
+      "hhsa_bf16_vs_dense": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 3,
+        "cosine_sim_vs_dense": 0.983261,
+        "kl_div_vs_dense": 0.00132,
+        "max_abs_diff_vs_dense": 2.996094
+      },
+      "k8v4_vs_hhsa_bf16": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 5,
+        "cosine_sim_vs_dense": 0.999701,
+        "kl_div_vs_dense": 1.7e-05,
+        "max_abs_diff_vs_dense": 0.375
+      },
+      "k4v4_vs_hhsa_bf16": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 5,
+        "cosine_sim_vs_dense": 0.999644,
+        "kl_div_vs_dense": 3e-05,
+        "max_abs_diff_vs_dense": 0.4375
+      }
+    },
+    "dev_multi_evidence_vt_L65536_000": {
+      "hhsa_bf16_vs_dense": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 5,
+        "cosine_sim_vs_dense": 0.979317,
+        "kl_div_vs_dense": 0.023782,
+        "max_abs_diff_vs_dense": 2.859375
+      },
+      "k8v4_vs_hhsa_bf16": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 4,
+        "cosine_sim_vs_dense": 0.999217,
+        "kl_div_vs_dense": 0.001199,
+        "max_abs_diff_vs_dense": 0.515625
+      },
+      "k4v4_vs_hhsa_bf16": {
+        "top1_match_vs_dense": true,
+        "top5_overlap_vs_dense": 4,
+        "cosine_sim_vs_dense": 0.999026,
+        "kl_div_vs_dense": 0.006697,
+        "max_abs_diff_vs_dense": 0.554688
+      }
+    }
+  },
+  "per_arm_samples": {
+    "dense_bf16_triton_splitk_graph": {
+      "dev_mk_niah_L65536_000": {
+        "sample_id": "dev_mk_niah_L65536_000",
+        "task": "mk_niah",
+        "wall_s": 7.376,
+        "graph_captured": true,
+        "generated_text": "952802 (part 1) and 200034 (part 2).",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "952802",
+            "200034"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "952802",
+            "200034"
+          ]
+        },
+        "indexer_attribution": {},
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2149056512,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2200961024,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      },
+      "dev_multi_evidence_vt_L65536_000": {
+        "sample_id": "dev_multi_evidence_vt_L65536_000",
+        "task": "multi_evidence_vt",
+        "wall_s": 7.443,
+        "graph_captured": true,
+        "generated_text": "550145.\nsee.  I\nQuestion: Following the variable assignments above, what is the",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "550145"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "550145"
+          ]
+        },
+        "indexer_attribution": {},
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2149056512,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2200961024,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      },
+      "dev_paired_nll_L65536_000": {
+        "sample_id": "dev_paired_nll_L65536_000",
+        "task": "paired_nll",
+        "wall_s": 8.267,
+        "graph_captured": true,
+        "mean_nll": 2.073389,
+        "per_token_nll": [
+          0.00071,
+          0.004773,
+          1.954185,
+          2.5198,
+          0.530625,
+          0.959711,
+          2.262468,
+          0.286465,
+          10.445583,
+          0.551725,
+          0.517728,
+          0.029294,
+          2.76325,
+          5.272515,
+          0.129604,
+          0.104997,
+          0.000364,
+          3.896197,
+          0.06683,
+          0.033335,
+          6.713532,
+          0.491458,
+          0.005467,
+          0.000383,
+          0.818533,
+          0.95246,
+          1.347104,
+          4.952682,
+          1.613018,
+          0.547497,
+          1.945514,
+          1.184917,
+          3.997795,
+          7.092112,
+          2.9e-05,
+          3.410469,
+          0.351006,
+          6.345728,
+          0.187986,
+          2.280433,
+          4.453828,
+          2.841797,
+          3.951827,
+          0.01283,
+          1.663199,
+          0.091943,
+          1.603321,
+          2.06076,
+          0.037844,
+          7.982565,
+          0.445781,
+          0.008021,
+          3.811503,
+          0.869145,
+          5.148808,
+          6.835407,
+          0.920636,
+          0.094192,
+          1.012247,
+          2.1e-05,
+          0.23064,
+          8.450494,
+          1.214628,
+          2.387202
+        ],
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2150367232,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2202271744,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      }
+    },
+    "hhsa_bf16_g4_mode_e": {
+      "dev_mk_niah_L65536_000": {
+        "sample_id": "dev_mk_niah_L65536_000",
+        "task": "mk_niah",
+        "wall_s": 7.379,
+        "graph_captured": true,
+        "generated_text": "952802 (part 1) and 200034 (part 2).",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "952802",
+            "200034"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "952802",
+            "200034"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.25,
+          "leader_recall_spread": 1.0,
+          "decoy_hit_rate_k512_mean": 0.625,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 1.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2149056512,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2200961024,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      },
+      "dev_multi_evidence_vt_L65536_000": {
+        "sample_id": "dev_multi_evidence_vt_L65536_000",
+        "task": "multi_evidence_vt",
+        "wall_s": 7.358,
+        "graph_captured": true,
+        "generated_text": "550145.\nQuestion: Following the variable assignments above, what is the 6-digit numeric value",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "550145"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "550145"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5833,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.1667,
+          "leader_recall_spread": 0.6667,
+          "decoy_hit_rate_k512_mean": 0.5,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.6667,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.6667,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.3333,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.0
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2149056512,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2200961024,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      },
+      "dev_paired_nll_L65536_000": {
+        "sample_id": "dev_paired_nll_L65536_000",
+        "task": "paired_nll",
+        "wall_s": 8.074,
+        "graph_captured": true,
+        "mean_nll": 2.241877,
+        "per_token_nll": [
+          0.00071,
+          0.0042,
+          1.993401,
+          2.472734,
+          0.41153,
+          0.849089,
+          2.256082,
+          0.302694,
+          11.209863,
+          0.831291,
+          0.540873,
+          0.026423,
+          3.724771,
+          4.835582,
+          0.284866,
+          0.235871,
+          0.00023,
+          5.007558,
+          0.037739,
+          0.068305,
+          4.845675,
+          0.305353,
+          0.030951,
+          0.001251,
+          0.76249,
+          1.184772,
+          1.542525,
+          5.486782,
+          2.11337,
+          0.700497,
+          2.648598,
+          0.910865,
+          3.985608,
+          7.353313,
+          1.6e-05,
+          5.647835,
+          0.439327,
+          7.741758,
+          0.235197,
+          2.150752,
+          6.034953,
+          2.406333,
+          4.888331,
+          0.0338,
+          2.845523,
+          0.148096,
+          2.019556,
+          2.103393,
+          0.029849,
+          9.192692,
+          0.912043,
+          0.037385,
+          3.704798,
+          1.1517,
+          4.104746,
+          6.573218,
+          0.908688,
+          0.062756,
+          1.035522,
+          8e-06,
+          0.147436,
+          9.226865,
+          0.996573,
+          1.735104
+        ],
+        "memory_breakdown": {
+          "reserved_kv_bytes": 2150367232,
+          "active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 2202271744,
+          "active_total_cache_bytes": 2199388160,
+          "reserved_kv_compression_ratio": 1.0,
+          "active_kv_compression_ratio": 1.0
+        }
+      }
+    },
+    "hhsa_k8v4_g4_mode_e": {
+      "dev_mk_niah_L65536_000": {
+        "sample_id": "dev_mk_niah_L65536_000",
+        "task": "mk_niah",
+        "wall_s": 7.344,
+        "graph_captured": true,
+        "generated_text": "952802 (part 1) and 200034 (part 2).",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "952802",
+            "200034"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "952802",
+            "200034"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.25,
+          "leader_recall_spread": 1.0,
+          "decoy_hit_rate_k512_mean": 0.625,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 1.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 879689856,
+          "reserved_payload_bytes": 806092800,
+          "reserved_metadata_bytes": 67174400,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 876150784,
+          "active_payload_bytes": 802947072,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2149056512,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 931594368,
+          "active_total_cache_bytes": 928055296,
+          "reserved_kv_compression_ratio": 2.443,
+          "active_kv_compression_ratio": 2.451
+        }
+      },
+      "dev_multi_evidence_vt_L65536_000": {
+        "sample_id": "dev_multi_evidence_vt_L65536_000",
+        "task": "multi_evidence_vt",
+        "wall_s": 7.304,
+        "graph_captured": true,
+        "generated_text": "550145.\nQuestion: Following the variable assignments above, what is the 6-digit numeric value",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "550145"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "550145"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5833,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.1667,
+          "leader_recall_spread": 0.6667,
+          "decoy_hit_rate_k512_mean": 0.5,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.6667,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.6667,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.3333,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.0
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 879689856,
+          "reserved_payload_bytes": 806092800,
+          "reserved_metadata_bytes": 67174400,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 876150784,
+          "active_payload_bytes": 802947072,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2149056512,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 931594368,
+          "active_total_cache_bytes": 928055296,
+          "reserved_kv_compression_ratio": 2.443,
+          "active_kv_compression_ratio": 2.451
+        }
+      },
+      "dev_paired_nll_L65536_000": {
+        "sample_id": "dev_paired_nll_L65536_000",
+        "task": "paired_nll",
+        "wall_s": 7.976,
+        "graph_captured": true,
+        "mean_nll": 2.247801,
+        "per_token_nll": [
+          0.00071,
+          0.004092,
+          1.961437,
+          2.536282,
+          0.431164,
+          0.819175,
+          2.144934,
+          0.305775,
+          11.030734,
+          0.89585,
+          0.591563,
+          0.024955,
+          3.635534,
+          5.032851,
+          0.217556,
+          0.187605,
+          0.000204,
+          5.131656,
+          0.042542,
+          0.071163,
+          4.721768,
+          0.302786,
+          0.03087,
+          0.001381,
+          0.711235,
+          1.185427,
+          1.600882,
+          5.488364,
+          2.12192,
+          0.668896,
+          2.663679,
+          0.962261,
+          3.98859,
+          7.167568,
+          1.5e-05,
+          5.640119,
+          0.491747,
+          7.667511,
+          0.235099,
+          2.251397,
+          6.022258,
+          2.324668,
+          4.921807,
+          0.028494,
+          2.817702,
+          0.164333,
+          2.004623,
+          2.098694,
+          0.034674,
+          9.177875,
+          0.827899,
+          0.033722,
+          3.933531,
+          1.220491,
+          4.051455,
+          6.914428,
+          0.894064,
+          0.06343,
+          1.148608,
+          8e-06,
+          0.147938,
+          9.33295,
+          0.883809,
+          1.844533
+        ],
+        "memory_breakdown": {
+          "reserved_kv_bytes": 880541824,
+          "reserved_payload_bytes": 806879232,
+          "reserved_metadata_bytes": 67239936,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 876150784,
+          "active_payload_bytes": 802947072,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2150367232,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 932446336,
+          "active_total_cache_bytes": 928055296,
+          "reserved_kv_compression_ratio": 2.4421,
+          "active_kv_compression_ratio": 2.451
+        }
+      }
+    },
+    "hhsa_k4v4_g4_mode_e": {
+      "dev_mk_niah_L65536_000": {
+        "sample_id": "dev_mk_niah_L65536_000",
+        "task": "mk_niah",
+        "wall_s": 7.373,
+        "graph_captured": true,
+        "generated_text": "952802 (part 1) and 200034 (part 2).",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "952802",
+            "200034"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "952802",
+            "200034"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.25,
+          "leader_recall_spread": 1.0,
+          "decoy_hit_rate_k512_mean": 0.625,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 1.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.5,
+              "recall_c2048": 0.5,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.5
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 610992256,
+          "reserved_payload_bytes": 537395200,
+          "reserved_metadata_bytes": 67174400,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 608501760,
+          "active_payload_bytes": 535298048,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2149056512,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 662896768,
+          "active_total_cache_bytes": 660406272,
+          "reserved_kv_compression_ratio": 3.5173,
+          "active_kv_compression_ratio": 3.5291
+        }
+      },
+      "dev_multi_evidence_vt_L65536_000": {
+        "sample_id": "dev_multi_evidence_vt_L65536_000",
+        "task": "multi_evidence_vt",
+        "wall_s": 7.326,
+        "graph_captured": true,
+        "generated_text": "550145.\nQuestion: Following the variable assignments above, what is the 6-digit numeric value",
+        "score": {
+          "exact_match": true,
+          "per_needle_recall": 1.0,
+          "expected_hits": [
+            "550145"
+          ],
+          "decoy_hits": [],
+          "decoy_confused": false,
+          "extracted_digits": [
+            "550145"
+          ]
+        },
+        "indexer_attribution": {
+          "evidence_recall_k512_mean": 0.5833,
+          "evidence_recall_k512_any_leader": 1.0,
+          "evidence_recall_c2048_mean": 0.75,
+          "evidence_recall_c2048_any_leader": 1.0,
+          "k512_truncation_drop_mean": 0.1667,
+          "leader_recall_spread": 0.6667,
+          "decoy_hit_rate_k512_mean": 0.5,
+          "per_leader": {
+            "L3": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.6667,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L7": {
+              "recall_k512": 0.6667,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.3333,
+              "decoy_hit_rate_k512": 0.5
+            },
+            "L15": {
+              "recall_k512": 1.0,
+              "recall_c2048": 1.0,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 1.0
+            },
+            "L27": {
+              "recall_k512": 0.3333,
+              "recall_c2048": 0.3333,
+              "k512_truncation_drop": 0.0,
+              "decoy_hit_rate_k512": 0.0
+            }
+          }
+        },
+        "memory_breakdown": {
+          "reserved_kv_bytes": 610992256,
+          "reserved_payload_bytes": 537395200,
+          "reserved_metadata_bytes": 67174400,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 608501760,
+          "active_payload_bytes": 535298048,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2149056512,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 662896768,
+          "active_total_cache_bytes": 660406272,
+          "reserved_kv_compression_ratio": 3.5173,
+          "active_kv_compression_ratio": 3.5291
+        }
+      },
+      "dev_paired_nll_L65536_000": {
+        "sample_id": "dev_paired_nll_L65536_000",
+        "task": "paired_nll",
+        "wall_s": 8.092,
+        "graph_captured": true,
+        "mean_nll": 2.240212,
+        "per_token_nll": [
+          0.00071,
+          0.004027,
+          1.892894,
+          2.502407,
+          0.450884,
+          0.840538,
+          2.195924,
+          0.28448,
+          11.025561,
+          0.967033,
+          0.591485,
+          0.02517,
+          3.488191,
+          5.124959,
+          0.194455,
+          0.216446,
+          0.000286,
+          5.007374,
+          0.033433,
+          0.075125,
+          4.858063,
+          0.341761,
+          0.030129,
+          0.001429,
+          0.777313,
+          1.078169,
+          1.455534,
+          5.614912,
+          2.088071,
+          0.675615,
+          2.57742,
+          0.913987,
+          3.766759,
+          7.184661,
+          1.6e-05,
+          5.643776,
+          0.601281,
+          7.751924,
+          0.22586,
+          2.265419,
+          6.118338,
+          2.311367,
+          5.083811,
+          0.03232,
+          2.434901,
+          0.162333,
+          1.95113,
+          2.05564,
+          0.028252,
+          9.247525,
+          0.837753,
+          0.037646,
+          3.843498,
+          1.177768,
+          4.080198,
+          6.916139,
+          0.955237,
+          0.06815,
+          1.256307,
+          8e-06,
+          0.165776,
+          9.19836,
+          0.840585,
+          1.797021
+        ],
+        "memory_breakdown": {
+          "reserved_kv_bytes": 611582080,
+          "reserved_payload_bytes": 537919488,
+          "reserved_metadata_bytes": 67239936,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 608501760,
+          "active_payload_bytes": 535298048,
+          "active_metadata_bytes": 66912256,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 2150367232,
+          "bf16_active_kv_bytes": 2147483648,
+          "gdn_state_bytes": 51904512,
+          "reserved_total_cache_bytes": 663486592,
+          "active_total_cache_bytes": 660406272,
+          "reserved_kv_compression_ratio": 3.5161,
+          "active_kv_compression_ratio": 3.5291
+        }
+      }
+    }
+  }
+}

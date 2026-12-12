@@ -1,0 +1,49 @@
+[StageB-Opt +   7.9s] Loaded split=dev (9 docs, sha256=5abd9b580e1a)
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   4%|▎         | 28/760 [00:00<00:02, 245.16it/s]Loading weights:   7%|▋         | 53/760 [00:00<00:03, 207.28it/s]Loading weights:  11%|█         | 82/760 [00:00<00:03, 224.98it/s]Loading weights:  14%|█▍        | 107/760 [00:00<00:03, 216.22it/s]Loading weights:  17%|█▋        | 129/760 [00:00<00:03, 198.30it/s]Loading weights:  21%|██        | 158/760 [00:00<00:02, 222.22it/s]Loading weights:  24%|██▍       | 183/760 [00:00<00:02, 228.96it/s]Loading weights:  27%|██▋       | 207/760 [00:00<00:02, 220.99it/s]Loading weights:  30%|███       | 230/760 [00:01<00:02, 201.75it/s]Loading weights:  33%|███▎      | 251/760 [00:01<00:02, 183.60it/s]Loading weights:  36%|███▌      | 270/760 [00:01<00:02, 173.46it/s]Loading weights:  38%|███▊      | 288/760 [00:01<00:02, 159.15it/s]Loading weights:  42%|████▏     | 317/760 [00:01<00:02, 164.83it/s]Loading weights:  44%|████▍     | 334/760 [00:01<00:02, 160.16it/s]Loading weights:  46%|████▌     | 351/760 [00:01<00:02, 151.37it/s]Loading weights:  48%|████▊     | 367/760 [00:02<00:02, 146.71it/s]Loading weights:  53%|█████▎    | 402/760 [00:02<00:01, 194.99it/s]Loading weights:  59%|█████▉    | 450/760 [00:02<00:01, 264.49it/s]Loading weights:  67%|██████▋   | 509/760 [00:02<00:00, 336.87it/s]Loading weights:  75%|███████▍  | 567/760 [00:02<00:00, 401.43it/s]Loading weights: 100%|██████████| 760/760 [00:02<00:00, 301.29it/s]
+[StageB-Opt +  23.9s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt +  79.4s] Global JIT warmup done in 55.51s
+[StageB-Opt +  81.5s] ================ L=32768 (5 samples x 4 arms) ================
+[StageB-Opt +  86.5s] L=32768 dense_bf16_triton_splitk_graph dev_mk_niah_L32768_000: wall=4.76s em=True rec=1.0 decoy=False
+[StageB-Opt +  90.5s] L=32768 dense_bf16_triton_splitk_graph dev_multi_evidence_vt_L32768_000: wall=3.65s em=False rec=0.0 decoy=True
+[StageB-Opt +  94.5s] L=32768 dense_bf16_triton_splitk_graph dev_depth_50_L32768_000: wall=3.68s em=True rec=1.0 decoy=False
+[StageB-Opt +  98.4s] L=32768 dense_bf16_triton_splitk_graph dev_decoy_L32768_000: wall=3.65s em=True rec=1.0 decoy=False
+[StageB-Opt + 103.1s] L=32768 dense_bf16_triton_splitk_graph dev_paired_nll_L32768_000: wall=4.42s mean_nll=2.3674
+[StageB-Opt + 109.1s] L=32768 hhsa_bf16_g4_mode_e            dev_mk_niah_L32768_000: wall=5.49s em=True rec=1.0 decoy=False
+[StageB-Opt + 113.2s] L=32768 hhsa_bf16_g4_mode_e            dev_multi_evidence_vt_L32768_000: wall=3.73s em=False rec=0.0 decoy=True
+[StageB-Opt + 117.2s] L=32768 hhsa_bf16_g4_mode_e            dev_depth_50_L32768_000: wall=3.62s em=True rec=1.0 decoy=False
+[StageB-Opt + 121.2s] L=32768 hhsa_bf16_g4_mode_e            dev_decoy_L32768_000: wall=3.65s em=True rec=1.0 decoy=False
+[StageB-Opt + 126.3s] L=32768 hhsa_bf16_g4_mode_e            dev_paired_nll_L32768_000: wall=4.79s mean_nll=2.5084
+[StageB-Opt + 133.4s] L=32768 hhsa_k8v4_g4_mode_e            dev_mk_niah_L32768_000: wall=6.63s em=True rec=1.0 decoy=False
+[StageB-Opt + 137.5s] L=32768 hhsa_k8v4_g4_mode_e            dev_multi_evidence_vt_L32768_000: wall=3.67s em=False rec=0.0 decoy=True
+[StageB-Opt + 141.3s] L=32768 hhsa_k8v4_g4_mode_e            dev_depth_50_L32768_000: wall=3.64s em=True rec=1.0 decoy=False
+[StageB-Opt + 145.3s] L=32768 hhsa_k8v4_g4_mode_e            dev_decoy_L32768_000: wall=3.73s em=True rec=1.0 decoy=False
+[StageB-Opt + 150.0s] L=32768 hhsa_k8v4_g4_mode_e            dev_paired_nll_L32768_000: wall=4.41s mean_nll=2.5116
+[StageB-Opt + 155.6s] L=32768 hhsa_k4v4_g4_mode_e            dev_mk_niah_L32768_000: wall=4.82s em=True rec=1.0 decoy=False
+[StageB-Opt + 159.6s] L=32768 hhsa_k4v4_g4_mode_e            dev_multi_evidence_vt_L32768_000: wall=3.73s em=False rec=0.0 decoy=True
+[StageB-Opt + 163.6s] L=32768 hhsa_k4v4_g4_mode_e            dev_depth_50_L32768_000: wall=3.62s em=True rec=1.0 decoy=False
+[StageB-Opt + 167.8s] L=32768 hhsa_k4v4_g4_mode_e            dev_decoy_L32768_000: wall=3.76s em=True rec=1.0 decoy=False
+[StageB-Opt + 172.5s] L=32768 hhsa_k4v4_g4_mode_e            dev_paired_nll_L32768_000: wall=4.43s mean_nll=2.5006
+[StageB-Opt + 172.9s] Persisted L=32768: wall=91.4s (18.3s/sample, $0.0182/sample)
+[StageB-Opt + 173.9s] ================ L=65536 (3 samples x 4 arms) ================
+[StageB-Opt + 181.7s] L=65536 dense_bf16_triton_splitk_graph dev_mk_niah_L65536_000: wall=7.38s em=True rec=1.0 decoy=False
+[StageB-Opt + 189.4s] L=65536 dense_bf16_triton_splitk_graph dev_multi_evidence_vt_L65536_000: wall=7.44s em=True rec=1.0 decoy=False
+[StageB-Opt + 198.1s] L=65536 dense_bf16_triton_splitk_graph dev_paired_nll_L65536_000: wall=8.27s mean_nll=2.0734
+[StageB-Opt + 206.1s] L=65536 hhsa_bf16_g4_mode_e            dev_mk_niah_L65536_000: wall=7.38s em=True rec=1.0 decoy=False
+[StageB-Opt + 213.8s] L=65536 hhsa_bf16_g4_mode_e            dev_multi_evidence_vt_L65536_000: wall=7.36s em=True rec=1.0 decoy=False
+[StageB-Opt + 222.2s] L=65536 hhsa_bf16_g4_mode_e            dev_paired_nll_L65536_000: wall=8.07s mean_nll=2.2419
+[StageB-Opt + 230.1s] L=65536 hhsa_k8v4_g4_mode_e            dev_mk_niah_L65536_000: wall=7.34s em=True rec=1.0 decoy=False
+[StageB-Opt + 237.7s] L=65536 hhsa_k8v4_g4_mode_e            dev_multi_evidence_vt_L65536_000: wall=7.30s em=True rec=1.0 decoy=False
+[StageB-Opt + 246.0s] L=65536 hhsa_k8v4_g4_mode_e            dev_paired_nll_L65536_000: wall=7.98s mean_nll=2.2478
+[StageB-Opt + 254.0s] L=65536 hhsa_k4v4_g4_mode_e            dev_mk_niah_L65536_000: wall=7.37s em=True rec=1.0 decoy=False
+[StageB-Opt + 261.7s] L=65536 hhsa_k4v4_g4_mode_e            dev_multi_evidence_vt_L65536_000: wall=7.33s em=True rec=1.0 decoy=False
+[StageB-Opt + 270.1s] L=65536 hhsa_k4v4_g4_mode_e            dev_paired_nll_L65536_000: wall=8.09s mean_nll=2.2402
+[StageB-Opt + 270.5s] Persisted L=65536: wall=96.6s (32.2s/sample, $0.0320/sample)
+[StageB-Opt + 271.0s] ================ L=131072 (2 samples x 4 arms) ================
+[StageB-Opt + 288.4s] L=131072 dense_bf16_triton_splitk_graph dev_mk_niah_L131072_000: wall=16.95s em=True rec=1.0 decoy=False
+[StageB-Opt + 306.8s] L=131072 dense_bf16_triton_splitk_graph dev_paired_nll_L131072_000: wall=18.14s mean_nll=2.9854
+[StageB-Opt + 324.2s] L=131072 hhsa_bf16_g4_mode_e            dev_mk_niah_L131072_000: wall=16.87s em=True rec=1.0 decoy=False
+[StageB-Opt + 342.3s] L=131072 hhsa_bf16_g4_mode_e            dev_paired_nll_L131072_000: wall=17.66s mean_nll=3.4689
+[StageB-Opt + 359.9s] L=131072 hhsa_k8v4_g4_mode_e            dev_mk_niah_L131072_000: wall=16.96s em=True rec=1.0 decoy=False
+[StageB-Opt + 377.9s] L=131072 hhsa_k8v4_g4_mode_e            dev_paired_nll_L131072_000: wall=17.67s mean_nll=3.4807
+[StageB-Opt + 395.6s] L=131072 hhsa_k4v4_g4_mode_e            dev_mk_niah_L131072_000: wall=17.10s em=True rec=1.0 decoy=False
+[StageB-Opt + 413.6s] L=131072 hhsa_k4v4_g4_mode_e            dev_paired_nll_L131072_000: wall=17.67s mean_nll=3.4704
