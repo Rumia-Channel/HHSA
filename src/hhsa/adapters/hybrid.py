@@ -52,13 +52,19 @@ def _attention_forward(
     adapter = module._hhsa_adapter
     batch, _, tq, _ = query.shape
     hidden, cache, cache_position = _hhsa_native_inputs
-    kivi_obj = getattr(cache, "kivi", None) if cache is not None else None
-    if not isinstance(kivi_obj, HHSAKiviCache):
-        kivi_obj = None
-    if kivi_obj is not None:
-        tk = int(cache.get_seq_length(module.layer_idx))
+    is_static_kivi = bool(getattr(cache, "is_static_kivi", False)) if cache is not None else False
+    kivi_obj: Any = None
+    if is_static_kivi:
+        kivi_obj = cache
+        # Pure Python int — zero CPU-GPU sync during CUDA Graph capture/replay.
+        tk = int(key.shape[2]) if tq > 1 else int(cache.max_cache_len)
     else:
-        tk = int(key.shape[2])
+        kivi_cand = getattr(cache, "kivi", None) if cache is not None else None
+        if isinstance(kivi_cand, HHSAKiviCache):
+            kivi_obj = kivi_cand
+            tk = int(cache.get_seq_length(module.layer_idx))
+        else:
+            tk = int(key.shape[2])
     # Unpadded, append-only full KV: chronological indices are absolute token positions.
     key_positions = torch.arange(tk, device=key.device).expand(batch, -1)
     if attention_mask is None:

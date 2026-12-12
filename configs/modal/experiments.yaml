@@ -297,3 +297,23 @@ experiments:
       - "16384"
       - --parity-gen-tokens
       - "128"
+
+  s1_kivi_graph_smoke:
+    priority: S1-kivi-smoke
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 900
+    description: "KIVI K8V4/K4V4 + Full-Model CUDA Graph Smoke on A100-80GB (2K/4K, gen=64, rep=2, Audit A 140-step multi-boundary Graph vs Eager parity + Audit B Dense vs HHSA quality)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_kivi_graph_bench
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --smoke

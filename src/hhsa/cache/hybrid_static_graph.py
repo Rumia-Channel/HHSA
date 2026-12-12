@@ -13,6 +13,7 @@ from hhsa.adapters.base import AttentionInputs, AttentionOutput
 from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
 from hhsa.core.indexer import IndexerBank
 from hhsa.kernels.triton_fused_selection import fused_leader_score_select_expand
+from hhsa.kernels.triton_kivi_static_graph import triton_kivi_static_sparse_attention
 from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
 
 
@@ -387,6 +388,7 @@ class StaticFusedSparseBackend:
         hidden_states: torch.Tensor,
         q_pos: torch.Tensor,
         scaling: float,
+        kivi_cache: Any = None,
     ) -> torch.Tensor:
         if lid in self.follower_to_leader:
             leader_id = self.follower_to_leader[lid]
@@ -422,6 +424,10 @@ class StaticFusedSparseBackend:
             )
             self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
             tok_slots = self.candidate_buf.token_slots_buf(lid)
+        if kivi_cache is not None and getattr(kivi_cache, "is_static_kivi", False):
+            return triton_kivi_static_sparse_attention(
+                q, kivi_cache.get_kivi_layer(lid), tok_slots, scaling=scaling
+            )
         return _sparse_decode_core_reference(q, k, v, tok_slots, scaling=scaling)
 
     @torch.no_grad()
@@ -516,7 +522,9 @@ class StaticFusedSparseBackend:
                     diagnostics={"attn_weights": None},
                 )
 
-        out = self._run_sparse_decode_body(lid, q, k, v, inputs.hidden_states, q_pos, scaling)
+        out = self._run_sparse_decode_body(
+            lid, q, k, v, inputs.hidden_states, q_pos, scaling, kivi_cache=inputs.kivi_cache
+        )
         return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
 
 
