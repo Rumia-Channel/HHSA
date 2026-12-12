@@ -380,8 +380,16 @@ if TRITON_AVAILABLE:
             valid = in_range & (slot >= 0) & (slot < total)
             slot_safe = tl.where(valid, slot, 0)
 
+            rel = slot_safe - SINK_LEN
+            in_quant = valid & (rel >= 0) & (rel < quant_len)
+            rel_q = tl.where(in_quant, rel, 0)
+            q_row = in_quant[:, None]
+            in_res = valid & (rel >= quant_len)
+            res_idx = tl.where(in_res, rel % R_CAP, 0)
+            r_row = in_res[:, None]
+
+            # --- Phase 1: Load & dequantize Keys ONLY (minimizes live register pressure) ---
             k_vals = tl.zeros([BLOCK_K, BLOCK_D], dtype=tl.float32)
-            v_vals = tl.zeros([BLOCK_K, BLOCK_D], dtype=tl.float32)
 
             if SINK_LEN > 0:
                 in_sink = valid & (slot_safe < SINK_LEN)
@@ -392,20 +400,8 @@ if TRITON_AVAILABLE:
                     mask=s_row & d_mask[None, :],
                     other=0.0,
                 )
-                sv = tl.load(
-                    SINK_V + hkv * svh + s_idx[:, None] * svs + d_offs[None, :] * svd,
-                    mask=s_row & d_mask[None, :],
-                    other=0.0,
-                )
                 k_vals = tl.where(s_row, sk.to(tl.float32), k_vals)
-                v_vals = tl.where(s_row, sv.to(tl.float32), v_vals)
 
-            rel = slot_safe - SINK_LEN
-            in_quant = valid & (rel >= 0) & (rel < quant_len)
-            rel_q = tl.where(in_quant, rel, 0)
-            q_row = in_quant[:, None]
-
-            # --- Quantized Keys (per-channel time group) ---
             k_group = rel_q // K_GROUP_SIZE
             k_off = rel_q % K_GROUP_SIZE
             if KEY_BITS == 8:
@@ -438,7 +434,38 @@ if TRITON_AVAILABLE:
                 k_deq = k_deq.to(tl.bfloat16).to(tl.float32)
             k_vals = tl.where(q_row, k_deq, k_vals)
 
-            # --- Quantized Values (per-token V4 asymmetric / V8 symmetric) ---
+            rk = tl.load(
+                RES_K + hkv * rkh + res_idx[:, None] * rkt + d_offs[None, :] * rkd,
+                mask=r_row & d_mask[None, :],
+                other=0.0,
+            )
+            k_vals = tl.where(r_row, rk.to(tl.float32), k_vals)
+
+            # --- Scores + Online Softmax (k_vals dies right here) ---
+            scores = tl.sum(k_vals * q_f32[None, :], axis=1) * scale
+            scores = tl.where(valid, scores, float("-inf"))
+
+            block_max = tl.max(scores, axis=0)
+            new_m = tl.maximum(m_i, block_max)
+            alpha = tl.where(m_i == float("-inf"), 0.0, tl.exp(m_i - new_m))
+            p = tl.where(valid, tl.exp(scores - new_m), 0.0)
+            l_i = l_i * alpha + tl.sum(p, axis=0)
+            m_i = new_m
+
+            # --- Phase 2: Load & dequantize Values ONLY ---
+            v_vals = tl.zeros([BLOCK_K, BLOCK_D], dtype=tl.float32)
+
+            if SINK_LEN > 0:
+                in_sink_v = valid & (slot_safe < SINK_LEN)
+                s_idx_v = tl.where(in_sink_v, slot_safe, 0)
+                s_row_v = in_sink_v[:, None]
+                sv = tl.load(
+                    SINK_V + hkv * svh + s_idx_v[:, None] * svs + d_offs[None, :] * svd,
+                    mask=s_row_v & d_mask[None, :],
+                    other=0.0,
+                )
+                v_vals = tl.where(s_row_v, sv.to(tl.float32), v_vals)
+
             if VAL_BITS == 8:
                 v_code = tl.load(
                     VQ_P + hkv * vqh + rel_q[:, None] * vqt + d_offs[None, :] * vqd,
@@ -478,34 +505,14 @@ if TRITON_AVAILABLE:
                 v_deq = v_deq.to(tl.bfloat16).to(tl.float32)
             v_vals = tl.where(q_row, v_deq, v_vals)
 
-            # --- Recent Window Ring Buffer ---
-            in_res = valid & (rel >= quant_len)
-            res_idx = tl.where(in_res, rel % R_CAP, 0)
-            r_row = in_res[:, None]
-            rk = tl.load(
-                RES_K + hkv * rkh + res_idx[:, None] * rkt + d_offs[None, :] * rkd,
-                mask=r_row & d_mask[None, :],
-                other=0.0,
-            )
             rv = tl.load(
                 RES_V + hkv * rvh + res_idx[:, None] * rvt + d_offs[None, :] * rvd,
                 mask=r_row & d_mask[None, :],
                 other=0.0,
             )
-            k_vals = tl.where(r_row, rk.to(tl.float32), k_vals)
             v_vals = tl.where(r_row, rv.to(tl.float32), v_vals)
 
-            # --- Scores + Online Softmax ---
-            scores = tl.sum(k_vals * q_f32[None, :], axis=1) * scale
-            scores = tl.where(valid, scores, float("-inf"))
-
-            block_max = tl.max(scores, axis=0)
-            new_m = tl.maximum(m_i, block_max)
-            alpha = tl.where(m_i == float("-inf"), 0.0, tl.exp(m_i - new_m))
-            p = tl.where(valid, tl.exp(scores - new_m), 0.0)
-            l_i = l_i * alpha + tl.sum(p, axis=0)
             acc = acc * alpha + tl.sum(p[:, None] * v_vals, axis=0)
-            m_i = new_m
 
         inv_l = tl.where(l_i > 0.0, 1.0 / l_i, 0.0)
         out_vec = (acc * inv_l).to(q_dtype)
@@ -680,7 +687,7 @@ def triton_kivi_static_sparse_attention(
 
     if TRITON_AVAILABLE and q.is_cuda:
         block_d = 1 << (d - 1).bit_length()
-        block_k = min(64, 1 << (max(1, ksel) - 1).bit_length())
+        block_k = min(16, 1 << (max(1, ksel) - 1).bit_length())
         out = torch.empty_like(q)
         sink_k = kivi_layer.sink_k
         sink_v = kivi_layer.sink_v
@@ -728,6 +735,7 @@ def triton_kivi_static_sparse_attention(
             BLOCK_D=block_d,
             BLOCK_K=block_k,
             CACHE_FP32=(kivi_layer.dtype == torch.float32),
+            num_warps=4,
         )
         return out
 

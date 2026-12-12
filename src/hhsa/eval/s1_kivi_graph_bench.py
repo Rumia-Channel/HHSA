@@ -314,9 +314,13 @@ def run_arm_length_benchmark(
 def run_audits_a_and_b(
     *,
     model: torch.nn.Module,
-    adapter: HybridModelAdapter,
+    adapter: Qwen35Adapter,
     tokenizer: Any,
     bank: Any,
+    cache_argument: str,
+    vocab_size: int,
+    num_q_heads: int,
+    head_dim: int,
     full_attn_layers: list[int],
     follower_to_leader_g4: dict[int, int],
     parity_lengths: list[int],
@@ -325,10 +329,6 @@ def run_audits_a_and_b(
     t0: float,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Run Audit A (Graph vs Eager Parity across >=2 KIVI boundaries) and Audit B (Dense vs HHSA Quality)."""
-    cache_argument = adapter.spec.cache_argument
-    vocab_size = int(getattr(model.config, "vocab_size", 0) or model.get_output_embeddings().weight.shape[0])
-    num_q_heads = int(adapter.spec.num_query_heads)
-    head_dim = int(adapter.spec.head_dim)
 
     audit_a: dict[str, Any] = {
         "description": "Graph vs Eager implementation parity across multiple KIVI quantization group boundaries",
