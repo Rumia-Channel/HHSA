@@ -1,0 +1,41 @@
+[StageB-Opt +   1.2s] Loaded dev corpus (9 books, sha256=5abd9b580e1a)
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   7%|▋         | 56/760 [00:00<00:01, 460.85it/s]Loading weights:  14%|█▎        | 103/760 [00:00<00:02, 220.21it/s]Loading weights:  17%|█▋        | 131/760 [00:00<00:04, 145.96it/s]Loading weights:  20%|█▉        | 151/760 [00:00<00:04, 139.16it/s]Loading weights:  22%|██▏       | 170/760 [00:01<00:04, 142.65it/s]Loading weights:  26%|██▋       | 200/760 [00:01<00:03, 170.92it/s]Loading weights:  29%|██▉       | 220/760 [00:01<00:03, 173.87it/s]Loading weights:  32%|███▏      | 240/760 [00:01<00:03, 150.17it/s]Loading weights:  36%|███▌      | 272/760 [00:01<00:02, 170.28it/s]Loading weights:  38%|███▊      | 291/760 [00:01<00:03, 133.61it/s]Loading weights:  41%|████      | 310/760 [00:01<00:03, 138.37it/s]Loading weights:  45%|████▌     | 344/760 [00:02<00:02, 177.07it/s]Loading weights:  48%|████▊     | 364/760 [00:02<00:02, 153.21it/s]Loading weights:  51%|█████     | 384/760 [00:02<00:02, 154.63it/s]Loading weights:  53%|█████▎    | 405/760 [00:02<00:02, 146.87it/s]Loading weights:  60%|█████▉    | 455/760 [00:02<00:01, 224.73it/s]Loading weights:  66%|██████▋   | 504/760 [00:02<00:00, 284.00it/s]Loading weights:  76%|███████▌  | 576/760 [00:02<00:00, 392.58it/s]Loading weights:  82%|████████▏ | 620/760 [00:02<00:00, 404.72it/s]Loading weights:  89%|████████▉ | 680/760 [00:03<00:00, 428.73it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 246.73it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (447133 > 262144). Running this sequence through the model will result in indexing errors
+[StageB-Opt +  27.7s] Selected 5 common non-repeating PG-19 dev books (>= 131136 tok): pg19_validation_001_bfb98bc955(447133), pg19_validation_002_03927e9d14(193400), pg19_validation_003_daeac7e052(131737), pg19_validation_004_bc2797f46e(167842), pg19_validation_005_1dc64c7249(147379)
+[StageB-Opt +  27.7s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt + 104.2s] Global JIT warmup done in 76.46s
+[StageB-Opt + 104.2s] ================ ABLATION L=32768 (5 books + 2 retrieval x 10 arms) ================
+[StageB-Opt + 114.3s] L=32768 dev_ablation_pg19_L32768_00 dense_bf16              : nll=1.7171 amr=n/a sink0=n/a (5.57s)
+[StageB-Opt + 152.4s] L=32768 dev_ablation_pg19_L32768_00 hhsa_g4_k512_c2048      : nll=1.8479 amr=0.563202 sink0=0.0139 (38.09s)
+[StageB-Opt + 187.7s] L=32768 dev_ablation_pg19_L32768_00 hhsa_g4_k1024_c2048     : nll=1.8443 amr=0.634383 sink0=0.1171 (35.26s)
+[StageB-Opt + 224.2s] L=32768 dev_ablation_pg19_L32768_00 hhsa_g4_k1024_c4096     : nll=1.8443 amr=0.634383 sink0=0.1171 (36.53s)
+[StageB-Opt + 259.7s] L=32768 dev_ablation_pg19_L32768_00 hhsa_g4_k2048_c8192     : nll=1.8093 amr=0.707247 sink0=0.3591 (35.43s)
+[StageB-Opt + 293.9s] L=32768 dev_ablation_pg19_L32768_00 hhsa_indep8l_k512_c2048 : nll=1.8897 amr=0.603495 sink0=0.0099 (34.22s)
+[StageB-Opt + 327.5s] L=32768 dev_ablation_pg19_L32768_00 hhsa_indep8l_k1024_c4096: nll=1.8381 amr=0.668568 sink0=0.0635 (33.58s)
+[StageB-Opt + 333.7s] L=32768 dev_ablation_pg19_L32768_00 oracle_8l_k512          : nll=1.9064 amr=0.591456 sink0=0.3095 (6.18s)
+[StageB-Opt + 340.0s] L=32768 dev_ablation_pg19_L32768_00 oracle_8l_k1024         : nll=1.7684 amr=0.677378 sink0=0.7381 (6.22s)
+[StageB-Opt + 346.1s] L=32768 dev_ablation_pg19_L32768_00 oracle_8l_k2048         : nll=1.7426 amr=0.756401 sink0=0.9048 (6.11s)
+[StageB-Opt + 353.5s] L=32768 dev_ablation_pg19_L32768_01 dense_bf16              : nll=2.0239 amr=n/a sink0=n/a (3.89s)
+[StageB-Opt + 386.5s] L=32768 dev_ablation_pg19_L32768_01 hhsa_g4_k512_c2048      : nll=2.0840 amr=0.408545 sink0=0.0536 (33.04s)
+[StageB-Opt + 419.2s] L=32768 dev_ablation_pg19_L32768_01 hhsa_g4_k1024_c2048     : nll=2.0989 amr=0.487956 sink0=0.1607 (32.60s)
+[StageB-Opt + 452.3s] L=32768 dev_ablation_pg19_L32768_01 hhsa_g4_k1024_c4096     : nll=2.0989 amr=0.487956 sink0=0.1607 (33.11s)
+[StageB-Opt + 485.4s] L=32768 dev_ablation_pg19_L32768_01 hhsa_g4_k2048_c8192     : nll=2.0743 amr=0.582231 sink0=0.381 (33.10s)
+[StageB-Opt + 518.2s] L=32768 dev_ablation_pg19_L32768_01 hhsa_indep8l_k512_c2048 : nll=2.1118 amr=0.431384 sink0=0.0417 (32.72s)
+[StageB-Opt + 551.3s] L=32768 dev_ablation_pg19_L32768_01 hhsa_indep8l_k1024_c4096: nll=2.1017 amr=0.511293 sink0=0.1052 (33.15s)
+[StageB-Opt + 557.4s] L=32768 dev_ablation_pg19_L32768_01 oracle_8l_k512          : nll=2.1200 amr=0.412608 sink0=0.1806 (6.02s)
+[StageB-Opt + 563.3s] L=32768 dev_ablation_pg19_L32768_01 oracle_8l_k1024         : nll=2.1286 amr=0.518373 sink0=0.375 (5.91s)
+[StageB-Opt + 569.5s] L=32768 dev_ablation_pg19_L32768_01 oracle_8l_k2048         : nll=2.0717 amr=0.627196 sink0=0.6131 (6.14s)
+[StageB-Opt + 576.7s] L=32768 dev_ablation_pg19_L32768_02 dense_bf16              : nll=2.0190 amr=n/a sink0=n/a (3.83s)
+[StageB-Opt + 608.8s] L=32768 dev_ablation_pg19_L32768_02 hhsa_g4_k512_c2048      : nll=2.0625 amr=0.371242 sink0=0.0357 (32.05s)
+[StageB-Opt + 641.9s] L=32768 dev_ablation_pg19_L32768_02 hhsa_g4_k1024_c2048     : nll=2.0247 amr=0.470917 sink0=0.0754 (33.07s)
+[StageB-Opt + 675.7s] L=32768 dev_ablation_pg19_L32768_02 hhsa_g4_k1024_c4096     : nll=2.0247 amr=0.470917 sink0=0.0754 (33.77s)
+[StageB-Opt + 710.1s] L=32768 dev_ablation_pg19_L32768_02 hhsa_g4_k2048_c8192     : nll=2.0006 amr=0.586292 sink0=0.2718 (34.35s)
+[StageB-Opt + 742.6s] L=32768 dev_ablation_pg19_L32768_02 hhsa_indep8l_k512_c2048 : nll=2.0899 amr=0.406108 sink0=0.0317 (32.51s)
+[StageB-Opt + 776.0s] L=32768 dev_ablation_pg19_L32768_02 hhsa_indep8l_k1024_c4096: nll=2.0467 amr=0.510059 sink0=0.0714 (33.36s)
+[StageB-Opt + 782.1s] L=32768 dev_ablation_pg19_L32768_02 oracle_8l_k512          : nll=2.1148 amr=0.361476 sink0=0.0397 (6.07s)
+[StageB-Opt + 782.1s] Hit max_wall_s before dev_ablation_pg19_L32768_02 / oracle_8l_k1024; stopping cleanly.
+[StageB-Opt + 785.4s] Hit max_wall_s before speed bench dense_bf16; stopping cleanly.
+[StageB-Opt + 786.0s] Persisted ablation L=32768 in 681.9s (cum wall=786.0s, est=$0.7813)
+[StageB-Opt + 786.0s] Stopping before L=131072 due to max_wall_s guard (elapsed=786.0s)
+[StageB-Opt + 786.0s] Done: lengths=[32768] wall=786.0s est=$0.7813
+[W1212 07:36:32.293182432 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
