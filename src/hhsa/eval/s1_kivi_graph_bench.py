@@ -193,8 +193,11 @@ def run_arm_length_benchmark(
     gdn_mib_list: list[float] = []
     comp_ratio_list: list[float] = []
     graph_res_mib_list: list[float] = []
+    prefill_peak_alloc_list: list[float] = []
+    decode_peak_alloc_list: list[float] = []
     peak_alloc_list: list[float] = []
     peak_res_list: list[float] = []
+    detailed_mem_last: dict[str, Any] = {}
     audits: list[dict[str, Any]] = []
 
     for rep in range(repeats):
@@ -220,15 +223,19 @@ def run_arm_length_benchmark(
         first_tok = out_pre.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
         synchronize(device)
         ttft_ms = (time.perf_counter() - t_p0) * 1000.0
+        prefill_peak_mib = torch.cuda.max_memory_allocated(device) / (1024.0**2)
+        prefill_peak_alloc_list.append(prefill_peak_mib)
 
         if isinstance(cache, HybridKiviStaticCache):
             kv_live_mib_list.append(cache.live_bytes() / (1024.0**2))
             gdn_mib_list.append(cache.gdn_state_bytes() / (1024.0**2))
             comp_ratio_list.append(cache.compression_ratio())
+            detailed_mem_last = cache.detailed_memory_breakdown()
         else:
             kv_live_mib_list.append(_measure_static_cache_mib(cache))
             gdn_mib_list.append(0.0)
             comp_ratio_list.append(1.0)
+            detailed_mem_last = {}
 
         runner = AuditedFullModelGraphRunner(
             model,
@@ -250,6 +257,7 @@ def run_arm_length_benchmark(
         ev_s = torch.cuda.Event(enable_timing=True)
         ev_e = torch.cuda.Event(enable_timing=True)
         synchronize(device)
+        torch.cuda.reset_peak_memory_stats(device)
         t_d0 = time.perf_counter()
         ev_s.record()
         for step in range(gen_tokens):
@@ -267,7 +275,9 @@ def run_arm_length_benchmark(
         e2e_cold_list.append(
             ttft_ms + runner.jit_warmup_ms + runner.graph_capture_ms + decode_total_wall_ms
         )
-        peak_alloc_list.append(torch.cuda.max_memory_allocated(device) / (1024.0**2))
+        decode_peak_mib = torch.cuda.max_memory_allocated(device) / (1024.0**2)
+        decode_peak_alloc_list.append(decode_peak_mib)
+        peak_alloc_list.append(max(prefill_peak_mib, decode_peak_mib))
         peak_res_list.append(torch.cuda.max_memory_reserved(device) / (1024.0**2))
         audits.append(runner.audit.as_dict())
 
@@ -295,12 +305,18 @@ def run_arm_length_benchmark(
             "graph_capture_ms": _summarize_samples(graph_capture_list),
         },
         "memory_mib": {
+            "prefill_peak_allocated_mib": round(max(prefill_peak_alloc_list), 2),
+            "decode_peak_allocated_mib": round(max(decode_peak_alloc_list), 2),
             "peak_allocated_mib": round(max(peak_alloc_list), 2),
             "peak_reserved_mib": round(max(peak_res_list), 2),
             "kv_cache_live_mib": round(statistics.median(kv_live_mib_list), 2),
             "gdn_state_mib": round(statistics.median(gdn_mib_list), 2),
             "kv_compression_ratio": round(statistics.median(comp_ratio_list), 3),
             "graph_dedicated_reserved_mib": round(statistics.median(graph_res_mib_list), 2),
+            "kivi_splitk_workspace_bytes": (
+                backend.kivi_workspace_bytes() if hasattr(backend, "kivi_workspace_bytes") else 0
+            ),
+            "detailed_kivi_breakdown": detailed_mem_last,
         },
         "graph_audit_summary": {
             "all_captured": all(a["captured"] for a in audits),
@@ -325,6 +341,8 @@ def run_audits_a_and_b(
     follower_to_leader_g4: dict[int, int],
     parity_lengths: list[int],
     parity_gen_tokens: int,
+    k8v4_splits: int = 8,
+    k4v4_splits: int = 8,
     device: torch.device,
     t0: float,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -368,6 +386,7 @@ def run_audits_a_and_b(
                         device=device,
                     )
                 else:
+                    k_splits = k8v4_splits if cache_mode == "kivi_k8v4" else (k4v4_splits if cache_mode == "kivi_k4v4" else 1)
                     backend = StaticFusedSparseBackend(
                         indexer_bank=bank,
                         full_attention_layers=full_attn_layers,
@@ -379,6 +398,9 @@ def run_audits_a_and_b(
                         dtype=torch.bfloat16,
                         device=device,
                         enable_partial_graph=False,
+                        kivi_num_splits=k_splits,
+                        num_q_heads=num_q_heads,
+                        head_dim=head_dim,
                     )
                 adapter.set_attention_backend(backend)
 
@@ -698,6 +720,8 @@ def main() -> int:
     parser.add_argument("--warmup-steps", type=int, default=3)
     parser.add_argument("--parity-lengths", type=int, nargs="+", default=[4096])
     parser.add_argument("--parity-gen-tokens", type=int, default=140)
+    parser.add_argument("--k8v4-splits", type=int, default=8)
+    parser.add_argument("--k4v4-splits", type=int, default=8)
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--fail-on-gate", action="store_true")
     args = parser.parse_args()
@@ -822,6 +846,10 @@ def main() -> int:
                     device=device,
                 )
             else:
+                k_splits = (
+                    int(args.k8v4_splits) if cache_mode == "kivi_k8v4"
+                    else (int(args.k4v4_splits) if cache_mode == "kivi_k4v4" else 1)
+                )
                 backend = StaticFusedSparseBackend(
                     indexer_bank=bank,
                     full_attention_layers=full_attn_layers,
@@ -833,6 +861,9 @@ def main() -> int:
                     dtype=torch.bfloat16,
                     device=device,
                     enable_partial_graph=False,
+                    kivi_num_splits=k_splits,
+                    num_q_heads=num_q_heads,
+                    head_dim=head_dim,
                 )
             adapter.set_attention_backend(backend)
             report["benchmarks"][arm_name] = {}
@@ -875,6 +906,8 @@ def main() -> int:
             follower_to_leader_g4=follower_to_leader_g4,
             parity_lengths=list(args.parity_lengths),
             parity_gen_tokens=int(args.parity_gen_tokens),
+            k8v4_splits=int(args.k8v4_splits),
+            k4v4_splits=int(args.k4v4_splits),
             device=device,
             t0=t0,
         )
@@ -882,6 +915,34 @@ def main() -> int:
         report["audit_b_dense_vs_hhsa_quality"] = audit_b
     finally:
         adapter.uninstall(model)
+
+    # Compute per-repeat speed ratios vs dense_bf16_triton_splitk_graph and empirical crossover lengths
+    dense_bench = report["benchmarks"].get("dense_bf16_triton_splitk_graph", {})
+    comparison_vs_dense: dict[str, Any] = {"kivi_splitk_config": {"k8v4": int(args.k8v4_splits), "k4v4": int(args.k4v4_splits)}, "arms": {}}
+    for arm_name, _, _ in arm_configs:
+        if arm_name == "dense_bf16_triton_splitk_graph":
+            continue
+        arm_comp: dict[str, Any] = {"by_length": {}, "empirical_crossover_len": None}
+        for seq_len in args.lengths:
+            lkey = str(seq_len)
+            d_vals = dense_bench.get(lkey, {}).get("decode_wall_ms_per_tok", {}).get("values", [])
+            a_vals = report["benchmarks"].get(arm_name, {}).get(lkey, {}).get("decode_wall_ms_per_tok", {}).get("values", [])
+            if d_vals and a_vals and len(d_vals) == len(a_vals):
+                ratios = [round(d / max(1e-9, a), 5) for d, a in zip(d_vals, a_vals)]
+                med_ratio = round(statistics.median(ratios), 5)
+                std_ratio = round(statistics.stdev(ratios), 5) if len(ratios) > 1 else 0.0
+                pct_gain = round((med_ratio - 1.0) * 100.0, 2)
+                arm_comp["by_length"][lkey] = {
+                    "per_repeat_speed_ratios": ratios,
+                    "median_speed_ratio": med_ratio,
+                    "std_speed_ratio": std_ratio,
+                    "speedup_pct": pct_gain,
+                    "faster_than_dense": med_ratio > 1.0,
+                }
+                if arm_comp["empirical_crossover_len"] is None and med_ratio > 1.0:
+                    arm_comp["empirical_crossover_len"] = seq_len
+        comparison_vs_dense["arms"][arm_name] = arm_comp
+    report["comparison_vs_dense"] = comparison_vs_dense
 
     report["process_status"] = "ok"
     report["quality_gate"] = evaluate_kivi_quality_gate(report)

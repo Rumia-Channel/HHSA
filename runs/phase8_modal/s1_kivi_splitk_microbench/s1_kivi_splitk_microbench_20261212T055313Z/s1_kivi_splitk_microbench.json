@@ -1,0 +1,500 @@
+{
+  "schema_version": "1.0",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "num_sms": 108,
+  "geometry": {
+    "hq": 16,
+    "hkv": 4,
+    "head_dim": 256,
+    "ksel": 512,
+    "full_attn_layers": 8
+  },
+  "bf16_sparse_baseline": {
+    "4096": {
+      "median_us": 79.04,
+      "std_us": 0.105,
+      "min_us": 79.002,
+      "max_us": 79.296,
+      "projected_8layer_ms": 0.6323
+    },
+    "32768": {
+      "median_us": 78.579,
+      "std_us": 0.061,
+      "min_us": 78.554,
+      "max_us": 78.733,
+      "projected_8layer_ms": 0.6286
+    }
+  },
+  "modes": {
+    "kivi_k8v4": {
+      "lengths": {
+        "4096": {
+          "1": {
+            "num_splits": 1,
+            "grid_blocks": 16,
+            "sm_wave_coverage": 0.148,
+            "workspace_bytes": 0,
+            "total_timing": {
+              "median_us": 233.933,
+              "std_us": 0.191,
+              "min_us": 233.907,
+              "max_us": 234.432,
+              "projected_8layer_ms": 1.8715
+            },
+            "stage1_compile": {},
+            "speedup_vs_split1": 1.0,
+            "delta_8layer_ms_vs_split1": 0.0
+          },
+          "2": {
+            "num_splits": 2,
+            "grid_blocks": 32,
+            "sm_wave_coverage": 0.296,
+            "workspace_bytes": 33024,
+            "total_timing": {
+              "median_us": 124.122,
+              "std_us": 0.088,
+              "min_us": 124.109,
+              "max_us": 124.352,
+              "projected_8layer_ms": 0.993
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 4.774,
+              "std_us": 0.094,
+              "min_us": 4.71,
+              "max_us": 4.979,
+              "projected_8layer_ms": 0.0382
+            },
+            "reduce_overhead_pct": 3.85,
+            "reduce_compile": {},
+            "speedup_vs_split1": 1.8847,
+            "delta_8layer_ms_vs_split1": -0.8785
+          },
+          "4": {
+            "num_splits": 4,
+            "grid_blocks": 64,
+            "sm_wave_coverage": 0.593,
+            "workspace_bytes": 66048,
+            "total_timing": {
+              "median_us": 68.493,
+              "std_us": 0.739,
+              "min_us": 66.534,
+              "max_us": 68.506,
+              "projected_8layer_ms": 0.5479
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.018,
+              "std_us": 0.125,
+              "min_us": 4.979,
+              "max_us": 5.325,
+              "projected_8layer_ms": 0.0401
+            },
+            "reduce_overhead_pct": 7.33,
+            "reduce_compile": {},
+            "speedup_vs_split1": 3.4154,
+            "delta_8layer_ms_vs_split1": -1.3235
+          },
+          "8": {
+            "num_splits": 8,
+            "grid_blocks": 128,
+            "sm_wave_coverage": 1.185,
+            "workspace_bytes": 132096,
+            "total_timing": {
+              "median_us": 57.549,
+              "std_us": 0.103,
+              "min_us": 57.434,
+              "max_us": 57.728,
+              "projected_8layer_ms": 0.4604
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 3.533,
+              "std_us": 0.062,
+              "min_us": 3.494,
+              "max_us": 3.661,
+              "projected_8layer_ms": 0.0283
+            },
+            "reduce_overhead_pct": 6.14,
+            "reduce_compile": {},
+            "speedup_vs_split1": 4.0649,
+            "delta_8layer_ms_vs_split1": -1.4111
+          }
+        },
+        "32768": {
+          "1": {
+            "num_splits": 1,
+            "grid_blocks": 16,
+            "sm_wave_coverage": 0.148,
+            "workspace_bytes": 0,
+            "total_timing": {
+              "median_us": 249.011,
+              "std_us": 0.059,
+              "min_us": 248.998,
+              "max_us": 249.165,
+              "projected_8layer_ms": 1.9921
+            },
+            "stage1_compile": {},
+            "speedup_vs_split1": 1.0,
+            "delta_8layer_ms_vs_split1": 0.0
+          },
+          "2": {
+            "num_splits": 2,
+            "grid_blocks": 32,
+            "sm_wave_coverage": 0.296,
+            "workspace_bytes": 33024,
+            "total_timing": {
+              "median_us": 129.818,
+              "std_us": 0.043,
+              "min_us": 129.792,
+              "max_us": 129.92,
+              "projected_8layer_ms": 1.0385
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 3.712,
+              "std_us": 0.045,
+              "min_us": 3.661,
+              "max_us": 3.776,
+              "projected_8layer_ms": 0.0297
+            },
+            "reduce_overhead_pct": 2.86,
+            "reduce_compile": {},
+            "speedup_vs_split1": 1.9182,
+            "delta_8layer_ms_vs_split1": -0.9535
+          },
+          "4": {
+            "num_splits": 4,
+            "grid_blocks": 64,
+            "sm_wave_coverage": 0.593,
+            "workspace_bytes": 66048,
+            "total_timing": {
+              "median_us": 67.942,
+              "std_us": 0.046,
+              "min_us": 67.93,
+              "max_us": 68.058,
+              "projected_8layer_ms": 0.5435
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 3.661,
+              "std_us": 0.056,
+              "min_us": 3.648,
+              "max_us": 3.802,
+              "projected_8layer_ms": 0.0293
+            },
+            "reduce_overhead_pct": 5.39,
+            "reduce_compile": {},
+            "speedup_vs_split1": 3.6651,
+            "delta_8layer_ms_vs_split1": -1.4486
+          },
+          "8": {
+            "num_splits": 8,
+            "grid_blocks": 128,
+            "sm_wave_coverage": 1.185,
+            "workspace_bytes": 132096,
+            "total_timing": {
+              "median_us": 56.717,
+              "std_us": 0.055,
+              "min_us": 56.653,
+              "max_us": 56.794,
+              "projected_8layer_ms": 0.4537
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 3.558,
+              "std_us": 0.071,
+              "min_us": 3.52,
+              "max_us": 3.725,
+              "projected_8layer_ms": 0.0285
+            },
+            "reduce_overhead_pct": 6.27,
+            "reduce_compile": {},
+            "speedup_vs_split1": 4.3904,
+            "delta_8layer_ms_vs_split1": -1.5384
+          }
+        }
+      },
+      "multiboundary_parity": {
+        "1": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0,
+          "parity_ok": true
+        },
+        "2": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0001220703125,
+          "parity_ok": true
+        },
+        "4": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0001220703125,
+          "parity_ok": true
+        },
+        "8": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0001220703125,
+          "parity_ok": true
+        }
+      }
+    },
+    "kivi_k4v4": {
+      "lengths": {
+        "4096": {
+          "1": {
+            "num_splits": 1,
+            "grid_blocks": 16,
+            "sm_wave_coverage": 0.148,
+            "workspace_bytes": 0,
+            "total_timing": {
+              "median_us": 236.045,
+              "std_us": 0.089,
+              "min_us": 236.045,
+              "max_us": 236.288,
+              "projected_8layer_ms": 1.8884
+            },
+            "stage1_compile": {},
+            "speedup_vs_split1": 1.0,
+            "delta_8layer_ms_vs_split1": 0.0
+          },
+          "2": {
+            "num_splits": 2,
+            "grid_blocks": 32,
+            "sm_wave_coverage": 0.296,
+            "workspace_bytes": 33024,
+            "total_timing": {
+              "median_us": 125.389,
+              "std_us": 0.088,
+              "min_us": 125.35,
+              "max_us": 125.568,
+              "projected_8layer_ms": 1.0031
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.043,
+              "std_us": 0.093,
+              "min_us": 5.005,
+              "max_us": 5.248,
+              "projected_8layer_ms": 0.0403
+            },
+            "reduce_overhead_pct": 4.02,
+            "reduce_compile": {},
+            "speedup_vs_split1": 1.8825,
+            "delta_8layer_ms_vs_split1": -0.8852
+          },
+          "4": {
+            "num_splits": 4,
+            "grid_blocks": 64,
+            "sm_wave_coverage": 0.593,
+            "workspace_bytes": 66048,
+            "total_timing": {
+              "median_us": 65.472,
+              "std_us": 0.061,
+              "min_us": 65.472,
+              "max_us": 65.638,
+              "projected_8layer_ms": 0.5238
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.094,
+              "std_us": 0.109,
+              "min_us": 4.966,
+              "max_us": 5.274,
+              "projected_8layer_ms": 0.0408
+            },
+            "reduce_overhead_pct": 7.78,
+            "reduce_compile": {},
+            "speedup_vs_split1": 3.6053,
+            "delta_8layer_ms_vs_split1": -1.3646
+          },
+          "8": {
+            "num_splits": 8,
+            "grid_blocks": 128,
+            "sm_wave_coverage": 1.185,
+            "workspace_bytes": 132096,
+            "total_timing": {
+              "median_us": 54.63,
+              "std_us": 0.054,
+              "min_us": 54.566,
+              "max_us": 54.746,
+              "projected_8layer_ms": 0.437
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.03,
+              "std_us": 0.153,
+              "min_us": 4.979,
+              "max_us": 5.414,
+              "projected_8layer_ms": 0.0402
+            },
+            "reduce_overhead_pct": 9.21,
+            "reduce_compile": {},
+            "speedup_vs_split1": 4.3208,
+            "delta_8layer_ms_vs_split1": -1.4513
+          }
+        },
+        "32768": {
+          "1": {
+            "num_splits": 1,
+            "grid_blocks": 16,
+            "sm_wave_coverage": 0.148,
+            "workspace_bytes": 0,
+            "total_timing": {
+              "median_us": 250.074,
+              "std_us": 0.066,
+              "min_us": 250.048,
+              "max_us": 250.24,
+              "projected_8layer_ms": 2.0006
+            },
+            "stage1_compile": {},
+            "speedup_vs_split1": 1.0,
+            "delta_8layer_ms_vs_split1": 0.0
+          },
+          "2": {
+            "num_splits": 2,
+            "grid_blocks": 32,
+            "sm_wave_coverage": 0.296,
+            "workspace_bytes": 33024,
+            "total_timing": {
+              "median_us": 130.291,
+              "std_us": 0.063,
+              "min_us": 130.278,
+              "max_us": 130.458,
+              "projected_8layer_ms": 1.0423
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.107,
+              "std_us": 0.128,
+              "min_us": 5.03,
+              "max_us": 5.414,
+              "projected_8layer_ms": 0.0409
+            },
+            "reduce_overhead_pct": 3.92,
+            "reduce_compile": {},
+            "speedup_vs_split1": 1.9193,
+            "delta_8layer_ms_vs_split1": -0.9583
+          },
+          "4": {
+            "num_splits": 4,
+            "grid_blocks": 64,
+            "sm_wave_coverage": 0.593,
+            "workspace_bytes": 66048,
+            "total_timing": {
+              "median_us": 68.352,
+              "std_us": 0.062,
+              "min_us": 68.339,
+              "max_us": 68.506,
+              "projected_8layer_ms": 0.5468
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.107,
+              "std_us": 0.135,
+              "min_us": 5.043,
+              "max_us": 5.44,
+              "projected_8layer_ms": 0.0409
+            },
+            "reduce_overhead_pct": 7.47,
+            "reduce_compile": {},
+            "speedup_vs_split1": 3.6586,
+            "delta_8layer_ms_vs_split1": -1.4538
+          },
+          "8": {
+            "num_splits": 8,
+            "grid_blocks": 128,
+            "sm_wave_coverage": 1.185,
+            "workspace_bytes": 132096,
+            "total_timing": {
+              "median_us": 56.909,
+              "std_us": 0.06,
+              "min_us": 56.87,
+              "max_us": 57.05,
+              "projected_8layer_ms": 0.4553
+            },
+            "stage1_compile": {},
+            "reduce_timing": {
+              "median_us": 5.171,
+              "std_us": 0.09,
+              "min_us": 5.069,
+              "max_us": 5.363,
+              "projected_8layer_ms": 0.0414
+            },
+            "reduce_overhead_pct": 9.09,
+            "reduce_compile": {},
+            "speedup_vs_split1": 4.3943,
+            "delta_8layer_ms_vs_split1": -1.5453
+          }
+        }
+      },
+      "multiboundary_parity": {
+        "1": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0,
+          "parity_ok": true
+        },
+        "2": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 0.0001220703125,
+          "parity_ok": true
+        },
+        "4": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 6.103515625e-05,
+          "parity_ok": true
+        },
+        "8": {
+          "steps": 140,
+          "boundaries_crossed": 3,
+          "graph_vs_eager_max_abs_diff": 0.0,
+          "graph_vs_eager_exact": true,
+          "splitk_vs_non_splitk_max_abs_diff": 6.103515625e-05,
+          "parity_ok": true
+        }
+      }
+    }
+  },
+  "recommendations": {
+    "kivi_k8v4": {
+      "selected_num_splits": 8,
+      "ref_seq_len": 32768,
+      "speedup_vs_split1": 4.3904,
+      "projected_8layer_saving_ms": 1.5384
+    },
+    "kivi_k4v4": {
+      "selected_num_splits": 8,
+      "ref_seq_len": 32768,
+      "speedup_vs_split1": 4.3943,
+      "projected_8layer_saving_ms": 1.5453
+    }
+  },
+  "process_status": "ok",
+  "quality_gate": {
+    "passed": true,
+    "checks": {
+      "all_splitk_multiboundary_parity_ok": true
+    },
+    "failed_checks": []
+  }
+}

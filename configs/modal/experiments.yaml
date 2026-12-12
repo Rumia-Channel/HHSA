@@ -339,3 +339,44 @@ experiments:
       - "2"
       - "4"
       - "8"
+
+  s1_kivi_graph_formal_32k:
+    priority: S1-kivi-formal-32k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 1500
+    description: "Formal 2K-32K (incl. 24K crossover probe) comparison: Fair Triton Dense BF16 vs HHSA BF16 vs HHSA K8V4(Split-K=8) vs HHSA K4V4(Split-K=8) + Graph, gen=128, rep=5, Audit A/B at 4K & 16K."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_kivi_graph_bench
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --lengths
+      - "2048"
+      - "4096"
+      - "8192"
+      - "16384"
+      - "24576"
+      - "32768"
+      - --gen-tokens
+      - "128"
+      - --repeats
+      - "5"
+      - --warmup-steps
+      - "3"
+      - --parity-lengths
+      - "4096"
+      - "16384"
+      - --parity-gen-tokens
+      - "140"
+      - --k8v4-splits
+      - "8"
+      - --k4v4-splits
+      - "8"
