@@ -28,9 +28,9 @@ from typing import Any, Mapping
 
 import torch
 import torch.nn.functional as F
-from transformers import StaticCache
+from transformers import AutoModelForImageTextToText, AutoTokenizer, StaticCache
 
-from hhsa.adapters.hybrid import HybridModelAdapter
+from hhsa.adapters.hybrid import Qwen35Adapter
 from hhsa.cache.hybrid_kivi_static_cache import (
     HybridKiviStaticCache,
     make_hybrid_kivi_static_cache_for_mode,
@@ -40,10 +40,13 @@ from hhsa.cache.hybrid_static_graph import (
     compare_gdn_snapshots,
     snapshot_gdn_states,
 )
+from hhsa.core.indexer import IndexerBank
+from hhsa.eval.e2e_benchmark import HOSTS
 from hhsa.eval.s1_stage_b_optimized import (
+    DEFAULT_F2L,
     PASSKEY_VALUE,
     AuditedFullModelGraphRunner,
-    _build_natural_prompt_ids,
+    _build_real_text_prompt,
     _compare_logits,
     _compare_selected_slots,
     _compare_tensor_maps,
@@ -59,8 +62,7 @@ from hhsa.eval.s1_stage_b_optimized import (
     _summarize_samples,
 )
 from hhsa.kernels.triton_dense_static_decode import StaticDenseTritonGraphBackend
-from hhsa.runtime.device import synchronize
-from hhsa.runtime.hf_loader import load_causal_lm, load_indexer_bank, load_tokenizer
+from hhsa.utils.device import synchronize
 
 
 def _compare_kivi_caches(
@@ -350,7 +352,9 @@ def run_audits_a_and_b(
             case_key = f"{task_name}_L{seq_len}"
             audit_a["cases"][case_key] = {}
             audit_b["cases"][case_key] = {}
-            prompt = _build_natural_prompt_ids(tokenizer, seq_len, include_needle=include_needle).to(device)
+            prompt = _build_real_text_prompt(
+                tokenizer, target_len=seq_len, include_needle=include_needle, device=device
+            )
             max_cache_len = seq_len + parity_gen_tokens + 24
 
             dense_ref_logits_0: torch.Tensor | None = None
@@ -709,34 +713,42 @@ def main() -> int:
     t0 = time.perf_counter()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    model_dir = args.model_root / "Qwen3.5-9B-Base"
-    model_ref = str(model_dir if model_dir.exists() else "Qwen/Qwen3.5-9B-Base")
-    _log(t0, f"Loading Qwen3.5-9B-Base from {model_ref} on {device}...")
-    tokenizer = load_tokenizer(model_ref, local_files_only=model_dir.exists())
-    model = load_causal_lm(
-        model_ref, dtype=torch.bfloat16, device=device, local_files_only=model_dir.exists()
+    host = HOSTS["qwen35-9b"]
+    model_dir = args.model_root / host.repo / host.revision
+    _log(t0, f"Loading Qwen3.5-9B-Base from {model_dir} on {device}...")
+    tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+    model = (
+        AutoModelForImageTextToText.from_pretrained(
+            model_dir, local_files_only=True, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
+        .to(device)
+        .eval()
     )
-    model.eval()
-    adapter = HybridModelAdapter(model)
-    full_attn_layers = list(adapter.spec.full_attention_layers)
-    follower_to_leader_g4 = {
-        full_attn_layers[i]: full_attn_layers[i - 1]
-        for i in range(1, len(full_attn_layers), 2)
-    }
-    bank = load_indexer_bank(args.checkpoint, device=device, dtype=torch.bfloat16)
+    text_cfg = model.config.get_text_config(decoder=True)
+    vocab_size = int(text_cfg.vocab_size)
+    num_q_heads = int(text_cfg.num_attention_heads)
+    head_dim = int(getattr(text_cfg, "head_dim", text_cfg.hidden_size // num_q_heads))
+    full_attn_layers = [
+        i for i, lt in enumerate(text_cfg.layer_types) if str(lt) == "full_attention"
+    ]
+    follower_to_leader_g4 = dict(DEFAULT_F2L)
+    bank, _meta = IndexerBank.load_checkpoint(args.checkpoint, map_location=device)
+    bank = bank.to(device=device, dtype=torch.bfloat16).eval()
 
     # One-time global model JIT warmup (excluded from TTFT & Decode)
     _log(t0, "Running one-time global model JIT warmup (L=512 prefill + 2 decode steps)...")
     t_jit0 = time.perf_counter()
     with torch.inference_mode():
-        warm_prompt = _build_natural_prompt_ids(tokenizer, 512, include_needle=False).to(device)
+        warm_prompt = _build_real_text_prompt(
+            tokenizer, target_len=512, include_needle=False, device=device
+        )
         warm_cache = StaticCache(config=model.config, max_cache_len=528)
         w_out = model(
             input_ids=warm_prompt,
             cache_position=torch.arange(512, device=device, dtype=torch.long),
             use_cache=True,
             logits_to_keep=1,
-            **{adapter.spec.cache_argument: warm_cache},
+            **{host.cache_argument: warm_cache},
         )
         w_tok = w_out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
         for s in range(2):
@@ -745,7 +757,7 @@ def main() -> int:
                 cache_position=torch.tensor([512 + s], device=device, dtype=torch.long),
                 use_cache=True,
                 logits_to_keep=1,
-                **{adapter.spec.cache_argument: warm_cache},
+                **{host.cache_argument: warm_cache},
             )
             w_tok = w_out.logits[:, -1, :].argmax(dim=-1, keepdim=True)
         synchronize(device)
@@ -760,8 +772,8 @@ def main() -> int:
         "mode": "smoke" if args.smoke else "formal",
         "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         "model": {
-            "repo": "Qwen/Qwen3.5-9B-Base",
-            "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+            "repo": host.repo,
+            "revision": host.revision,
             "dtype": "bfloat16",
             "full_attention_layers": full_attn_layers,
         },
@@ -794,18 +806,19 @@ def main() -> int:
     ]
 
     prompts_by_len = {
-        l: _build_natural_prompt_ids(tokenizer, l, include_needle=False).to(device)
+        l: _build_real_text_prompt(tokenizer, target_len=l, include_needle=False, device=device)
         for l in args.lengths
     }
 
-    adapter.install()
+    adapter = Qwen35Adapter()
+    adapter.install(model)
     try:
         for idx, (arm_name, kind, cache_mode) in enumerate(arm_configs, start=1):
             _log(t0, f"=== Arm {idx}/{len(arm_configs)}: {arm_name} ({cache_mode}) ===")
             if kind == "dense":
                 backend: Any = StaticDenseTritonGraphBackend(
-                    num_q_heads=int(adapter.spec.num_query_heads),
-                    head_dim=int(adapter.spec.head_dim),
+                    num_q_heads=num_q_heads,
+                    head_dim=head_dim,
                     device=device,
                 )
             else:
@@ -829,7 +842,7 @@ def main() -> int:
                     arm_name=arm_name,
                     cache_mode=cache_mode,
                     backend=backend,
-                    cache_argument=adapter.spec.cache_argument,
+                    cache_argument=host.cache_argument,
                     prompt=prompts_by_len[seq_len],
                     seq_len=seq_len,
                     gen_tokens=args.gen_tokens,
@@ -854,6 +867,10 @@ def main() -> int:
             adapter=adapter,
             tokenizer=tokenizer,
             bank=bank,
+            cache_argument=host.cache_argument,
+            vocab_size=vocab_size,
+            num_q_heads=num_q_heads,
+            head_dim=head_dim,
             full_attn_layers=full_attn_layers,
             follower_to_leader_g4=follower_to_leader_g4,
             parity_lengths=list(args.parity_lengths),
