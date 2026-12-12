@@ -163,6 +163,27 @@ def _restore_gdn_states_inplace(cache: Any, snap: Mapping[str, torch.Tensor]) ->
     return restored
 
 
+def _restore_static_cache_lengths_inplace(cache: Any, seq_len: int) -> int:
+    """Restore StaticLayer.cumulative_length in-place (and clear post-prefill KV tail) after capture."""
+    restored = 0
+    layers = getattr(cache, "layers", None)
+    if not layers:
+        return restored
+    for layer in layers:
+        cl = getattr(layer, "cumulative_length", None)
+        if isinstance(cl, torch.Tensor):
+            cl.fill_(int(seq_len))
+            restored += 1
+        elif isinstance(cl, int):
+            setattr(layer, "cumulative_length", int(seq_len))
+            restored += 1
+        for attr in ("keys", "values"):
+            buf = getattr(layer, attr, None)
+            if isinstance(buf, torch.Tensor) and buf.ndim >= 3 and buf.shape[2] > seq_len:
+                buf[:, :, seq_len:, :].zero_()
+    return restored
+
+
 def _measure_static_cache_mib(cache: Any) -> float:
     """Measure exact materialized bytes of StaticCache (KV + GDN states) after prefill."""
     total_bytes = 0
@@ -415,6 +436,11 @@ class AuditedFullModelGraphRunner:
             synchronize(self.device)
             self.jit_warmup_ms = (time.perf_counter() - t_w0) * 1000.0
 
+            # Flush cached blocks from prefill/warmup before capture so torch.cuda.graph's
+            # internal empty_cache() does not produce a negative reserved-memory delta.
+            gc.collect()
+            torch.cuda.empty_cache()
+            synchronize(self.device)
             alloc_before = torch.cuda.memory_allocated(self.device)
             res_before = torch.cuda.memory_reserved(self.device)
             t_c0 = time.perf_counter()
@@ -811,6 +837,11 @@ def run_audit4_parity_and_tasks(
                 assert restored_n == len(gdn_post_prefill), (
                     f"GDN restore count mismatch: {restored_n} != {len(gdn_post_prefill)}"
                 )
+                restored_kv_len = _restore_static_cache_lengths_inplace(cache_graph, seq_len)
+                assert restored_kv_len >= len(full_attn_layers), (
+                    f"StaticLayer.cumulative_length restore count too small: "
+                    f"{restored_kv_len} < {len(full_attn_layers)}"
+                )
                 _restore_inplace_pairs(idx_backup)
                 runner.reset_cursor(first_tok_g, seq_len)
 
@@ -944,11 +975,7 @@ def run_arm_length_benchmark(
         if backend is not None and hasattr(backend, "reset_state"):
             backend.reset_state()
 
-        alloc_pre_cache = torch.cuda.memory_allocated(device)
         cache = StaticCache(config=model.config, max_cache_len=max_cache_len)
-        synchronize(device)
-        alloc_post_cache = torch.cuda.memory_allocated(device)
-        static_cache_mib_list.append((alloc_post_cache - alloc_pre_cache) / (1024.0**2))
 
         synchronize(device)
         t_p0 = time.perf_counter()
@@ -962,6 +989,7 @@ def run_arm_length_benchmark(
         first_tok = out_pre.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
         synchronize(device)
         ttft_ms = (time.perf_counter() - t_p0) * 1000.0
+        static_cache_mib_list.append(_measure_static_cache_mib(cache))
 
         runner = AuditedFullModelGraphRunner(
             model,
