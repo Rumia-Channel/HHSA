@@ -1510,3 +1510,157 @@ def test_two_stage_curriculum_midstage_resume_and_flag_conflicts(
             device="cpu",
         )
 
+
+
+# ---------------------------------------------------------------------------
+# Streaming LSE Teacher & O(1)-Attention-Matrix Long-Context Fast Path Parity
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["sum", "max"])
+@pytest.mark.parametrize("k_chunk_blocks", [2, 5, 16])
+def test_streaming_block_teacher_probs_exact_parity(mode: str, k_chunk_blocks: int) -> None:
+    torch.manual_seed(2026)
+    b, hq, hkv, tq, d = 1, 8, 2, 37, 16  # non-multiple of r=4 to test trailing tail in LSE
+    r = 4
+    n_blk = tq // r
+    scaling = 1.0 / math.sqrt(d)
+    q = torch.randn(b, hq, tq, d, dtype=torch.float32)
+    k = torch.randn(b, hkv, tq, d, dtype=torch.float32)
+    q_pos = torch.arange(tq, dtype=torch.long).unsqueeze(0)
+    k_pos = torch.arange(tq, dtype=torch.long).unsqueeze(0)
+
+    # Dense reference
+    from hhsa.core.compressor import aggregate_teacher_to_blocks
+    from hhsa.kernels.torch_reference import repeat_kv
+    k_rep = repeat_kv(k, hq // hkv)
+    causal = k_pos[:, None, :] <= q_pos[:, :, None]
+    scores = (torch.matmul(q, k_rep.transpose(2, 3)) * scaling).masked_fill(~causal[:, None, :, :], float("-inf"))
+    probs = torch.softmax(scores, dim=-1).mean(dim=1)  # [B, Tq, Tk]
+    q_blk = q_pos // r
+    k_blk = k_pos // r
+    comp_valid = causal & (k_blk[:, None, :] < q_blk[:, :, None])
+    blk_elig = torch.arange(n_blk, dtype=torch.long)[None, None, :] < q_blk[:, :, None]
+    tok2blk = torch.where(k_pos < n_blk * r, k_blk, torch.full_like(k_blk, -1))
+    ref = aggregate_teacher_to_blocks(
+        probs, comp_valid, tok2blk, n_blk, blk_elig, block_size=r, is_contiguous=True, mode=mode
+    )
+
+    got = gad.compute_streaming_block_teacher_probs(
+        q, k, q_pos, scaling=scaling, block_size=r, num_blocks=n_blk, mode=mode, k_chunk_blocks=k_chunk_blocks
+    )
+    assert got.shape == ref.shape
+    assert torch.isfinite(got).all()
+    assert float((got - ref).abs().max().item()) < 1e-5
+
+
+@pytest.mark.parametrize("kl_rows", [None, 12])
+@pytest.mark.parametrize("restrict_kl", [False, True])
+def test_streaming_gad_backend_matches_legacy_dense_loss_and_grads(
+    kl_rows: int | None, restrict_kl: bool
+) -> None:
+    torch.manual_seed(99)
+    b, hq, hkv, tq, d = 1, 4, 2, 36, 16
+    hidden_size = 32
+    r = 4
+    scaling = 1.0 / math.sqrt(d)
+
+    cfg = IndexerConfig(
+        block_size=r,
+        num_q_heads=2,
+        num_k_heads=1,
+        head_dim=16,
+        use_head_weights=True,
+        positive_head_weights=True,
+        use_qk_norm=True,
+        partial_rotary_factor=0.5,
+        pre_pool_k_norm=True,
+    )
+    bank_ref = IndexerBank(hidden_size=hidden_size, num_layers=8, sparse_layers=[3, 7], config=cfg)
+    bank_str = IndexerBank(hidden_size=hidden_size, num_layers=8, sparse_layers=[3, 7], config=cfg)
+    bank_str.load_state_dict(bank_ref.state_dict())
+
+    loss_cfg = gad.GADRecallLossConfig(
+        lambda_kl=1.0,
+        lambda_answer=0.3,
+        mu_margin=0.1,
+        margin=2.0,
+        restrict_kl=restrict_kl,
+        restrict_topk_blocks=4,
+        kl_rows=kl_rows,
+        teacher_pool="sum",
+    )
+    from hhsa.core.hierarchical_indexer import HierarchicalConfig
+    hcfg = HierarchicalConfig(
+        group_size=4,
+        candidate_budget=24,
+        token_budget=16,
+        mandatory_sink_blocks=1,
+        follower_to_leader={7: 3},
+    )
+    be_ref = gad.GADRecallDistillationBackend(
+        bank_ref, loss_cfg, hierarchical_config=hcfg, backward_enabled=True, use_streaming_teacher=False
+    )
+    be_str = gad.GADRecallDistillationBackend(
+        bank_str, loss_cfg, hierarchical_config=hcfg, backward_enabled=True, use_streaming_teacher=True, k_chunk_blocks=3
+    )
+
+    labels = SampleRecallLabels(
+        question_start_token=28,
+        question_end_token=36,
+        answer_block_ids=(1, 2),
+        decoy_block_ids=(3, 4),
+    )
+    be_ref.set_step_context(labels=labels, step=7, seed=42)
+    be_str.set_step_context(labels=labels, step=7, seed=42)
+
+    q_pos = torch.arange(tq, dtype=torch.long).unsqueeze(0)
+    k_pos = torch.arange(tq, dtype=torch.long).unsqueeze(0)
+    valid = torch.ones((b, tq, tq), dtype=torch.bool)
+
+    for layer_idx in (3, 7):
+        q = torch.randn(b, hq, tq, d)
+        k = torch.randn(b, hkv, tq, d)
+        v = torch.randn(b, hkv, tq, d)
+        h = torch.randn(b, tq, hidden_size)
+        inp = AttentionInputs(
+            layer_idx=layer_idx,
+            query=q,
+            key=k,
+            value=v,
+            query_positions=q_pos,
+            key_positions=k_pos,
+            valid_mask=valid,
+            scaling=scaling,
+            hidden_states=h,
+            all_valid_mask=True,
+        )
+        out_ref = be_ref(inp, query_chunk_size=10).output
+        out_str = be_str(inp, query_chunk_size=10).output
+        assert float((out_ref - out_str).abs().max().item()) < 1e-5
+
+        for key in ("kl", "answer_loss", "margin_loss", "leader_gold_pool_recall"):
+            assert abs(be_ref.last_layer_metrics[layer_idx][key] - be_str.last_layer_metrics[layer_idx][key]) < 1e-5
+
+    for (n1, p1), (n2, p2) in zip(bank_ref.named_parameters(), bank_str.named_parameters()):
+        assert n1 == n2
+        assert p1.grad is not None and p2.grad is not None
+        assert float((p1.grad - p2.grad).abs().max().item()) < 1e-5
+
+
+def test_qwen35_9b_long_curriculum_config_validates_cleanly() -> None:
+    cfg_path = Path("configs/gad_recall_distill_qwen35_9b.yaml")
+    cfg = gad.load_gad_recall_config(cfg_path)
+    stages = gad.resolve_length_curriculum(cfg)
+    assert [s.seq_len for s in stages] == [8192, 16384, 32768, 65536]
+    gad.validate_length_curriculum(stages, block_size=4)
+    for arm_name in (
+        "arm0_len_only_indep8l_kl",
+        "arm1_len_gad_g4_kl",
+        "arm2_mix_gad_g4_kl",
+        "arm3_mix_gad_g4_recall",
+        "arm4_mix_gad_g4_recall_rkl",
+    ):
+        arm_cfg = gad.resolve_arm(cfg, arm_name)
+        lc = gad.build_loss_config(arm_cfg, block_size=4, token_budget=512)
+        lc.validate()

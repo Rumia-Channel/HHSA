@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
 import torch
+import torch.nn.functional as F
 import yaml
 
 from hhsa.core.compressor import (
@@ -39,6 +40,7 @@ from hhsa.core.compressor import (
     compress_keys_to_blocks,
     is_contiguous_arange,
 )
+from hhsa.core.indexer import apply_rope_from_positions, rms_normalize_no_weight
 from hhsa.core.contracts import AttentionInputs, AttentionOutput, validate_attention_inputs
 from hhsa.core.hierarchical_indexer import (
     HierarchicalConfig,
@@ -596,6 +598,173 @@ def renormalize_teacher_to_candidates(
     return torch.where(mass > 1e-12, masked / mass.clamp_min(1e-12), torch.zeros_like(masked))
 
 
+@torch.no_grad()
+def compute_streaming_block_teacher_probs(
+    q_chunk: torch.Tensor,
+    key: torch.Tensor,
+    q_pos_chunk: torch.LongTensor,
+    *,
+    scaling: float,
+    block_size: int,
+    num_blocks: int,
+    mode: str = "sum",
+    k_chunk_blocks: int = 1024,
+) -> torch.Tensor:
+    """Compute exact causal block teacher distributions via 2-pass Streaming LSE.
+
+    Never materializes the full ``[B, Hq, Tq, Tk]`` attention matrix. Pass 1 computes
+    exact FP32 log-sum-exp per ``(b, head, q)`` across all causal keys ``k_pos <= q_pos``
+    (including any trailing incomplete block tokens), and Pass 2 accumulates exact head-mean
+    probabilities into completed causal blocks ``k_blk < q_blk`` via ``sum`` or ``max``,
+    followed by L1 normalization with a ``sum > 1e-12`` guard.
+    """
+    if mode not in ("sum", "max"):
+        raise ValueError(f"teacher_pool mode must be 'sum' or 'max', got {mode!r}")
+    b, hq, m, _d = q_chunk.shape
+    _bk, hkv, tk, _dk = key.shape
+    device = q_chunk.device
+    r = max(1, int(block_size))
+    n_rep = hq // hkv
+    if num_blocks <= 0 or m == 0:
+        return torch.zeros((b, m, max(0, num_blocks)), dtype=torch.float32, device=device)
+
+    k_chunk_tok = max(r, int(k_chunk_blocks) * r)
+    q_fp32 = q_chunk.to(torch.float32) * float(scaling)
+    # Pass 1: exact online FP32 LSE over all causal tokens 0..tk-1
+    running_max = torch.full((b, hq, m), float("-inf"), dtype=torch.float32, device=device)
+    running_sum = torch.zeros((b, hq, m), dtype=torch.float32, device=device)
+
+    for k0 in range(0, tk, k_chunk_tok):
+        k1 = min(tk, k0 + k_chunk_tok)
+        k_slice = key[:, :, k0:k1, :]
+        if n_rep > 1:
+            k_slice = repeat_kv(k_slice, n_rep)
+        scores = torch.matmul(q_fp32, k_slice.to(torch.float32).transpose(2, 3))
+        k_pos = torch.arange(k0, k1, device=device, dtype=torch.long)
+        causal = k_pos[None, None, :] <= q_pos_chunk[:, :, None]  # [B, M, Kc]
+        scores = scores.masked_fill(~causal[:, None, :, :], float("-inf"))
+        chunk_max = scores.max(dim=-1).values
+        new_max = torch.maximum(running_max, chunk_max)
+        # Guard -inf - (-inf) -> 0
+        scale_old = torch.where(
+            torch.isfinite(new_max),
+            torch.exp(running_max - new_max),
+            torch.zeros_like(running_max),
+        )
+        exp_scores = torch.where(
+            torch.isfinite(scores),
+            torch.exp(scores - new_max.unsqueeze(-1)),
+            torch.zeros_like(scores),
+        )
+        running_sum = running_sum * scale_old + exp_scores.sum(dim=-1)
+        running_max = new_max
+
+    lse = torch.where(
+        running_sum > 0.0,
+        running_max + torch.log(running_sum.clamp_min(1e-30)),
+        torch.zeros_like(running_max),
+    )
+
+    # Pass 2: exact completed-block probabilities [B, M, num_blocks]
+    out_blk = torch.zeros((b, m, num_blocks), dtype=torch.float32, device=device)
+    q_blk = torch.div(q_pos_chunk, r, rounding_mode="floor")  # [B, M]
+    used_tok = num_blocks * r
+    for b0 in range(0, num_blocks, max(1, int(k_chunk_blocks))):
+        b1 = min(num_blocks, b0 + max(1, int(k_chunk_blocks)))
+        k0 = b0 * r
+        k1 = min(used_tok, b1 * r)
+        k_slice = key[:, :, k0:k1, :]
+        if n_rep > 1:
+            k_slice = repeat_kv(k_slice, n_rep)
+        scores = torch.matmul(q_fp32, k_slice.to(torch.float32).transpose(2, 3))
+        k_pos = torch.arange(k0, k1, device=device, dtype=torch.long)
+        k_blk = torch.div(k_pos, r, rounding_mode="floor")
+        comp_causal = (k_pos[None, None, :] <= q_pos_chunk[:, :, None]) & (
+            k_blk[None, None, :] < q_blk[:, :, None]
+        )
+        probs = torch.where(
+            comp_causal[:, None, :, :],
+            torch.exp(scores - lse.unsqueeze(-1)),
+            torch.zeros_like(scores),
+        )
+        head_mean = probs.mean(dim=1)  # [B, M, (b1-b0)*r]
+        grouped = head_mean.view(b, m, b1 - b0, r)
+        if mode == "sum":
+            out_blk[:, :, b0:b1] = grouped.sum(dim=-1)
+        else:
+            out_blk[:, :, b0:b1] = grouped.max(dim=-1).values
+
+    blk_ids = torch.arange(num_blocks, device=device, dtype=torch.long)
+    blk_elig = blk_ids[None, None, :] < q_blk[:, :, None]
+    out_blk = out_blk.masked_fill(~blk_elig, 0.0)
+    mass = out_blk.sum(dim=-1, keepdim=True)
+    return torch.where(mass > 1e-12, out_blk / mass.clamp_min(1e-12), torch.zeros_like(out_blk))
+
+
+@torch.no_grad()
+def _select_leader_candidate_pool_contiguous(
+    block_scores: torch.Tensor,
+    block_positions: torch.LongTensor,
+    block_eligible_mask: torch.BoolTensor,
+    q_pos_chunk: torch.LongTensor,
+    *,
+    candidate_budget: int,
+    block_size: int,
+    mandatory_sink_blocks: int,
+) -> torch.BoolTensor:
+    """Select leader's Top-C completed-block pool for contiguous causal sequences without [B, M, Tk] mask."""
+    b, m, num_blks = block_eligible_mask.shape
+    device = block_eligible_mask.device
+    if num_blks == 0 or m == 0:
+        return torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+    r = max(1, int(block_size))
+    boosted = apply_mandatory_sink_priority(
+        block_scores,
+        block_positions,
+        block_eligible_mask,
+        block_size=r,
+        mandatory_sink_blocks=int(mandatory_sink_blocks),
+    )
+    tail_len = (q_pos_chunk % r) + 1  # [B, M] in 1..r
+    rem_tokens = (int(candidate_budget) - tail_len).clamp_min(0)
+    max_past_blks = torch.div(rem_tokens, r, rounding_mode="floor")  # [B, M]
+    k_top = min(num_blks, max(1, int(max_past_blks.max().item())))
+    masked = boosted.to(torch.float32).masked_fill(~block_eligible_mask, float("-inf"))
+    # Match select_topk_blocks_from_scores tie-breaking (prefer larger block_positions on cutoff ties)
+    top_vals, top_idx = torch.topk(masked, k=k_top, dim=-1, largest=True, sorted=True)
+    row_k = max_past_blks.clamp(min=0, max=k_top)
+    kth_slot = (row_k - 1).clamp_min(0).unsqueeze(-1)
+    kth_val = torch.gather(top_vals, dim=-1, index=kth_slot)
+    row_active = (row_k > 0) & torch.isfinite(kth_val.squeeze(-1))
+
+    strictly_above = block_eligible_mask & row_active.unsqueeze(-1) & (masked > kth_val)
+    at_kth = block_eligible_mask & row_active.unsqueeze(-1) & (masked == kth_val)
+    n_above = strictly_above.sum(dim=-1)
+    n_at = at_kth.sum(dim=-1)
+    need = (row_k - n_above).clamp_min(0)
+    if bool((row_active & ((n_above + n_at) > row_k)).any().item()):
+        bpos_fp32 = block_positions.clamp_min(0).to(torch.float32)[:, None, :].expand(b, m, num_blks)
+        tie_scores = bpos_fp32.masked_fill(~at_kth, float("-inf"))
+        _, tie_idx = torch.topk(tie_scores, k=k_top, dim=-1)
+        ranks = torch.arange(k_top, device=device, dtype=torch.long).view(1, 1, k_top)
+        tie_keep = (ranks < need.unsqueeze(-1)) & row_active.unsqueeze(-1)
+        tie_mask = torch.zeros_like(block_eligible_mask, dtype=torch.bool)
+        tie_mask.scatter_(dim=-1, index=tie_idx, src=tie_keep)
+        pool_blocks = strictly_above | (tie_mask & at_kth)
+    else:
+        pool_blocks = strictly_above | at_kth
+
+    dense_override = ((q_pos_chunk + 1) <= int(candidate_budget)).unsqueeze(-1)
+    pool_blocks = torch.where(dense_override, block_eligible_mask, pool_blocks)
+    sinks = mandatory_sink_block_mask(
+        block_eligible_mask,
+        block_positions,
+        block_size=r,
+        mandatory_sink_blocks=int(mandatory_sink_blocks),
+    )
+    return (pool_blocks | sinks) & block_eligible_mask
+
+
 # ---------------------------------------------------------------------------
 # Distillation backend
 # ---------------------------------------------------------------------------
@@ -607,6 +776,7 @@ class _LeaderPoolState:
     group_id: int
     pool_blocks_mask: torch.BoolTensor
     num_blocks: int
+    active_row_indices: torch.LongTensor | None = None
 
 
 class GADRecallDistillationBackend:
@@ -639,6 +809,8 @@ class GADRecallDistillationBackend:
         grad_accum_steps: int = 1,
         backward_enabled: bool = True,
         teacher_pool: str | None = None,
+        use_streaming_teacher: bool = False,
+        k_chunk_blocks: int = 1024,
     ) -> None:
         if loss_config is not None and config is not None:
             raise ValueError("Pass either loss_config or config, not both")
@@ -648,6 +820,8 @@ class GADRecallDistillationBackend:
         self.indexer_bank = indexer_bank
         self.grad_accum_steps = max(1, int(grad_accum_steps))
         self.backward_enabled = bool(backward_enabled)
+        self.use_streaming_teacher = bool(use_streaming_teacher)
+        self.k_chunk_blocks = max(1, int(k_chunk_blocks))
 
         resolved_hcfg = hierarchical_config or hcfg
         if isinstance(resolved_hcfg, GADRecallHierarchicalConfig):
@@ -826,6 +1000,22 @@ class GADRecallDistillationBackend:
         device = inputs.query.device
         is_leader = plan.mode == "full"
         lcfg = self.loss_config
+
+        if (
+            self.use_streaming_teacher
+            and inputs.all_valid_mask
+            and observer is None
+            and r > 1
+            and tq == tk
+            and is_contiguous_arange(inputs.key_positions)
+            and bool(torch.equal(inputs.query_positions, inputs.key_positions))
+        ):
+            return self._forward_streaming_contiguous_causal(
+                inputs=inputs,
+                plan=plan,
+                layer_indexer=layer_indexer,
+                query_chunk_size=query_chunk_size,
+            )
 
         logical_causal = (
             (inputs.query_positions[:, :, None] >= 0)
@@ -1182,6 +1372,420 @@ class GADRecallDistillationBackend:
                 group_id=plan.group_id,
                 pool_blocks_mask=pool_mask.detach(),
                 num_blocks=n_blk,
+            )
+            cand_blocks_total = leader_pool_blocks_sum
+            cand_rows_total = leader_pool_cand_rows
+        elif not is_leader and self.release_after_group and plan.is_last_in_group:
+            self._leader_states.pop(plan.group_id, None)
+
+        if measure_leader_recall:
+            self._pool_captured += leader_pool_captured
+            self._pool_total += leader_pool_total
+            self._pool_rows += leader_pool_rows
+            layer_recall = (
+                float(leader_pool_captured) / float(leader_pool_total)
+                if leader_pool_total > 0
+                else 0.0
+            )
+            self.last_leader_gold_pool_recall_by_layer[layer_idx] = layer_recall
+            self.last_leader_gold_pool_recall = (
+                float(self._pool_captured) / float(self._pool_total)
+                if self._pool_total > 0
+                else 0.0
+            )
+        else:
+            layer_recall = 0.0
+
+        avg_pool_blocks = float(cand_blocks_total) / float(max(1, cand_rows_total))
+        self.last_layer_metrics[layer_idx] = {
+            "is_leader": 1.0 if is_leader else 0.0,
+            "kl": (kl_sum_val / kl_cnt_val) if kl_cnt_val > 0 else 0.0,
+            "kl_active_rows": float(kl_cnt_val),
+            "answer_loss": (ans_sum_val / ans_cnt_val) if ans_cnt_val > 0 else 0.0,
+            "answer_active_rows": float(ans_cnt_val),
+            "margin_loss": (margin_sum_val / margin_cnt_val) if margin_cnt_val > 0 else 0.0,
+            "margin_active_rows": float(margin_cnt_val),
+            "overlap_blocks": float(overlap_blocks),
+            "total_decoy_blocks": float(total_decoy_blocks),
+            "candidate_pool_blocks": avg_pool_blocks,
+            "candidate_pool_tokens": float(r) * avg_pool_blocks,
+            "candidate_pool_rows": float(cand_rows_total),
+            "leader_gold_pool_recall": float(layer_recall),
+            "leader_gold_pool_captured": float(leader_pool_captured),
+            "leader_gold_pool_total": float(leader_pool_total),
+            "leader_gold_pool_rows": float(leader_pool_rows),
+        }
+        return AttentionOutput(output=out_full, selected_positions=None, diagnostics={})
+
+    def _forward_streaming_contiguous_causal(
+        self,
+        *,
+        inputs: AttentionInputs,
+        plan: LayerSearchPlan,
+        layer_indexer: TokenIndexer,
+        query_chunk_size: int | None,
+    ) -> AttentionOutput:
+        """O(1)-attention-matrix long-context fast path using SDPA + Streaming LSE + active-row subsetting.
+
+        Mathematically equivalent to the legacy dense path for unpadded contiguous causal
+        sequences, while avoiding ``[B, Tq, Tk]`` and ``[B, Tq, N_blk]`` materialization so
+        8K->64K 9B distillation fits comfortably inside a single A100-80GB.
+        """
+        layer_idx = int(inputs.layer_idx)
+        r = int(self.indexer_bank.config.block_size)
+        b, hq, tq, _d = inputs.query.shape
+        _bk, hkv, tk, _dk = inputs.key.shape
+        device = inputs.query.device
+        is_leader = plan.mode == "full"
+        lcfg = self.loss_config
+
+        # 1. Exact Dense BF16 backbone output via Flash/Memory-Efficient SDPA (no [B, Hq, Tq, Tk]!)
+        with torch.no_grad():
+            if hq == hkv:
+                out_full = F.scaled_dot_product_attention(
+                    inputs.query, inputs.key, inputs.value, is_causal=True, scale=inputs.scaling
+                )
+            else:
+                try:
+                    out_full = F.scaled_dot_product_attention(
+                        inputs.query,
+                        inputs.key,
+                        inputs.value,
+                        is_causal=True,
+                        scale=inputs.scaling,
+                        enable_gqa=True,
+                    )
+                except TypeError:
+                    n_rep = hq // hkv
+                    out_full = F.scaled_dot_product_attention(
+                        inputs.query,
+                        repeat_kv(inputs.key, n_rep),
+                        repeat_kv(inputs.value, n_rep),
+                        is_causal=True,
+                        scale=inputs.scaling,
+                    )
+
+        hidden_det = inputs.hidden_states.detach()
+        n_blk = tk // r
+
+        # 2. Compress block keys ONCE per layer without constructing [B, Tq, Tk] masks
+        grad_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+        with grad_ctx:
+            if n_blk == 0:
+                k_full = hidden_det.new_empty((b, layer_indexer.config.num_k_heads, 0, layer_indexer.config.head_dim))
+            else:
+                raw_k = layer_indexer.project_k_raw(hidden_det)
+                used = n_blk * r
+                raw_used = raw_k[:, :, :used, :].view(
+                    b, layer_indexer.config.num_k_heads, n_blk, r, layer_indexer.config.head_dim
+                ).to(torch.float32)
+                if layer_indexer.config.pre_pool_k_norm:
+                    raw_used = rms_normalize_no_weight(raw_used, eps=layer_indexer.config.rms_norm_eps)
+                pooled = raw_used.mean(dim=3).to(raw_k.dtype)
+                blk_normed = layer_indexer.k_norm(pooled) if layer_indexer.k_norm is not None else pooled
+                blk_pos = (
+                    (torch.arange(n_blk, device=device, dtype=torch.long) * r)
+                    .unsqueeze(0)
+                    .expand(b, n_blk)
+                    .clone()
+                )
+                k_full = apply_rope_from_positions(
+                    blk_normed,
+                    blk_pos,
+                    layer_indexer.config.rope_theta,
+                    rotary_dim=layer_indexer.config.rotary_dim,
+                )
+        if n_blk == 0:
+            blk_pos = torch.empty((b, 0), dtype=torch.long, device=device)
+
+        q_row_mask = self._question_row_mask(b, tq, device)
+        kl_row_sel = sample_kl_query_rows(
+            tq,
+            q_row_mask if self._current_labels is not None else None,
+            kl_rows=lcfg.kl_rows,
+            seed=self._current_seed,
+            step=self._current_step,
+            device=device,
+        )
+        ans_blk, dec_blk = self._answer_and_decoy_masks(n_blk, device, b)
+
+        # 3. Subset strictly to active rows (sampled KL rows U question rows)
+        active_1d = kl_row_sel | q_row_mask.any(dim=0)
+        active_idx = torch.nonzero(active_1d, as_tuple=False).squeeze(-1)  # [M]
+        m_active = int(active_idx.shape[0])
+
+        leader_pool: _LeaderPoolState | None = None
+        pool_eff_active: torch.BoolTensor | None = None
+        if not is_leader:
+            leader_pool = self._leader_states.get(plan.group_id)
+            if leader_pool is None:
+                raise RuntimeError(
+                    f"Missing leader candidate pool for group {plan.group_id} at "
+                    f"follower layer {layer_idx}"
+                )
+            if leader_pool.active_row_indices is None or not bool(
+                torch.equal(leader_pool.active_row_indices, active_idx)
+            ):
+                raise RuntimeError(
+                    f"Leader active_row_indices mismatch for group {plan.group_id} at layer {layer_idx}"
+                )
+            pool_eff_active = leader_pool.pool_blocks_mask
+
+        # 4. Precompute exact chunk-invariant global denominators over active rows
+        with torch.no_grad():
+            if n_blk > 0 and m_active > 0:
+                q_pos_act = inputs.query_positions[:, active_idx]  # [B, M]
+                q_blk_act = torch.div(q_pos_act, r, rounding_mode="floor")  # [B, M]
+                q_row_act = q_row_mask[:, active_idx]  # [B, M]
+                kl_sel_act = kl_row_sel[active_idx]  # [M]
+                blk_ids = torch.arange(n_blk, device=device, dtype=torch.long)
+                blk_elig_act = blk_ids[None, None, :] < q_blk_act[:, :, None]  # [B, M, N_blk]
+                if not is_leader:
+                    assert pool_eff_active is not None
+                    pool_eff_active = pool_eff_active & blk_elig_act
+                    valid_act = pool_eff_active
+                else:
+                    valid_act = blk_elig_act
+                total_kl = int(
+                    ((valid_act & kl_sel_act[None, :, None]).sum(dim=-1) >= 2).sum().item()
+                )
+                ans_valid_act = ans_blk[:, None, :] & valid_act
+                total_answer = int(
+                    (q_row_act & ans_valid_act.any(dim=-1) & (valid_act.sum(dim=-1) >= 2))
+                    .sum()
+                    .item()
+                )
+                dec_clean_act = dec_blk[:, None, :] & valid_act & (~ans_valid_act)
+                total_margin = int(
+                    (q_row_act & ans_valid_act.any(dim=-1) & dec_clean_act.any(dim=-1))
+                    .sum()
+                    .item()
+                )
+                if not is_leader:
+                    assert pool_eff_active is not None
+                    cand_blocks_total = int(pool_eff_active.sum().item())
+                    cand_rows_total = int((pool_eff_active.sum(dim=-1) > 0).sum().item())
+                else:
+                    cand_blocks_total = 0
+                    cand_rows_total = 0
+            else:
+                total_kl = 0
+                total_answer = 0
+                total_margin = 0
+                cand_blocks_total = 0
+                cand_rows_total = 0
+                blk_elig_act = torch.zeros((b, m_active, n_blk), dtype=torch.bool, device=device)
+
+        accum = max(1, self.grad_accum_steps)
+        kl_scale = float(lcfg.lambda_kl) / (max(1, total_kl) * accum)
+        ans_scale = float(lcfg.lambda_answer) / (max(1, total_answer) * accum)
+        margin_scale = float(lcfg.mu_margin) / (max(1, total_margin) * accum)
+
+        need_leader_pool_tensor = is_leader and (not plan.is_last_in_group)
+        pool_mask_act: torch.BoolTensor | None = (
+            torch.zeros((b, m_active, n_blk), dtype=torch.bool, device=device)
+            if need_leader_pool_tensor
+            else None
+        )
+        measure_leader_recall = is_leader and (self._current_labels is not None) and (n_blk > 0)
+
+        if n_blk > 0 and self.backward_enabled and k_full.requires_grad:
+            k_leaf = k_full.detach().requires_grad_(True)
+        else:
+            k_leaf = k_full
+
+        kl_sum_val = 0.0
+        kl_cnt_val = 0
+        ans_sum_val = 0.0
+        ans_cnt_val = 0
+        margin_sum_val = 0.0
+        margin_cnt_val = 0
+        overlap_blocks = 0
+        total_decoy_blocks = 0
+        leader_pool_captured = 0
+        leader_pool_total = 0
+        leader_pool_rows = 0
+        leader_pool_blocks_sum = 0
+        leader_pool_cand_rows = 0
+
+        q_step = (
+            m_active
+            if (query_chunk_size is None or query_chunk_size <= 0 or m_active <= query_chunk_size)
+            else int(query_chunk_size)
+        )
+        if n_blk > 0 and m_active > 0:
+            for c0 in range(0, m_active, q_step):
+                c1 = min(m_active, c0 + q_step)
+                row_idx_c = active_idx[c0:c1]
+                q_pos_c = inputs.query_positions[:, row_idx_c]
+                q_row_c = q_row_mask[:, row_idx_c]
+                kl_sel_c = kl_row_sel[row_idx_c]
+                blk_elig_c = blk_elig_act[:, c0:c1, :]
+
+                has_q_c = bool(q_row_c.any().item())
+                need_kl_c = lcfg.lambda_kl > 0.0 and bool(kl_sel_c.any().item())
+                need_ans_c = lcfg.lambda_answer > 0.0 and total_answer > 0 and has_q_c
+                need_mar_c = lcfg.mu_margin > 0.0 and total_margin > 0 and has_q_c
+                need_loss_c = need_kl_c or need_ans_c or need_mar_c
+                need_pool_c = need_leader_pool_tensor or (measure_leader_recall and has_q_c)
+                if not need_loss_c and not need_pool_c:
+                    continue
+
+                teacher_c: torch.Tensor | None = None
+                if need_kl_c:
+                    q_chunk = inputs.query[:, :, row_idx_c, :]
+                    teacher_c = compute_streaming_block_teacher_probs(
+                        q_chunk,
+                        inputs.key,
+                        q_pos_c,
+                        scaling=float(inputs.scaling),
+                        block_size=r,
+                        num_blocks=n_blk,
+                        mode=self.teacher_pool,
+                        k_chunk_blocks=self.k_chunk_blocks,
+                    )
+
+                h_c = hidden_det[:, row_idx_c, :]
+                if is_leader:
+                    score_ctx = (
+                        torch.enable_grad()
+                        if (need_loss_c and self.backward_enabled)
+                        else torch.no_grad()
+                    )
+                    with score_ctx:
+                        idx_scores = layer_indexer.score_chunk(h_c, q_pos_c, k_leaf)
+                    if need_pool_c:
+                        with torch.no_grad():
+                            pool_c = _select_leader_candidate_pool_contiguous(
+                                idx_scores.detach(),
+                                blk_pos,
+                                blk_elig_c,
+                                q_pos_c,
+                                candidate_budget=self.candidate_budget,
+                                block_size=r,
+                                mandatory_sink_blocks=self.mandatory_sink_blocks,
+                            )
+                            if pool_mask_act is not None:
+                                pool_mask_act[:, c0:c1, :] = pool_c
+                                leader_pool_blocks_sum += int(pool_c.sum().item())
+                                leader_pool_cand_rows += int((pool_c.sum(dim=-1) > 0).sum().item())
+                            if measure_leader_recall and has_q_c:
+                                c_cap, c_tot, c_rows = _leader_pool_recall_stats(
+                                    pool_c, blk_elig_c, ans_blk, q_row_c
+                                )
+                                leader_pool_captured += c_cap
+                                leader_pool_total += c_tot
+                                leader_pool_rows += c_rows
+                    if not need_loss_c:
+                        continue
+                    valid_c = blk_elig_c
+                    teacher_target = teacher_c
+                    ans_mask_c: torch.BoolTensor = ans_blk
+                    dec_mask_c: torch.BoolTensor = dec_blk
+                else:
+                    assert pool_eff_active is not None
+                    with torch.no_grad():
+                        pool_c = pool_eff_active[:, c0:c1, :]
+                        cand_pos, cand_seg = extract_candidate_pool_from_mask(pool_c, blk_pos, None)
+                        cand_slot_idx, cand_elig, _ = map_candidate_pool_to_block_slots(
+                            cand_pos,
+                            cand_seg,
+                            blk_pos,
+                            None,
+                            blk_elig_c,
+                            block_size=r,
+                            is_contiguous_blocks=True,
+                        )
+                        teacher_target = (
+                            renormalize_teacher_to_candidates(teacher_c, cand_slot_idx, cand_elig)
+                            if teacher_c is not None
+                            else None
+                        )
+                        safe_slots = cand_slot_idx.clamp_min(0)
+                        ans_mask_c = (
+                            torch.gather(
+                                ans_blk[:, None, :].expand(b, c1 - c0, n_blk),
+                                dim=-1,
+                                index=safe_slots,
+                            )
+                            & cand_elig
+                        )
+                        dec_mask_c = (
+                            torch.gather(
+                                dec_blk[:, None, :].expand(b, c1 - c0, n_blk),
+                                dim=-1,
+                                index=safe_slots,
+                            )
+                            & cand_elig
+                        )
+                        valid_c = cand_elig
+
+                    score_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+                    with score_ctx:
+                        idx_scores = layer_indexer.score_candidates(h_c, q_pos_c, k_leaf, cand_slot_idx)
+
+                loss_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
+                with loss_ctx:
+                    chunk_loss = (idx_scores.to(torch.float32) * 0.0).sum()
+                    has_grad_term = False
+
+                    if need_kl_c and teacher_target is not None:
+                        has_t_mass = teacher_target.sum(dim=-1) > 1e-12
+                        kl_mask_c = valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
+                        if lcfg.restrict_kl:
+                            kl_s, kl_c = compute_restricted_kl_loss(
+                                idx_scores, teacher_target, kl_mask_c, lcfg.restrict_topk_blocks
+                            )
+                        else:
+                            kl_s, kl_c = compute_indexer_kl_loss(idx_scores, teacher_target, kl_mask_c)
+                        kl_sum_val += float(kl_s.detach().item())
+                        kl_cnt_val += int(kl_c)
+                        if kl_c > 0:
+                            chunk_loss = chunk_loss + kl_s * kl_scale
+                            has_grad_term = True
+
+                    if need_ans_c:
+                        ans_s, ans_c = compute_answer_mass_loss(idx_scores, valid_c, ans_mask_c, q_row_c)
+                        ans_sum_val += float(ans_s.detach().item())
+                        ans_cnt_val += int(ans_c)
+                        if ans_c > 0:
+                            chunk_loss = chunk_loss + ans_s * ans_scale
+                            has_grad_term = True
+
+                    if need_mar_c:
+                        m_s, m_c, ov = compute_decoy_margin_loss(
+                            idx_scores,
+                            valid_c,
+                            ans_mask_c,
+                            dec_mask_c,
+                            q_row_c,
+                            margin=float(lcfg.margin),
+                        )
+                        margin_sum_val += float(m_s.detach().item())
+                        margin_cnt_val += int(m_c)
+                        if is_leader:
+                            overlap_blocks = max(overlap_blocks, int(ov["overlap_blocks"]))
+                            total_decoy_blocks = max(total_decoy_blocks, int(ov["total_decoy_blocks"]))
+                        else:
+                            overlap_blocks += int(ov["overlap_blocks"])
+                            total_decoy_blocks += int(ov["total_decoy_blocks"])
+                        if m_c > 0:
+                            chunk_loss = chunk_loss + m_s * margin_scale
+                            has_grad_term = True
+
+                    if self.backward_enabled and has_grad_term:
+                        chunk_loss.backward()
+
+        if self.backward_enabled and n_blk > 0 and k_full.requires_grad and k_leaf.grad is not None:
+            k_full.backward(k_leaf.grad)
+
+        if pool_mask_act is not None:
+            self._leader_states[plan.group_id] = _LeaderPoolState(
+                layer_idx=layer_idx,
+                group_id=plan.group_id,
+                pool_blocks_mask=pool_mask_act.detach(),
+                num_blocks=n_blk,
+                active_row_indices=active_idx.detach(),
             )
             cand_blocks_total = leader_pool_blocks_sum
             cand_rows_total = leader_pool_cand_rows
@@ -1692,13 +2296,20 @@ def run_gad_recall_distillation(
     cooldown_s = max(0.0, float(gpu_safety_cfg.get("inter_step_cooldown_seconds", 0.0)))
 
     default_qc = int(training_cfg.get("query_chunk_size", 256))
-    group_size = int(hierarchical_cfg.get("group_size", 4))
-    candidate_budget = int(hierarchical_cfg.get("candidate_budget", 2048))
-    token_budget = int(hierarchical_cfg.get("token_budget", 512))
+    use_streaming_teacher = bool(
+        arm_cfg.get("use_streaming_teacher", training_cfg.get("use_streaming_teacher", False))
+    )
+    k_chunk_blocks = int(arm_cfg.get("k_chunk_blocks", training_cfg.get("k_chunk_blocks", 1024)))
+    attn_implementation = str(model_cfg.get("attn_implementation", "eager"))
+    group_size = int(arm_cfg.get("group_size", hierarchical_cfg.get("group_size", 4)))
+    candidate_budget = int(
+        arm_cfg.get("candidate_budget", hierarchical_cfg.get("candidate_budget", 2048))
+    )
+    token_budget = int(arm_cfg.get("token_budget", hierarchical_cfg.get("token_budget", 512)))
     mandatory_sink_blocks = int(hierarchical_cfg.get("mandatory_sink_blocks", 1))
     warmup_full_layers = int(hierarchical_cfg.get("warmup_full_layers", 0))
     release_after_group = bool(hierarchical_cfg.get("release_after_group", True))
-    raw_f2l = hierarchical_cfg.get("follower_to_leader")
+    raw_f2l = arm_cfg.get("follower_to_leader", hierarchical_cfg.get("follower_to_leader"))
     follower_to_leader = (
         {int(f): int(l) for f, l in raw_f2l.items()} if isinstance(raw_f2l, Mapping) else None
     )
@@ -1727,6 +2338,7 @@ def run_gad_recall_distillation(
         device=resolved_device,
         dtype=dtype,
         query_chunk_size=_resolve_stage_query_chunk_size(config, stages[0].seq_len, default_qc),
+        attn_implementation=attn_implementation,
     )
     model, tokenizer, adapter = host_bb.model, host_bb.tokenizer, host_bb.adapter
     model.eval()
@@ -1904,6 +2516,8 @@ def run_gad_recall_distillation(
         grad_accum_steps=int(grad_accum_steps),
         backward_enabled=True,
         teacher_pool=loss_config.teacher_pool,
+        use_streaming_teacher=use_streaming_teacher,
+        k_chunk_blocks=k_chunk_blocks,
     )
     adapter.set_attention_backend(backend)
     adapter.install(model)

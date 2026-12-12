@@ -544,3 +544,41 @@ experiments:
       - --skip-speed
       - --max-wall-s
       - "185"
+
+  s3_gad_9b_probe:
+    priority: S3-gad-9b-probe
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 450
+    description: "Long-context GAD + Recall Distillation training probe (<= $0.50 cap incl. incidentals) on Qwen3.5-9B-Base from r2_qwen35_9b_5m_s42/indexer.pt: Streaming LSE teacher, 8K->16K 32-step throughput/VRAM/convergence calibration."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm3_mix_gad_g4_recall
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --recall-train-file
+      - /vol/data/recall_grid/train_en_8k_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid/train_ja_8k_s42.jsonl.gz
+      - --init-checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "393216"
+      - --max-opt-steps
+      - "32"
+      - --save-every-steps
+      - "16"
+      - --seed
+      - "42"
+

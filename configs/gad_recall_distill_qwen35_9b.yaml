@@ -1,0 +1,160 @@
+# Phase 8C: Long-Context Curriculum (8K->16K->32K->64K) + GAD / Recall Distillation
+# for Qwen3.5-9B-Base starting from the 4K-distilled r4 5M checkpoint
+# (runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt).
+#
+# Reuses src/hhsa/training/gad_recall_distillation.py (with O(1)-matrix Streaming LSE
+# teacher + active-row subsetting + D1 strict trainer_state.pt resume).
+#
+# Matched ablation design (identical parent checkpoint, seed, token budget, and curriculum;
+# one variable changes per arm):
+#   arm0_len_only_indep8l_kl : Independent 8L (g=1), general text only, pure KL
+#                              -> isolates sequence-length extension alone
+#   arm1_len_gad_g4_kl       : Selective g4 (4L leaders + 4L followers), general text, pure KL
+#                              -> isolates GAD hierarchical sharing at matched length/data
+#   arm2_mix_gad_g4_kl       : Selective g4, general + Recall Grid (30% synth), pure KL
+#                              -> isolates Recall Grid data mix without auxiliary losses
+#   arm3_mix_gad_g4_recall   : Selective g4, general + Recall Grid, KL + Answer Mass + Decoy Margin
+#                              -> isolates Recall Loss on top of GAD + data mix
+#   arm4_mix_gad_g4_recall_rkl: Arm 3 + Restricted KL (Top-128 blocks)
+#                              -> isolates Restricted KL at long context
+
+phase: 8
+subsystem: "8C"
+description: >-
+  Qwen3.5-9B-Base 8K->16K->32K->64K staged curriculum GAD + Recall Distillation
+  with Streaming LSE teacher, active-row query sampling, strict train-only leakage
+  guards (PG-19 dev/test and sealed benchmarks strictly excluded), and D1 trainer_state resume.
+
+model:
+  host: "qwen35-9b"
+  repo: "Qwen/Qwen3.5-9B-Base"
+  revision: "68c46c4b3498877f3ef123c856ecfde50c39f404"
+  attn_implementation: "sdpa"
+
+corpus:
+  # Extended leakage-free train corpus (Wiki EN/JA + CodeParrot + FineWeb-Edu + PG-19 train).
+  # Probe starts on existing /vol/data/train_corpus_v1 (or local data/train_corpus_v1).
+  train_dir: "/vol/data/train_corpus_v1"
+  recall_train_files:
+    - "/vol/data/recall_grid/train_en_8k_s42.jsonl.gz"
+    - "/vol/data/recall_grid/train_ja_8k_s42.jsonl.gz"
+
+indexer:
+  block_size: 4
+  token_budget: 512
+  teacher_pool: "sum"
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  rope_theta: 10000000.0
+  rms_norm_eps: 1.0e-6
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  block_rope_position: "start"
+
+hierarchical:
+  # Selective g4 on Qwen3.5-9B-Base full-attention layers [3, 7, 11, 15, 19, 23, 27, 31]
+  # Leaders: [3, 7, 15, 27], Followers: {11: 7, 19: 15, 23: 15, 31: 27}
+  group_size: 4
+  follower_to_leader:
+    11: 7
+    19: 15
+    23: 15
+    31: 27
+  candidate_budget: 2048
+  token_budget: 512
+  mandatory_sink_blocks: 1
+  warmup_full_layers: 0
+  release_after_group: true
+  reuse_layers: []
+  skip_reuse_layers: false
+
+training:
+  use_streaming_teacher: true
+  k_chunk_blocks: 1024
+  # Full 4-stage curriculum (total 4.0M tokens = 512K + 1.0M + 1.0M + 1.5M)
+  # Override via --seq-len / --max-tokens for the <=$0.50 probe or per-stage runs.
+  stages:
+    - seq_len: 8192
+      tokens: 524288     # 64 steps @ 8K
+    - seq_len: 16384
+      tokens: 1048576    # 64 steps @ 16K
+    - seq_len: 32768
+      tokens: 1048576    # 32 steps @ 32K
+    - seq_len: 65536
+      tokens: 1572864    # 24 steps @ 64K
+  target_tokens: 4194304
+  lr: 5.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 128
+  save_every_steps: 25
+
+arms:
+  arm0_len_only_indep8l_kl:
+    group_size: 1
+    follower_to_leader: null
+    synthetic_ratio: 0.0
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+
+  arm1_len_gad_g4_kl:
+    synthetic_ratio: 0.0
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+
+  arm2_mix_gad_g4_kl:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+
+  arm3_mix_gad_g4_recall:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+
+  arm4_mix_gad_g4_recall_rkl:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_topk_blocks: 128
+    kl_rows: 2048
+    teacher_pool: sum
+
+gpu_safety:
+  lm_head_chunk_size: 512
+  inter_step_cooldown_seconds: 0.0
+  max_vram_fraction: 0.90
+  chunk_sizes:
+    8192: 128
+    16384: 128
+    32768: 128
+    65536: 64
