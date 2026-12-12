@@ -1,0 +1,23 @@
+[StageB-Opt +   0.0s] Loading Qwen3.5-9B-Base from /vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404 on cuda...
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   4%|▍         | 31/760 [00:00<00:02, 261.69it/s]Loading weights:   9%|▉         | 70/760 [00:00<00:02, 319.08it/s]Loading weights:  14%|█▎        | 103/760 [00:00<00:02, 311.06it/s]Loading weights:  18%|█▊        | 135/760 [00:00<00:03, 204.15it/s]Loading weights:  23%|██▎       | 174/760 [00:00<00:02, 237.77it/s]Loading weights:  27%|██▋       | 204/760 [00:00<00:02, 238.08it/s]Loading weights:  30%|███       | 230/760 [00:00<00:02, 236.16it/s]Loading weights:  34%|███▎      | 255/760 [00:01<00:02, 235.65it/s]Loading weights:  38%|███▊      | 286/760 [00:01<00:01, 254.00it/s]Loading weights:  41%|████      | 313/760 [00:01<00:01, 224.22it/s]Loading weights:  44%|████▍     | 337/760 [00:01<00:01, 221.47it/s]Loading weights:  47%|████▋     | 360/760 [00:01<00:01, 215.42it/s]Loading weights:  50%|█████     | 383/760 [00:01<00:01, 207.47it/s]Loading weights:  55%|█████▌    | 418/760 [00:01<00:01, 244.32it/s]Loading weights:  66%|██████▌   | 499/760 [00:01<00:00, 398.50it/s]Loading weights:  79%|███████▉  | 599/760 [00:01<00:00, 564.41it/s]Loading weights:  92%|█████████▎| 703/760 [00:02<00:00, 694.97it/s]Loading weights: 100%|██████████| 760/760 [00:02<00:00, 364.52it/s]
+[StageB-Opt +  12.0s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt +  62.8s] Global JIT warmup done in 50773.2 ms
+[StageB-Opt +  62.8s] ================ Context Length L=65536 ================
+[StageB-Opt +  62.9s] Measuring stage scaling breakdown at L=65536...
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 526, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 393, in main
+    stage_breakdown = measure_stage_scaling_breakdown(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/torch/utils/_contextlib.py", line 120, in decorate_context
+    return func(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/eval/s1_kivi_graph_long_128k.py", line 114, in measure_stage_scaling_breakdown
+    k_blocks = backend.indexer_cache.block_keys[lid0]
+               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^
+TypeError: 'method' object is not subscriptable
+[W1212 06:28:21.370420430 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

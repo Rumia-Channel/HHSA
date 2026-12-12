@@ -111,7 +111,7 @@ def measure_stage_scaling_breakdown(
     lid0 = leader_layers[0]
     layer_idx_mod = bank.get_layer(lid0)
     # Populate indexer cache with seq_len blocks directly (fast synthetic fill for micro-scaling)
-    k_blocks = backend.indexer_cache.block_keys[lid0]
+    k_blocks = backend.indexer_cache.block_keys(lid0)
     k_blocks.normal_(0.0, 0.1)
     q_pos_buf = torch.tensor([seq_len], dtype=torch.long, device=device)
     h_tok = torch.randn((1, 1, int(bank.config.hidden_size)), dtype=torch.bfloat16, device=device) * 0.1
