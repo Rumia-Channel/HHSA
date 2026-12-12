@@ -1,0 +1,1566 @@
+{
+  "schema_version": "1.0",
+  "mode": "smoke",
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "dtype": "bfloat16",
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ]
+  },
+  "indexer_checkpoint": {
+    "path": "/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+    "token_budget_K": 512,
+    "candidate_budget_C": 2048,
+    "block_size_r": 4
+  },
+  "protocol": {
+    "lengths": [
+      2048,
+      4096
+    ],
+    "gen_tokens": 64,
+    "repeats": 2,
+    "warmup_steps": 3,
+    "parity_lengths": [
+      4096
+    ],
+    "parity_gen_tokens": 140,
+    "kivi_params": {
+      "group_size": 64,
+      "recent_window": 128,
+      "sink_tokens": 4
+    }
+  },
+  "global_model_jit_compile_ms": 51392.402,
+  "benchmarks": {
+    "dense_bf16_triton_splitk_graph": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "bf16_static",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 15.0008,
+          "p95": 15.0019,
+          "mean": 15.0008,
+          "variance": 3e-06,
+          "std": 0.0017,
+          "min": 14.9996,
+          "max": 15.002,
+          "values": [
+            14.9996,
+            15.002
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 15.0001,
+          "p95": 15.0011,
+          "mean": 15.0001,
+          "variance": 3e-06,
+          "std": 0.0016,
+          "min": 14.9989,
+          "max": 15.0012,
+          "values": [
+            14.9989,
+            15.0012
+          ]
+        },
+        "decode_tok_s_median": 66.66,
+        "ttft_ms": {
+          "count": 2,
+          "median": 187.2075,
+          "p95": 191.3481,
+          "mean": 187.2075,
+          "variance": 42.334004,
+          "std": 6.5065,
+          "min": 182.6067,
+          "max": 191.8082,
+          "values": [
+            191.8082,
+            182.6067
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1147.2601,
+          "p95": 1151.3317,
+          "mean": 1147.2601,
+          "variance": 40.932872,
+          "std": 6.3979,
+          "min": 1142.7361,
+          "max": 1151.7841,
+          "values": [
+            1151.7841,
+            1142.7361
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1772.7772,
+          "p95": 2201.3891,
+          "mean": 1772.7772,
+          "variance": 453600.539114,
+          "std": 673.4987,
+          "min": 1296.5417,
+          "max": 2249.0127,
+          "values": [
+            2249.0127,
+            1296.5417
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 1045.997,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 108.2164,
+            "p95": 108.2164,
+            "mean": 108.2164,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 108.2164,
+            "max": 108.2164,
+            "values": [
+              108.2164
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 48.4106,
+            "p95": 50.9499,
+            "mean": 48.4106,
+            "variance": 15.9212,
+            "std": 3.9901,
+            "min": 45.5891,
+            "max": 51.232,
+            "values": [
+              51.232,
+              45.5891
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18362.11,
+          "peak_reserved_mib": 18432.0,
+          "kv_cache_live_mib": 116.09,
+          "gdn_state_mib": 0.0,
+          "kv_compression_ratio": 1.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "bf16_static",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 15.1419,
+          "p95": 15.1426,
+          "mean": 15.1419,
+          "variance": 1e-06,
+          "std": 0.0011,
+          "min": 15.1411,
+          "max": 15.1427,
+          "values": [
+            15.1411,
+            15.1427
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 15.1412,
+          "p95": 15.142,
+          "mean": 15.1412,
+          "variance": 1e-06,
+          "std": 0.0012,
+          "min": 15.1404,
+          "max": 15.142,
+          "values": [
+            15.1404,
+            15.142
+          ]
+        },
+        "decode_tok_s_median": 66.04,
+        "ttft_ms": {
+          "count": 2,
+          "median": 348.9168,
+          "p95": 348.9675,
+          "mean": 348.9168,
+          "variance": 0.006359,
+          "std": 0.0797,
+          "min": 348.8604,
+          "max": 348.9732,
+          "values": [
+            348.9732,
+            348.8604
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1317.9969,
+          "p95": 1318.0018,
+          "mean": 1317.9969,
+          "variance": 5.8e-05,
+          "std": 0.0076,
+          "min": 1317.9915,
+          "max": 1318.0023,
+          "values": [
+            1318.0023,
+            1317.9915
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1469.2593,
+          "p95": 1469.5284,
+          "mean": 1469.2593,
+          "variance": 0.178774,
+          "std": 0.4228,
+          "min": 1468.9603,
+          "max": 1469.5583,
+          "values": [
+            1468.9603,
+            1469.5583
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 108.862,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 109.4435,
+            "p95": 109.4435,
+            "mean": 109.4435,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 109.4435,
+            "max": 109.4435,
+            "values": [
+              109.4435
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 42.1098,
+            "p95": 42.1219,
+            "mean": 42.1098,
+            "variance": 0.000362,
+            "std": 0.019,
+            "min": 42.0963,
+            "max": 42.1233,
+            "values": [
+              42.0963,
+              42.1233
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18684.02,
+          "peak_reserved_mib": 18812.0,
+          "kv_cache_live_mib": 180.09,
+          "gdn_state_mib": 0.0,
+          "kv_compression_ratio": 1.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      }
+    },
+    "hhsa_bf16_g4_mode_e": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "bf16_static",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 16.3821,
+          "p95": 16.4144,
+          "mean": 16.3821,
+          "variance": 0.002573,
+          "std": 0.0507,
+          "min": 16.3462,
+          "max": 16.4179,
+          "values": [
+            16.4179,
+            16.3462
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 16.3814,
+          "p95": 16.4136,
+          "mean": 16.3814,
+          "variance": 0.002572,
+          "std": 0.0507,
+          "min": 16.3455,
+          "max": 16.4172,
+          "values": [
+            16.4172,
+            16.3455
+          ]
+        },
+        "decode_tok_s_median": 61.04,
+        "ttft_ms": {
+          "count": 2,
+          "median": 199.7052,
+          "p95": 212.3997,
+          "mean": 199.7052,
+          "variance": 397.899144,
+          "std": 19.9474,
+          "min": 185.6003,
+          "max": 213.8102,
+          "values": [
+            213.8102,
+            185.6003
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1248.158,
+          "p95": 1262.9183,
+          "mean": 1248.158,
+          "variance": 537.940566,
+          "std": 23.1935,
+          "min": 1231.7577,
+          "max": 1264.5583,
+          "values": [
+            1264.5583,
+            1231.7577
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 2153.3782,
+          "p95": 2828.3449,
+          "mean": 2153.3782,
+          "variance": 1124889.193229,
+          "std": 1060.6079,
+          "min": 1403.4151,
+          "max": 2903.3412,
+          "values": [
+            2903.3412,
+            1403.4151
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 1590.883,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 126.7408,
+            "p95": 126.7408,
+            "mean": 126.7408,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 126.7408,
+            "max": 126.7408,
+            "values": [
+              126.7408
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 46.4082,
+            "p95": 47.7505,
+            "mean": 46.4082,
+            "variance": 4.449237,
+            "std": 2.1093,
+            "min": 44.9166,
+            "max": 47.8997,
+            "values": [
+              47.8997,
+              44.9166
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18396.45,
+          "peak_reserved_mib": 18516.0,
+          "kv_cache_live_mib": 116.09,
+          "gdn_state_mib": 0.0,
+          "kv_compression_ratio": 1.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "bf16_static",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 16.4491,
+          "p95": 16.4492,
+          "mean": 16.4491,
+          "variance": 0.0,
+          "std": 0.0002,
+          "min": 16.4489,
+          "max": 16.4492,
+          "values": [
+            16.4492,
+            16.4489
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 16.4484,
+          "p95": 16.4485,
+          "mean": 16.4484,
+          "variance": 0.0,
+          "std": 0.0001,
+          "min": 16.4483,
+          "max": 16.4485,
+          "values": [
+            16.4485,
+            16.4483
+          ]
+        },
+        "decode_tok_s_median": 60.79,
+        "ttft_ms": {
+          "count": 2,
+          "median": 351.4917,
+          "p95": 352.0655,
+          "mean": 351.4917,
+          "variance": 0.812916,
+          "std": 0.9016,
+          "min": 350.8542,
+          "max": 352.1293,
+          "values": [
+            352.1293,
+            350.8542
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1404.2317,
+          "p95": 1404.8123,
+          "mean": 1404.2317,
+          "variance": 0.832302,
+          "std": 0.9123,
+          "min": 1403.5866,
+          "max": 1404.8768,
+          "values": [
+            1404.8768,
+            1403.5866
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1588.5557,
+          "p95": 1600.5505,
+          "mean": 1588.5557,
+          "variance": 355.24915,
+          "std": 18.8481,
+          "min": 1575.2281,
+          "max": 1601.8833,
+          "values": [
+            1575.2281,
+            1601.8833
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 123.719,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 126.5531,
+            "p95": 126.5531,
+            "mean": 126.5531,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 126.5531,
+            "max": 126.5531,
+            "values": [
+              126.5531
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 59.1879,
+            "p95": 70.488,
+            "mean": 59.1879,
+            "variance": 315.288091,
+            "std": 17.7564,
+            "min": 46.6323,
+            "max": 71.7436,
+            "values": [
+              46.6323,
+              71.7436
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18720.36,
+          "peak_reserved_mib": 18900.0,
+          "kv_cache_live_mib": 180.09,
+          "gdn_state_mib": 0.0,
+          "kv_compression_ratio": 1.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      }
+    },
+    "hhsa_k8v4_g4_mode_e": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "kivi_k8v4",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 17.4401,
+          "p95": 17.4439,
+          "mean": 17.4401,
+          "variance": 3.6e-05,
+          "std": 0.006,
+          "min": 17.4359,
+          "max": 17.4443,
+          "values": [
+            17.4443,
+            17.4359
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 17.4395,
+          "p95": 17.4433,
+          "mean": 17.4395,
+          "variance": 3.5e-05,
+          "std": 0.0059,
+          "min": 17.4353,
+          "max": 17.4437,
+          "values": [
+            17.4437,
+            17.4353
+          ]
+        },
+        "decode_tok_s_median": 57.34,
+        "ttft_ms": {
+          "count": 2,
+          "median": 196.8622,
+          "p95": 207.429,
+          "mean": 196.8622,
+          "variance": 275.69709,
+          "std": 16.6041,
+          "min": 185.1213,
+          "max": 208.6031,
+          "values": [
+            208.6031,
+            185.1213
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1313.0299,
+          "p95": 1323.8403,
+          "mean": 1313.0299,
+          "variance": 288.552481,
+          "std": 16.9868,
+          "min": 1301.0184,
+          "max": 1325.0414,
+          "values": [
+            1325.0414,
+            1301.0184
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 2655.744,
+          "p95": 3708.0269,
+          "mean": 2655.744,
+          "variance": 2734072.194336,
+          "std": 1653.503,
+          "min": 1486.5408,
+          "max": 3824.9472,
+          "values": [
+            3824.9472,
+            1486.5408
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 2453.777,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 138.7648,
+            "p95": 138.7648,
+            "mean": 138.7648,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 138.7648,
+            "max": 138.7648,
+            "values": [
+              138.7648
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 46.4433,
+            "p95": 46.7262,
+            "mean": 46.4433,
+            "variance": 0.197654,
+            "std": 0.4446,
+            "min": 46.1289,
+            "max": 46.7577,
+            "values": [
+              46.1289,
+              46.7577
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18404.22,
+          "peak_reserved_mib": 18570.0,
+          "kv_cache_live_mib": 33.75,
+          "gdn_state_mib": 49.5,
+          "kv_compression_ratio": 1.973,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "kivi_k8v4",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 17.4721,
+          "p95": 17.4757,
+          "mean": 17.4721,
+          "variance": 3.2e-05,
+          "std": 0.0057,
+          "min": 17.4681,
+          "max": 17.4761,
+          "values": [
+            17.4761,
+            17.4681
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 17.4714,
+          "p95": 17.4751,
+          "mean": 17.4714,
+          "variance": 3.2e-05,
+          "std": 0.0057,
+          "min": 17.4674,
+          "max": 17.4755,
+          "values": [
+            17.4755,
+            17.4674
+          ]
+        },
+        "decode_tok_s_median": 57.23,
+        "ttft_ms": {
+          "count": 2,
+          "median": 353.3253,
+          "p95": 354.3204,
+          "mean": 353.3253,
+          "variance": 2.444778,
+          "std": 1.5636,
+          "min": 352.2197,
+          "max": 354.4309,
+          "values": [
+            354.4309,
+            352.2197
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1471.5405,
+          "p95": 1472.7663,
+          "mean": 1471.5405,
+          "variance": 3.710325,
+          "std": 1.9262,
+          "min": 1470.1784,
+          "max": 1472.9025,
+          "values": [
+            1472.9025,
+            1470.1784
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1651.0926,
+          "p95": 1651.4194,
+          "mean": 1651.0926,
+          "variance": 0.263761,
+          "std": 0.5136,
+          "min": 1650.7294,
+          "max": 1651.4557,
+          "values": [
+            1651.4557,
+            1650.7294
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 131.035,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 133.4042,
+            "p95": 133.4042,
+            "mean": 133.4042,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 133.4042,
+            "max": 133.4042,
+            "values": [
+              133.4042
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 47.3324,
+            "p95": 47.4995,
+            "mean": 47.3324,
+            "variance": 0.068929,
+            "std": 0.2625,
+            "min": 47.1468,
+            "max": 47.518,
+            "values": [
+              47.518,
+              47.1468
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18694.88,
+          "peak_reserved_mib": 18896.0,
+          "kv_cache_live_mib": 59.75,
+          "gdn_state_mib": 49.5,
+          "kv_compression_ratio": 2.186,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      }
+    },
+    "hhsa_k4v4_g4_mode_e": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "kivi_k4v4",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 17.4768,
+          "p95": 17.4783,
+          "mean": 17.4768,
+          "variance": 5e-06,
+          "std": 0.0022,
+          "min": 17.4752,
+          "max": 17.4784,
+          "values": [
+            17.4752,
+            17.4784
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 17.4762,
+          "p95": 17.4776,
+          "mean": 17.4762,
+          "variance": 5e-06,
+          "std": 0.0023,
+          "min": 17.4746,
+          "max": 17.4778,
+          "values": [
+            17.4746,
+            17.4778
+          ]
+        },
+        "decode_tok_s_median": 57.22,
+        "ttft_ms": {
+          "count": 2,
+          "median": 185.5872,
+          "p95": 185.6903,
+          "mean": 185.5872,
+          "variance": 0.026247,
+          "std": 0.162,
+          "min": 185.4727,
+          "max": 185.7018,
+          "values": [
+            185.7018,
+            185.4727
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1304.1037,
+          "p95": 1304.1152,
+          "mean": 1304.1037,
+          "variance": 0.000326,
+          "std": 0.018,
+          "min": 1304.091,
+          "max": 1304.1165,
+          "values": [
+            1304.1165,
+            1304.091
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1952.1829,
+          "p95": 2373.3639,
+          "mean": 1952.1829,
+          "variance": 438008.381888,
+          "std": 661.822,
+          "min": 1484.2041,
+          "max": 2420.1617,
+          "values": [
+            2420.1617,
+            1484.2041
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 1069.607,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 132.7453,
+            "p95": 132.7453,
+            "mean": 132.7453,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 132.7453,
+            "max": 132.7453,
+            "values": [
+              132.7453
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 46.9032,
+            "p95": 47.3213,
+            "mean": 46.9032,
+            "variance": 0.431782,
+            "std": 0.6571,
+            "min": 46.4385,
+            "max": 47.3678,
+            "values": [
+              46.4385,
+              47.3678
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18433.28,
+          "peak_reserved_mib": 18660.0,
+          "kv_cache_live_mib": 25.25,
+          "gdn_state_mib": 49.5,
+          "kv_compression_ratio": 2.637,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 64,
+        "repeats": 2,
+        "cache_mode": "kivi_k4v4",
+        "decode_wall_ms_per_tok": {
+          "count": 2,
+          "median": 17.5053,
+          "p95": 17.507,
+          "mean": 17.5053,
+          "variance": 7e-06,
+          "std": 0.0027,
+          "min": 17.5034,
+          "max": 17.5072,
+          "values": [
+            17.5034,
+            17.5072
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 2,
+          "median": 17.5046,
+          "p95": 17.5064,
+          "mean": 17.5046,
+          "variance": 8e-06,
+          "std": 0.0028,
+          "min": 17.5027,
+          "max": 17.5066,
+          "values": [
+            17.5027,
+            17.5066
+          ]
+        },
+        "decode_tok_s_median": 57.13,
+        "ttft_ms": {
+          "count": 2,
+          "median": 352.9089,
+          "p95": 353.3333,
+          "mean": 352.9089,
+          "variance": 0.444658,
+          "std": 0.6668,
+          "min": 352.4374,
+          "max": 353.3804,
+          "values": [
+            353.3804,
+            352.4374
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 2,
+          "median": 1473.2499,
+          "p95": 1473.5643,
+          "mean": 1473.2499,
+          "variance": 0.244126,
+          "std": 0.4941,
+          "min": 1472.9005,
+          "max": 1473.5992,
+          "values": [
+            1473.5992,
+            1472.9005
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 2,
+          "median": 1651.0075,
+          "p95": 1653.3698,
+          "mean": 1651.0075,
+          "variance": 13.778709,
+          "std": 3.712,
+          "min": 1648.3827,
+          "max": 1653.6323,
+          "values": [
+            1653.6323,
+            1648.3827
+          ]
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 129.536,
+          "steady_repeat_warmup_ms": {
+            "count": 1,
+            "median": 128.7054,
+            "p95": 128.7054,
+            "mean": 128.7054,
+            "variance": 0.0,
+            "std": 0.0,
+            "min": 128.7054,
+            "max": 128.7054,
+            "values": [
+              128.7054
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 2,
+            "median": 48.637,
+            "p95": 50.3111,
+            "mean": 48.637,
+            "variance": 6.919892,
+            "std": 2.6306,
+            "min": 46.7769,
+            "max": 50.4971,
+            "values": [
+              50.4971,
+              46.7769
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18716.94,
+          "peak_reserved_mib": 18964.0,
+          "kv_cache_live_mib": 43.25,
+          "gdn_state_mib": 49.5,
+          "kv_compression_ratio": 3.02,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            64,
+            64
+          ]
+        }
+      }
+    }
+  },
+  "audit_a_graph_vs_eager_parity": {
+    "description": "Graph vs Eager implementation parity across multiple KIVI quantization group boundaries",
+    "gen_tokens": 140,
+    "cases": {
+      "natural_prose_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "cache_mode": "bf16_static",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          }
+        },
+        "hhsa_bf16_g4_mode_e": {
+          "cache_mode": "bf16_static",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        },
+        "hhsa_k8v4_g4_mode_e": {
+          "cache_mode": "kivi_k8v4",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "kivi_boundaries_crossed": 3,
+          "kivi_state_parity": {
+            "lengths_match": true,
+            "quant_groups_end": 64,
+            "kq_payload_max_diff": 0.0,
+            "kq_scale_zp_max_diff": 0.0,
+            "vq_payload_max_diff": 0.0,
+            "vq_scale_zp_max_diff": 0.0,
+            "recent_ring_max_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        },
+        "hhsa_k4v4_g4_mode_e": {
+          "cache_mode": "kivi_k4v4",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "kivi_boundaries_crossed": 3,
+          "kivi_state_parity": {
+            "lengths_match": true,
+            "quant_groups_end": 64,
+            "kq_payload_max_diff": 0.0,
+            "kq_scale_zp_max_diff": 0.0,
+            "vq_payload_max_diff": 0.0,
+            "vq_scale_zp_max_diff": 0.0,
+            "recent_ring_max_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        }
+      },
+      "needle_retrieval_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "cache_mode": "bf16_static",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "hhsa_bf16_g4_mode_e": {
+          "cache_mode": "bf16_static",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "hhsa_k8v4_g4_mode_e": {
+          "cache_mode": "kivi_k8v4",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "kivi_boundaries_crossed": 3,
+          "kivi_state_parity": {
+            "lengths_match": true,
+            "quant_groups_end": 64,
+            "kq_payload_max_diff": 0.0,
+            "kq_scale_zp_max_diff": 0.0,
+            "vq_payload_max_diff": 0.0,
+            "vq_scale_zp_max_diff": 0.0,
+            "recent_ring_max_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "hhsa_k4v4_g4_mode_e": {
+          "cache_mode": "kivi_k4v4",
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 140,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 140,
+          "total_tokens": 140,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "kivi_boundaries_crossed": 3,
+          "kivi_state_parity": {
+            "lengths_match": true,
+            "quant_groups_end": 64,
+            "kq_payload_max_diff": 0.0,
+            "kq_scale_zp_max_diff": 0.0,
+            "vq_payload_max_diff": 0.0,
+            "vq_scale_zp_max_diff": 0.0,
+            "recent_ring_max_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        }
+      }
+    }
+  },
+  "audit_b_dense_vs_hhsa_quality": {
+    "description": "Dense BF16 vs HHSA (BF16 / K8V4 / K4V4) quality non-inferiority",
+    "cases": {
+      "natural_prose_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "role": "dense_reference",
+          "graph_text_preview": " **memory bandwidth\u2014not arithmetic throughput\u2014governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units t"
+        },
+        "hhsa_bf16_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 4,
+          "cosine_sim_vs_dense": 0.996862,
+          "kl_div_vs_dense": 0.068227,
+          "max_abs_diff_vs_dense": 1.125,
+          "graph_text_preview": " **memory bandwidth\u2014not arithmetic throughput\u2014governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units t"
+        },
+        "hhsa_k8v4_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 3,
+          "cosine_sim_vs_dense": 0.996547,
+          "kl_div_vs_dense": 0.081001,
+          "max_abs_diff_vs_dense": 1.158203,
+          "graph_text_preview": " **memory bandwidth\u2014not arithmetic throughput\u2014governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units t"
+        },
+        "hhsa_k4v4_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 3,
+          "cosine_sim_vs_dense": 0.996567,
+          "kl_div_vs_dense": 0.074217,
+          "max_abs_diff_vs_dense": 1.09375,
+          "graph_text_preview": " **memory bandwidth\u2014not arithmetic throughput\u2014governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units t"
+        }
+      },
+      "needle_retrieval_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "role": "dense_reference",
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Enginee",
+          "passkey_found": true
+        },
+        "hhsa_bf16_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 5,
+          "cosine_sim_vs_dense": 0.999758,
+          "kl_div_vs_dense": 7e-05,
+          "max_abs_diff_vs_dense": 0.359375,
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Enginee",
+          "passkey_found": true
+        },
+        "hhsa_k8v4_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 5,
+          "cosine_sim_vs_dense": 0.99944,
+          "kl_div_vs_dense": 3.3e-05,
+          "max_abs_diff_vs_dense": 0.429688,
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Enginee",
+          "passkey_found": true
+        },
+        "hhsa_k4v4_g4_mode_e": {
+          "top1_match_vs_dense": true,
+          "top5_overlap_vs_dense": 5,
+          "cosine_sim_vs_dense": 0.999396,
+          "kl_div_vs_dense": 0.000167,
+          "max_abs_diff_vs_dense": 0.492188,
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Enginee",
+          "passkey_found": true
+        }
+      }
+    }
+  },
+  "process_status": "ok",
+  "quality_gate": {
+    "passed": true,
+    "checks": {
+      "all_graphs_captured_no_fallback": true,
+      "all_kivi_boundaries_crossed": true,
+      "all_graph_vs_eager_exact_token_match": true,
+      "all_gdn_state_bit_exact": true,
+      "all_kivi_state_parity_exact": true,
+      "all_indexer_and_selection_exact": true,
+      "all_needle_passkey_graph_found": true,
+      "kivi_vram_compression_verified": true
+    },
+    "failed_checks": []
+  }
+}
