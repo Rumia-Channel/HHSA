@@ -1,0 +1,29 @@
+[StageB-Opt +   0.0s] Loading Qwen3.5-9B-Base from /vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404 on cuda...
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   3%|▎         | 23/760 [00:00<00:03, 229.56it/s]Loading weights:   7%|▋         | 55/760 [00:00<00:02, 261.31it/s]Loading weights:  11%|█         | 81/760 [00:00<00:03, 217.66it/s]Loading weights:  14%|█▎        | 104/760 [00:00<00:03, 176.27it/s]Loading weights:  16%|█▌        | 123/760 [00:00<00:04, 150.79it/s]Loading weights:  19%|█▉        | 147/760 [00:00<00:03, 160.65it/s]Loading weights:  22%|██▏       | 164/760 [00:00<00:04, 141.73it/s]Loading weights:  24%|██▎       | 179/760 [00:01<00:04, 126.87it/s]Loading weights:  25%|██▌       | 193/760 [00:01<00:05, 99.10it/s] Loading weights:  28%|██▊       | 214/760 [00:01<00:04, 118.42it/s]Loading weights:  30%|███       | 229/760 [00:01<00:04, 121.52it/s]Loading weights:  32%|███▏      | 243/760 [00:01<00:04, 118.48it/s]Loading weights:  34%|███▎      | 256/760 [00:01<00:04, 118.19it/s]Loading weights:  35%|███▌      | 269/760 [00:01<00:04, 117.98it/s]Loading weights:  37%|███▋      | 282/760 [00:02<00:04, 107.76it/s]Loading weights:  39%|███▊      | 294/760 [00:02<00:04, 103.52it/s]Loading weights:  40%|████      | 305/760 [00:02<00:04, 101.85it/s]Loading weights:  42%|████▏     | 316/760 [00:02<00:04, 101.41it/s]Loading weights:  46%|████▋     | 352/760 [00:02<00:02, 169.21it/s]Loading weights:  51%|█████     | 385/760 [00:02<00:01, 207.86it/s]Loading weights:  55%|█████▍    | 415/760 [00:02<00:01, 227.19it/s]Loading weights:  62%|██████▏   | 473/760 [00:02<00:00, 318.13it/s]Loading weights:  68%|██████▊   | 514/760 [00:03<00:00, 331.69it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 252.01it/s]
+[StageB-Opt +  19.7s] Running one-time global model JIT warmup (L=512)...
+[StageB-Opt +  83.0s] Global JIT warmup done in 63300.3 ms
+[StageB-Opt +  83.0s] ================ Context Length L=65536 ================
+[StageB-Opt +  83.2s] Measuring stage scaling breakdown at L=65536...
+[StageB-Opt +  90.0s] --- L=65536 Arm 1/4: dense_bf16_triton_splitk_graph (bf16_static) ---
+[StageB-Opt + 121.3s] L=65536 dense_bf16_triton_splitk_graph: med=19.3196ms/tok std=0.0084 TTFT=6362.7ms PrefillPeak=27848.8MiB DecodePeak=20125.5MiB KV=2102.1MiB (1.00x)
+[StageB-Opt + 121.6s] --- L=65536 Arm 2/4: hhsa_bf16_g4_mode_e (bf16_static) ---
+[StageB-Opt + 150.9s] L=65536 hhsa_bf16_g4_mode_e: med=16.4632ms/tok std=0.0373 TTFT=6370.2ms PrefillPeak=27891.7MiB DecodePeak=20169.4MiB KV=2102.1MiB (1.00x)
+[StageB-Opt + 151.2s] --- L=65536 Arm 3/4: hhsa_k8v4_g4_mode_e (kivi_k8v4) ---
+[StageB-Opt + 180.0s] L=65536 hhsa_k8v4_g4_mode_e: med=16.1295ms/tok std=0.0127 TTFT=6427.2ms PrefillPeak=26858.7MiB DecodePeak=18984.9MiB KV=840.6MiB (2.44x)
+[StageB-Opt + 180.2s] --- L=65536 Arm 4/4: hhsa_k4v4_g4_mode_e (kivi_k4v4) ---
+[StageB-Opt + 209.0s] L=65536 hhsa_k4v4_g4_mode_e: med=16.0867ms/tok std=0.0061 TTFT=6398.3ms PrefillPeak=26661.4MiB DecodePeak=18755.5MiB KV=583.8MiB (3.52x)
+[StageB-Opt + 209.3s] Persisted /vol/runs/phase8_modal/s1_kivi_graph_long_128k/s1_kivi_graph_long_128k_20261212T063620Z/s1_kivi_graph_long_L65536.json (wall=126.2s)
+[StageB-Opt + 209.5s] Feasibility check for L=131072: {"elapsed_s": 209.51, "remaining_wall_s": 590.49, "prev_length_wall_s": 126.22, "projected_wall_s": 378.66, "prev_peak_vram_mib": 27891.72, "proceed": true, "reason": "sufficient_budget_and_time"}
+[StageB-Opt + 209.5s] ================ Context Length L=131072 ================
+[StageB-Opt + 209.8s] Measuring stage scaling breakdown at L=131072...
+[StageB-Opt + 210.2s] --- L=131072 Arm 1/4: dense_bf16_triton_splitk_graph (bf16_static) ---
+[StageB-Opt + 271.4s] L=131072 dense_bf16_triton_splitk_graph: med=24.0857ms/tok std=0.0047 TTFT=16018.3ms PrefillPeak=37736.8MiB DecodePeak=22281.0MiB KV=4150.1MiB (1.00x)
+[StageB-Opt + 271.6s] --- L=131072 Arm 2/4: hhsa_bf16_g4_mode_e (bf16_static) ---
+[StageB-Opt + 329.1s] L=131072 hhsa_bf16_g4_mode_e: med=16.5167ms/tok std=0.0171 TTFT=15840.1ms PrefillPeak=37796.5MiB DecodePeak=22341.7MiB KV=4150.1MiB (1.00x)
+[StageB-Opt + 329.4s] --- L=131072 Arm 3/4: hhsa_k8v4_g4_mode_e (kivi_k8v4) ---
+[StageB-Opt + 386.9s] L=131072 hhsa_k8v4_g4_mode_e: med=16.1345ms/tok std=0.0060 TTFT=15897.0ms PrefillPeak=35699.4MiB DecodePeak=19941.1MiB KV=1672.6MiB (2.45x)
+[StageB-Opt + 387.2s] --- L=131072 Arm 4/4: hhsa_k4v4_g4_mode_e (kivi_k4v4) ---
+[StageB-Opt + 444.7s] L=131072 hhsa_k4v4_g4_mode_e: med=16.1105ms/tok std=0.0260 TTFT=15908.8ms PrefillPeak=35278.2MiB DecodePeak=19455.8MiB KV=1159.8MiB (3.54x)
+[StageB-Opt + 445.0s] Persisted /vol/runs/phase8_modal/s1_kivi_graph_long_128k/s1_kivi_graph_long_128k_20261212T063620Z/s1_kivi_graph_long_L131072.json (wall=235.4s)
+[StageB-Opt + 445.2s] Completed progressive expansion: lengths=[65536, 131072] | GATE=PASS
+[W1212 06:44:22.227891514 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
