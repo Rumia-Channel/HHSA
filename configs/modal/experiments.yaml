@@ -414,3 +414,54 @@ experiments:
       - "8"
       - --max-wall-s
       - "800"
+
+  s2_long_quality_probe:
+    priority: S2-long-quality-probe
+    phase: phase8d
+    profile: a100_80gb
+    timeout_s: 480
+    description: "Long-context quality evaluation probe (dev split only, <= $0.50 cap) at 32K/64K/128K measuring per-sample cost, 4-arm sparsity vs quantization separation, and Indexer/KIVI diagnostics."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_eval
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --split
+      - dev
+      - --mode
+      - probe
+      - --lengths
+      - "32768"
+      - "65536"
+      - "131072"
+      - --max-new-tokens
+      - "24"
+      - --nll-eval-tokens
+      - "64"
+      - --n-mk-niah
+      - "1"
+      - --n-multi-evidence
+      - "1"
+      - --depth-points
+      - "0.50"
+      - --n-depth-per-point
+      - "1"
+      - --n-decoy
+      - "1"
+      - --n-paired-nll
+      - "1"
+      - --k8v4-splits
+      - "8"
+      - --k4v4-splits
+      - "8"
+      - --max-wall-s
+      - "430"

@@ -148,6 +148,47 @@ def _compare_logits_quality_vs_dense(
     }
 
 
+def _measure_bf16_static_cache_breakdown(cache: Any, active_seq_len: int) -> dict[str, Any]:
+    """Unified byte breakdown for BF16 StaticCache separating KV-only vs GDN state."""
+    reserved_kv = 0
+    active_kv = 0
+    gdn_bytes = 0
+    for layer in getattr(cache, "layers", []) or []:
+        k = getattr(layer, "keys", None)
+        v = getattr(layer, "values", None)
+        if isinstance(k, torch.Tensor) and k.numel() > 0:
+            reserved_kv += int(k.numel() * k.element_size())
+            max_len = int(k.shape[2]) if k.ndim >= 3 else active_seq_len
+            eff_len = min(int(active_seq_len), max_len)
+            active_kv += int((k.numel() // max(1, max_len)) * eff_len * k.element_size())
+        if isinstance(v, torch.Tensor) and v.numel() > 0:
+            reserved_kv += int(v.numel() * v.element_size())
+            max_len = int(v.shape[2]) if v.ndim >= 3 else active_seq_len
+            eff_len = min(int(active_seq_len), max_len)
+            active_kv += int((v.numel() // max(1, max_len)) * eff_len * v.element_size())
+        for attr in ("conv_states", "recurrent_states"):
+            st = getattr(layer, attr, None)
+            if isinstance(st, dict):
+                for t in st.values():
+                    if isinstance(t, torch.Tensor):
+                        gdn_bytes += int(t.numel() * t.element_size())
+            elif isinstance(st, (list, tuple)):
+                for t in st:
+                    if isinstance(t, torch.Tensor):
+                        gdn_bytes += int(t.numel() * t.element_size())
+            elif isinstance(st, torch.Tensor):
+                gdn_bytes += int(st.numel() * st.element_size())
+    return {
+        "reserved_kv_bytes": reserved_kv,
+        "active_kv_bytes": active_kv,
+        "gdn_state_bytes": gdn_bytes,
+        "reserved_total_cache_bytes": reserved_kv + gdn_bytes,
+        "active_total_cache_bytes": active_kv + gdn_bytes,
+        "reserved_kv_compression_ratio": 1.0,
+        "active_kv_compression_ratio": 1.0,
+    }
+
+
 def _build_cache(
     cache_mode: str, *, model_config: Any, max_cache_len: int
 ) -> StaticCache:
@@ -232,10 +273,11 @@ def run_arm_length_benchmark(
             comp_ratio_list.append(cache.compression_ratio())
             detailed_mem_last = cache.detailed_memory_breakdown()
         else:
-            kv_live_mib_list.append(_measure_static_cache_mib(cache))
-            gdn_mib_list.append(0.0)
+            bd = _measure_bf16_static_cache_breakdown(cache, active_seq_len=seq_len)
+            kv_live_mib_list.append(bd["reserved_kv_bytes"] / (1024.0**2))
+            gdn_mib_list.append(bd["gdn_state_bytes"] / (1024.0**2))
             comp_ratio_list.append(1.0)
-            detailed_mem_last = {}
+            detailed_mem_last = bd
 
         runner = AuditedFullModelGraphRunner(
             model,
