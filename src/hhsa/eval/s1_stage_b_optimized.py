@@ -737,6 +737,7 @@ def run_audit4_parity_and_tasks(
                 eager_tokens: list[int] = []
                 eager_logits_0: torch.Tensor | None = None
                 eager_logits_last: torch.Tensor | None = None
+                raw_logits_dtype: str | None = None
                 eager_sel_0: dict[int, list[int]] | None = None
                 eager_sel_last: dict[int, list[int]] | None = None
 
@@ -751,6 +752,7 @@ def run_audit4_parity_and_tasks(
                     )
                     logits_s = out_step.logits[:, -1, :]
                     if step == 0:
+                        raw_logits_dtype = str(logits_s.dtype)
                         eager_logits_0 = logits_s.detach().to(device="cpu", dtype=torch.float32).clone()
                         if kind == "sparse":
                             eager_sel_0 = _snapshot_selected_slots(backend)
