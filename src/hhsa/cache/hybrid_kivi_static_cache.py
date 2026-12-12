@@ -257,10 +257,12 @@ class KiviStaticCacheLayer(CacheLayerMixin):
         self.values = None
         return key_states, value_states
 
-    def get_seq_length(self) -> int:
+    def get_seq_length(self) -> int | torch.Tensor:
         if not self.is_initialized or self.total_len_buf is None:
             return 0
-        return int(self.total_len_buf.item())
+        # Return 0-D GPU tensor (matching transformers StaticLayer.cumulative_length)
+        # so forward() / mask construction never triggers a D2H sync during CUDA Graph capture.
+        return self.total_len_buf[0]
 
     def get_max_length(self) -> int:
         return self.max_cache_len

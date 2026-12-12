@@ -881,7 +881,7 @@ def main() -> int:
         report["audit_a_graph_vs_eager_parity"] = audit_a
         report["audit_b_dense_vs_hhsa_quality"] = audit_b
     finally:
-        adapter.uninstall()
+        adapter.uninstall(model)
 
     report["process_status"] = "ok"
     report["quality_gate"] = evaluate_kivi_quality_gate(report)
