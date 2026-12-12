@@ -676,6 +676,51 @@ experiments:
       - --seed
       - "42"
 
+  s3_gad_9b_arm4_32k_screen:
+    priority: S3-gad-9b-arm4-32k-screen
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 720
+    description: "Matched screen Arm 4 (Selective g4, bit-identical parent/stream/order/LR/budget to arm3 + Restricted Forward KL over Top-128 blocks + Answer Mass + Decoy Margin, 8K->16K->32K = 2.62M planned tok, keyed CPU prep cache, per-stage checkpoints)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm4_mix_gad_g4_recall_restricted_kl
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --init-checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --save-every-steps
+      - "32"
+      - --seed
+      - "42"
+
   s3_dev_eval_base_32k128k:
     priority: S3-dev-eval-base
     phase: phase8c
@@ -784,4 +829,44 @@ experiments:
       - --skip-speed
       - --max-wall-s
       - "285"
+
+  s3_dev_eval_arm4_32k128k:
+    priority: S3-dev-eval-arm4
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 420
+    description: "Post-distillation Arm 4 (32K Restricted Forward KL + Recall Loss) 32K/128K dev quality screen + Arm 3 stage0 (8K) & stage1 (16K) 128K regression diagnosis in one container."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm4_32k_screen/s3_gad_9b_arm4_32k_screen_20261212T112940Z/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "32768"
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-speed
+      - --max-wall-s
+      - "350"
+      - --extra-128k-checkpoint
+      - arm3_stage0_L8192=/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --extra-128k-checkpoint
+      - arm3_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage1_L16384_indexer.pt
 
