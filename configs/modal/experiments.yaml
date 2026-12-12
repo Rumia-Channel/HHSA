@@ -713,3 +713,75 @@ experiments:
       - --max-wall-s
       - "220"
 
+  s3_dev_eval_arm2_32k128k:
+    priority: S3-dev-eval-arm2
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Post-distillation Arm 2 (32K KL-only) 32K/128K dev quality screen (Dense vs Sink-fixed K512/K2048: Paired delta-NLL, Streaming AMR stride=8, Evidence Recall)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm2_32k_screen/s3_gad_9b_arm2_32k_screen_20261212T093259Z/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "32768"
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-speed
+      - --max-wall-s
+      - "285"
+
+  s3_dev_eval_arm3_32k128k:
+    priority: S3-dev-eval-arm3
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Post-distillation Arm 3 (32K KL + Answer Mass + Decoy Margin) 32K/128K dev quality screen (Dense vs Sink-fixed K512/K2048: Paired delta-NLL, Streaming AMR stride=8, Evidence Recall)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "32768"
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-speed
+      - --max-wall-s
+      - "285"
+

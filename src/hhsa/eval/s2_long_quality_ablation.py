@@ -148,6 +148,12 @@ class AblationArmSpec:
 def build_ablation_arms(block_size: int, arm_set: str = "full") -> tuple[AblationArmSpec, ...]:
     """Build granularity-unified AblationArmSpecs using the actual Indexer `block_size`."""
     r = int(block_size)
+    if arm_set == "distill_screen":
+        return (
+            AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
+            AblationArmSpec("hhsa_g4_k512_c2048", "hhsa", "selective_g4_4L", 512, 2048, r, True, False),
+            AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, False),
+        )
     if arm_set == "128k_followup":
         return (
             AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),

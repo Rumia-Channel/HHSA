@@ -205,6 +205,13 @@ def test_shared_prefill_state_restore_and_contamination_guard() -> None:
 
 
 def test_ablation_arm_specs_explicit_units() -> None:
+    ds_arms = build_ablation_arms(block_size=4, arm_set="distill_screen")
+    assert [a.name for a in ds_arms] == [
+        "dense_bf16",
+        "hhsa_g4_k512_c2048",
+        "hhsa_g4_k2048_c8192",
+    ]
+    assert all(a.enforce_sink_in_sel for a in ds_arms)
     arms = build_ablation_arms(block_size=4, arm_set="128k_followup")
     names = [a.name for a in arms]
     assert "hhsa_g4_k512_c2048_oldsink" in names
