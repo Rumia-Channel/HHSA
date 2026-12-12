@@ -465,3 +465,44 @@ experiments:
       - "8"
       - --max-wall-s
       - "430"
+
+  s2_long_quality_ablation:
+    priority: S2-long-quality-ablation
+    phase: phase8d
+    profile: a100_80gb
+    timeout_s: 900
+    description: "BF16 long-context sparsity root-cause ablation (dev split only, <= $1.00 cap incl. incidentals): K/C budget (512/2048..2048/8192), Selective g4 4L vs Indep QSA 8L, Streaming Block Oracle K512/K1024/K2048, book-level Paired delta-NLL, Streaming AMR, Evidence Recall, and Graph Decode speed."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --split
+      - dev
+      - --lengths
+      - "32768"
+      - "131072"
+      - --optional-64k
+      - --optional-64k-max-elapsed-s
+      - "500"
+      - --n-books
+      - "5"
+      - --nll-eval-tokens
+      - "64"
+      - --max-new-tokens
+      - "24"
+      - --speed-gen-tokens
+      - "64"
+      - --speed-repeats
+      - "3"
+      - --max-wall-s
+      - "780"
