@@ -1,0 +1,51 @@
+[StageB-Opt +   0.0s] Loading Qwen3.5-9B-Base from /vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404 on cuda...
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   1%|          | 9/760 [00:00<00:08, 88.43it/s]Loading weights:   4%|▎         | 27/760 [00:00<00:05, 132.47it/s]Loading weights:   5%|▌         | 41/760 [00:00<00:09, 78.17it/s] Loading weights:   9%|▉         | 68/760 [00:00<00:05, 128.55it/s]Loading weights:  11%|█         | 85/760 [00:00<00:06, 100.31it/s]Loading weights:  14%|█▍        | 107/760 [00:00<00:05, 122.68it/s]Loading weights:  16%|█▌        | 123/760 [00:01<00:06, 104.89it/s]Loading weights:  18%|█▊        | 136/760 [00:01<00:05, 107.16it/s]Loading weights:  20%|█▉        | 149/760 [00:01<00:05, 109.28it/s]Loading weights:  21%|██▏       | 162/760 [00:01<00:05, 106.84it/s]Loading weights:  23%|██▎       | 174/760 [00:01<00:05, 107.01it/s]Loading weights:  25%|██▍       | 189/760 [00:01<00:05, 102.00it/s]Loading weights:  27%|██▋       | 204/760 [00:01<00:05, 109.85it/s]Loading weights:  29%|██▉       | 222/760 [00:01<00:04, 127.17it/s]Loading weights:  31%|███       | 236/760 [00:02<00:04, 110.07it/s]Loading weights:  33%|███▎      | 248/760 [00:02<00:04, 105.26it/s]Loading weights:  35%|███▍      | 264/760 [00:02<00:04, 115.16it/s]Loading weights:  37%|███▋      | 284/760 [00:02<00:03, 131.88it/s]Loading weights:  39%|███▉      | 298/760 [00:02<00:03, 119.72it/s]Loading weights:  43%|████▎     | 324/760 [00:02<00:02, 151.88it/s]Loading weights:  47%|████▋     | 358/760 [00:02<00:02, 195.40it/s]Loading weights:  53%|█████▎    | 400/760 [00:02<00:01, 245.84it/s]Loading weights:  57%|█████▋    | 430/760 [00:03<00:01, 258.88it/s]Loading weights:  85%|████████▍ | 643/760 [00:03<00:00, 773.56it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 237.36it/s]
+[StageB-Opt +  22.6s] Running one-time global model JIT warmup (L=512 prefill + 2 decode steps)...
+[StageB-Opt +  86.9s] Global model JIT warmup finished in 64215.1 ms
+[StageB-Opt +  87.2s] === Arm 1/4: dense_bf16_triton_splitk_graph (bf16_static) ===
+[StageB-Opt + 103.4s] dense_bf16_triton_splitk_graph L=2048: med=14.7054ms/tok std=0.0554 TTFT=174.3ms KV=118.1MiB (1.00x) PeakAlloc=18388.9MiB
+[StageB-Opt + 120.6s] dense_bf16_triton_splitk_graph L=4096: med=14.8289ms/tok std=0.0204 TTFT=330.3ms KV=182.1MiB (1.00x) PeakAlloc=18735.2MiB
+[StageB-Opt + 139.3s] dense_bf16_triton_splitk_graph L=8192: med=15.1614ms/tok std=0.0107 TTFT=654.6ms KV=310.1MiB (1.00x) PeakAlloc=19387.1MiB
+[StageB-Opt + 161.1s] dense_bf16_triton_splitk_graph L=16384: med=15.7686ms/tok std=0.0070 TTFT=1319.1ms KV=566.1MiB (1.00x) PeakAlloc=20650.3MiB
+[StageB-Opt + 186.5s] dense_bf16_triton_splitk_graph L=24576: med=16.3376ms/tok std=0.0096 TTFT=2038.3ms KV=822.1MiB (1.00x) PeakAlloc=21913.6MiB
+[StageB-Opt + 217.1s] dense_bf16_triton_splitk_graph L=32768: med=16.9206ms/tok std=0.0124 TTFT=2793.2ms KV=1078.1MiB (1.00x) PeakAlloc=23176.8MiB
+[StageB-Opt + 217.1s] === Arm 2/4: hhsa_bf16_g4_mode_e (bf16_static) ===
+[StageB-Opt + 235.4s] hhsa_bf16_g4_mode_e L=2048: med=16.1725ms/tok std=0.0453 TTFT=178.8ms KV=118.1MiB (1.00x) PeakAlloc=18628.5MiB
+[StageB-Opt + 252.6s] hhsa_bf16_g4_mode_e L=4096: med=16.2872ms/tok std=0.0085 TTFT=336.0ms KV=182.1MiB (1.00x) PeakAlloc=18939.2MiB
+[StageB-Opt + 271.7s] hhsa_bf16_g4_mode_e L=8192: med=16.2518ms/tok std=0.0066 TTFT=646.8ms KV=310.1MiB (1.00x) PeakAlloc=19555.5MiB
+[StageB-Opt + 294.4s] hhsa_bf16_g4_mode_e L=16384: med=16.2888ms/tok std=0.0063 TTFT=1332.1ms KV=566.1MiB (1.00x) PeakAlloc=20783.1MiB
+[StageB-Opt + 321.3s] hhsa_bf16_g4_mode_e L=24576: med=16.2977ms/tok std=0.0130 TTFT=2048.9ms KV=822.1MiB (1.00x) PeakAlloc=22010.8MiB
+[StageB-Opt + 351.6s] hhsa_bf16_g4_mode_e L=32768: med=16.2945ms/tok std=0.0089 TTFT=2794.7ms KV=1078.1MiB (1.00x) PeakAlloc=23238.4MiB
+[StageB-Opt + 351.6s] === Arm 3/4: hhsa_k8v4_g4_mode_e (kivi_k8v4) ===
+[StageB-Opt + 371.7s] hhsa_k8v4_g4_mode_e L=2048: med=15.8423ms/tok std=0.0953 TTFT=182.4ms KV=34.6MiB (1.99x) PeakAlloc=18626.9MiB
+[StageB-Opt + 388.9s] hhsa_k8v4_g4_mode_e L=4096: med=15.8977ms/tok std=0.0051 TTFT=331.7ms KV=60.6MiB (2.19x) PeakAlloc=18899.3MiB
+[StageB-Opt + 407.8s] hhsa_k8v4_g4_mode_e L=8192: med=15.8659ms/tok std=0.0079 TTFT=666.5ms KV=112.6MiB (2.31x) PeakAlloc=19444.1MiB
+[StageB-Opt + 430.4s] hhsa_k8v4_g4_mode_e L=16384: med=15.9024ms/tok std=0.0083 TTFT=1327.9ms KV=216.6MiB (2.38x) PeakAlloc=20533.7MiB
+[StageB-Opt + 456.5s] hhsa_k8v4_g4_mode_e L=24576: med=15.8988ms/tok std=0.0085 TTFT=2053.4ms KV=320.6MiB (2.41x) PeakAlloc=21623.4MiB
+[StageB-Opt + 486.9s] hhsa_k8v4_g4_mode_e L=32768: med=15.9184ms/tok std=0.0113 TTFT=2825.4ms KV=424.6MiB (2.42x) PeakAlloc=22713.0MiB
+[StageB-Opt + 486.9s] === Arm 4/4: hhsa_k4v4_g4_mode_e (kivi_k4v4) ===
+[StageB-Opt + 504.9s] hhsa_k4v4_g4_mode_e L=2048: med=15.8712ms/tok std=0.0634 TTFT=183.5ms KV=25.8MiB (2.66x) PeakAlloc=18619.2MiB
+[StageB-Opt + 522.3s] hhsa_k4v4_g4_mode_e L=4096: med=15.9065ms/tok std=0.0079 TTFT=331.0ms KV=43.8MiB (3.03x) PeakAlloc=18884.7MiB
+[StageB-Opt + 540.7s] hhsa_k4v4_g4_mode_e L=8192: med=15.8815ms/tok std=0.0106 TTFT=654.8ms KV=79.8MiB (3.27x) PeakAlloc=19415.5MiB
+[StageB-Opt + 563.1s] hhsa_k4v4_g4_mode_e L=16384: med=15.8993ms/tok std=0.0085 TTFT=1321.7ms KV=151.8MiB (3.40x) PeakAlloc=20477.1MiB
+[StageB-Opt + 589.2s] hhsa_k4v4_g4_mode_e L=24576: med=15.9006ms/tok std=0.0104 TTFT=2049.7ms KV=223.8MiB (3.45x) PeakAlloc=21538.7MiB
+[StageB-Opt + 618.7s] hhsa_k4v4_g4_mode_e L=32768: med=15.9245ms/tok std=0.0092 TTFT=2818.2ms KV=295.8MiB (3.48x) PeakAlloc=22600.3MiB
+[StageB-Opt + 618.7s] === Audit A (Graph vs Eager Parity) & Audit B (Dense vs HHSA Quality) ===
+[StageB-Opt + 628.3s] AuditA natural_prose_L4096 dense_bf16_triton_splitk_graph: tok=140/140 gdn_exact=True
+[StageB-Opt + 639.8s] AuditA natural_prose_L4096 hhsa_bf16_g4_mode_e: tok=140/140 gdn_exact=True
+[StageB-Opt + 652.0s] AuditA natural_prose_L4096 hhsa_k8v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True
+[StageB-Opt + 663.0s] AuditA natural_prose_L4096 hhsa_k4v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True
+[StageB-Opt + 672.7s] AuditA needle_retrieval_L4096 dense_bf16_triton_splitk_graph: tok=140/140 gdn_exact=True passkey=True
+[StageB-Opt + 683.2s] AuditA needle_retrieval_L4096 hhsa_bf16_g4_mode_e: tok=140/140 gdn_exact=True passkey=True
+[StageB-Opt + 694.3s] AuditA needle_retrieval_L4096 hhsa_k8v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True passkey=True
+[StageB-Opt + 705.4s] AuditA needle_retrieval_L4096 hhsa_k4v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True passkey=True
+[StageB-Opt + 717.3s] AuditA natural_prose_L16384 dense_bf16_triton_splitk_graph: tok=140/140 gdn_exact=True
+[StageB-Opt + 730.4s] AuditA natural_prose_L16384 hhsa_bf16_g4_mode_e: tok=140/140 gdn_exact=True
+[StageB-Opt + 743.5s] AuditA natural_prose_L16384 hhsa_k8v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True
+[StageB-Opt + 756.5s] AuditA natural_prose_L16384 hhsa_k4v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True
+[StageB-Opt + 768.2s] AuditA needle_retrieval_L16384 dense_bf16_triton_splitk_graph: tok=140/140 gdn_exact=True passkey=True
+[StageB-Opt + 782.0s] AuditA needle_retrieval_L16384 hhsa_bf16_g4_mode_e: tok=140/140 gdn_exact=True passkey=True
+[StageB-Opt + 795.4s] AuditA needle_retrieval_L16384 hhsa_k8v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True passkey=True
+[StageB-Opt + 808.6s] AuditA needle_retrieval_L16384 hhsa_k4v4_g4_mode_e: tok=140/140 gdn_exact=True bounds=3 kivi_exact=True passkey=True
+[StageB-Opt + 808.8s] Wrote /vol/runs/phase8_modal/s1_kivi_graph_formal_32k/s1_kivi_graph_formal_32k_20261212T055846Z/s1_kivi_graph_bench.json (145546 bytes) | process_status=ok | QUALITY_GATE=PASS (failed=0)
+[W1212 06:12:43.252120494 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
