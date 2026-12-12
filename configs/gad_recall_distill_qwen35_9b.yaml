@@ -5,22 +5,21 @@
 # Reuses src/hhsa/training/gad_recall_distillation.py (with O(1)-matrix Streaming LSE
 # teacher + active-row subsetting + D1 strict trainer_state.pt resume).
 #
-# Matched ablation design (identical parent checkpoint, seed, token budget, and curriculum):
-#   arm0_len_only_indep8l_kl : Independent 8L (g=1), general text only, pure KL
-#                              -> isolates sequence-length extension alone
-#   arm1_len_gad_g4_kl       : Selective g4 (4L leaders + 4L followers), general text, pure KL
+# Matched ablation design (ALL formal arms use train_corpus_v2 to prevent v1 32K/64K
+# shortage & data-expansion confounding; identical parent checkpoint, seed, and actual tokens):
+#   arm0_len_only_indep8l_kl : Independent 8L (g=1), v2 general text only, pure KL
+#                              -> isolates sequence-length extension alone on v2
+#   arm1_len_gad_g4_kl       : Selective g4 (4L leaders + 4L followers), v2 general text only,
+#                              bit-identical data stream & actual tokens to arm0, pure KL
 #                              -> combined effect of GAD + Selective Sharing structure vs arm0
-#   arm2_mix_gad_g4_kl       : Selective g4, general + Recall Grid (30% synth), pure KL
-#                              -> exact same data stream/order/budget as arm3 (including synthetic),
-#                                 with lambda_answer=0, mu_margin=0
-#   arm3_mix_gad_g4_recall   : Selective g4, exact same data stream/order/budget as arm2,
+#   arm2_mix_gad_g4_kl       : Selective g4, v2 general + Qwen3.5-tokenized Recall Grid v2 (30%),
+#                              pure KL (lambda_answer=0, mu_margin=0)
+#                              -> bit-identical data stream, order & actual tokens to arm3/arm4
+#   arm3_mix_gad_g4_recall   : Selective g4, bit-identical stream/order/actual tokens to arm2,
 #                              + KL + Answer Mass + Decoy Margin
 #                              -> isolates pure Recall Loss effect vs arm2
-#   arm4_mix_gad_g4_recall_rkl: Arm 3 + Restricted KL (Top-128 blocks)
-#                              -> isolates Restricted KL at long context
-#
-# Note: train_corpus_v1 has only 15 docs >=32K and 2 docs >=64K; formal 32K/64K stages
-# require train_corpus_v2 (FineWeb-Edu + PG-19 train + length-matched Recall Grid 8K-64K).
+#   arm4_mix_gad_g4_recall_rkl: Arm 3 + Restricted KL (Top-128 blocks), bit-identical stream to arm2/arm3
+#                              -> isolates pure Restricted KL effect vs arm3
 
 phase: 8
 subsystem: "8C"
@@ -36,12 +35,18 @@ model:
   attn_implementation: "sdpa"
 
 corpus:
-  # Extended leakage-free train corpus (Wiki EN/JA + CodeParrot + FineWeb-Edu + PG-19 train).
-  # Probe starts on existing /vol/data/train_corpus_v1 (or local data/train_corpus_v1).
-  train_dir: "/vol/data/train_corpus_v1"
+  # Leakage-audited long-context corpus v2 (Wiki EN/JA + CodeParrot + FineWeb-Edu + PG-19 train,
+  # 1,215 docs / 16.48M Qwen3.5-9B tokens, 190x 32K & 75x 64K non-overlapping windows).
+  train_dir: "/vol/data/train_corpus_v2"
   recall_train_files:
-    - "/vol/data/recall_grid/train_en_8k_s42.jsonl.gz"
-    - "/vol/data/recall_grid/train_ja_8k_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_64k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_64k_qwen35_s42.jsonl.gz"
 
 indexer:
   block_size: 4

@@ -1,0 +1,149 @@
+version: train_corpus_v2
+tokenizer_repo: Qwen/Qwen3.5-9B-Base
+tokenizer_revision: 68c46c4b3498877f3ef123c856ecfde50c39f404
+train_dataset_sha: 80af45e0eabe7fe23cd3fe0eea71de1a7d3fb642040bf2a13276a47bf86a9c73
+train_jsonl_sha256: de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4
+total_docs: 1215
+total_tokens: 16479215
+overall_length_distribution:
+  min_tokens: 1688
+  median_tokens: 6970
+  p90_tokens: 19737
+  max_tokens: 1540899
+  docs_ge_8k: 545
+  docs_ge_16k: 183
+  docs_ge_32k: 57
+  docs_ge_64k: 28
+  windows_8k: 1471
+  windows_16k: 528
+  windows_32k: 190
+  windows_64k: 75
+leakage_audit:
+  eval_files_checked:
+  - data/eval_corpus_v1/dev.jsonl
+  - data/eval_corpus_v1/test.jsonl
+  - data/pg19_long_v1/dev.jsonl
+  - data/pg19_long_v1/test.jsonl
+  - data/recall_grid/dev_E_en_4k8k_s42.jsonl.gz
+  - data/recall_grid/dev_E_ja_4k8k_s42.jsonl.gz
+  - data/recall_grid/dev_V_en_4k8k_s42.jsonl.gz
+  - data/recall_grid/dev_V_ja_4k8k_s42.jsonl.gz
+  eval_docs_indexed: 225
+  rejections:
+    exact_hash: 0
+    pg19_url_or_ebook_id: 0
+    pg19_title_or_edition: 4
+    near_dup_eval: 11
+    near_dup_internal: 0
+  zero_eval_overlap_verified: true
+by_domain:
+  en:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.en
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+    subset_sha256: 0c56ee799a1bf60340de9bee9d9e41107e95c7ea7b0e110794a14eccce41be98
+    num_docs: 338
+    actual_tokens: 2518966
+    mix_ratio_tokens: 0.152857
+    length_distribution:
+      min_tokens: 2074
+      median_tokens: 6247
+      p90_tokens: 13985
+      max_tokens: 27806
+      docs_ge_8k: 121
+      docs_ge_16k: 19
+      docs_ge_32k: 0
+      docs_ge_64k: 0
+      windows_8k: 142
+      windows_16k: 19
+      windows_32k: 0
+      windows_64k: 0
+  ja:
+    repo_id: wikimedia/wikipedia
+    config: 20231101.ja
+    revision: b04c8d1ceb2f5cd4588862100d08de323dccfbaa
+    license: cc-by-sa-3.0
+    subset_sha256: 46364cadc69a066fdb4c5436fd74576b1e53ce4326ff53cbb4b99ba8d22e4cbd
+    num_docs: 272
+    actual_tokens: 2149307
+    mix_ratio_tokens: 0.130425
+    length_distribution:
+      min_tokens: 1688
+      median_tokens: 5093
+      p90_tokens: 17947
+      max_tokens: 57292
+      docs_ge_8k: 89
+      docs_ge_16k: 33
+      docs_ge_32k: 4
+      docs_ge_64k: 0
+      windows_8k: 142
+      windows_16k: 38
+      windows_32k: 4
+      windows_64k: 0
+  code:
+    repo_id: codeparrot/codeparrot-clean-valid
+    config: default
+    revision: 4db92d2ec0c1b4c41eeb439cfae16854511d9dcd
+    license: mit,apache-2.0,bsd-2-clause,bsd-3-clause,isc,unlicense
+    subset_sha256: 23f8da0d3eb97598587e4794e6bf71fbbbf897643483e5c0279e0eefbe568f88
+    num_docs: 356
+    actual_tokens: 2641386
+    mix_ratio_tokens: 0.160286
+    length_distribution:
+      min_tokens: 2205
+      median_tokens: 4260
+      p90_tokens: 17382
+      max_tokens: 76447
+      docs_ge_8k: 86
+      docs_ge_16k: 39
+      docs_ge_32k: 8
+      docs_ge_64k: 1
+      windows_8k: 157
+      windows_16k: 51
+      windows_32k: 9
+      windows_64k: 1
+  fineweb_edu:
+    repo_id: HuggingFaceFW/fineweb-edu
+    config: sample-10BT
+    revision: 87f09149ef4734204d70ed1d046ddc9ca3f2b8f9
+    license: odc-by
+    subset_sha256: 0101a0b7c8048da252367d26c52c87c9719512900f5c1e652072bc8d3d1c923b
+    num_docs: 209
+    actual_tokens: 3001852
+    mix_ratio_tokens: 0.18216
+    length_distribution:
+      min_tokens: 8202
+      median_tokens: 11673
+      p90_tokens: 23066
+      max_tokens: 109222
+      docs_ge_8k: 209
+      docs_ge_16k: 52
+      docs_ge_32k: 5
+      docs_ge_64k: 1
+      windows_8k: 296
+      windows_16k: 62
+      windows_32k: 7
+      windows_64k: 1
+  pg19_train:
+    repo_id: emozilla/pg19
+    config: default
+    revision: d2f3c93e25bc848bd62bec2aa27a6bec14f4faf4
+    license: apache-2.0 (Project Gutenberg public domain)
+    subset_sha256: b2139011266028f79a3418bc08280140186fe1780fa05d7a193f68657e7dc0e9
+    num_docs: 40
+    actual_tokens: 6167704
+    mix_ratio_tokens: 0.374272
+    length_distribution:
+      min_tokens: 34051
+      median_tokens: 73841
+      p90_tokens: 223479
+      max_tokens: 1540899
+      docs_ge_8k: 40
+      docs_ge_16k: 40
+      docs_ge_32k: 40
+      docs_ge_64k: 26
+      windows_8k: 734
+      windows_16k: 358
+      windows_32k: 170
+      windows_64k: 73

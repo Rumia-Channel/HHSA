@@ -2005,8 +2005,8 @@ def _stage_sample_plan(
     active_buckets: list[tuple[str, list[tuple[list[int], SampleRecallLabels]]]] = []
     if synthetic_ratio > 0.0:
         min_syn_len = (
-            int(stage.seq_len) // 2
-            if (match_synthetic_to_stage and int(stage.seq_len) > 8192)
+            (int(stage.seq_len) * 3) // 4
+            if (match_synthetic_to_stage and int(stage.seq_len) >= 8192)
             else 0
         )
         for bucket_idx, bucket in enumerate(synthetic_buckets):

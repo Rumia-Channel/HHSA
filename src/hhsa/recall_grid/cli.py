@@ -24,7 +24,7 @@ from .generator import generate_grid, load_filler_texts
 from .io import write_dataset
 from .solver import check_dataset
 from .splits import SPLITS, assign_split, split_seed
-from .tokenize import CharCountTokenizer
+from .tokenize import CharCountTokenizer, HFTokenizerAdapter
 
 
 def load_filler_jsonl(path: Path) -> dict[str, str]:
@@ -64,7 +64,14 @@ def cmd_gen(args) -> int:
     print(f"filler split counts: {counts}; using {len(mine)} documents for split {args.split}", flush=True)
 
     filler, provenance = load_filler_texts(mine)
-    tok = CharCountTokenizer(args.chars_per_token)
+    if args.hf_tokenizer:
+        from transformers import AutoTokenizer
+
+        hf_tk = AutoTokenizer.from_pretrained(args.hf_tokenizer, revision=args.hf_revision)
+        desc = f"{args.hf_tokenizer}@{args.hf_revision}" if args.hf_revision else str(args.hf_tokenizer)
+        tok = HFTokenizerAdapter(hf_tk, desc=desc)
+    else:
+        tok = CharCountTokenizer(args.chars_per_token)
     lengths = [int(x) for x in args.lengths.split(",")]
     seed = split_seed(args.split, args.seed)
     meta, documents = generate_grid(filler=filler, lengths=lengths, seed=seed, tok=tok, density=args.density, lang=args.lang)
@@ -119,6 +126,8 @@ def main() -> None:
     gen.add_argument("--lang", choices=("en", "ja"), default="en")
     gen.add_argument("--density", type=float, default=DENSITY)
     gen.add_argument("--chars-per-token", type=float, default=3.5)
+    gen.add_argument("--hf-tokenizer", type=str, default=None, help="real HF tokenizer repo/path to size documents exactly")
+    gen.add_argument("--hf-revision", type=str, default=None, help="optional pinned HF tokenizer revision")
     gen.add_argument("--salt", type=str, default="hhsa-recall-grid-v1")
     gen.add_argument("--domain", type=str, nargs="*", default=None, help="restrict filler to these corpus domains")
     gen.set_defaults(func=cmd_gen)

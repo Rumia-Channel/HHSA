@@ -52,20 +52,37 @@
 
 したがって、`v1` は 8K/16K プローブには十分だが、**32K/64K 本番カリキュラムには `train_corpus_v2`（FineWeb-Edu + PG-19 `train` + 各長さに整合した Recall Grid）の構築が必須**である。CPU 構築スクリプト `scripts/build_train_corpus_v2.py` および多ドメイン対応 `build_train_token_windows` を整備済み。
 
-### 3.1 目標トークン混合比（拡張学習コーパス `train_corpus_v2`）
-既存の `data/train_corpus_v1`（Wikipedia EN/JA + CodeParrot、計 7.52M tokens）を保持したまま、別バージョン `data/train_corpus_v2` を構築する：
-- **一般文・長文自然テキスト（70%）**:
-  - 既存 Wikipedia EN (10%) / Wikipedia JA (15%) / CodeParrot (10%)
-  - **FineWeb-Edu** (`HuggingFaceFW/fineweb-edu`, `sample-10BT`, revision `87f09149ef4734204d70ed1d046ddc9ca3f2b8f9`, `split="train"`): 15%
-  - **PG-19 `train`** (`deepmind/pg19`, `split="train"` のみ): 20%（長文 16K–64K ウィンドウの主要供給源）
-- **Recall Grid 合成課題（30%、`arm2` 以降）**:
-  - `hhsa.recall_grid.cli gen --split train` で 8K / 16K / 32K / 64K の英語・日本語課題を生成（背景文書は `train` 分割のみ）。
+### 3.1 `train_corpus_v2` 構築結果・実データ配分（Qwen3.5-9B 実トークナイザ計測済）
+- `train_dataset_sha`: `80af45e0eabe7fe23cd3fe0eea71de1a7d3fb642040bf2a13276a47bf86a9c73`
+- `train_jsonl_sha256`: `de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4`
+- 合計: **1,215 文書 / 16,479,215 実トークン**、非重複ウィンドウ数 **8K: 1,471 / 16K: 528 / 32K: 190 / 64K: 75**（全 4 段階の必要 step 64/64/32/24 に対し 3.1×〜23× の非反復余裕を確保）。
+- **正式全アーム（`arm0`〜`arm4`）で `train_corpus_v2` を共通基盤として採用**することで、`arm0`/`arm1` の 32K/64K 系列不足とデータ拡張効果の交絡を完全に排除する。
 
-### 3.2 汚染防止ルール（ゼロ混入保証）
-1. **PG-19 分離**: `deepmind/pg19` の `split="train"` のみ取得し、`data/pg19_long_v1/dev.jsonl` および `data/pg19_long_v1/test.jsonl` の全 `text_sha256`・`doc_id`・書籍タイトルを除外リストに登録（`test.jsonl` の本文は人間・モデルが閲覧せずハッシュ照合のみ）。
-2. **既存評価コーパス分離**: `data/eval_corpus_v1/{dev,test}.jsonl` の全 `text_sha256` を除外（`train_corpus.py` 既存ロジック継承）。
-3. **Recall Grid 分離**: `gad_recall_distillation.py` の `split == "train"` 強制チェックにより、`dev`/`test`/`E`/`V`/`F1`/`F2` はローダーが即座に拒否する。
-4. **RULER・その他評価専用ベンチマーク**: 学習データへの混入を全面禁止。
+| ドメイン | ソース・Revision | ライセンス | Subset SHA-256 (先頭12) | 文書数 | 実トークン数 (比率) | 非重複 Window (8K / 16K / 32K / 64K) |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| `en` | `wikimedia/wikipedia` (`20231101.en`, `b04c8d1ceb2f`) | `cc-by-sa-3.0` | `0c56ee799a1b` | 338 | 2,518,966 (15.3%) | 142 / 19 / 0 / 0 |
+| `ja` | `wikimedia/wikipedia` (`20231101.ja`, `b04c8d1ceb2f`) | `cc-by-sa-3.0` | `46364cadc69a` | 272 | 2,149,307 (13.0%) | 142 / 38 / 4 / 0 |
+| `code` | `codeparrot/codeparrot-clean-valid` (`4db92d2ec0c1`) | `mit,apache-2.0,bsd,isc,unlicense` | `23f8da0d3eb9` | 356 | 2,641,386 (16.0%) | 157 / 51 / 9 / 1 |
+| `fineweb_edu` | `HuggingFaceFW/fineweb-edu` (`sample-10BT`, `87f09149ef47`) | `odc-by` | `0101a0b7c804` | 209 | 3,001,852 (18.2%) | 296 / 62 / 7 / 1 |
+| `pg19_train` | `emozilla/pg19` (`split=train`, `d2f3c93e25bc`) | `apache-2.0` (PG PD) | `b21390112660` | 40 | 6,167,704 (37.4%) | 734 / 358 / 170 / 73 |
+| **一般文合計** | — | — | `80af45e0eabe` | **1,215** | **16,479,215 (100%)** | **1,471 / 528 / 190 / 75** |
+
+- **Qwen3.5-9B 実トークナイザ版 Recall Grid v2（`data/recall_grid_v2/`, 全 1,920 items solver 検証合格）**:
+  - 8K: EN 30 docs (`7,779–7,791` doc tok, SHA `a6e9a44a427b`) / JA 30 docs (`7,779–7,787` doc tok, SHA `e72651fbdc82`)
+  - 16K: EN 15 docs (`15,957–15,978` doc tok, SHA `3faec4409ad5`) / JA 15 docs (`15,961–15,977` doc tok, SHA `82f482ca0778`)
+  - 32K: EN 7 docs (`32,326–32,341` doc tok, SHA `c742320e07ed`) / JA 8 docs (`32,330–32,344` doc tok, SHA `e6af215716ec`)
+  - 64K: EN 4 docs (`65,062–65,092` doc tok, SHA `3d32974cfad4`) / JA 4 docs (`65,067–65,084` doc tok, SHA `43f825d9587b`)
+  - `match_synthetic_to_stage: true`（下限 `0.75 * seq_len`）により、各ステージは対応長の合成課題のみを参照し、実消費トークン数も一般文ウィンドウの 98.5%〜99.8% で一致する。
+
+### 3.2 汚染防止ルールおよび実測監査結果（ゼロ混入保証）
+1. **評価・Sealed Test 照合対象（計 225 文書インデックス化、`test.jsonl` 本文は非表示）**: `data/eval_corpus_v1/{dev,test}.jsonl`、`data/pg19_long_v1/{dev,test}.jsonl`、`data/recall_grid/dev_{E,V}_{en,ja}_4k8k_s42.jsonl.gz`。
+2. **実測除外件数**:
+   - 完全一致 SHA-256 (`exact_hash`): **0 件**
+   - PG-19 URL / Gutenberg ebook ID 一致 (`pg19_url_or_ebook_id`): **0 件**
+   - PG-19 同一書籍・異版タイトル検出（正規化タイトル一致＋重要語 Jaccard ≥ 0.60）: **4 件を事前除外**
+   - 12-word Shingle 近似重複検出（評価文書との共有 ≥ 3 shingle）: **11 件を事前除外**（v1 code 由来）
+   - 学習内近似重複 (`near_dup_internal`): **0 件**
+3. **Recall Grid 分離**: `split == "train"` 強制チェックと `filler_split=train` 分割により評価用フィラーとの混入ゼロ。RULER 等の評価専用ベンチマークは全面禁止。
 
 ## 4. 計算量・VRAM・スループット・費用見積もり（プローブ実測較正済み・Modal A100-80GB）
 
