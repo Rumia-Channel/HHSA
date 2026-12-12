@@ -23,6 +23,7 @@ Every token at global position `pos >= S` with `rel = pos - S` is written to
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 import math
 from typing import Any
 
@@ -518,6 +519,280 @@ if TRITON_AVAILABLE:
         out_vec = (acc * inv_l).to(q_dtype)
         tl.store(OUT + h_q * soh + d_offs * sod, out_vec, mask=d_mask)
 
+    @triton.jit
+    def _static_kivi_sparse_attn_splitk_stage1_kernel(
+        Q,  # [1, Hq, 1, D]
+        SINK_K, SINK_V,
+        KQ_P, KQ_S, KQ_Z,
+        VQ_P, VQ_S, VQ_Z,
+        RES_K, RES_V,
+        SEL,  # [1, 1, Ksel]
+        TOTAL_PTR,
+        QUANT_LEN_PTR,
+        PARTIAL_ACC,  # [Hq, NUM_SPLITS, D] fp32
+        PARTIAL_M,  # [Hq, NUM_SPLITS] fp32
+        PARTIAL_L,  # [Hq, NUM_SPLITS] fp32
+        sqh, sqd,
+        skh, sks, skd,
+        svh, svs, svd,
+        kqh, kqg, kqo, kqd,
+        kqsh, kqsg, kqsd,
+        kqzh, kqzg, kqzd,
+        vqh, vqt, vqd, vqg, vqo,
+        vqsh, vqst, vqsg,
+        vqzh, vqzt, vqzg,
+        rkh, rkt, rkd,
+        rvh, rvt, rvd,
+        ssel,
+        pah, pas, pad,
+        pmh, pms,
+        plh, pls,
+        n_rep, ksel, split_len, scale,
+        SINK_LEN: tl.constexpr,
+        R_CAP: tl.constexpr,
+        KEY_BITS: tl.constexpr,
+        VAL_BITS: tl.constexpr,
+        K_GROUP_SIZE: tl.constexpr,
+        V_GROUP_SIZE: tl.constexpr,
+        D: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+        BLOCK_K: tl.constexpr,
+        CACHE_FP32: tl.constexpr,
+    ):
+        """Split-K Stage 1: processes one K-slice [split_id*split_len, end) per (Hq, split_id)."""
+        h_q = tl.program_id(0).to(tl.int64)
+        split_id = tl.program_id(1).to(tl.int64)
+        hkv = h_q // n_rep
+
+        total = tl.load(TOTAL_PTR).to(tl.int64)
+        quant_len = tl.load(QUANT_LEN_PTR).to(tl.int64)
+
+        k_start = split_id * split_len
+        k_end = tl.minimum(k_start + split_len, ksel)
+
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+
+        q_vec = tl.load(Q + h_q * sqh + d_offs * sqd, mask=d_mask, other=0.0)
+        q_f32 = q_vec.to(tl.float32)
+
+        m_i = tl.full((), float("-inf"), tl.float32)
+        l_i = tl.full((), 0.0, tl.float32)
+        acc = tl.zeros([BLOCK_D], dtype=tl.float32)
+
+        for k0 in range(k_start, k_end, BLOCK_K):
+            slot_offs = k0 + tl.arange(0, BLOCK_K)
+            in_range = slot_offs < k_end
+            slot = tl.load(SEL + slot_offs.to(tl.int64) * ssel, mask=in_range, other=-1).to(tl.int64)
+            valid = in_range & (slot >= 0) & (slot < total)
+            slot_safe = tl.where(valid, slot, 0)
+
+            rel = slot_safe - SINK_LEN
+            in_quant = valid & (rel >= 0) & (rel < quant_len)
+            rel_q = tl.where(in_quant, rel, 0)
+            q_row = in_quant[:, None]
+            in_res = valid & (rel >= quant_len)
+            res_idx = tl.where(in_res, rel % R_CAP, 0)
+            r_row = in_res[:, None]
+
+            # --- Phase 1: Keys ONLY ---
+            k_vals = tl.zeros([BLOCK_K, BLOCK_D], dtype=tl.float32)
+            if SINK_LEN > 0:
+                in_sink = valid & (slot_safe < SINK_LEN)
+                s_idx = tl.where(in_sink, slot_safe, 0)
+                s_row = in_sink[:, None]
+                sk = tl.load(
+                    SINK_K + hkv * skh + s_idx[:, None] * sks + d_offs[None, :] * skd,
+                    mask=s_row & d_mask[None, :],
+                    other=0.0,
+                )
+                k_vals = tl.where(s_row, sk.to(tl.float32), k_vals)
+
+            k_group = rel_q // K_GROUP_SIZE
+            k_off = rel_q % K_GROUP_SIZE
+            if KEY_BITS == 8:
+                k_idx = k_group * kqg + k_off * kqo
+            else:
+                k_idx = k_group * kqg + (k_off // 2) * kqo
+            k_packed = tl.load(
+                KQ_P + hkv * kqh + k_idx[:, None] + d_offs[None, :] * kqd,
+                mask=q_row & d_mask[None, :],
+                other=0,
+            )
+            if KEY_BITS == 8:
+                k_code = k_packed.to(tl.float32)
+            else:
+                k_hi = (k_off % 2) != 0
+                k_shift = tl.where(k_hi, 4, 0)[:, None]
+                k_code = ((k_packed >> k_shift) & 0x0F).to(tl.float32)
+            k_sc = tl.load(
+                KQ_S + hkv * kqsh + k_group[:, None] * kqsg + d_offs[None, :] * kqsd,
+                mask=q_row & d_mask[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            k_zp = tl.load(
+                KQ_Z + hkv * kqzh + k_group[:, None] * kqzg + d_offs[None, :] * kqzd,
+                mask=q_row & d_mask[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            k_deq = k_code * k_sc + k_zp
+            if not CACHE_FP32:
+                k_deq = k_deq.to(tl.bfloat16).to(tl.float32)
+            k_vals = tl.where(q_row, k_deq, k_vals)
+
+            rk = tl.load(
+                RES_K + hkv * rkh + res_idx[:, None] * rkt + d_offs[None, :] * rkd,
+                mask=r_row & d_mask[None, :],
+                other=0.0,
+            )
+            k_vals = tl.where(r_row, rk.to(tl.float32), k_vals)
+
+            scores = tl.sum(k_vals * q_f32[None, :], axis=1) * scale
+            scores = tl.where(valid, scores, float("-inf"))
+
+            block_max = tl.max(scores, axis=0)
+            new_m = tl.maximum(m_i, block_max)
+            alpha = tl.where(m_i == float("-inf"), 0.0, tl.exp(m_i - new_m))
+            p = tl.where(valid, tl.exp(scores - new_m), 0.0)
+            l_i = l_i * alpha + tl.sum(p, axis=0)
+            m_i = new_m
+
+            # --- Phase 2: Values ONLY ---
+            v_vals = tl.zeros([BLOCK_K, BLOCK_D], dtype=tl.float32)
+            if SINK_LEN > 0:
+                in_sink_v = valid & (slot_safe < SINK_LEN)
+                s_idx_v = tl.where(in_sink_v, slot_safe, 0)
+                s_row_v = in_sink_v[:, None]
+                sv = tl.load(
+                    SINK_V + hkv * svh + s_idx_v[:, None] * svs + d_offs[None, :] * svd,
+                    mask=s_row_v & d_mask[None, :],
+                    other=0.0,
+                )
+                v_vals = tl.where(s_row_v, sv.to(tl.float32), v_vals)
+
+            if VAL_BITS == 8:
+                v_code = tl.load(
+                    VQ_P + hkv * vqh + rel_q[:, None] * vqt + d_offs[None, :] * vqd,
+                    mask=q_row & d_mask[None, :],
+                    other=0,
+                ).to(tl.float32)
+                v_sc = tl.load(
+                    VQ_S + hkv * vqsh + rel_q[:, None] * vqst,
+                    mask=q_row,
+                    other=0.0,
+                ).to(tl.float32)
+                v_deq = v_code * v_sc
+            else:
+                vg = d_offs // V_GROUP_SIZE
+                v_lane = d_offs % V_GROUP_SIZE
+                v_byte = v_lane // 2
+                v_hi = (v_lane % 2) != 0
+                v_packed = tl.load(
+                    VQ_P + hkv * vqh + rel_q[:, None] * vqt + vg[None, :] * vqg + v_byte[None, :] * vqo,
+                    mask=q_row & d_mask[None, :],
+                    other=0,
+                )
+                v_shift = tl.where(v_hi, 4, 0)[None, :]
+                v_code = ((v_packed >> v_shift) & 0x0F).to(tl.float32)
+                v_sc = tl.load(
+                    VQ_S + hkv * vqsh + rel_q[:, None] * vqst + vg[None, :] * vqsg,
+                    mask=q_row & d_mask[None, :],
+                    other=0.0,
+                ).to(tl.float32)
+                v_zp = tl.load(
+                    VQ_Z + hkv * vqzh + rel_q[:, None] * vqzt + vg[None, :] * vqzg,
+                    mask=q_row & d_mask[None, :],
+                    other=0.0,
+                ).to(tl.float32)
+                v_deq = v_code * v_sc + v_zp
+            if not CACHE_FP32:
+                v_deq = v_deq.to(tl.bfloat16).to(tl.float32)
+            v_vals = tl.where(q_row, v_deq, v_vals)
+
+            rv = tl.load(
+                RES_V + hkv * rvh + res_idx[:, None] * rvt + d_offs[None, :] * rvd,
+                mask=r_row & d_mask[None, :],
+                other=0.0,
+            )
+            v_vals = tl.where(r_row, rv.to(tl.float32), v_vals)
+
+            acc = acc * alpha + tl.sum(p[:, None] * v_vals, axis=0)
+
+        tl.store(PARTIAL_ACC + h_q * pah + split_id * pas + d_offs * pad, acc, mask=d_mask)
+        tl.store(PARTIAL_M + h_q * pmh + split_id * pms, m_i)
+        tl.store(PARTIAL_L + h_q * plh + split_id * pls, l_i)
+
+    @triton.jit
+    def _static_kivi_sparse_attn_splitk_reduce_kernel(
+        PARTIAL_ACC,  # [Hq, NUM_SPLITS, D] fp32
+        PARTIAL_M,  # [Hq, NUM_SPLITS] fp32
+        PARTIAL_L,  # [Hq, NUM_SPLITS] fp32
+        OUT,  # [1, Hq, 1, D]
+        pah, pas, pad,
+        pmh, pms,
+        plh, pls,
+        soh, sod,
+        NUM_SPLITS: tl.constexpr,
+        D: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        """Split-K Stage 2: numerically stable log-sum-exp reduction across NUM_SPLITS."""
+        h_q = tl.program_id(0).to(tl.int64)
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+
+        m_glob = tl.full((), float("-inf"), tl.float32)
+        l_glob = tl.full((), 0.0, tl.float32)
+        acc_glob = tl.zeros([BLOCK_D], dtype=tl.float32)
+
+        for s_idx in range(0, NUM_SPLITS):
+            m_s = tl.load(PARTIAL_M + h_q * pmh + s_idx * pms)
+            l_s = tl.load(PARTIAL_L + h_q * plh + s_idx * pls)
+            acc_s = tl.load(PARTIAL_ACC + h_q * pah + s_idx * pas + d_offs * pad, mask=d_mask, other=0.0)
+            has_s = l_s > 0.0
+            new_m = tl.where(has_s, tl.maximum(m_glob, m_s), m_glob)
+            alpha_g = tl.where(m_glob == float("-inf"), 0.0, tl.exp(m_glob - new_m))
+            alpha_s = tl.where(has_s, tl.exp(m_s - new_m), 0.0)
+            l_glob = l_glob * alpha_g + l_s * alpha_s
+            acc_glob = acc_glob * alpha_g + acc_s * alpha_s
+            m_glob = new_m
+
+        inv_l = tl.where(l_glob > 0.0, 1.0 / l_glob, 0.0)
+        out_ptr = OUT + h_q * soh + d_offs * sod
+        tl.store(out_ptr, (acc_glob * inv_l).to(out_ptr.dtype.element_ty), mask=d_mask)
+
+
+@dataclass
+class KiviSplitKWorkspace:
+    """Pre-allocated static FP32 workspace for CUDA-Graph-safe Split-K KIVI decode."""
+
+    partial_acc: torch.Tensor  # [Hq, num_splits, D] fp32
+    partial_m: torch.Tensor  # [Hq, num_splits] fp32
+    partial_l: torch.Tensor  # [Hq, num_splits] fp32
+    num_splits: int
+
+    def bytes(self) -> int:
+        return int(
+            self.partial_acc.numel() * self.partial_acc.element_size()
+            + self.partial_m.numel() * self.partial_m.element_size()
+            + self.partial_l.numel() * self.partial_l.element_size()
+        )
+
+
+def allocate_kivi_splitk_workspace(
+    num_q_heads: int,
+    head_dim: int,
+    num_splits: int,
+    device: torch.device,
+) -> KiviSplitKWorkspace:
+    ns = max(1, int(num_splits))
+    return KiviSplitKWorkspace(
+        partial_acc=torch.empty((num_q_heads, ns, head_dim), dtype=torch.float32, device=device),
+        partial_m=torch.empty((num_q_heads, ns), dtype=torch.float32, device=device),
+        partial_l=torch.empty((num_q_heads, ns), dtype=torch.float32, device=device),
+        num_splits=ns,
+    )
+
 
 @torch.no_grad()
 def static_kivi_decode_append_and_flush(
@@ -671,8 +946,16 @@ def triton_kivi_static_sparse_attention(
     token_slots: torch.Tensor,  # [1, 1, Ksel] int32/int64
     *,
     scaling: float,
+    num_splits: int = 1,
+    splitk_workspace: KiviSplitKWorkspace | None = None,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """CUDA-Graph-safe Fused KIVI Sparse Decode Attention over a `KiviStaticCacheLayer`."""
+    """CUDA-Graph-safe Fused KIVI Sparse Decode Attention over a `KiviStaticCacheLayer`.
+
+    When `num_splits <= 1`, uses the original single-pass `_static_kivi_sparse_attn_decode_kernel`.
+    When `num_splits > 1`, uses the two-stage Split-K kernels (`stage1` + `reduce`) with the
+    pre-allocated static `splitk_workspace` (zero dynamic allocation inside CUDA Graph).
+    """
     b, hq, tq, d = q.shape
     if b != 1 or tq != 1:
         raise ValueError(f"Expected [1, Hq, 1, D] query, got {tuple(q.shape)}")
@@ -684,11 +967,13 @@ def triton_kivi_static_sparse_attention(
     r_cap = int(kivi_layer.ring_capacity)
     key_bits = int(kivi_layer.key_bits)
     val_bits = int(kivi_layer.value_bits)
+    ns = max(1, int(num_splits))
 
     if TRITON_AVAILABLE and q.is_cuda:
         block_d = 1 << (d - 1).bit_length()
         block_k = min(16, 1 << (max(1, ksel) - 1).bit_length())
-        out = torch.empty_like(q)
+        if out is None:
+            out = torch.empty_like(q)
         sink_k = kivi_layer.sink_k
         sink_v = kivi_layer.sink_v
         kq_p, kq_s, kq_z = kivi_layer.kq_p, kivi_layer.kq_s, kivi_layer.kq_z
@@ -702,7 +987,49 @@ def triton_kivi_static_sparse_attention(
         vqsg = vq_s.stride(3) if val_bits == 4 else 0
         vqzg = vq_z.stride(3) if val_bits == 4 else 0
 
-        _static_kivi_sparse_attn_decode_kernel[(hq,)](
+        if ns <= 1:
+            _static_kivi_sparse_attn_decode_kernel[(hq,)](
+                q,
+                sink_k, sink_v,
+                kq_p, kq_s, kq_z,
+                vq_p, vq_s, vq_z,
+                res_k, res_v,
+                token_slots,
+                kivi_layer.total_len_buf,
+                kivi_layer.quant_len_buf,
+                out,
+                q.stride(1), q.stride(3),
+                sink_k.stride(1), sink_k.stride(2), sink_k.stride(3),
+                sink_v.stride(1), sink_v.stride(2), sink_v.stride(3),
+                kq_p.stride(1), kq_p.stride(2), kq_p.stride(3), kq_p.stride(4),
+                kq_s.stride(1), kq_s.stride(2), kq_s.stride(4),
+                kq_z.stride(1), kq_z.stride(2), kq_z.stride(4),
+                vq_p.stride(1), vq_p.stride(2), vqd, vqg, vqo,
+                vq_s.stride(1), vq_s.stride(2), vqsg,
+                vq_z.stride(1), vq_z.stride(2), vqzg,
+                res_k.stride(1), res_k.stride(2), res_k.stride(3),
+                res_v.stride(1), res_v.stride(2), res_v.stride(3),
+                token_slots.stride(-1), out.stride(1), out.stride(3),
+                n_rep, ksel, float(scaling),
+                SINK_LEN=s,
+                R_CAP=r_cap,
+                KEY_BITS=key_bits,
+                VAL_BITS=val_bits,
+                K_GROUP_SIZE=g,
+                V_GROUP_SIZE=g,
+                D=d,
+                BLOCK_D=block_d,
+                BLOCK_K=block_k,
+                CACHE_FP32=(kivi_layer.dtype == torch.float32),
+                num_warps=4,
+            )
+            return out
+
+        ws = splitk_workspace
+        if ws is None or ws.num_splits < ns or ws.partial_acc.shape[0] != hq or ws.partial_acc.shape[2] != d:
+            ws = allocate_kivi_splitk_workspace(hq, d, ns, q.device)
+        split_len = (ksel + ns - 1) // ns
+        _static_kivi_sparse_attn_splitk_stage1_kernel[(hq, ns)](
             q,
             sink_k, sink_v,
             kq_p, kq_s, kq_z,
@@ -711,7 +1038,7 @@ def triton_kivi_static_sparse_attention(
             token_slots,
             kivi_layer.total_len_buf,
             kivi_layer.quant_len_buf,
-            out,
+            ws.partial_acc, ws.partial_m, ws.partial_l,
             q.stride(1), q.stride(3),
             sink_k.stride(1), sink_k.stride(2), sink_k.stride(3),
             sink_v.stride(1), sink_v.stride(2), sink_v.stride(3),
@@ -723,8 +1050,11 @@ def triton_kivi_static_sparse_attention(
             vq_z.stride(1), vq_z.stride(2), vqzg,
             res_k.stride(1), res_k.stride(2), res_k.stride(3),
             res_v.stride(1), res_v.stride(2), res_v.stride(3),
-            token_slots.stride(-1), out.stride(1), out.stride(3),
-            n_rep, ksel, float(scaling),
+            token_slots.stride(-1),
+            ws.partial_acc.stride(0), ws.partial_acc.stride(1), ws.partial_acc.stride(2),
+            ws.partial_m.stride(0), ws.partial_m.stride(1),
+            ws.partial_l.stride(0), ws.partial_l.stride(1),
+            n_rep, ksel, split_len, float(scaling),
             SINK_LEN=s,
             R_CAP=r_cap,
             KEY_BITS=key_bits,
@@ -735,6 +1065,18 @@ def triton_kivi_static_sparse_attention(
             BLOCK_D=block_d,
             BLOCK_K=block_k,
             CACHE_FP32=(kivi_layer.dtype == torch.float32),
+            num_warps=4,
+        )
+        _static_kivi_sparse_attn_splitk_reduce_kernel[(hq,)](
+            ws.partial_acc, ws.partial_m, ws.partial_l,
+            out,
+            ws.partial_acc.stride(0), ws.partial_acc.stride(1), ws.partial_acc.stride(2),
+            ws.partial_m.stride(0), ws.partial_m.stride(1),
+            ws.partial_l.stride(0), ws.partial_l.stride(1),
+            out.stride(1), out.stride(3),
+            NUM_SPLITS=ns,
+            D=d,
+            BLOCK_D=block_d,
             num_warps=4,
         )
         return out

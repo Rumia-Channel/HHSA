@@ -13,7 +13,11 @@ from hhsa.adapters.base import AttentionInputs, AttentionOutput
 from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
 from hhsa.core.indexer import IndexerBank
 from hhsa.kernels.triton_fused_selection import fused_leader_score_select_expand
-from hhsa.kernels.triton_kivi_static_graph import triton_kivi_static_sparse_attention
+from hhsa.kernels.triton_kivi_static_graph import (
+    KiviSplitKWorkspace,
+    allocate_kivi_splitk_workspace,
+    triton_kivi_static_sparse_attention,
+)
 from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
 
 
@@ -302,6 +306,9 @@ class StaticFusedSparseBackend:
         device: torch.device,
         enable_partial_graph: bool = False,
         partial_graph_warmup: int = 2,
+        kivi_num_splits: int = 1,
+        num_q_heads: int | None = None,
+        head_dim: int | None = None,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -320,6 +327,14 @@ class StaticFusedSparseBackend:
         self.device = device
         self.enable_partial_graph = bool(enable_partial_graph)
         self.partial_graph_warmup = max(1, int(partial_graph_warmup))
+        self.kivi_num_splits = max(1, int(kivi_num_splits))
+        self._kivi_splitk_ws: KiviSplitKWorkspace | None = (
+            allocate_kivi_splitk_workspace(
+                int(num_q_heads), int(head_dim), self.kivi_num_splits, device
+            )
+            if (self.kivi_num_splits > 1 and num_q_heads is not None and head_dim is not None)
+            else None
+        )
 
         self.indexer_cache = StaticIndexerKVCache(
             active_layers=self.leader_layers,
@@ -425,10 +440,22 @@ class StaticFusedSparseBackend:
             self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
             tok_slots = self.candidate_buf.token_slots_buf(lid)
         if kivi_cache is not None and getattr(kivi_cache, "is_static_kivi", False):
+            if self.kivi_num_splits > 1 and self._kivi_splitk_ws is None:
+                self._kivi_splitk_ws = allocate_kivi_splitk_workspace(
+                    int(q.shape[1]), int(q.shape[3]), self.kivi_num_splits, q.device
+                )
             return triton_kivi_static_sparse_attention(
-                q, kivi_cache.get_kivi_layer(lid), tok_slots, scaling=scaling
+                q,
+                kivi_cache.get_kivi_layer(lid),
+                tok_slots,
+                scaling=scaling,
+                num_splits=self.kivi_num_splits,
+                splitk_workspace=self._kivi_splitk_ws,
             )
         return _sparse_decode_core_reference(q, k, v, tok_slots, scaling=scaling)
+
+    def kivi_workspace_bytes(self) -> int:
+        return self._kivi_splitk_ws.bytes() if self._kivi_splitk_ws is not None else 0
 
     @torch.no_grad()
     def forward(self, inputs: AttentionInputs) -> AttentionOutput:

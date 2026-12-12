@@ -355,6 +355,70 @@ class KiviStaticCacheLayer(CacheLayerMixin):
         elem = torch.empty((), dtype=self.dtype).element_size()
         return int(2 * 1 * self.num_kv_heads * self.max_cache_len * self.head_dim * elem)
 
+    def detailed_memory_breakdown(self) -> dict[str, int]:
+        """Exact byte breakdown: reserved StaticCache vs active KV vs quantization metadata."""
+        if not self.is_initialized or self.dtype is None:
+            return {
+                "reserved_kv_bytes": 0,
+                "reserved_payload_bytes": 0,
+                "reserved_metadata_bytes": 0,
+                "reserved_sink_ring_bytes": 0,
+                "active_kv_bytes": 0,
+                "active_payload_bytes": 0,
+                "active_metadata_bytes": 0,
+                "active_sink_ring_bytes": 0,
+                "bf16_reserved_kv_bytes": 0,
+                "bf16_active_kv_bytes": 0,
+            }
+        def _tb(t: torch.Tensor | None) -> int:
+            return int(t.numel() * t.element_size()) if t is not None else 0
+
+        res_payload = _tb(self.kq_p) + _tb(self.vq_p)
+        res_meta = _tb(self.kq_s) + _tb(self.kq_z) + _tb(self.vq_s) + _tb(self.vq_z)
+        res_sr = (
+            _tb(self.sink_k) + _tb(self.sink_v) + _tb(self.res_k) + _tb(self.res_v)
+            + _tb(self.total_len_buf) + _tb(self.quant_len_buf)
+        )
+        res_total = res_payload + res_meta + res_sr
+
+        tot = int(self.total_len_buf.item()) if self.total_len_buf is not None else 0
+        ql = int(self.quant_len_buf.item()) if self.quant_len_buf is not None else 0
+        ng = ql // self.group_size
+        elem = torch.empty((), dtype=self.dtype).element_size()
+        meta_elem = torch.empty((), dtype=self.scale_dtype).element_size()
+
+        # Active quantized payload bytes
+        k_time_dim = self.group_size if self.key_bits == 8 else (self.group_size // 2)
+        act_kq_p = int(self.num_kv_heads * ng * k_time_dim * self.head_dim)
+        if self.value_bits == 4:
+            n_vg = self.head_dim // self.group_size
+            act_vq_p = int(self.num_kv_heads * ql * n_vg * (self.group_size // 2))
+            act_vq_meta = int(2 * self.num_kv_heads * ql * n_vg * meta_elem)
+        else:
+            act_vq_p = int(self.num_kv_heads * ql * self.head_dim)
+            act_vq_meta = int(self.num_kv_heads * ql * meta_elem)
+        act_kq_meta = int(2 * self.num_kv_heads * ng * self.head_dim * meta_elem)
+        act_payload = act_kq_p + act_vq_p
+        act_meta = act_kq_meta + act_vq_meta
+
+        # Active unquantized tokens in sink + recent window
+        act_sink_tok = min(self.sink_tokens, tot)
+        act_res_tok = max(0, tot - act_sink_tok - ql)
+        act_sr = int(2 * self.num_kv_heads * (act_sink_tok + act_res_tok) * self.head_dim * elem)
+
+        return {
+            "reserved_kv_bytes": res_total,
+            "reserved_payload_bytes": res_payload,
+            "reserved_metadata_bytes": res_meta,
+            "reserved_sink_ring_bytes": res_sr,
+            "active_kv_bytes": act_payload + act_meta + act_sr,
+            "active_payload_bytes": act_payload,
+            "active_metadata_bytes": act_meta,
+            "active_sink_ring_bytes": act_sr,
+            "bf16_reserved_kv_bytes": self.uncompressed_equivalent_bytes(),
+            "bf16_active_kv_bytes": int(2 * self.num_kv_heads * tot * self.head_dim * elem),
+        }
+
     def reorder_cache(self, beam_idx: torch.LongTensor) -> None:
         raise NotImplementedError("KiviStaticCacheLayer does not support reorder_cache.")
 
@@ -474,6 +538,24 @@ class HybridKiviStaticCache(StaticCache):
         live = self.live_bytes()
         uncomp = self.uncompressed_equivalent_bytes()
         return round(uncomp / max(1, live), 3) if uncomp > 0 else 1.0
+
+    def detailed_memory_breakdown(self) -> dict[str, Any]:
+        agg: dict[str, int] = {}
+        for lid in self._full_attention_layers:
+            part = self.get_kivi_layer(lid).detailed_memory_breakdown()
+            for k, v in part.items():
+                agg[k] = agg.get(k, 0) + int(v)
+        gdn_b = self.gdn_state_bytes()
+        agg["gdn_state_bytes"] = gdn_b
+        agg["reserved_total_cache_bytes"] = agg.get("reserved_kv_bytes", 0) + gdn_b
+        agg["active_total_cache_bytes"] = agg.get("active_kv_bytes", 0) + gdn_b
+        res_kv = max(1, agg.get("reserved_kv_bytes", 0))
+        act_kv = max(1, agg.get("active_kv_bytes", 0))
+        return {
+            **agg,
+            "reserved_kv_compression_ratio": round(agg.get("bf16_reserved_kv_bytes", 0) / res_kv, 4),
+            "active_kv_compression_ratio": round(agg.get("bf16_active_kv_bytes", 0) / act_kv, 4),
+        }
 
     def summary(self) -> dict[str, Any]:
         return {
