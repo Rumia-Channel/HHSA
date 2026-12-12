@@ -1,0 +1,107 @@
+{
+  "schema_version": "1.1",
+  "run_id": "s1_stage_b_opt_formal_20261212T035010Z",
+  "experiment_id": "s1_stage_b_opt_formal",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-12T03:50:16Z",
+  "finished_utc": "2026-12-12T04:01:25Z",
+  "reproducibility": {
+    "git_commit_sha": "e7b4f52ad6b5f2e7a5d5e7ff030757e2751ec8c3",
+    "git_dirty": true,
+    "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "transferred_source_sha256": "07b3d4af9a678fbe2bb51ee0d0e0f4f62235d48ceda8bd1b0d18d03cd563bfc0",
+    "experiment_config_sha256": "7b0ab857ba0416979c4995a42329e908b7ffb3658d88bfc7728cb91a778ada82",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a100_80gb",
+    "gpu_type": "A100-80GB",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cpu_request_cores": 8.0,
+    "cpu_limit_cores": 8.0,
+    "memory_request_mib": 65536,
+    "memory_limit_mib": 65536,
+    "scaledown_window_s": 2,
+    "timeout_s": 2400,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [
+    {
+      "path": "runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+      "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+      "bytes": 84433811
+    }
+  ],
+  "command": [
+    "python",
+    "-m",
+    "hhsa.eval.s1_stage_b_optimized",
+    "--out-dir",
+    "/vol/runs/phase8_modal/s1_stage_b_opt_formal/s1_stage_b_opt_formal_20261212T035010Z",
+    "--model-root",
+    "/vol/models",
+    "--checkpoint",
+    "/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "--lengths",
+    "2048",
+    "4096",
+    "8192",
+    "16384",
+    "32768",
+    "--gen-tokens",
+    "128",
+    "--repeats",
+    "5",
+    "--warmup-steps",
+    "3",
+    "--parity-lengths",
+    "4096",
+    "16384",
+    "--parity-gen-tokens",
+    "128"
+  ],
+  "timing": {
+    "container_wall_s": 669.141
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.665046,
+    "function_max_cost_at_limit_usd": 0.665046,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "s1_stage_b_optimized.json",
+    "stdout_stderr.log"
+  ]
+}

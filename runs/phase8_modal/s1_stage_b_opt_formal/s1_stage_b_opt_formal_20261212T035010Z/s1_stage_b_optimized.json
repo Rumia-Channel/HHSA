@@ -1,0 +1,3806 @@
+{
+  "schema_version": "1.0",
+  "mode": "formal_stage_b_optimized",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "dtype": "bfloat16",
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "num_q_heads": 16,
+    "num_kv_heads": 4,
+    "head_dim": 256
+  },
+  "indexer_checkpoint": {
+    "path": "/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt",
+    "sha256": "a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98",
+    "token_budget_K": 512,
+    "candidate_budget_C": 2048,
+    "block_size_r": 4
+  },
+  "protocol": {
+    "lengths": [
+      2048,
+      4096,
+      8192,
+      16384,
+      32768
+    ],
+    "gen_tokens": 128,
+    "repeats": 5,
+    "warmup_steps": 3,
+    "timing_method": "wall_clock_and_cuda_event_zero_cupti",
+    "excluded_modes": [
+      "partial_graph"
+    ],
+    "excluded_modes_reason": "Partial Graph exhibited token mismatch at L=16384 on HHSA & Independent QSA in b1b1b23."
+  },
+  "audit6_complexity_note": "Near-constant 2K-32K Decode latency is NOT O(1) asymptotic complexity. Indexer block scoring scales linearly O(L/r) with a small constant factor (1 KV head, r=4 stride, 4 leaders in selective_g4), keeping scoring time sub-millisecond through 32K while Main KV attention remains bounded to K=512 tokens.",
+  "audit7_p0_2_attribution": {
+    "standalone_kernel_speedup_b1b1b23": {
+      "L4096": "0.94x (0.4259ms -> 0.4535ms)",
+      "L16384": "0.97x (0.4338ms -> 0.4465ms)",
+      "L32768": "1.01x (0.4451ms -> 0.4426ms)"
+    },
+    "graph_enablement_contribution": "P0-2's primary measured value is enabling Whole-Model CUDA Graph capture (eliminating torch.nonzero, dynamic shapes, and Python dict/host syncs), which unlocked the 71.885ms -> 16.204ms (4.44x) speedup at 32K rather than standalone Eager kernel speedup."
+  },
+  "audit1_dense_dispatch_probe": {
+    "shape": {
+      "Hq": 16,
+      "Hkv": 4,
+      "D": 256,
+      "num_full_layers": 8
+    },
+    "lengths": {
+      "4096": {
+        "dynamic_tight_no_mask_1layer_ms": 0.0661,
+        "dynamic_tight_no_mask_8layer_ms": 0.529,
+        "static_4d_bool_mask_1layer_ms": 0.4043,
+        "static_4d_bool_mask_8layer_ms": 3.234,
+        "static_4d_add_mask_1layer_ms": 0.391,
+        "static_4d_add_mask_8layer_ms": 3.128,
+        "static_triton_splitk16_1layer_ms": 0.0635,
+        "static_triton_splitk16_8layer_ms": 0.508,
+        "sdpa_backend_support": {
+          "flash_no_mask": true,
+          "flash_4d_add_mask": false,
+          "efficient_no_mask": true,
+          "efficient_4d_add_mask": true,
+          "math_4d_add_mask": true
+        },
+        "triton_vs_fp32_ref_max_abs_diff": 0.000242,
+        "triton_vs_fp32_ref_mean_abs_diff": 2.9e-05
+      },
+      "16384": {
+        "dynamic_tight_no_mask_1layer_ms": 0.189,
+        "dynamic_tight_no_mask_8layer_ms": 1.512,
+        "static_4d_bool_mask_1layer_ms": 1.4932,
+        "static_4d_bool_mask_8layer_ms": 11.946,
+        "static_4d_add_mask_1layer_ms": 1.4178,
+        "static_4d_add_mask_8layer_ms": 11.343,
+        "static_triton_splitk16_1layer_ms": 0.1568,
+        "static_triton_splitk16_8layer_ms": 1.254,
+        "sdpa_backend_support": {
+          "flash_no_mask": true,
+          "flash_4d_add_mask": false,
+          "efficient_no_mask": true,
+          "efficient_4d_add_mask": true,
+          "math_4d_add_mask": true
+        },
+        "triton_vs_fp32_ref_max_abs_diff": 0.000121,
+        "triton_vs_fp32_ref_mean_abs_diff": 1.4e-05
+      },
+      "32768": {
+        "dynamic_tight_no_mask_1layer_ms": 0.342,
+        "dynamic_tight_no_mask_8layer_ms": 2.736,
+        "static_4d_bool_mask_1layer_ms": 2.4198,
+        "static_4d_bool_mask_8layer_ms": 19.358,
+        "static_4d_add_mask_1layer_ms": 2.4041,
+        "static_4d_add_mask_8layer_ms": 19.233,
+        "static_triton_splitk16_1layer_ms": 0.3018,
+        "static_triton_splitk16_8layer_ms": 2.414,
+        "sdpa_backend_support": {
+          "flash_no_mask": true,
+          "flash_4d_add_mask": false,
+          "efficient_no_mask": true,
+          "efficient_4d_add_mask": true,
+          "math_4d_add_mask": true
+        },
+        "triton_vs_fp32_ref_max_abs_diff": 0.000114,
+        "triton_vs_fp32_ref_mean_abs_diff": 1e-05
+      }
+    }
+  },
+  "stage_b_optimized_benchmarks": {
+    "dense_bf16_hf_static_graph": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 15.7989,
+          "p95": 15.9172,
+          "mean": 15.8275,
+          "variance": 0.004363,
+          "std": 0.0661,
+          "min": 15.7911,
+          "max": 15.9453,
+          "values": [
+            15.7911,
+            15.7989,
+            15.7977,
+            15.9453,
+            15.8045
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 15.7985,
+          "p95": 15.9166,
+          "mean": 15.827,
+          "variance": 0.004352,
+          "std": 0.066,
+          "min": 15.7905,
+          "max": 15.9447,
+          "values": [
+            15.7905,
+            15.7985,
+            15.7972,
+            15.9447,
+            15.8041
+          ]
+        },
+        "decode_tok_s_median": 63.3,
+        "ttft_ms": {
+          "count": 5,
+          "median": 174.099,
+          "p95": 199.5723,
+          "mean": 180.523,
+          "variance": 200.039611,
+          "std": 14.1435,
+          "min": 174.0507,
+          "max": 205.8207,
+          "values": [
+            205.8207,
+            174.0659,
+            174.5788,
+            174.099,
+            174.0507
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2197.033,
+          "p95": 2224.6822,
+          "mean": 2206.4436,
+          "variance": 196.752083,
+          "std": 14.0268,
+          "min": 2196.3255,
+          "max": 2227.0768,
+          "values": [
+            2227.0768,
+            2196.3255,
+            2196.6791,
+            2215.1037,
+            2197.033
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2385.6777,
+          "p95": 2416.2858,
+          "mean": 2390.2447,
+          "variance": 416.815434,
+          "std": 20.4161,
+          "min": 2370.049,
+          "max": 2420.2809,
+          "values": [
+            2420.2809,
+            2370.049,
+            2374.9102,
+            2400.3056,
+            2385.6777
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 136.233,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 131.4607,
+            "p95": 142.6717,
+            "mean": 133.8731,
+            "variance": 53.494645,
+            "std": 7.314,
+            "min": 128.0231,
+            "max": 144.5479,
+            "values": [
+              128.0231,
+              132.0402,
+              130.8812,
+              144.5479
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 46.191,
+            "p95": 56.441,
+            "mean": 49.456,
+            "variance": 33.406537,
+            "std": 5.7798,
+            "min": 44.0968,
+            "max": 56.971,
+            "values": [
+              56.971,
+              45.7004,
+              46.191,
+              54.3207,
+              44.0968
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18387.96,
+          "peak_reserved_mib": 18492.0,
+          "static_cache_alloc_mib": 118.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 17.02,
+          "p95": 17.0307,
+          "mean": 17.0211,
+          "variance": 6.9e-05,
+          "std": 0.0083,
+          "min": 17.0101,
+          "max": 17.0318,
+          "values": [
+            17.0261,
+            17.0318,
+            17.02,
+            17.0174,
+            17.0101
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 17.0193,
+          "p95": 17.03,
+          "mean": 17.0205,
+          "variance": 6.8e-05,
+          "std": 0.0082,
+          "min": 17.0096,
+          "max": 17.0311,
+          "values": [
+            17.0257,
+            17.0311,
+            17.0193,
+            17.0169,
+            17.0096
+          ]
+        },
+        "decode_tok_s_median": 58.75,
+        "ttft_ms": {
+          "count": 5,
+          "median": 327.6467,
+          "p95": 330.4047,
+          "mean": 328.2121,
+          "variance": 2.594213,
+          "std": 1.6107,
+          "min": 326.838,
+          "max": 330.9119,
+          "values": [
+            330.9119,
+            327.6467,
+            327.2884,
+            326.838,
+            328.3756
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2505.8456,
+          "p95": 2509.7485,
+          "mean": 2506.9083,
+          "variance": 4.489999,
+          "std": 2.119,
+          "min": 2505.0594,
+          "max": 2510.2566,
+          "values": [
+            2510.2566,
+            2507.7161,
+            2505.8456,
+            2505.0594,
+            2505.6639
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2691.9369,
+          "p95": 2750.7287,
+          "mean": 2704.4508,
+          "variance": 1188.541936,
+          "std": 34.4752,
+          "min": 2672.529,
+          "max": 2760.0478,
+          "values": [
+            2713.452,
+            2672.529,
+            2760.0478,
+            2691.9369,
+            2684.2884
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 126.016,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 134.966,
+            "p95": 186.7479,
+            "mean": 146.139,
+            "variance": 1148.629539,
+            "std": 33.8914,
+            "min": 118.947,
+            "max": 195.677,
+            "values": [
+              118.947,
+              195.677,
+              136.1498,
+              133.7822
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 50.7276,
+            "p95": 73.4488,
+            "mean": 55.4282,
+            "variance": 177.078477,
+            "std": 13.3071,
+            "min": 44.8424,
+            "max": 77.1797,
+            "values": [
+              77.1797,
+              45.8659,
+              58.5252,
+              50.7276,
+              44.8424
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18734.25,
+          "peak_reserved_mib": 18912.0,
+          "static_cache_alloc_mib": 182.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "8192": {
+        "status": "ok",
+        "seq_len": 8192,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 19.4207,
+          "p95": 19.4229,
+          "mean": 19.4199,
+          "variance": 1e-05,
+          "std": 0.0032,
+          "min": 19.4149,
+          "max": 19.4233,
+          "values": [
+            19.4212,
+            19.4149,
+            19.4233,
+            19.4192,
+            19.4207
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 19.4203,
+          "p95": 19.4225,
+          "mean": 19.4195,
+          "variance": 1e-05,
+          "std": 0.0031,
+          "min": 19.4145,
+          "max": 19.4229,
+          "values": [
+            19.4208,
+            19.4145,
+            19.4229,
+            19.4189,
+            19.4203
+          ]
+        },
+        "decode_tok_s_median": 51.49,
+        "ttft_ms": {
+          "count": 5,
+          "median": 648.551,
+          "p95": 653.5361,
+          "mean": 648.4891,
+          "variance": 16.43807,
+          "std": 4.0544,
+          "min": 644.3175,
+          "max": 654.431,
+          "values": [
+            648.551,
+            649.9564,
+            654.431,
+            644.3175,
+            645.1896
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 3134.4641,
+          "p95": 3139.5037,
+          "mean": 3134.231,
+          "variance": 17.442133,
+          "std": 4.1764,
+          "min": 3129.9785,
+          "max": 3140.6148,
+          "values": [
+            3134.4641,
+            3135.059,
+            3140.6148,
+            3129.9785,
+            3131.0386
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 3305.2576,
+          "p95": 3356.8308,
+          "mean": 3317.0449,
+          "variance": 844.217332,
+          "std": 29.0554,
+          "min": 3295.8698,
+          "max": 3365.639,
+          "values": [
+            3365.639,
+            3296.8601,
+            3321.5982,
+            3295.8698,
+            3305.2576
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 155.904,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 121.2659,
+            "p95": 124.9246,
+            "mean": 121.77,
+            "variance": 7.549318,
+            "std": 2.7476,
+            "min": 119.1695,
+            "max": 125.3788,
+            "values": [
+              120.1811,
+              119.1695,
+              122.3508,
+              125.3788
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 48.8402,
+            "p95": 72.5797,
+            "mean": 54.2172,
+            "variance": 200.642402,
+            "std": 14.1648,
+            "min": 41.6201,
+            "max": 75.2711,
+            "values": [
+              75.2711,
+              41.6201,
+              61.814,
+              43.5405,
+              48.8402
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 19386.22,
+          "peak_reserved_mib": 19676.0,
+          "static_cache_alloc_mib": 310.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "16384": {
+        "status": "ok",
+        "seq_len": 16384,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 24.204,
+          "p95": 24.2048,
+          "mean": 24.2037,
+          "variance": 2e-06,
+          "std": 0.0013,
+          "min": 24.2016,
+          "max": 24.2049,
+          "values": [
+            24.204,
+            24.2045,
+            24.2049,
+            24.2034,
+            24.2016
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 24.2036,
+          "p95": 24.2043,
+          "mean": 24.2033,
+          "variance": 2e-06,
+          "std": 0.0013,
+          "min": 24.2012,
+          "max": 24.2044,
+          "values": [
+            24.2036,
+            24.2041,
+            24.2044,
+            24.203,
+            24.2012
+          ]
+        },
+        "decode_tok_s_median": 41.32,
+        "ttft_ms": {
+          "count": 5,
+          "median": 1311.905,
+          "p95": 1326.9286,
+          "mean": 1315.8745,
+          "variance": 64.046565,
+          "std": 8.0029,
+          "min": 1310.3961,
+          "max": 1329.5388,
+          "values": [
+            1311.0447,
+            1329.5388,
+            1310.3961,
+            1316.4877,
+            1311.905
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 4409.7112,
+          "p95": 4425.0753,
+          "mean": 4413.9458,
+          "variance": 64.764661,
+          "std": 8.0476,
+          "min": 4408.6226,
+          "max": 4427.7142,
+          "values": [
+            4409.1611,
+            4427.7142,
+            4408.6226,
+            4414.5198,
+            4409.7112
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 4579.5341,
+          "p95": 4597.4869,
+          "mean": 4582.2277,
+          "variance": 127.100927,
+          "std": 11.2739,
+          "min": 4572.8993,
+          "max": 4601.5513,
+          "values": [
+            4575.9244,
+            4601.5513,
+            4572.8993,
+            4579.5341,
+            4581.2293
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 121.224,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 119.2642,
+            "p95": 127.8975,
+            "mean": 121.0249,
+            "variance": 33.485172,
+            "std": 5.7866,
+            "min": 116.1502,
+            "max": 129.4209,
+            "values": [
+              129.4209,
+              119.2647,
+              119.2637,
+              116.1502
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 45.5391,
+            "p95": 53.4445,
+            "mean": 47.2172,
+            "variance": 21.027506,
+            "std": 4.5856,
+            "min": 44.4162,
+            "max": 55.3679,
+            "values": [
+              45.5391,
+              44.4162,
+              45.0119,
+              45.7506,
+              55.3679
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 20649.53,
+          "peak_reserved_mib": 21054.0,
+          "static_cache_alloc_mib": 566.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "32768": {
+        "status": "ok",
+        "seq_len": 32768,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 33.8082,
+          "p95": 33.8105,
+          "mean": 33.8075,
+          "variance": 9e-06,
+          "std": 0.0029,
+          "min": 33.8043,
+          "max": 33.8108,
+          "values": [
+            33.8108,
+            33.8096,
+            33.8082,
+            33.8047,
+            33.8043
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 33.8075,
+          "p95": 33.8101,
+          "mean": 33.807,
+          "variance": 9e-06,
+          "std": 0.0029,
+          "min": 33.8038,
+          "max": 33.8103,
+          "values": [
+            33.8103,
+            33.8092,
+            33.8075,
+            33.8041,
+            33.8038
+          ]
+        },
+        "decode_tok_s_median": 29.58,
+        "ttft_ms": {
+          "count": 5,
+          "median": 2804.1236,
+          "p95": 2811.9359,
+          "mean": 2802.7748,
+          "variance": 60.530258,
+          "std": 7.7801,
+          "min": 2794.0956,
+          "max": 2813.4551,
+          "values": [
+            2805.8588,
+            2794.0956,
+            2804.1236,
+            2796.3411,
+            2813.4551
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 7131.5746,
+          "p95": 7139.0513,
+          "mean": 7130.1363,
+          "variance": 59.172413,
+          "std": 7.6924,
+          "min": 7121.7288,
+          "max": 7140.4051,
+          "values": [
+            7133.6363,
+            7121.7288,
+            7131.5746,
+            7123.3366,
+            7140.4051
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 7310.806,
+          "p95": 7339.5994,
+          "mean": 7314.3719,
+          "variance": 352.600371,
+          "std": 18.7777,
+          "min": 7298.1855,
+          "max": 7345.7127,
+          "values": [
+            7298.1855,
+            7302.009,
+            7315.1459,
+            7310.806,
+            7345.7127
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 122.066,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 137.1004,
+            "p95": 147.2044,
+            "mean": 138.458,
+            "variance": 58.336352,
+            "std": 7.6378,
+            "min": 130.6608,
+            "max": 148.9703,
+            "values": [
+              137.0031,
+              130.6608,
+              137.1978,
+              148.9703
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 50.2717,
+            "p95": 55.652,
+            "mean": 49.056,
+            "variance": 36.487019,
+            "std": 6.0404,
+            "min": 42.4833,
+            "max": 56.3373,
+            "values": [
+              42.4833,
+              43.2772,
+              52.9105,
+              50.2717,
+              56.3373
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 23135.53,
+          "peak_reserved_mib": 23970.0,
+          "static_cache_alloc_mib": 1078.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      }
+    },
+    "dense_bf16_triton_splitk_graph": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 14.6416,
+          "p95": 14.6484,
+          "mean": 14.6178,
+          "variance": 0.001402,
+          "std": 0.0374,
+          "min": 14.5717,
+          "max": 14.6497,
+          "values": [
+            14.6435,
+            14.6416,
+            14.6497,
+            14.5825,
+            14.5717
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 14.6411,
+          "p95": 14.648,
+          "mean": 14.6173,
+          "variance": 0.001402,
+          "std": 0.0374,
+          "min": 14.5713,
+          "max": 14.6492,
+          "values": [
+            14.6431,
+            14.6411,
+            14.6492,
+            14.582,
+            14.5713
+          ]
+        },
+        "decode_tok_s_median": 68.3,
+        "ttft_ms": {
+          "count": 5,
+          "median": 178.402,
+          "p95": 192.8196,
+          "mean": 181.0832,
+          "variance": 73.662418,
+          "std": 8.5827,
+          "min": 174.5917,
+          "max": 195.8165,
+          "values": [
+            178.402,
+            174.5917,
+            175.7739,
+            195.8165,
+            180.832
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2050.9305,
+          "p95": 2060.4589,
+          "mean": 2052.1632,
+          "variance": 38.988888,
+          "std": 6.2441,
+          "min": 2046.0157,
+          "max": 2062.3801,
+          "values": [
+            2052.7739,
+            2048.7157,
+            2050.9305,
+            2062.3801,
+            2046.0157
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2229.9545,
+          "p95": 2248.787,
+          "mean": 2233.7696,
+          "variance": 127.223001,
+          "std": 11.2793,
+          "min": 2222.752,
+          "max": 2251.758,
+          "values": [
+            2227.4807,
+            2222.752,
+            2229.9545,
+            2251.758,
+            2236.903
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 125.779,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 136.3525,
+            "p95": 144.5593,
+            "mean": 135.6462,
+            "variance": 95.461858,
+            "std": 9.7705,
+            "min": 125.0474,
+            "max": 144.8326,
+            "values": [
+              129.6942,
+              125.0474,
+              143.0107,
+              144.8326
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 46.3672,
+            "p95": 52.9668,
+            "mean": 47.9336,
+            "variance": 14.09733,
+            "std": 3.7546,
+            "min": 44.3421,
+            "max": 53.9767,
+            "values": [
+              48.9276,
+              44.3421,
+              53.9767,
+              46.3672,
+              46.0547
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18591.33,
+          "peak_reserved_mib": 18992.0,
+          "static_cache_alloc_mib": 118.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 14.728,
+          "p95": 14.7579,
+          "mean": 14.7351,
+          "variance": 0.000425,
+          "std": 0.0206,
+          "min": 14.7131,
+          "max": 14.7585,
+          "values": [
+            14.7205,
+            14.7552,
+            14.7131,
+            14.728,
+            14.7585
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 14.7277,
+          "p95": 14.7571,
+          "mean": 14.7346,
+          "variance": 0.00042,
+          "std": 0.0205,
+          "min": 14.7127,
+          "max": 14.7577,
+          "values": [
+            14.7201,
+            14.7548,
+            14.7127,
+            14.7277,
+            14.7577
+          ]
+        },
+        "decode_tok_s_median": 67.9,
+        "ttft_ms": {
+          "count": 5,
+          "median": 329.0602,
+          "p95": 357.8291,
+          "mean": 336.3348,
+          "variance": 242.953267,
+          "std": 15.587,
+          "min": 326.5382,
+          "max": 363.7514,
+          "values": [
+            363.7514,
+            328.1842,
+            329.0602,
+            326.5382,
+            334.1398
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2216.8504,
+          "p95": 2243.0274,
+          "mean": 2222.4237,
+          "variance": 225.220538,
+          "std": 15.0073,
+          "min": 2211.7276,
+          "max": 2247.9767,
+          "values": [
+            2247.9767,
+            2216.8504,
+            2212.3337,
+            2211.7276,
+            2223.23
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2394.7212,
+          "p95": 2426.681,
+          "mean": 2394.9036,
+          "variance": 596.397112,
+          "std": 24.4212,
+          "min": 2372.5455,
+          "max": 2434.2471,
+          "values": [
+            2434.2471,
+            2394.7212,
+            2376.5878,
+            2372.5455,
+            2396.4163
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 133.86,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 120.1036,
+            "p95": 121.712,
+            "mean": 119.7449,
+            "variance": 4.585999,
+            "std": 2.1415,
+            "min": 116.8778,
+            "max": 121.8945,
+            "values": [
+              120.678,
+              119.5292,
+              116.8778,
+              121.8945
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 51.2918,
+            "p95": 56.2362,
+            "mean": 49.9119,
+            "variance": 30.931324,
+            "std": 5.5616,
+            "min": 43.9401,
+            "max": 57.1928,
+            "values": [
+              52.41,
+              57.1928,
+              44.7248,
+              43.9401,
+              51.2918
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18921.38,
+          "peak_reserved_mib": 19352.0,
+          "static_cache_alloc_mib": 182.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "8192": {
+        "status": "ok",
+        "seq_len": 8192,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 15.0727,
+          "p95": 15.0744,
+          "mean": 15.072,
+          "variance": 6e-06,
+          "std": 0.0025,
+          "min": 15.0691,
+          "max": 15.0744,
+          "values": [
+            15.074,
+            15.0727,
+            15.0691,
+            15.0744,
+            15.0696
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 15.0724,
+          "p95": 15.0739,
+          "mean": 15.0715,
+          "variance": 6e-06,
+          "std": 0.0025,
+          "min": 15.0686,
+          "max": 15.0741,
+          "values": [
+            15.0732,
+            15.0724,
+            15.0686,
+            15.0741,
+            15.0691
+          ]
+        },
+        "decode_tok_s_median": 66.35,
+        "ttft_ms": {
+          "count": 5,
+          "median": 656.2109,
+          "p95": 660.3918,
+          "mean": 656.703,
+          "variance": 9.36717,
+          "std": 3.0606,
+          "min": 653.0204,
+          "max": 660.8687,
+          "values": [
+            658.4841,
+            654.9311,
+            653.0204,
+            660.8687,
+            656.2109
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2585.1166,
+          "p95": 2589.9088,
+          "mean": 2585.9166,
+          "variance": 11.019004,
+          "std": 3.3195,
+          "min": 2581.8679,
+          "max": 2590.396,
+          "values": [
+            2587.9603,
+            2584.2424,
+            2581.8679,
+            2590.396,
+            2585.1166
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2754.1585,
+          "p95": 2762.093,
+          "mean": 2754.3648,
+          "variance": 49.030078,
+          "std": 7.0021,
+          "min": 2745.0026,
+          "max": 2762.8209,
+          "values": [
+            2762.8209,
+            2750.6606,
+            2745.0026,
+            2759.1815,
+            2754.1585
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 120.961,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 119.3693,
+            "p95": 122.1888,
+            "mean": 119.3719,
+            "variance": 7.84295,
+            "std": 2.8005,
+            "min": 116.3472,
+            "max": 122.4018,
+            "values": [
+              117.7569,
+              116.3472,
+              120.9817,
+              122.4018
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 47.8039,
+            "p95": 52.8523,
+            "mean": 48.7586,
+            "variance": 8.93228,
+            "std": 2.9887,
+            "min": 46.6401,
+            "max": 53.9001,
+            "values": [
+              53.9001,
+              48.6613,
+              46.7875,
+              47.8039,
+              46.6401
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 19532.72,
+          "peak_reserved_mib": 20016.0,
+          "static_cache_alloc_mib": 310.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "16384": {
+        "status": "ok",
+        "seq_len": 16384,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 15.6274,
+          "p95": 15.6324,
+          "mean": 15.6283,
+          "variance": 1.5e-05,
+          "std": 0.0039,
+          "min": 15.6231,
+          "max": 15.6327,
+          "values": [
+            15.6327,
+            15.6274,
+            15.6315,
+            15.6231,
+            15.6269
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 15.6269,
+          "p95": 15.632,
+          "mean": 15.6279,
+          "variance": 1.5e-05,
+          "std": 0.0038,
+          "min": 15.6227,
+          "max": 15.6322,
+          "values": [
+            15.6322,
+            15.6269,
+            15.6311,
+            15.6227,
+            15.6266
+          ]
+        },
+        "decode_tok_s_median": 63.99,
+        "ttft_ms": {
+          "count": 5,
+          "median": 1319.9859,
+          "p95": 1325.2754,
+          "mean": 1320.7726,
+          "variance": 14.996165,
+          "std": 3.8725,
+          "min": 1315.6007,
+          "max": 1325.8357,
+          "values": [
+            1315.6007,
+            1323.0342,
+            1319.9859,
+            1325.8357,
+            1319.4063
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 3320.8242,
+          "p95": 3325.1405,
+          "mean": 3321.1981,
+          "variance": 11.930916,
+          "std": 3.4541,
+          "min": 3316.5805,
+          "max": 3325.5906,
+          "values": [
+            3316.5805,
+            3323.3398,
+            3320.8242,
+            3325.5906,
+            3319.6554
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 3494.001,
+          "p95": 3505.2566,
+          "mean": 3492.1781,
+          "variance": 127.077002,
+          "std": 11.2728,
+          "min": 3479.0308,
+          "max": 3507.2415,
+          "values": [
+            3479.0308,
+            3507.2415,
+            3497.3172,
+            3494.001,
+            3483.3001
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 116.639,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 122.933,
+            "p95": 125.0582,
+            "mean": 122.354,
+            "variance": 9.132417,
+            "std": 3.022,
+            "min": 118.266,
+            "max": 125.2841,
+            "values": [
+              123.7785,
+              125.2841,
+              122.0874,
+              118.266
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 46.3229,
+            "p95": 58.3403,
+            "mean": 49.7691,
+            "variance": 39.022783,
+            "std": 6.2468,
+            "min": 45.3788,
+            "max": 60.1231,
+            "values": [
+              45.8117,
+              60.1231,
+              51.209,
+              46.3229,
+              45.3788
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 20755.41,
+          "peak_reserved_mib": 21294.0,
+          "static_cache_alloc_mib": 566.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "32768": {
+        "status": "ok",
+        "seq_len": 32768,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.7819,
+          "p95": 16.7868,
+          "mean": 16.7819,
+          "variance": 1.9e-05,
+          "std": 0.0043,
+          "min": 16.7766,
+          "max": 16.7873,
+          "values": [
+            16.7873,
+            16.7789,
+            16.7819,
+            16.7847,
+            16.7766
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.7815,
+          "p95": 16.7864,
+          "mean": 16.7815,
+          "variance": 1.9e-05,
+          "std": 0.0043,
+          "min": 16.7762,
+          "max": 16.7868,
+          "values": [
+            16.7868,
+            16.7785,
+            16.7815,
+            16.7844,
+            16.7762
+          ]
+        },
+        "decode_tok_s_median": 59.59,
+        "ttft_ms": {
+          "count": 5,
+          "median": 2815.3783,
+          "p95": 2818.4577,
+          "mean": 2814.9221,
+          "variance": 9.36254,
+          "std": 3.0598,
+          "min": 2810.967,
+          "max": 2819.0521,
+          "values": [
+            2815.3783,
+            2816.0801,
+            2810.967,
+            2813.1329,
+            2819.0521
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 4963.7807,
+          "p95": 4965.9949,
+          "mean": 4963.0046,
+          "variance": 7.869661,
+          "std": 2.8053,
+          "min": 4959.0536,
+          "max": 4966.4545,
+          "values": [
+            4964.1567,
+            4963.7807,
+            4959.0536,
+            4961.5774,
+            4966.4545
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 5134.2128,
+          "p95": 5141.7885,
+          "mean": 5133.065,
+          "variance": 59.973637,
+          "std": 7.7443,
+          "min": 5122.0884,
+          "max": 5143.5674,
+          "values": [
+            5134.2128,
+            5143.5674,
+            5130.7835,
+            5122.0884,
+            5134.6729
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 118.791,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 118.1424,
+            "p95": 120.9437,
+            "mean": 118.2904,
+            "variance": 6.347199,
+            "std": 2.5194,
+            "min": 115.6798,
+            "max": 121.1969,
+            "values": [
+              121.1969,
+              119.5089,
+              115.6798,
+              116.7759
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 51.4425,
+            "p95": 57.3161,
+            "mean": 51.67,
+            "variance": 23.79288,
+            "std": 4.8778,
+            "min": 44.8313,
+            "max": 58.5898,
+            "values": [
+              51.2653,
+              58.5898,
+              52.221,
+              44.8313,
+              51.4425
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 23200.79,
+          "peak_reserved_mib": 24110.0,
+          "static_cache_alloc_mib": 1078.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 24.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      }
+    },
+    "independent_qsa_mode_e": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.9213,
+          "p95": 17.01,
+          "mean": 16.9424,
+          "variance": 0.002504,
+          "std": 0.05,
+          "min": 16.9174,
+          "max": 17.0318,
+          "values": [
+            17.0318,
+            16.923,
+            16.9174,
+            16.9213,
+            16.9183
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.9209,
+          "p95": 17.0096,
+          "mean": 16.9419,
+          "variance": 0.002504,
+          "std": 0.05,
+          "min": 16.917,
+          "max": 17.0314,
+          "values": [
+            17.0314,
+            16.9226,
+            16.917,
+            16.9209,
+            16.9178
+          ]
+        },
+        "decode_tok_s_median": 59.1,
+        "ttft_ms": {
+          "count": 5,
+          "median": 182.3337,
+          "p95": 228.8568,
+          "mean": 200.0322,
+          "variance": 635.927114,
+          "std": 25.2176,
+          "min": 180.8525,
+          "max": 229.6925,
+          "values": [
+            229.6925,
+            225.5139,
+            181.7686,
+            180.8525,
+            182.3337
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2347.8717,
+          "p95": 2406.1429,
+          "mean": 2368.6561,
+          "variance": 897.442175,
+          "std": 29.9573,
+          "min": 2346.7823,
+          "max": 2409.7633,
+          "values": [
+            2409.7633,
+            2391.6613,
+            2347.2019,
+            2346.7823,
+            2347.8717
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2597.8435,
+          "p95": 3964.788,
+          "mean": 2932.7361,
+          "variance": 587145.329311,
+          "std": 766.2541,
+          "min": 2571.4364,
+          "max": 4303.1736,
+          "values": [
+            4303.1736,
+            2611.2454,
+            2571.4364,
+            2579.9818,
+            2597.8435
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 1828.917,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 165.9926,
+            "p95": 193.2183,
+            "mean": 170.8265,
+            "variance": 363.287544,
+            "std": 19.0601,
+            "min": 154.605,
+            "max": 196.7156,
+            "values": [
+              158.585,
+              154.605,
+              173.4002,
+              196.7156
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 60.9991,
+            "p95": 68.6023,
+            "mean": 61.6356,
+            "variance": 36.515814,
+            "std": 6.0428,
+            "min": 53.2562,
+            "max": 69.6295,
+            "values": [
+              64.4937,
+              60.9991,
+              69.6295,
+              59.7993,
+              53.2562
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18620.88,
+          "peak_reserved_mib": 19042.0,
+          "static_cache_alloc_mib": 118.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.9746,
+          "p95": 16.9789,
+          "mean": 16.9712,
+          "variance": 6.2e-05,
+          "std": 0.0079,
+          "min": 16.9611,
+          "max": 16.9796,
+          "values": [
+            16.9648,
+            16.9796,
+            16.9746,
+            16.9761,
+            16.9611
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.9742,
+          "p95": 16.9785,
+          "mean": 16.9708,
+          "variance": 6.2e-05,
+          "std": 0.0079,
+          "min": 16.9607,
+          "max": 16.9792,
+          "values": [
+            16.9644,
+            16.9792,
+            16.9742,
+            16.9758,
+            16.9607
+          ]
+        },
+        "decode_tok_s_median": 58.91,
+        "ttft_ms": {
+          "count": 5,
+          "median": 335.0388,
+          "p95": 363.0498,
+          "mean": 344.9332,
+          "variance": 225.934576,
+          "std": 15.0311,
+          "min": 333.3296,
+          "max": 364.2742,
+          "values": [
+            333.3296,
+            333.871,
+            335.0388,
+            364.2742,
+            358.1525
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2507.7816,
+          "p95": 2535.6084,
+          "mean": 2517.2526,
+          "variance": 221.117564,
+          "std": 14.87,
+          "min": 2504.8291,
+          "max": 2537.2177,
+          "values": [
+            2504.8291,
+            2507.2639,
+            2507.7816,
+            2537.2177,
+            2529.1709
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2740.4623,
+          "p95": 2748.9773,
+          "mean": 2733.4978,
+          "variance": 269.357331,
+          "std": 16.4121,
+          "min": 2715.3271,
+          "max": 2749.8862,
+          "values": [
+            2715.3271,
+            2716.4716,
+            2745.3418,
+            2749.8862,
+            2740.4623
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 154.703,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 153.1637,
+            "p95": 177.6783,
+            "mean": 159.9724,
+            "variance": 213.935555,
+            "std": 14.6265,
+            "min": 151.6954,
+            "max": 181.8668,
+            "values": [
+              151.6954,
+              181.8668,
+              153.9437,
+              152.3838
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 57.5123,
+            "p95": 58.871,
+            "mean": 57.3266,
+            "variance": 2.375558,
+            "std": 1.5413,
+            "min": 55.6934,
+            "max": 58.9076,
+            "values": [
+              55.7949,
+              57.5123,
+              55.6934,
+              58.7248,
+              58.9076
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18932.6,
+          "peak_reserved_mib": 19372.0,
+          "static_cache_alloc_mib": 182.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "8192": {
+        "status": "ok",
+        "seq_len": 8192,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 17.0024,
+          "p95": 17.0031,
+          "mean": 17.001,
+          "variance": 6e-06,
+          "std": 0.0025,
+          "min": 16.9978,
+          "max": 17.0031,
+          "values": [
+            16.9978,
+            17.0029,
+            16.9988,
+            17.0024,
+            17.0031
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 17.002,
+          "p95": 17.0026,
+          "mean": 17.0006,
+          "variance": 6e-06,
+          "std": 0.0025,
+          "min": 16.9974,
+          "max": 17.0026,
+          "values": [
+            16.9974,
+            17.0025,
+            16.9984,
+            17.002,
+            17.0026
+          ]
+        },
+        "decode_tok_s_median": 58.82,
+        "ttft_ms": {
+          "count": 5,
+          "median": 656.7596,
+          "p95": 659.1484,
+          "mean": 656.7627,
+          "variance": 4.84803,
+          "std": 2.2018,
+          "min": 653.9217,
+          "max": 659.326,
+          "values": [
+            653.9217,
+            655.3685,
+            656.7596,
+            658.438,
+            659.326
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2832.6112,
+          "p95": 2835.5284,
+          "mean": 2832.8915,
+          "variance": 5.857401,
+          "std": 2.4202,
+          "min": 2829.6375,
+          "max": 2835.7258,
+          "values": [
+            2829.6375,
+            2831.744,
+            2832.6112,
+            2834.7389,
+            2835.7258
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 3046.1757,
+          "p95": 3052.1097,
+          "mean": 3047.4307,
+          "variance": 18.492321,
+          "std": 4.3003,
+          "min": 3042.1715,
+          "max": 3052.2857,
+          "values": [
+            3046.1757,
+            3045.1147,
+            3042.1715,
+            3052.2857,
+            3051.4057
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 157.417,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 154.8778,
+            "p95": 158.0908,
+            "mean": 154.8133,
+            "variance": 11.610783,
+            "std": 3.4075,
+            "min": 151.2375,
+            "max": 158.2601,
+            "values": [
+              152.6243,
+              151.2375,
+              158.2601,
+              157.1314
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 59.1211,
+            "p95": 60.4545,
+            "mean": 59.2051,
+            "variance": 0.899778,
+            "std": 0.9486,
+            "min": 58.3228,
+            "max": 60.7465,
+            "values": [
+              59.1211,
+              60.7465,
+              58.3228,
+              59.2867,
+              58.5486
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 19551.03,
+          "peak_reserved_mib": 20048.0,
+          "static_cache_alloc_mib": 310.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "16384": {
+        "status": "ok",
+        "seq_len": 16384,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 17.1432,
+          "p95": 17.1454,
+          "mean": 17.1436,
+          "variance": 3e-06,
+          "std": 0.0017,
+          "min": 17.1413,
+          "max": 17.1456,
+          "values": [
+            17.1432,
+            17.1431,
+            17.1456,
+            17.1447,
+            17.1413
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 17.1427,
+          "p95": 17.1451,
+          "mean": 17.1432,
+          "variance": 3e-06,
+          "std": 0.0016,
+          "min": 17.141,
+          "max": 17.1453,
+          "values": [
+            17.1427,
+            17.1427,
+            17.1453,
+            17.1443,
+            17.141
+          ]
+        },
+        "decode_tok_s_median": 58.33,
+        "ttft_ms": {
+          "count": 5,
+          "median": 1321.7696,
+          "p95": 1331.0109,
+          "mean": 1323.8226,
+          "variance": 39.816247,
+          "std": 6.31,
+          "min": 1317.9882,
+          "max": 1331.344,
+          "values": [
+            1329.6788,
+            1321.7696,
+            1331.344,
+            1318.3323,
+            1317.9882
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 3516.0807,
+          "p95": 3525.5884,
+          "mean": 3518.2,
+          "variance": 41.218308,
+          "std": 6.4201,
+          "min": 3512.0771,
+          "max": 3525.9841,
+          "values": [
+            3524.0056,
+            3516.0807,
+            3525.9841,
+            3512.8525,
+            3512.0771
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 3726.3871,
+          "p95": 3748.9649,
+          "mean": 3730.0294,
+          "variance": 199.725842,
+          "std": 14.1324,
+          "min": 3716.9938,
+          "max": 3753.081,
+          "values": [
+            3732.5004,
+            3726.3871,
+            3753.081,
+            3721.1848,
+            3716.9938
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 149.866,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 152.058,
+            "p95": 154.8726,
+            "mean": 152.1263,
+            "variance": 6.744356,
+            "std": 2.597,
+            "min": 149.2159,
+            "max": 155.1732,
+            "values": [
+              153.1692,
+              155.1732,
+              150.9468,
+              149.2159
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 57.3855,
+            "p95": 69.2647,
+            "mean": 60.1551,
+            "variance": 44.362996,
+            "std": 6.6606,
+            "min": 55.7008,
+            "max": 71.9238,
+            "values": [
+              58.6283,
+              57.1372,
+              71.9238,
+              57.3855,
+              55.7008
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 20782.91,
+          "peak_reserved_mib": 21398.0,
+          "static_cache_alloc_mib": 566.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "32768": {
+        "status": "ok",
+        "seq_len": 32768,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 17.2435,
+          "p95": 17.352,
+          "mean": 17.2834,
+          "variance": 0.00378,
+          "std": 0.0615,
+          "min": 17.2324,
+          "max": 17.3529,
+          "values": [
+            17.24,
+            17.2324,
+            17.2435,
+            17.3529,
+            17.3482
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 17.2432,
+          "p95": 17.3516,
+          "mean": 17.283,
+          "variance": 0.003779,
+          "std": 0.0615,
+          "min": 17.232,
+          "max": 17.3525,
+          "values": [
+            17.2396,
+            17.232,
+            17.2432,
+            17.3525,
+            17.3479
+          ]
+        },
+        "decode_tok_s_median": 57.99,
+        "ttft_ms": {
+          "count": 5,
+          "median": 2825.4864,
+          "p95": 2837.7897,
+          "mean": 2825.5409,
+          "variance": 93.686914,
+          "std": 9.6792,
+          "min": 2814.4498,
+          "max": 2840.8437,
+          "values": [
+            2825.5736,
+            2825.4864,
+            2814.4498,
+            2821.3511,
+            2840.8437
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 5032.294,
+          "p95": 5057.6404,
+          "mean": 5037.817,
+          "variance": 228.908318,
+          "std": 15.1297,
+          "min": 5021.6136,
+          "max": 5061.419,
+          "values": [
+            5032.294,
+            5031.2327,
+            5021.6136,
+            5042.5257,
+            5061.419
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 5245.8948,
+          "p95": 5265.2971,
+          "mean": 5248.6279,
+          "variance": 153.86695,
+          "std": 12.4043,
+          "min": 5237.3544,
+          "max": 5269.5149,
+          "values": [
+            5241.9498,
+            5245.8948,
+            5237.3544,
+            5248.4257,
+            5269.5149
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 150.04,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 151.956,
+            "p95": 153.6553,
+            "mean": 151.935,
+            "variance": 2.830655,
+            "std": 1.6825,
+            "min": 150.0129,
+            "max": 153.815,
+            "values": [
+              151.1615,
+              153.815,
+              150.0129,
+              152.7504
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 59.6154,
+            "p95": 63.1856,
+            "mean": 59.2549,
+            "variance": 12.978728,
+            "std": 3.6026,
+            "min": 55.3454,
+            "max": 63.5006,
+            "values": [
+              59.6154,
+              63.5006,
+              61.9258,
+              55.8871,
+              55.3454
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 23241.66,
+          "peak_reserved_mib": 24160.0,
+          "static_cache_alloc_mib": 1078.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      }
+    },
+    "hhsa_selective_g4_mode_e": {
+      "2048": {
+        "status": "ok",
+        "seq_len": 2048,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 15.9654,
+          "p95": 16.0158,
+          "mean": 15.9703,
+          "variance": 0.001324,
+          "std": 0.0364,
+          "min": 15.9366,
+          "max": 16.0225,
+          "values": [
+            16.0225,
+            15.989,
+            15.9378,
+            15.9366,
+            15.9654
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 15.965,
+          "p95": 16.0154,
+          "mean": 15.9698,
+          "variance": 0.001324,
+          "std": 0.0364,
+          "min": 15.9361,
+          "max": 16.0221,
+          "values": [
+            16.0221,
+            15.9886,
+            15.9374,
+            15.9361,
+            15.965
+          ]
+        },
+        "decode_tok_s_median": 62.64,
+        "ttft_ms": {
+          "count": 5,
+          "median": 177.5033,
+          "p95": 182.1597,
+          "mean": 178.6558,
+          "variance": 6.656445,
+          "std": 2.58,
+          "min": 176.4234,
+          "max": 182.8912,
+          "values": [
+            177.5033,
+            176.4234,
+            179.2336,
+            182.8912,
+            177.2272
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2222.7705,
+          "p95": 2227.31,
+          "mean": 2222.8492,
+          "variance": 11.912003,
+          "std": 3.4514,
+          "min": 2219.2708,
+          "max": 2228.3824,
+          "values": [
+            2228.3824,
+            2223.0201,
+            2219.2708,
+            2222.7705,
+            2220.802
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2410.1224,
+          "p95": 2425.185,
+          "mean": 2413.8548,
+          "variance": 88.831217,
+          "std": 9.425,
+          "min": 2402.4808,
+          "max": 2426.4512,
+          "values": [
+            2410.0994,
+            2420.1201,
+            2402.4808,
+            2426.4512,
+            2410.1224
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 133.086,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 139.5472,
+            "p95": 148.5749,
+            "mean": 140.2111,
+            "variance": 74.339402,
+            "std": 8.622,
+            "min": 132.7634,
+            "max": 148.9865,
+            "values": [
+              148.9865,
+              132.7634,
+              146.2427,
+              132.8516
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 50.4466,
+            "p95": 57.2442,
+            "mean": 52.2197,
+            "variance": 19.541572,
+            "std": 4.4206,
+            "min": 48.1136,
+            "max": 57.438,
+            "values": [
+              48.6313,
+              48.1136,
+              50.4466,
+              57.438,
+              56.4688
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18645.29,
+          "peak_reserved_mib": 19092.0,
+          "static_cache_alloc_mib": 118.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "4096": {
+        "status": "ok",
+        "seq_len": 4096,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.0442,
+          "p95": 16.0471,
+          "mean": 16.0449,
+          "variance": 3e-06,
+          "std": 0.0016,
+          "min": 16.044,
+          "max": 16.0478,
+          "values": [
+            16.0442,
+            16.0445,
+            16.0478,
+            16.044,
+            16.0441
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.0437,
+          "p95": 16.0467,
+          "mean": 16.0445,
+          "variance": 3e-06,
+          "std": 0.0016,
+          "min": 16.0436,
+          "max": 16.0474,
+          "values": [
+            16.0437,
+            16.0442,
+            16.0474,
+            16.0436,
+            16.0437
+          ]
+        },
+        "decode_tok_s_median": 62.33,
+        "ttft_ms": {
+          "count": 5,
+          "median": 332.0922,
+          "p95": 332.9209,
+          "mean": 331.4478,
+          "variance": 4.627271,
+          "std": 2.1511,
+          "min": 327.686,
+          "max": 332.9928,
+          "values": [
+            327.686,
+            332.0922,
+            332.9928,
+            331.8349,
+            332.6333
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2385.7915,
+          "p95": 2386.9397,
+          "mean": 2385.1948,
+          "variance": 5.032224,
+          "std": 2.2433,
+          "min": 2381.3374,
+          "max": 2387.1055,
+          "values": [
+            2381.3374,
+            2385.7915,
+            2387.1055,
+            2385.4631,
+            2386.2767
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2570.128,
+          "p95": 2574.6857,
+          "mean": 2570.8996,
+          "variance": 7.992128,
+          "std": 2.827,
+          "min": 2568.2933,
+          "max": 2575.725,
+          "values": [
+            2575.725,
+            2570.128,
+            2568.2933,
+            2570.5284,
+            2569.8234
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 139.742,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 132.2055,
+            "p95": 133.7646,
+            "mean": 132.4626,
+            "variance": 1.271416,
+            "std": 1.1276,
+            "min": 131.4902,
+            "max": 133.9491,
+            "values": [
+              133.9491,
+              131.4902,
+              131.6923,
+              132.7187
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 50.828,
+            "p95": 54.3909,
+            "mean": 51.7863,
+            "variance": 4.482326,
+            "std": 2.1172,
+            "min": 49.6976,
+            "max": 54.6453,
+            "values": [
+              54.6453,
+              50.3874,
+              49.6976,
+              53.373,
+              50.828
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 18954.49,
+          "peak_reserved_mib": 19416.0,
+          "static_cache_alloc_mib": 182.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "8192": {
+        "status": "ok",
+        "seq_len": 8192,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.0381,
+          "p95": 16.0389,
+          "mean": 16.0383,
+          "variance": 0.0,
+          "std": 0.0005,
+          "min": 16.0378,
+          "max": 16.039,
+          "values": [
+            16.0384,
+            16.0378,
+            16.039,
+            16.0381,
+            16.0381
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.0378,
+          "p95": 16.0385,
+          "mean": 16.0379,
+          "variance": 0.0,
+          "std": 0.0005,
+          "min": 16.0374,
+          "max": 16.0387,
+          "values": [
+            16.038,
+            16.0374,
+            16.0387,
+            16.0378,
+            16.0378
+          ]
+        },
+        "decode_tok_s_median": 62.35,
+        "ttft_ms": {
+          "count": 5,
+          "median": 653.5907,
+          "p95": 668.8254,
+          "mean": 658.4694,
+          "variance": 75.745705,
+          "std": 8.7032,
+          "min": 650.2619,
+          "max": 669.4983,
+          "values": [
+            650.2619,
+            666.1339,
+            653.5907,
+            652.8624,
+            669.4983
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 2706.5856,
+          "p95": 2721.6989,
+          "mean": 2711.3705,
+          "variance": 75.20104,
+          "std": 8.6719,
+          "min": 2703.1723,
+          "max": 2722.3804,
+          "values": [
+            2703.1723,
+            2718.9728,
+            2706.5856,
+            2705.7415,
+            2722.3804
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 2890.6205,
+          "p95": 2911.995,
+          "mean": 2897.1693,
+          "variance": 131.473849,
+          "std": 11.4662,
+          "min": 2887.0161,
+          "max": 2913.9646,
+          "values": [
+            2890.6205,
+            2904.1168,
+            2890.1285,
+            2887.0161,
+            2913.9646
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 135.25,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 132.8752,
+            "p95": 135.1641,
+            "mean": 133.11,
+            "variance": 3.804216,
+            "std": 1.9504,
+            "min": 131.3447,
+            "max": 135.3452,
+            "values": [
+              135.3452,
+              131.6122,
+              131.3447,
+              134.1381
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 51.9307,
+            "p95": 56.3965,
+            "mean": 52.2608,
+            "variance": 9.623357,
+            "std": 3.1022,
+            "min": 49.7989,
+            "max": 57.446,
+            "values": [
+              52.1984,
+              49.7989,
+              51.9307,
+              49.9299,
+              57.446
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 19566.88,
+          "peak_reserved_mib": 20080.0,
+          "static_cache_alloc_mib": 310.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "16384": {
+        "status": "ok",
+        "seq_len": 16384,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.1332,
+          "p95": 16.1401,
+          "mean": 16.1155,
+          "variance": 0.001874,
+          "std": 0.0433,
+          "min": 16.0384,
+          "max": 16.1417,
+          "values": [
+            16.1417,
+            16.1337,
+            16.0384,
+            16.1303,
+            16.1332
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.1328,
+          "p95": 16.1397,
+          "mean": 16.1151,
+          "variance": 0.001875,
+          "std": 0.0433,
+          "min": 16.038,
+          "max": 16.1413,
+          "values": [
+            16.1413,
+            16.1333,
+            16.038,
+            16.13,
+            16.1328
+          ]
+        },
+        "decode_tok_s_median": 61.98,
+        "ttft_ms": {
+          "count": 5,
+          "median": 1319.5029,
+          "p95": 1327.0381,
+          "mean": 1321.6793,
+          "variance": 21.028276,
+          "std": 4.5857,
+          "min": 1317.3789,
+          "max": 1327.3284,
+          "values": [
+            1317.3789,
+            1319.5029,
+            1327.3284,
+            1325.8765,
+            1318.3099
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 3383.5188,
+          "p95": 3389.3722,
+          "mean": 3384.4608,
+          "variance": 14.276963,
+          "std": 3.7785,
+          "min": 3380.2441,
+          "max": 3390.5607,
+          "values": [
+            3383.5188,
+            3384.6182,
+            3380.2441,
+            3390.5607,
+            3383.3621
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 3578.0611,
+          "p95": 3607.1946,
+          "mean": 3580.6625,
+          "variance": 394.185341,
+          "std": 19.8541,
+          "min": 3563.9436,
+          "max": 3614.3933,
+          "values": [
+            3563.9436,
+            3578.3999,
+            3614.3933,
+            3578.0611,
+            3568.5147
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 131.182,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 135.6512,
+            "p95": 139.1728,
+            "mean": 136.0814,
+            "variance": 7.298147,
+            "std": 2.7015,
+            "min": 133.2662,
+            "max": 139.7569,
+            "values": [
+              139.7569,
+              133.2662,
+              135.8625,
+              135.4399
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 51.638,
+            "p95": 91.5113,
+            "mean": 61.1002,
+            "variance": 498.135253,
+            "std": 22.3189,
+            "min": 49.2425,
+            "max": 100.8829,
+            "values": [
+              49.2425,
+              54.0247,
+              100.8829,
+              51.638,
+              49.7128
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 20791.66,
+          "peak_reserved_mib": 21360.0,
+          "static_cache_alloc_mib": 566.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      },
+      "32768": {
+        "status": "ok",
+        "seq_len": 32768,
+        "gen_tokens": 128,
+        "repeats": 5,
+        "decode_wall_ms_per_tok": {
+          "count": 5,
+          "median": 16.2418,
+          "p95": 16.2476,
+          "mean": 16.2413,
+          "variance": 2.7e-05,
+          "std": 0.0052,
+          "min": 16.2352,
+          "max": 16.2486,
+          "values": [
+            16.2352,
+            16.2486,
+            16.2418,
+            16.2433,
+            16.2376
+          ]
+        },
+        "decode_cuda_event_ms_per_tok": {
+          "count": 5,
+          "median": 16.2413,
+          "p95": 16.2472,
+          "mean": 16.2409,
+          "variance": 2.7e-05,
+          "std": 0.0052,
+          "min": 16.2349,
+          "max": 16.2483,
+          "values": [
+            16.2349,
+            16.2483,
+            16.2413,
+            16.2429,
+            16.2372
+          ]
+        },
+        "decode_tok_s_median": 61.57,
+        "ttft_ms": {
+          "count": 5,
+          "median": 2818.9272,
+          "p95": 2839.4932,
+          "mean": 2824.0005,
+          "variance": 128.453737,
+          "std": 11.3337,
+          "min": 2817.4367,
+          "max": 2844.1573,
+          "values": [
+            2844.1573,
+            2818.9272,
+            2820.8365,
+            2817.4367,
+            2818.6446
+          ]
+        },
+        "e2e_steady_ms": {
+          "count": 5,
+          "median": 4898.7536,
+          "p95": 4917.7707,
+          "mean": 4902.8876,
+          "variance": 119.034744,
+          "std": 10.9103,
+          "min": 4896.5731,
+          "max": 4922.2675,
+          "values": [
+            4922.2675,
+            4898.7536,
+            4899.7836,
+            4896.5731,
+            4897.0601
+          ]
+        },
+        "e2e_cold_start_ms": {
+          "count": 5,
+          "median": 5082.3388,
+          "p95": 5101.8433,
+          "mean": 5087.4734,
+          "variance": 108.581927,
+          "std": 10.4203,
+          "min": 5079.9706,
+          "max": 5105.1822,
+          "values": [
+            5105.1822,
+            5079.9706,
+            5088.488,
+            5081.3872,
+            5082.3388
+          ]
+        },
+        "e2e_definition": {
+          "e2e_steady_ms": "TTFT + steady-state decode (excludes JIT warmup and CUDA Graph capture; warm-serving latency)",
+          "e2e_cold_start_ms": "TTFT + JIT/warmup + CUDA Graph capture + decode (includes full cold-start initialization)"
+        },
+        "init_timings_excluded_from_decode": {
+          "first_repeat_jit_warmup_ms": 131.755,
+          "steady_repeat_warmup_ms": {
+            "count": 4,
+            "median": 134.0529,
+            "p95": 136.279,
+            "mean": 134.141,
+            "variance": 3.869448,
+            "std": 1.9671,
+            "min": 131.8681,
+            "max": 136.5903,
+            "values": [
+              131.8681,
+              136.5903,
+              134.5155,
+              133.5903
+            ]
+          },
+          "graph_capture_ms": {
+            "count": 5,
+            "median": 51.16,
+            "p95": 52.029,
+            "mean": 50.922,
+            "variance": 1.232162,
+            "std": 1.11,
+            "min": 49.3489,
+            "max": 52.1142,
+            "values": [
+              51.16,
+              49.3489,
+              52.1142,
+              50.2987,
+              51.6884
+            ]
+          }
+        },
+        "memory_mib": {
+          "peak_allocated_mib": 23241.22,
+          "peak_reserved_mib": 24174.0,
+          "static_cache_alloc_mib": 1078.09,
+          "graph_dedicated_alloc_mib": 0.0,
+          "graph_dedicated_reserved_mib": 22.0
+        },
+        "graph_audit_summary": {
+          "all_captured": true,
+          "any_fallback_to_eager": false,
+          "replays_per_repeat": [
+            128,
+            128,
+            128,
+            128,
+            128
+          ]
+        }
+      }
+    }
+  },
+  "audit4_parity_and_tasks": {
+    "gen_tokens": 128,
+    "passkey_target": "749281",
+    "cases": {
+      "natural_prose_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " **memory bandwidth—not arithmetic throughput—governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units to stall while waiting on high-bandwidth "
+        },
+        "independent_qsa_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " **memory bandwidth—not arithmetic throughput—governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units to stall while waiting on high-bandwidth ",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        },
+        "hhsa_selective_g4_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " **memory bandwidth—not arithmetic throughput—governs performance once the key-value cache exceeds tens of megabytes**. Streaming gigabytes of cached tensors per generated token forces compute units to stall while waiting on high-bandwidth ",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        }
+      },
+      "needle_retrieval_L4096": {
+        "dense_bf16_triton_splitk_graph": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Engineers often separate the write-ahead log fr",
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "independent_qsa_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Engineers often separate the write-ahead log fr",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "hhsa_selective_g4_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.user\nSection 1: In large-scale distributed storage systems, maintaining durable state across commodity hardware requires balancing write amplification, tail latency, and recovery time. Engineers often separate the write-ahead log fr",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        }
+      },
+      "natural_prose_L16384": {
+        "dense_bf16_triton_splitk_graph": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " the dominant bottleneck is not raw compute but the movement of data. When the key-value cache grows beyond tens of megabytes, memory bandwidth—not arithmetic throughput—governs autoregressive decoding, and compute units stall while waiting"
+        },
+        "independent_qsa_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " the dominant bottleneck is memory bandwidth, not arithmetic throughput. Once the key-value cache exceeds tens of megabytes, compute units stall while waiting on high-bandwidth memory transactions. This insight drives the adoption of hybrid",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        },
+        "hhsa_selective_g4_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " the dominant bottleneck is memory bandwidth, not arithmetic throughput. When the key-value cache exceeds tens of megabytes, streaming gigabytes of cached tensors per generated token forces compute units to stall while waiting on high-bandw",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          }
+        }
+      },
+      "needle_retrieval_L16384": {
+        "dense_bf16_triton_splitk_graph": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.\n\nQuestion: What is the main challenge in long-context sequence modeling?\nAnswer: The main challenge in long-context sequence modeling is that memory bandwidth, not arithmetic throughput, governs autoregressive decoding once the key",
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "independent_qsa_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.\n\nQuestion: What is the main focus of the text?\nAnswer: The main focus of the text is on the challenges and solutions in large-scale distributed storage systems and long-context sequence modeling.\n\nQuestion: What is the main challen",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        },
+        "hhsa_selective_g4_mode_e": {
+          "graph_audit": {
+            "mode": "full_model_graph",
+            "captured": true,
+            "fallback_to_eager": false,
+            "graph_replay_count": 128,
+            "capture_error": null
+          },
+          "raw_logits_dtype": "torch.bfloat16",
+          "logit_capture_buffer_dtype": "torch.float32",
+          "exact_token_match": true,
+          "matched_tokens": 128,
+          "total_tokens": 128,
+          "first_mismatch_step": null,
+          "step0_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "last_step_logits_parity": {
+            "max_abs_diff": 0.0,
+            "mean_abs_diff": 0.0,
+            "top1_match": true,
+            "top5_overlap": 5
+          },
+          "main_kv_update_parity": {
+            "layers_match": true,
+            "layer_count": 8,
+            "k_max_abs_diff": 0.0,
+            "v_max_abs_diff": 0.0,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "gdn_state_parity": {
+            "keys_match": true,
+            "bit_exact": true,
+            "max_abs_diff": 0.0,
+            "key_count": 48
+          },
+          "graph_text_preview": " 749281.\n\nQuestion: What is the main challenge in large-scale distributed storage systems?\nAnswer: The main challenge in large-scale distributed storage systems is maintaining durable state across commodity hardware while balancing write am",
+          "selected_positions_step0": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "selected_positions_last": {
+            "exact_match": true,
+            "mean_jaccard": 1.0,
+            "min_jaccard": 1.0
+          },
+          "indexer_cache_update_parity": {
+            "layers_match": true,
+            "layer_count": 4,
+            "max_abs_diff": 0.0,
+            "bit_exact": true
+          },
+          "passkey_found_eager": true,
+          "passkey_found_graph": true
+        }
+      }
+    }
+  },
+  "global_model_jit_compile_ms": 58286.419,
+  "process_status": "ok",
+  "quality_gate": {
+    "passed": true,
+    "checks": {
+      "audit1_triton_dense_parity_ok": true,
+      "all_graphs_captured_no_fallback": true,
+      "all_parity_exact_token_match": true,
+      "all_gdn_state_bit_exact": true,
+      "all_cache_updates_exact": true,
+      "all_selected_positions_exact": true,
+      "all_needle_passkey_graph_found": true
+    },
+    "failed_checks": []
+  }
+}
