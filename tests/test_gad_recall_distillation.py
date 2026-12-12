@@ -1773,3 +1773,88 @@ def test_prep_cache_key_invalidation_and_bit_exact_roundtrip(tmp_path: Path) -> 
     assert binfo1["hit"] is False
     assert binfo2["hit"] is True
     assert b1 == b2
+
+
+def test_union_restricted_kl_preserves_gradient_for_missed_teacher_topk_blocks() -> None:
+    """Union Restricted Forward KL (Student Top-K ∪ Teacher Top-K) keeps gradient on missed gold blocks."""
+    from hhsa.training.recall_distillation import compute_restricted_kl_loss
+
+    # 6 valid blocks, K=2:
+    # Student ranks blocks [0, 1] highest; Teacher puts most mass on blocks [4, 5] (missed by student).
+    valid = torch.ones((1, 1, 6), dtype=torch.bool)
+    teacher = torch.tensor([[[0.05, 0.05, 0.02, 0.03, 0.45, 0.40]]], dtype=torch.float32)
+
+    s_stu = torch.tensor([[[5.0, 4.0, 0.0, 0.0, -2.0, -3.0]]], dtype=torch.float32, requires_grad=True)
+    loss_stu, cnt_stu = compute_restricted_kl_loss(s_stu, teacher, valid, topk_blocks=2, mode="student_topk")
+    assert cnt_stu == 1
+    loss_stu.backward()
+    assert s_stu.grad is not None
+    # Under student_topk, missed teacher blocks 4 & 5 receive strictly zero gradient.
+    assert float(s_stu.grad[0, 0, 4].item()) == 0.0
+    assert float(s_stu.grad[0, 0, 5].item()) == 0.0
+
+    s_uni = torch.tensor([[[5.0, 4.0, 0.0, 0.0, -2.0, -3.0]]], dtype=torch.float32, requires_grad=True)
+    loss_uni, cnt_uni = compute_restricted_kl_loss(s_uni, teacher, valid, topk_blocks=2, mode="union_topk")
+    assert cnt_uni == 1
+    loss_uni.backward()
+    assert s_uni.grad is not None
+    # Under union_topk, missed high-mass teacher blocks 4 & 5 get negative grad (pulled UP),
+    # while over-scored student blocks 0 & 1 get positive grad (pushed DOWN), and unselected 2 & 3 stay 0.
+    assert float(s_uni.grad[0, 0, 4].item()) < -0.1
+    assert float(s_uni.grad[0, 0, 5].item()) < -0.1
+    assert float(s_uni.grad[0, 0, 0].item()) > 0.1
+    assert float(s_uni.grad[0, 0, 2].item()) == 0.0
+    assert float(s_uni.grad[0, 0, 3].item()) == 0.0
+
+    with pytest.raises(ValueError, match="student_topk"):
+        compute_restricted_kl_loss(s_uni.detach(), teacher, valid, topk_blocks=2, mode="invalid")
+
+
+def test_k_linked_restricted_kl_and_stage_lr_multipliers_in_9b_config() -> None:
+    """Verify K-linked restrict_topk_blocks, union_topk, and Stage 1+ low-LR arms stay cleanly isolated."""
+    cfg = gad.load_gad_recall_config(Path("configs/gad_recall_distill_qwen35_9b.yaml"))
+
+    arm4 = gad.resolve_arm(cfg, "arm4_mix_gad_g4_recall_restricted_kl")
+    arm4b = gad.resolve_arm(cfg, "arm4b_k_linked_restricted_kl")
+    arm5a = gad.resolve_arm(cfg, "arm5a_union_restricted_kl_k512")
+    arm5b = gad.resolve_arm(cfg, "arm5b_union_restricted_kl_k2048")
+    arm6a = gad.resolve_arm(cfg, "arm6a_low_lr_stage1plus_arm3")
+    arm6b = gad.resolve_arm(cfg, "arm6b_low_lr_stage1plus_arm4")
+
+    l4 = gad.build_loss_config(arm4, block_size=4, token_budget=512)
+    l4b = gad.build_loss_config(arm4b, block_size=4, token_budget=512)
+    l5a = gad.build_loss_config(arm5a, block_size=4, token_budget=512)
+    l5b = gad.build_loss_config(arm5b, block_size=4, token_budget=512)
+    l6a = gad.build_loss_config(arm6a, block_size=4, token_budget=512)
+    l6b = gad.build_loss_config(arm6b, block_size=4, token_budget=512)
+
+    assert l4.restrict_topk_blocks == 128 and l4.restrict_kl_mode == "student_topk"
+    assert l4b.restrict_topk_blocks == 512 and l4b.restrict_kl_mode == "student_topk"
+    assert l5a.restrict_topk_blocks == 128 and l5a.restrict_kl_mode == "union_topk"
+    assert l5b.restrict_topk_blocks == 512 and l5b.restrict_kl_mode == "union_topk"
+    # Arm 6a/6b must NOT alter loss config vs arm3/arm4 (LR isolation)
+    assert l6a == gad.build_loss_config(gad.resolve_arm(cfg, "arm3_mix_gad_g4_recall"), block_size=4, token_budget=512)
+    assert l6b == l4
+
+    # Auto-link respects arm-level token_budget override
+    l_auto = gad.build_loss_config(
+        {"restrict_kl": True, "token_budget": 1024, "restrict_topk_blocks": "auto"},
+        block_size=4,
+        token_budget=512,
+    )
+    assert l_auto.restrict_topk_blocks == 256
+
+    # Stage LR multipliers
+    assert gad.resolve_stage_lr_multipliers(arm4, cfg.get("training")) is None
+    assert gad.resolve_stage_lr_multipliers(arm5b, cfg.get("training")) is None
+    m6a = gad.resolve_stage_lr_multipliers(arm6a, cfg.get("training"))
+    m6b = gad.resolve_stage_lr_multipliers(arm6b, cfg.get("training"))
+    assert m6a == [1.0, 0.2, 0.2, 0.2]
+    assert m6b == [1.0, 0.2, 0.2, 0.2]
+    assert gad.stage_lr_multiplier_for(m6a, 0) == 1.0
+    assert gad.stage_lr_multiplier_for(m6a, 1) == 0.2
+    assert gad.stage_lr_multiplier_for(m6a, 5) == 0.2
+    assert gad.stage_lr_multiplier_for(None, 2) == 1.0
+
+    with pytest.raises(ValueError, match="finite > 0"):
+        gad.resolve_stage_lr_multipliers({"stage_lr_multipliers": [1.0, 0.0]})

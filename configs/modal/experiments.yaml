@@ -870,3 +870,47 @@ experiments:
       - --extra-128k-checkpoint
       - arm3_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage1_L16384_indexer.pt
 
+  s3_dev_eval_arm4_stages_128k32k:
+    priority: S3-dev-eval-arm4-stages
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 280
+    description: "Evaluate arm4 stage0 (8K) & stage1 (16K) on 128K (priority) + 32K, plus arm3 stage0 (8K) on 32K in one container (<= $0.28 Function / <= $0.30 incl. incidentals)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm4_32k_screen/s3_gad_9b_arm4_32k_screen_20261212T112940Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "255"
+      - --extra-128k-checkpoint
+      - arm4_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm4_32k_screen/s3_gad_9b_arm4_32k_screen_20261212T112940Z/stage_checkpoints/stage1_L16384_indexer.pt
+      - --extra-32k-checkpoint
+      - arm4_stage0_L8192=/vol/runs/phase8_modal/s3_gad_9b_arm4_32k_screen/s3_gad_9b_arm4_32k_screen_20261212T112940Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --extra-32k-checkpoint
+      - arm4_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm4_32k_screen/s3_gad_9b_arm4_32k_screen_20261212T112940Z/stage_checkpoints/stage1_L16384_indexer.pt
+      - --extra-32k-checkpoint
+      - arm3_stage0_L8192=/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+

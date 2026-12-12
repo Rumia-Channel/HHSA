@@ -116,6 +116,7 @@ class GADRecallLossConfig:
     margin: float = 2.0
     restrict_kl: bool = False
     restrict_topk_blocks: int = 128
+    restrict_kl_mode: str = "student_topk"
     kl_rows: int | None = None
     teacher_pool: str = "sum"
 
@@ -134,6 +135,10 @@ class GADRecallLossConfig:
             raise ValueError(
                 f"restrict_topk_blocks must be >= 2, got {self.restrict_topk_blocks}"
             )
+        if self.restrict_kl_mode not in ("student_topk", "union_topk"):
+            raise ValueError(
+                f"restrict_kl_mode must be 'student_topk' or 'union_topk', got {self.restrict_kl_mode!r}"
+            )
         if self.teacher_pool not in ("sum", "max"):
             raise ValueError(f"teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
 
@@ -145,6 +150,7 @@ class GADRecallLossConfig:
             "margin": float(self.margin),
             "restrict_kl": bool(self.restrict_kl),
             "restrict_topk_blocks": int(self.restrict_topk_blocks),
+            "restrict_kl_mode": str(self.restrict_kl_mode),
             "kl_rows": (int(self.kl_rows) if self.kl_rows is not None else None),
             "teacher_pool": str(self.teacher_pool),
         }
@@ -1327,7 +1333,11 @@ class GADRecallDistillationBackend:
                     kl_mask_c = valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
                     if lcfg.restrict_kl:
                         kl_s, kl_c = compute_restricted_kl_loss(
-                            idx_scores, teacher_target, kl_mask_c, lcfg.restrict_topk_blocks
+                            idx_scores,
+                            teacher_target,
+                            kl_mask_c,
+                            lcfg.restrict_topk_blocks,
+                            mode=lcfg.restrict_kl_mode,
                         )
                     else:
                         kl_s, kl_c = compute_indexer_kl_loss(idx_scores, teacher_target, kl_mask_c)
@@ -1744,7 +1754,11 @@ class GADRecallDistillationBackend:
                         kl_mask_c = valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
                         if lcfg.restrict_kl:
                             kl_s, kl_c = compute_restricted_kl_loss(
-                                idx_scores, teacher_target, kl_mask_c, lcfg.restrict_topk_blocks
+                                idx_scores,
+                                teacher_target,
+                                kl_mask_c,
+                                lcfg.restrict_topk_blocks,
+                                mode=lcfg.restrict_kl_mode,
                             )
                         else:
                             kl_s, kl_c = compute_indexer_kl_loss(idx_scores, teacher_target, kl_mask_c)
@@ -1885,23 +1899,65 @@ def build_loss_config(
     token_budget: int = 512,
     default_teacher_pool: str = "sum",
 ) -> GADRecallLossConfig:
-    """Materialize the arm's loss hyperparameters with GAD defaults."""
+    """Materialize the arm's loss hyperparameters with GAD defaults.
+
+    ``restrict_topk_blocks`` may be an explicit integer, ``None``, or ``"auto"``.
+    When ``restrict_k_tokens`` is specified, it derives ``restrict_topk_blocks = max(2, restrict_k_tokens // block_size)``.
+    When ``restrict_topk_blocks`` is ``None`` or ``"auto"`` without ``restrict_k_tokens``,
+    it links automatically to the effective training ``token_budget // block_size``.
+    """
     r = max(1, int(block_size))
+    eff_k_tokens = int(arm_cfg.get("token_budget", token_budget))
+    raw_k_tokens = arm_cfg.get("restrict_k_tokens")
     raw_topk = arm_cfg.get("restrict_topk_blocks")
+    if raw_k_tokens is not None:
+        resolved_topk_blocks = max(2, int(raw_k_tokens) // r)
+    elif raw_topk is None or (isinstance(raw_topk, str) and raw_topk.strip().lower() == "auto"):
+        resolved_topk_blocks = max(2, eff_k_tokens // r)
+    else:
+        resolved_topk_blocks = int(raw_topk)
     config = GADRecallLossConfig(
         lambda_kl=float(arm_cfg.get("lambda_kl", 1.0)),
         lambda_answer=float(arm_cfg.get("lambda_answer", 0.0)),
         mu_margin=float(arm_cfg.get("mu_margin", 0.0)),
         margin=float(arm_cfg.get("margin", 2.0)),
         restrict_kl=bool(arm_cfg.get("restrict_kl", False)),
-        restrict_topk_blocks=int(
-            raw_topk if raw_topk is not None else max(2, int(token_budget) // r)
-        ),
+        restrict_topk_blocks=int(resolved_topk_blocks),
+        restrict_kl_mode=str(arm_cfg.get("restrict_kl_mode", "student_topk")),
         kl_rows=(int(arm_cfg["kl_rows"]) if arm_cfg.get("kl_rows") is not None else None),
         teacher_pool=str(arm_cfg.get("teacher_pool", default_teacher_pool)),
     )
     config.validate()
     return config
+
+
+def resolve_stage_lr_multipliers(
+    arm_cfg: Mapping[str, Any],
+    training_cfg: Mapping[str, Any] | None = None,
+) -> list[float] | None:
+    """Resolve optional per-stage LR multipliers (e.g. ``[1.0, 0.2, 0.2, 0.2]``)."""
+    raw = arm_cfg.get("stage_lr_multipliers")
+    if raw is None and training_cfg is not None:
+        raw = training_cfg.get("stage_lr_multipliers")
+    if raw is None:
+        return None
+    if not isinstance(raw, Sequence) or isinstance(raw, (str, bytes)) or len(raw) == 0:
+        raise ValueError(f"stage_lr_multipliers must be a non-empty list of floats, got {raw!r}")
+    out: list[float] = []
+    for i, val in enumerate(raw):
+        fval = float(val)
+        if not math.isfinite(fval) or fval <= 0.0:
+            raise ValueError(f"stage_lr_multipliers[{i}] must be finite > 0, got {val!r}")
+        out.append(fval)
+    return out
+
+
+def stage_lr_multiplier_for(multipliers: Sequence[float] | None, stage_index: int) -> float:
+    """Return the LR multiplier for ``stage_index`` (clamping to the last entry)."""
+    if not multipliers:
+        return 1.0
+    idx = max(0, min(int(stage_index), len(multipliers) - 1))
+    return float(multipliers[idx])
 
 
 def verify_frozen_backbone(model: torch.nn.Module, expected_sha256: str) -> str:
@@ -2639,6 +2695,7 @@ def run_gad_recall_distillation(
         max_tokens=(int(max_tokens) if max_tokens is not None else None),
     )
     base_lr = float(lr if lr is not None else arm_cfg.get("lr", training_cfg.get("lr", 5e-5)))
+    stage_lr_multipliers = resolve_stage_lr_multipliers(arm_cfg, training_cfg)
     min_lr_ratio = float(training_cfg.get("min_lr_ratio", 0.1))
     warmup_ratio = float(training_cfg.get("warmup_ratio", 0.1))
     weight_decay = float(training_cfg.get("weight_decay", 0.01))
@@ -2696,7 +2753,9 @@ def run_gad_recall_distillation(
         if "parent_tokens_seen" in stored_config:
             parent_tokens_seen = int(stored_config["parent_tokens_seen"])
 
-    eff_token_budget = int(indexer_cfg.get("token_budget", token_budget))
+    eff_token_budget = int(
+        arm_cfg.get("token_budget", indexer_cfg.get("token_budget", token_budget))
+    )
     loss_config = build_loss_config(
         arm_cfg,
         block_size=r,
@@ -2744,6 +2803,8 @@ def run_gad_recall_distillation(
         "grad_accum_steps": int(grad_accum_steps),
         "stage_tokens": [stage.to_dict() for stage in stages],
     }
+    if stage_lr_multipliers is not None:
+        base_run_config["stage_lr_multipliers"] = list(stage_lr_multipliers)
     if strict_resume is not None:
         assert strict_resume["state"] is not None
         validate_strict_resume_state(
@@ -3135,8 +3196,13 @@ def run_gad_recall_distillation(
                 active_stage_index = planned.stage_index
 
             sample = planned.sample
-            current_lr = sched_base_lr * _cosine_warmup_lr_multiplier(
-                global_step, sched_total, sched_warmup, sched_min_ratio
+            stage_lr_mult = stage_lr_multiplier_for(stage_lr_multipliers, planned.stage_index)
+            current_lr = (
+                sched_base_lr
+                * _cosine_warmup_lr_multiplier(
+                    global_step, sched_total, sched_warmup, sched_min_ratio
+                )
+                * stage_lr_mult
             )
             for param_group in optimizer.param_groups:
                 param_group["lr"] = current_lr
@@ -3363,6 +3429,9 @@ def run_gad_recall_distillation(
                 "index": int(stage.index),
                 "seq_len": int(stage.seq_len),
                 "tokens_budget": int(stage.tokens),
+                "stage_lr_multiplier": float(
+                    stage_lr_multiplier_for(stage_lr_multipliers, int(stage.index))
+                ),
                 "steps": sum(1 for step in flat if int(step.stage_index) == int(stage.index)),
                 "tokens": sum(
                     len(step.sample.ids) for step in flat if int(step.stage_index) == int(stage.index)

@@ -1266,6 +1266,12 @@ def main() -> int:
         default=[],
         help="Optional label=path extra Indexer checkpoints to evaluate on L=131072 PG-19 NLL/AMR in the same container.",
     )
+    parser.add_argument(
+        "--extra-32k-checkpoint",
+        action="append",
+        default=[],
+        help="Optional label=path extra Indexer checkpoints to evaluate on L=32768 PG-19 NLL/AMR + retrieval in the same container.",
+    )
     args = parser.parse_args()
 
     if args.split != "dev":
@@ -1609,6 +1615,121 @@ def main() -> int:
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                 _log(t0, f"Persisted extra 128K diag {label} in {ex_agg['wall_s']:.1f}s")
+
+        if args.extra_32k_checkpoint:
+            summary["extra_32k_checkpoints"] = {}
+            diag32_len = 32768
+            diag32_nll_samples = [
+                QualitySample(
+                    sample_id=f"dev_ablation_pg19_L{diag32_len}_{idx:02d}",
+                    task="paired_nll",
+                    seq_len=diag32_len,
+                    split="dev",
+                    seed=10_000 + diag32_len + idx,
+                    prompt_ids=book["tokens"][:diag32_len],
+                    eval_continuation_ids=book["tokens"][diag32_len : diag32_len + args.nll_eval_tokens],
+                    metadata={
+                        "doc_id": book["doc_id"],
+                        "title": book["title"],
+                        "eval_tokens": args.nll_eval_tokens,
+                        "single_coherent_document": True,
+                        "repetition_used": False,
+                    },
+                )
+                for idx, book in enumerate(common_books)
+            ]
+            base_seed32 = 10_000 + diag32_len * 17
+            diag32_ret_samples = [
+                build_mk_niah_sample(
+                    tokenizer, docs, seq_len=diag32_len, split="dev", sample_idx=0, seed=base_seed32 + 100
+                ),
+                build_decoy_resistance_sample(
+                    tokenizer, docs, seq_len=diag32_len, split="dev", sample_idx=0, seed=base_seed32 + 500
+                ),
+            ]
+            for spec_str in args.extra_32k_checkpoint:
+                if "=" not in spec_str:
+                    raise ValueError(f"--extra-32k-checkpoint must be 'label=path', got {spec_str!r}")
+                label, ckpt_str = spec_str.split("=", 1)
+                label = label.strip()
+                ckpt_path = Path(ckpt_str.strip())
+                if time.perf_counter() - t0 > args.max_wall_s - 20.0:
+                    _log(t0, f"Stopping before extra 32K checkpoint {label!r} due to max_wall_s guard")
+                    break
+                _log(t0, f"================ EXTRA 32K DIAG checkpoint={label} ({ckpt_path.name}) ================")
+                t_ex0 = time.perf_counter()
+                ex_bank, _ex_meta = IndexerBank.load_checkpoint(ckpt_path, map_location=device)
+                ex_bank = ex_bank.to(device=device, dtype=torch.bfloat16).eval()
+                ex_nll_recs: list[dict[str, dict[str, Any]]] = []
+                ex_ret_recs: list[dict[str, dict[str, Any]]] = []
+                ex_jsonl = args.out_dir / f"s2_ablation_extra_32k_{label}_records.jsonl"
+                for samp in diag32_nll_samples:
+                    if time.perf_counter() - t0 > args.max_wall_s:
+                        break
+                    ex_nll_recs.append(
+                        evaluate_sample_across_arms_shared_prefill(
+                            model=model,
+                            tokenizer=tokenizer,
+                            adapter=adapter,
+                            bank=ex_bank,
+                            arms=arms,
+                            cache_argument=host.cache_argument,
+                            full_attn_layers=full_attn_layers,
+                            num_q_heads=num_q_heads,
+                            head_dim=head_dim,
+                            block_size=int(ex_bank.config.block_size),
+                            sample=samp,
+                            max_new_tokens=args.max_new_tokens,
+                            device=device,
+                            records_jsonl=ex_jsonl,
+                            t0=t0,
+                            max_wall_s=args.max_wall_s,
+                            amr_stride=args.amr_stride,
+                        )
+                    )
+                for samp in diag32_ret_samples:
+                    if time.perf_counter() - t0 > args.max_wall_s:
+                        break
+                    ex_ret_recs.append(
+                        evaluate_sample_across_arms_shared_prefill(
+                            model=model,
+                            tokenizer=tokenizer,
+                            adapter=adapter,
+                            bank=ex_bank,
+                            arms=arms,
+                            cache_argument=host.cache_argument,
+                            full_attn_layers=full_attn_layers,
+                            num_q_heads=num_q_heads,
+                            head_dim=head_dim,
+                            block_size=int(ex_bank.config.block_size),
+                            sample=samp,
+                            max_new_tokens=args.max_new_tokens,
+                            device=device,
+                            records_jsonl=ex_jsonl,
+                            t0=t0,
+                            max_wall_s=args.max_wall_s,
+                            amr_stride=args.amr_stride,
+                        )
+                    )
+                ex_agg = _aggregate_length_results(
+                    seq_len=diag32_len,
+                    arms=arms,
+                    nll_records=ex_nll_recs,
+                    retrieval_records=ex_ret_recs,
+                    speed_results={},
+                )
+                ex_agg["checkpoint_label"] = label
+                ex_agg["checkpoint_path"] = str(ckpt_path)
+                ex_agg["wall_s"] = round(time.perf_counter() - t_ex0, 2)
+                (args.out_dir / f"s2_ablation_extra_32k_{label}.json").write_text(
+                    json.dumps(ex_agg, indent=2), encoding="utf-8"
+                )
+                summary["extra_32k_checkpoints"][label] = ex_agg
+                del ex_bank
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+                _log(t0, f"Persisted extra 32K diag {label} in {ex_agg['wall_s']:.1f}s")
     finally:
         adapter.uninstall(model)
 

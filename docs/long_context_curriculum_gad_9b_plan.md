@@ -174,6 +174,41 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   1. **Restricted KL の効果とトレードオフ**: `arm4`（`restrict_topk_blocks=128`, K512 相当）は 32K K512 で唯一 `base_4k` を上回り（`+0.1121 → +0.1026`）、128K K512（`+0.2634`）・128K K2048（`+0.2234`）とも `arm3` を明確に改善。一方、Top-128 外のブロックが一般文 KL 勾配から外れる影響により、32K K512 Evidence Recall は `0.8125 → 0.750`、K2048 AMR は `-0.005` 低下した（`restrict_topk_blocks` を K2048 相当の `512` または Teacher Top-K との和集合へ拡張する余地がある）。
   2. **128K 悪化点の特定**: `arm3` の Stage 0（8K, 64 steps）は 128K K512（`+0.3077 → +0.2538`）・K2048（`+0.1934 → +0.1725`）の両方で **`base_4k` を明確に改善** していた。悪化が起きたのは **Stage 1（16K, steps 65–128）** であり（`K2048: +0.1725 → +0.2412`）、高 LR 帯での 16K 長時間更新による過適合・スコア較正崩れが主因と特定された。
 
+### 4.5 `arm4` Stage 0 / Stage 1 評価 & `arm3` / `arm4` 全ステージ最良チェックポイント選定（2026-12-12 実測）
+- **実行実績**: `s3_dev_eval_arm4_stages_128k32k_20261212T120619Z`（`container_wall_s = 229.85s`、**Function 費用 `\$0.2284 USD`** ≤ 承認上限 `\$0.30 USD` 付随費込）。`arm4` の Stage 0（8K）・Stage 1（16K）の 128K および 32K の全 4 条件がすべて完走・保存された（最後の追加枠 `arm3_stage0` 32K のみ subprocess 220s timeout で打切り）。
+- **`arm3` / `arm4` 全ステージ比較（Sink 修正済み Selective g4、PG-19 `dev` 2 冊 + 32K custom retrieval）**:
+
+| チェックポイント | 累積 Step / 学習長 | 128K K512 ΔNLL (AMR) | 128K K2048 ΔNLL (AMR) | 32K K512 ΔNLL (AMR / EvRec) | 32K K2048 ΔNLL (AMR / EvRec) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `base_4k`（親） | 0 / 4K | `+0.3077` (`0.2941`) | `+0.1934` (`0.4053`) | `+0.1121` (`0.5076` / `0.625`) | `+0.0516` (`0.6577` / `0.9375`) |
+| **`arm3_stage0_L8192`** | 64 / 8K | **`+0.2538`** (`0.2991`) | **`+0.1725`** (`0.4175`) | —（未測） | —（未測） |
+| `arm3_stage1_L16384` | 128 / 16K | `+0.2975` (`0.3078`) | `+0.2412` (`0.4217`) | — | — |
+| `arm3_stage2_L32768` | 160 / 32K | `+0.2916` (`0.3056`) | `+0.2351` (`0.4230`) | `+0.1272` (`0.5165` / **`0.8125`**) | **`+0.0414`** (`0.6720` / **`1.000`**) |
+| **`arm4_stage0_L8192`** | 64 / 8K | `+0.2603` (`0.2998`) | `+0.1916` (`0.4108`) | **`+0.0749`** (`0.5099` / `0.750`) | `+0.0528` (`0.6600` / **`1.000`**) |
+| `arm4_stage1_L16384` | 128 / 16K | `+0.2796` (`0.3077`) | `+0.2076` (`0.4160`) | **`+0.0743`** (`0.5141` / `0.750`) | `+0.0463` (`0.6653` / **`1.000`**) |
+| `arm4_stage2_L32768` | 160 / 32K | `+0.2634` (`0.3059`) | `+0.2234` (`0.4177`) | `+0.1026` (`0.5147` / `0.750`) | `+0.0420` (`0.6664` / **`1.000`**) |
+
+- **最良チェックポイント選定と発見**:
+  1. **128K 最良**: **`arm3_stage0_L8192`**（128K K512 **`+0.2538`**、128K K2048 **`+0.1725`**、`base_4k` 比で K512 `-0.0539` / K2048 `-0.0209` と全チェックポイント中トップ）。
+  2. **32K・128K 総合バランス最良（全項目計測済み）**: **`arm4_stage0_L8192`**（128K K512 `+0.2603`・128K K2048 `+0.1916` ともに `base_4k` 改善、32K K512 **`+0.0749`** [`-33.2%`]、32K K2048 EvRec **`1.000`**）。32K K2048 ΔNLL 重視なら **`arm4_stage1_L16384`**（32K K512 **`+0.0743`**・K2048 `+0.0463`・EvRec `1.000`）。
+  3. **共通傾向**: `arm3`・`arm4` ともに **Stage 0（8K）が 128K 外挿のピーク** であり、Stage 1（16K）以降で 128K K2048 ΔNLL が悪化（`arm3`: `+0.1725 → +0.2412`、`arm4`: `+0.1916 → +0.2076 → +0.2234`）。さらに `arm4_stage0` が 128K K2048 で `arm3_stage0` に及ばなかった主因は、固定 `restrict_topk_blocks=128`（K512 相当・Student Top-K のみ）により順位 129–512 のブロックが KL 勾配から除外された点にある。
+
+### 4.6 並行 CPU 設計：損失関数改善と Stage 1+ 低 LR 継続蒸留の分離アーム（実装・単体テスト済み、GPU 未起動）
+既存評価の結果確認まで新規蒸留は起動せず、以下 3 機能を `src/hhsa/training/recall_distillation.py`・`src/hhsa/training/gad_recall_distillation.py`・`configs/gad_recall_distill_qwen35_9b.yaml` に実装し、損失関数変更と LR 変更を別アームへ厳密分離した（`pytest` 47/47 合格）。
+
+1. **学習時 K 連動の可変 `restrict_topk_blocks`**:
+   - `build_loss_config` に `restrict_k_tokens` および `restrict_topk_blocks: "auto"` を追加し、`block_size`（`r=4`）に応じて `max(2, K // r)` を自動算出（例: K=512 → 128 ブロック、K=2048 → 512 ブロック）。
+2. **`Student Top-K ∪ Teacher Top-K` 上での Restricted Forward KL（`restrict_kl_mode: "union_topk"`）**:
+   - `compute_restricted_kl_loss(..., mode="union_topk")` により $S_t = (\mathrm{TopK}_{\mathrm{student}}(k) \cup \mathrm{TopK}_{\mathrm{teacher}}(k)) \cap V_t$ 上で再正規化 Forward KL を計算。Student Top-K 外に落ちた高確率 Teacher ブロック（重要ブロック）へ正の引き上げ勾配を維持しつつ、誤選択した Student 高スコアブロックへも抑制勾配を与える。
+3. **Stage 1 以降の低 LR 継続蒸留（`stage_lr_multipliers`）**:
+   - `resolve_stage_lr_multipliers` / `stage_lr_multiplier_for` によりステージ別倍率（例: `[1.0, 0.2, 0.2, 0.2]`）を適用し、Stage 0（8K）の良好な更新を維持したまま Stage 1（16K）以降の過適合・128K 較正崩れを抑制する。
+4. **分離アーム設計（`configs/gad_recall_distill_qwen35_9b.yaml`、全アーム同一データ列・親チェックポイント）**:
+   - `arm4b_k_linked_restricted_kl`: `arm4` と同一 LR・`student_topk` のまま `restrict_k_tokens=2048`（512 blocks）のみ変更 → **可変 K 連動単独の効果を分離**。
+   - `arm5a_union_restricted_kl_k512`: `arm4` と同一 LR・128 blocks のまま `restrict_kl_mode=union_topk` のみ変更 → **Union KL 単独の効果を `arm4` 対照で分離**。
+   - `arm5b_union_restricted_kl_k2048`: `arm4b` と同一 LR・512 blocks のまま `restrict_kl_mode=union_topk` のみ変更 → **K2048 予算下での Union KL 効果を分離**。
+   - `arm6a_low_lr_stage1plus_arm3`: `arm3` と完全同一損失のまま `stage_lr_multipliers=[1.0, 0.2, 0.2, 0.2]` のみ変更 → **Stage 1+ 低 LR 単独の効果を `arm3` 対照で分離**。
+   - `arm6b_low_lr_stage1plus_arm4`: `arm4` と完全同一損失のまま `stage_lr_multipliers=[1.0, 0.2, 0.2, 0.2]` のみ変更 → **Stage 1+ 低 LR 単独の効果を `arm4` 対照で分離**。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

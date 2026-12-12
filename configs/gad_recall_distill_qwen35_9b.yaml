@@ -159,6 +159,81 @@ arms:
     margin: 2.0
     restrict_kl: true
     restrict_topk_blocks: 128
+    restrict_kl_mode: student_topk
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # --- Isolated CPU-designed follow-up arms (loss changes strictly separated from LR changes) ---
+
+  # Arm 4b: K-linked variable restrict_topk_blocks (linked to K=2048 -> 512 blocks @ r=4),
+  # same student_topk mode & same LR as arm4 -> isolates K-linked block budget vs fixed 128.
+  arm4b_k_linked_restricted_kl:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_k_tokens: 2048
+    restrict_topk_blocks: auto
+    restrict_kl_mode: student_topk
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # Arm 5a: Student Top-K ∪ Teacher Top-K Restricted Forward KL at K=512 (auto -> 128 blocks),
+  # same LR as arm4 -> isolates Union vs Student-only Restricted KL directly against arm4.
+  arm5a_union_restricted_kl_k512:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_topk_blocks: auto
+    restrict_kl_mode: union_topk
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # Arm 5b: Student Top-K ∪ Teacher Top-K Restricted Forward KL linked to K=2048 (512 blocks),
+  # same LR as arm4b -> isolates Union vs Student-only at K=2048 budget.
+  arm5b_union_restricted_kl_k2048:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_k_tokens: 2048
+    restrict_topk_blocks: auto
+    restrict_kl_mode: union_topk
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # Arm 6a: Stage 1+ low-LR continued distillation (Stage 0 = 1.0x, Stage 1+ = 0.2x) on arm3 loss
+  # (NO loss-function change vs arm3) -> isolates Stage 1+ LR reduction cleanly.
+  arm6a_low_lr_stage1plus_arm3:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # Arm 6b: Stage 1+ low-LR continued distillation (Stage 0 = 1.0x, Stage 1+ = 0.2x) on arm4 loss
+  # (NO loss-function change vs arm4) -> isolates Stage 1+ LR reduction cleanly.
+  arm6b_low_lr_stage1plus_arm4:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_topk_blocks: 128
+    restrict_kl_mode: student_topk
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
     kl_rows: 2048
     teacher_pool: sum
 

@@ -175,11 +175,22 @@ def compute_restricted_kl_loss(
     teacher_probs: torch.Tensor,
     valid_mask: torch.BoolTensor,
     topk_blocks: int,
+    *,
+    mode: str = "student_topk",
 ) -> tuple[torch.Tensor, int]:
-    """KL(p_renorm || q_renorm) restricted to the Indexer's current non-differentiable Top-K blocks.
+    """KL(p_renorm || q_renorm) restricted to a non-differentiable Top-K block set ``S_t``.
+
+    Supported ``mode`` values:
+    - ``"student_topk"``: ``S_t = TopK(scores.detach(), k) ∩ valid_mask`` (default).
+    - ``"union_topk"``: ``S_t = (TopK(scores.detach(), k) ∪ TopK(teacher_probs.detach(), k)) ∩ valid_mask``,
+      preventing high-mass teacher blocks outside the student's current Top-K from losing gradient.
 
     Rows with `< 2` selected valid blocks or zero teacher mass inside `S_t` are excluded.
     """
+    if mode not in ("student_topk", "union_topk"):
+        raise ValueError(
+            f"restrict_kl mode must be 'student_topk' or 'union_topk', got {mode!r}"
+        )
     b, tq, nb = scores.shape
     k = min(int(topk_blocks), nb)
     if nb == 0 or k < 2:
@@ -190,6 +201,14 @@ def compute_restricted_kl_loss(
         _, top_idx = torch.topk(det_scores, k=k, dim=-1, largest=True, sorted=False)
         sel_mask = torch.zeros_like(valid_mask, dtype=torch.bool)
         sel_mask.scatter_(dim=-1, index=top_idx, value=True)
+        if mode == "union_topk":
+            det_teacher = teacher_probs.detach().to(torch.float32).masked_fill(
+                ~valid_mask, float("-inf")
+            )
+            _, t_top_idx = torch.topk(det_teacher, k=k, dim=-1, largest=True, sorted=False)
+            t_mask = torch.zeros_like(valid_mask, dtype=torch.bool)
+            t_mask.scatter_(dim=-1, index=t_top_idx, value=True)
+            sel_mask = sel_mask | t_mask
         sel_mask = sel_mask & valid_mask
 
         t_sel = teacher_probs.detach().to(torch.float32).masked_fill(~sel_mask, 0.0)
@@ -317,6 +336,7 @@ class RecallLossConfig:
     margin: float = 2.0
     restrict_kl: bool = False
     restrict_topk_blocks: int = 128  # K / r (e.g., 512 / 4 = 128)
+    restrict_kl_mode: str = "student_topk"
     kl_rows: int | None = None
     teacher_pool: str = "sum"
 
@@ -329,6 +349,10 @@ class RecallLossConfig:
             raise ValueError(f"margin must be >= 0, got {self.margin}")
         if self.restrict_topk_blocks < 2:
             raise ValueError(f"restrict_topk_blocks must be >= 2, got {self.restrict_topk_blocks}")
+        if self.restrict_kl_mode not in ("student_topk", "union_topk"):
+            raise ValueError(
+                f"restrict_kl_mode must be 'student_topk' or 'union_topk', got {self.restrict_kl_mode!r}"
+            )
         if self.teacher_pool not in ("sum", "max"):
             raise ValueError(f"teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
 
@@ -571,7 +595,11 @@ class RecallDistillationBackend:
                 kl_mask_c = blk_elig_c & kl_sel_c[None, :, None]
                 if lcfg.restrict_kl:
                     kl_s, kl_c = compute_restricted_kl_loss(
-                        idx_scores, teacher_blk, kl_mask_c, lcfg.restrict_topk_blocks
+                        idx_scores,
+                        teacher_blk,
+                        kl_mask_c,
+                        lcfg.restrict_topk_blocks,
+                        mode=lcfg.restrict_kl_mode,
                     )
                 else:
                     kl_s, kl_c = compute_indexer_kl_loss(idx_scores, teacher_blk, kl_mask_c)
