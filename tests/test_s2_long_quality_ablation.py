@@ -15,11 +15,16 @@ from hhsa.cache.static_candidate_cache import StaticIndexerKVCache
 from hhsa.eval.s2_long_quality_ablation import (
     ABLATION_ARMS,
     StreamingBlockOracleBackend,
+    build_ablation_arms,
     compute_book_level_paired_delta_stats,
     compute_kv_prefix_checksum,
     restore_shared_prefill_state,
     snapshot_indexer_cache_tail,
     streaming_block_attention_mass,
+)
+from hhsa.kernels.triton_fused_selection import (
+    direct_expand_block_slots_to_tokens,
+    tile_local_topk_and_global_merge,
 )
 
 
@@ -89,14 +94,23 @@ def test_streaming_block_oracle_matches_dense_and_selects_top_blocks() -> None:
     assert float((out_full - out_dense).abs().max().item()) < 1e-5
     assert oracle_full.tracker.summary()["amr_all_layers_mean"] > 0.9999
 
-    # Tight budget (16 tokens -> 4 tail + 1 past block = block 1)
+    # Tight budget with mandatory sink (24 tokens -> 4 tail + 2 past blocks = sink block 0 + spiked block 1)
     oracle_tight = StreamingBlockOracleBackend(
-        full_attention_layers=[3], token_budget=16, block_size=block_size, chunk_blocks=2, device=torch.device("cpu")
+        full_attention_layers=[3],
+        token_budget=24,
+        block_size=block_size,
+        mandatory_sink_blocks=1,
+        enforce_sink_in_sel=True,
+        chunk_blocks=2,
+        device=torch.device("cpu"),
     )
     _ = oracle_tight.forward(inp)
     tok_slots, _ = oracle_tight.snapshot_leader_diagnostics()
     selected = set(p for p in tok_slots[3] if p >= 0)
-    assert all(p in selected for p in range(8, 16))
+    assert all(p in selected for p in range(0, 8))   # mandatory sink block 0
+    assert all(p in selected for p in range(8, 16))  # spiked top block 1
+    assert all(p in selected for p in range(32, 36)) # active tail
+    assert len(selected) <= 24
     assert all(p in selected for p in range(32, 36))
 
 
@@ -191,20 +205,60 @@ def test_shared_prefill_state_restore_and_contamination_guard() -> None:
 
 
 def test_ablation_arm_specs_explicit_units() -> None:
-    names = [a.name for a in ABLATION_ARMS]
-    assert "hhsa_g4_k512_c2048" in names
-    assert "hhsa_g4_k1024_c2048" in names
-    assert "hhsa_g4_k1024_c4096" in names
-    assert "hhsa_g4_k2048_c8192" in names
-    assert "hhsa_indep8l_k512_c2048" in names
-    assert "oracle_8l_k512" in names
-    assert "oracle_8l_k1024" in names
-    assert "oracle_8l_k2048" in names
-    for a in ABLATION_ARMS:
+    arms = build_ablation_arms(block_size=4, arm_set="128k_followup")
+    names = [a.name for a in arms]
+    assert "hhsa_g4_k512_c2048_oldsink" in names
+    assert "hhsa_g4_k512_c2048_sinkfix" in names
+    assert "hhsa_g4_k1024_c4096_sinkfix" in names
+    assert "hhsa_g4_k2048_c8192_sinkfix" in names
+    assert "oracle_8l_blk4_k512_sinkfix" in names
+    assert "oracle_8l_blk4_k2048_sinkfix" in names
+    for a in arms:
         bd = a.budget_dict()
+        assert bd["block_size_tokens"] == 4
         if a.k_tokens is not None:
             assert bd["k_tokens"] == a.k_tokens
-            assert bd["k_blocks"] == a.k_tokens // 64
+            assert bd["k_blocks"] == a.k_tokens // 4
         if a.c_tokens is not None:
             assert bd["c_tokens"] == a.c_tokens
-            assert bd["c_blocks"] == a.c_tokens // 64
+            assert bd["c_blocks"] == a.c_tokens // 4
+
+
+def test_mandatory_sink_in_sel_zero_duplicates_no_k_overflow_and_causal() -> None:
+    # Block 0 has the LOWEST score, yet must land at rank 0 of sel_blks & survive eff_k_blks truncation
+    max_blocks = 64
+    block_size = 4
+    token_budget = 32  # k_blks = 8
+    c_blks = 16
+    scores = torch.linspace(1.0, 64.0, steps=max_blocks, dtype=torch.float32)
+    scores[0] = -10.0  # lowest finite score
+    scores[40:] = float("-inf")  # non-causal blocks for q_blk=40
+
+    sel_old, _ = tile_local_topk_and_global_merge(
+        scores, k_blks=8, c_blks=c_blks, mandatory_sink_blocks=1, enforce_sink_in_sel=False
+    )
+    sel_fix, pool_fix = tile_local_topk_and_global_merge(
+        scores, k_blks=8, c_blks=c_blks, mandatory_sink_blocks=1, enforce_sink_in_sel=True
+    )
+    assert 0 not in sel_old.tolist()
+    assert int(sel_fix[0].item()) == 0
+    assert int(pool_fix[0].item()) == 0
+    assert len(set(sel_fix.tolist())) == 8  # zero duplicates
+    assert len(set(pool_fix.tolist())) == c_blks  # zero duplicates
+
+    # Expand across all tail_len = 1..4 (q_pos = 160..163) and verify block 0 [0..3] always survives
+    for q_pos in (160, 161, 162, 163):
+        toks = direct_expand_block_slots_to_tokens(
+            sel_fix, torch.tensor([q_pos], dtype=torch.long), token_budget=token_budget, block_size=block_size
+        )
+        valid = [int(t) for t in toks.tolist() if int(t) >= 0]
+        assert len(valid) <= token_budget  # zero K overflow
+        assert len(valid) == len(set(valid))  # zero duplicate token slots
+        assert all(p in valid for p in (0, 1, 2, 3))  # sink block 0 never truncated!
+
+    # Causal check when q_blk == 0 (all blocks -inf): block 0 must NOT be selected as past block
+    scores_q0 = torch.full((max_blocks,), float("-inf"), dtype=torch.float32)
+    sel_q0, _ = tile_local_topk_and_global_merge(
+        scores_q0, k_blks=8, c_blks=c_blks, mandatory_sink_blocks=1, enforce_sink_in_sel=True
+    )
+    assert all(int(x) == -1 for x in sel_q0.tolist())

@@ -506,3 +506,41 @@ experiments:
       - "3"
       - --max-wall-s
       - "780"
+
+  s2_long_quality_ablation_128k_followup:
+    priority: S2-long-quality-ablation-128k
+    phase: phase8d
+    profile: a100_80gb
+    timeout_s: 240
+    description: "128K-priority (then 32K if time permits) granularity-unified (block_size=4) BF16 ablation (<= $0.25 cap incl. incidentals): Dense vs old-sink HHSA K512 vs Sink-fixed HHSA K512/K1024/K2048 vs Block-4 Sink-fixed Oracle K512/K2048, amr_stride=8."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - 128k_followup
+      - --lengths
+      - "131072"
+      - "32768"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "185"

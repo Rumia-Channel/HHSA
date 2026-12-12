@@ -116,7 +116,8 @@ class AblationArmSpec:
     sharing_mode: str  # "dense" | "selective_g4_4L" | "independent_qsa_8L" | "oracle_8L"
     k_tokens: int | None
     c_tokens: int | None
-    block_size: int = 64
+    block_size: int = 4
+    enforce_sink_in_sel: bool = True
     benchmark_graph_speed: bool = False
 
     def budget_dict(self) -> dict[str, Any]:
@@ -128,30 +129,50 @@ class AblationArmSpec:
                 "k_blocks": None,
                 "c_tokens": None,
                 "c_blocks": None,
+                "enforce_sink_in_sel": None,
             }
+        r = self.block_size
         return {
             "unit_policy": "K_and_C_specified_in_tokens_and_blocks",
-            "block_size_tokens": self.block_size,
+            "block_size_tokens": r,
             "k_tokens": self.k_tokens,
-            "k_blocks": self.k_tokens // self.block_size,
+            "k_blocks": self.k_tokens // r,
             "c_tokens": self.c_tokens,
-            "c_blocks": (self.c_tokens // self.block_size) if self.c_tokens is not None else None,
-            "effective_past_blocks_formula": "floor((k_tokens - active_tail_len) / 64) + active_tail_block(1..64 tok)",
+            "c_blocks": (self.c_tokens // r) if self.c_tokens is not None else None,
+            "mandatory_sink_blocks": 1,
+            "enforce_sink_in_sel": self.enforce_sink_in_sel,
+            "effective_past_blocks_formula": f"floor((k_tokens - active_tail_len) / {r}) + active_tail_block(1..{r} tok)",
         }
 
 
-ABLATION_ARMS: tuple[AblationArmSpec, ...] = (
-    AblationArmSpec("dense_bf16", "dense", "dense", None, None, 64, True),
-    AblationArmSpec("hhsa_g4_k512_c2048", "hhsa", "selective_g4_4L", 512, 2048, 64, True),
-    AblationArmSpec("hhsa_g4_k1024_c2048", "hhsa", "selective_g4_4L", 1024, 2048, 64, True),
-    AblationArmSpec("hhsa_g4_k1024_c4096", "hhsa", "selective_g4_4L", 1024, 4096, 64, True),
-    AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, 64, True),
-    AblationArmSpec("hhsa_indep8l_k512_c2048", "hhsa", "independent_qsa_8L", 512, 2048, 64, True),
-    AblationArmSpec("hhsa_indep8l_k1024_c4096", "hhsa", "independent_qsa_8L", 1024, 4096, 64, True),
-    AblationArmSpec("oracle_8l_k512", "oracle", "oracle_8L", 512, None, 64, False),
-    AblationArmSpec("oracle_8l_k1024", "oracle", "oracle_8L", 1024, None, 64, False),
-    AblationArmSpec("oracle_8l_k2048", "oracle", "oracle_8L", 2048, None, 64, False),
-)
+def build_ablation_arms(block_size: int, arm_set: str = "full") -> tuple[AblationArmSpec, ...]:
+    """Build granularity-unified AblationArmSpecs using the actual Indexer `block_size`."""
+    r = int(block_size)
+    if arm_set == "128k_followup":
+        return (
+            AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
+            AblationArmSpec("hhsa_g4_k512_c2048_oldsink", "hhsa", "selective_g4_4L", 512, 2048, r, False, False),
+            AblationArmSpec("hhsa_g4_k512_c2048_sinkfix", "hhsa", "selective_g4_4L", 512, 2048, r, True, False),
+            AblationArmSpec("hhsa_g4_k1024_c4096_sinkfix", "hhsa", "selective_g4_4L", 1024, 4096, r, True, False),
+            AblationArmSpec("hhsa_g4_k2048_c8192_sinkfix", "hhsa", "selective_g4_4L", 2048, 8192, r, True, False),
+            AblationArmSpec(f"oracle_8l_blk{r}_k512_sinkfix", "oracle", "oracle_8L", 512, None, r, True, False),
+            AblationArmSpec(f"oracle_8l_blk{r}_k2048_sinkfix", "oracle", "oracle_8L", 2048, None, r, True, False),
+        )
+    return (
+        AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, True),
+        AblationArmSpec("hhsa_g4_k512_c2048", "hhsa", "selective_g4_4L", 512, 2048, r, True, True),
+        AblationArmSpec("hhsa_g4_k1024_c2048", "hhsa", "selective_g4_4L", 1024, 2048, r, True, True),
+        AblationArmSpec("hhsa_g4_k1024_c4096", "hhsa", "selective_g4_4L", 1024, 4096, r, True, True),
+        AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, True),
+        AblationArmSpec("hhsa_indep8l_k512_c2048", "hhsa", "independent_qsa_8L", 512, 2048, r, True, True),
+        AblationArmSpec("hhsa_indep8l_k1024_c4096", "hhsa", "independent_qsa_8L", 1024, 4096, r, True, True),
+        AblationArmSpec(f"oracle_8l_blk{r}_k512", "oracle", "oracle_8L", 512, None, r, True, False),
+        AblationArmSpec(f"oracle_8l_blk{r}_k1024", "oracle", "oracle_8L", 1024, None, r, True, False),
+        AblationArmSpec(f"oracle_8l_blk{r}_k2048", "oracle", "oracle_8L", 2048, None, r, True, False),
+    )
+
+
+ABLATION_ARMS: tuple[AblationArmSpec, ...] = build_ablation_arms(block_size=4, arm_set="full")
 
 
 def compute_book_level_paired_delta_stats(
@@ -363,7 +384,7 @@ class LayerDiagnosticsTracker:
 
 
 class DiagnosticSparseBackend:
-    """Wraps StaticFusedSparseBackend with shared 8L IndexerCache and Streaming AMR tracking."""
+    """Wraps StaticFusedSparseBackend with shared 8L IndexerCache and strided Streaming AMR tracking."""
 
     def __init__(
         self,
@@ -371,19 +392,24 @@ class DiagnosticSparseBackend:
         *,
         shared_indexer_cache: StaticIndexerKVCache,
         measure_amr: bool = True,
-        chunk_blocks: int = 32,
+        amr_stride: int = 8,
+        chunk_blocks: int = 1024,
     ) -> None:
         self.inner = inner
         self.inner.indexer_cache = shared_indexer_cache
         self.measure_amr = bool(measure_amr)
+        self.amr_stride = max(1, int(amr_stride))
         self.chunk_blocks = int(chunk_blocks)
         self.tracker = LayerDiagnosticsTracker(inner.full_attention_layers, inner.leader_layers)
+        self._layer_step_counts: dict[int, int] = {lid: 0 for lid in inner.full_attention_layers}
 
     def reset_arm_state(self) -> None:
         """Reset candidate buffers and diagnostics without wiping shared_indexer_cache."""
         self.inner.candidate_buf.reset()
         self.inner.gpu_q_pos.zero_()
         self.tracker.reset()
+        for lid in self.inner.full_attention_layers:
+            self._layer_step_counts[lid] = 0
 
     def snapshot_leader_diagnostics(self) -> tuple[dict[int, list[int]], dict[int, list[int]]]:
         tok_slots: dict[int, list[int]] = {}
@@ -401,6 +427,10 @@ class DiagnosticSparseBackend:
         out = self.inner.forward(inputs)
         if int(inputs.query.shape[2]) == 1 and self.measure_amr:
             lid = int(inputs.layer_idx)
+            step_n = self._layer_step_counts.get(lid, 0)
+            self._layer_step_counts[lid] = step_n + 1
+            if (step_n % self.amr_stride) != 0:
+                return out
             q_pos = int(inputs.query_positions.reshape(1).item())
             r = self.inner.block_size
             q_blk = q_pos // r
@@ -436,21 +466,25 @@ class DiagnosticSparseBackend:
 
 
 class StreamingBlockOracleBackend:
-    """Streaming Block Oracle Top-K matched to HHSA constraints (block_size=64, GQA head-mean, active tail)."""
+    """Streaming Block Oracle Top-K matched to HHSA granularity, GQA head-mean, active tail, and mandatory Sink."""
 
     def __init__(
         self,
         *,
         full_attention_layers: Sequence[int],
         token_budget: int,
-        block_size: int = 64,
-        chunk_blocks: int = 32,
+        block_size: int = 4,
+        mandatory_sink_blocks: int = 1,
+        enforce_sink_in_sel: bool = True,
+        chunk_blocks: int = 1024,
         device: torch.device,
     ) -> None:
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
         self.leader_layers = self.full_attention_layers
         self.token_budget = int(token_budget)
         self.block_size = int(block_size)
+        self.mandatory_sink_blocks = int(mandatory_sink_blocks)
+        self.enforce_sink_in_sel = bool(enforce_sink_in_sel)
         self.chunk_blocks = int(chunk_blocks)
         self.device = device
         self.tracker = LayerDiagnosticsTracker(self.full_attention_layers, self.leader_layers)
@@ -502,7 +536,12 @@ class StreamingBlockOracleBackend:
         )
         k_sel = min(eff_k_blks, q_blk)
         if k_sel > 0:
-            sel_blks = torch.topk(block_mass, k=k_sel, largest=True, sorted=True).indices.to(torch.int32)
+            scores_for_topk = block_mass
+            if self.enforce_sink_in_sel and self.mandatory_sink_blocks > 0:
+                sink_n = min(self.mandatory_sink_blocks, k_sel, q_blk)
+                scores_for_topk = block_mass.clone()
+                scores_for_topk[:sink_n] = 2.0  # strictly > 1.0 (max possible probability mass), zero dupes
+            sel_blks = torch.topk(scores_for_topk, k=k_sel, largest=True, sorted=True).indices.to(torch.int32)
             amr = tail_mass + float(block_mass.index_select(0, sel_blks.long()).sum().item())
             sink0 = bool((sel_blks == 0).any().item())
         else:
@@ -639,7 +678,8 @@ def _build_arm_backend(
     head_dim: int,
     device: torch.device,
     measure_amr: bool,
-    chunk_blocks: int = 32,
+    amr_stride: int = 8,
+    chunk_blocks: int = 1024,
 ) -> Any:
     if spec.kind == "dense":
         return StaticDenseTritonGraphBackend(num_q_heads=num_q_heads, head_dim=head_dim, device=device)
@@ -649,6 +689,8 @@ def _build_arm_backend(
             full_attention_layers=full_attn_layers,
             token_budget=spec.k_tokens,
             block_size=spec.block_size,
+            mandatory_sink_blocks=1,
+            enforce_sink_in_sel=spec.enforce_sink_in_sel,
             chunk_blocks=chunk_blocks,
             device=device,
         )
@@ -662,6 +704,7 @@ def _build_arm_backend(
         token_budget=spec.k_tokens,
         candidate_budget=spec.c_tokens,
         mandatory_sink_blocks=1,
+        enforce_sink_in_sel=spec.enforce_sink_in_sel,
         dtype=torch.bfloat16,
         device=device,
         enable_partial_graph=False,
@@ -673,6 +716,7 @@ def _build_arm_backend(
         inner,
         shared_indexer_cache=shared_indexer_cache,
         measure_amr=measure_amr,
+        amr_stride=amr_stride,
         chunk_blocks=chunk_blocks,
     )
 
@@ -696,6 +740,7 @@ def evaluate_sample_across_arms_shared_prefill(
     records_jsonl: Path,
     t0: float,
     max_wall_s: float,
+    amr_stride: int = 8,
 ) -> dict[str, dict[str, Any]]:
     """Run ONE shared BF16 prefill (populating Main KV, GDN, and 8L Indexer cache), then evaluate all arms."""
     seq_len = len(sample.prompt_ids)
@@ -768,7 +813,8 @@ def evaluate_sample_across_arms_shared_prefill(
             head_dim=head_dim,
             device=device,
             measure_amr=(spec.kind == "hhsa"),
-            chunk_blocks=32,
+            amr_stride=amr_stride,
+            chunk_blocks=max(32, 4096 // max(1, spec.block_size)),
         )
         if hasattr(arm_backend, "reset_arm_state"):
             arm_backend.reset_arm_state()
@@ -984,6 +1030,7 @@ def benchmark_graph_decode_speed(
                 token_budget=spec.k_tokens,
                 candidate_budget=spec.c_tokens,
                 mandatory_sink_blocks=1,
+                enforce_sink_in_sel=spec.enforce_sink_in_sel,
                 dtype=torch.bfloat16,
                 device=device,
                 enable_partial_graph=False,
@@ -1151,21 +1198,29 @@ def _aggregate_length_results(
             "graph_decode_speed": speed_results.get(spec.name),
         }
 
-    # Orthogonal pairwise decompositions
+    # Orthogonal pairwise decompositions (filtered to arms present in this run)
+    r_tag = arms[1].block_size if len(arms) > 1 else 4
     pairwise_pairs = [
+        ("sinkfix_vs_oldsink_at_k512", "hhsa_g4_k512_c2048_sinkfix", "hhsa_g4_k512_c2048_oldsink"),
+        ("k1024_vs_k512_sinkfix", "hhsa_g4_k1024_c4096_sinkfix", "hhsa_g4_k512_c2048_sinkfix"),
+        ("k2048_vs_k512_sinkfix", "hhsa_g4_k2048_c8192_sinkfix", "hhsa_g4_k512_c2048_sinkfix"),
+        (f"indexer_gap_g4_vs_oracle_blk{r_tag}_k512", "hhsa_g4_k512_c2048_sinkfix", f"oracle_8l_blk{r_tag}_k512_sinkfix"),
+        (f"indexer_gap_g4_vs_oracle_blk{r_tag}_k2048", "hhsa_g4_k2048_c8192_sinkfix", f"oracle_8l_blk{r_tag}_k2048_sinkfix"),
+        (f"oracle_blk{r_tag}_k2048_vs_k512", f"oracle_8l_blk{r_tag}_k2048_sinkfix", f"oracle_8l_blk{r_tag}_k512_sinkfix"),
         ("k_scaling_g4_k1024c2048_vs_k512c2048", "hhsa_g4_k1024_c2048", "hhsa_g4_k512_c2048"),
         ("c_scaling_g4_k1024c4096_vs_k1024c2048", "hhsa_g4_k1024_c4096", "hhsa_g4_k1024_c2048"),
         ("high_budget_g4_k2048c8192_vs_k512c2048", "hhsa_g4_k2048_c8192", "hhsa_g4_k512_c2048"),
         ("sharing_indep8l_vs_g4_at_k512c2048", "hhsa_indep8l_k512_c2048", "hhsa_g4_k512_c2048"),
         ("sharing_indep8l_vs_g4_at_k1024c4096", "hhsa_indep8l_k1024_c4096", "hhsa_g4_k1024_c4096"),
-        ("indexer_gap_indep8l_vs_oracle_at_k512", "hhsa_indep8l_k512_c2048", "oracle_8l_k512"),
-        ("indexer_gap_indep8l_vs_oracle_at_k1024", "hhsa_indep8l_k1024_c4096", "oracle_8l_k1024"),
-        ("oracle_k1024_vs_k512", "oracle_8l_k1024", "oracle_8l_k512"),
-        ("oracle_k2048_vs_k512", "oracle_8l_k2048", "oracle_8l_k512"),
+        (f"indexer_gap_indep8l_vs_oracle_blk{r_tag}_k512", "hhsa_indep8l_k512_c2048", f"oracle_8l_blk{r_tag}_k512"),
+        (f"indexer_gap_indep8l_vs_oracle_blk{r_tag}_k1024", "hhsa_indep8l_k1024_c4096", f"oracle_8l_blk{r_tag}_k1024"),
+        (f"oracle_blk{r_tag}_k1024_vs_k512", f"oracle_8l_blk{r_tag}_k1024", f"oracle_8l_blk{r_tag}_k512"),
+        (f"oracle_blk{r_tag}_k2048_vs_k512", f"oracle_8l_blk{r_tag}_k2048", f"oracle_8l_blk{r_tag}_k512"),
     ]
     pairwise_decompositions = {
         label: compute_book_level_paired_delta_stats(by_arm_nll[cand], by_arm_nll[ref])
         for label, cand, ref in pairwise_pairs
+        if cand in by_arm_nll and ref in by_arm_nll
     }
     return {
         "seq_len": seq_len,
@@ -1186,12 +1241,16 @@ def main() -> int:
         default=Path("/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt"),
     )
     parser.add_argument("--split", choices=["dev"], default="dev")
+    parser.add_argument("--arm-set", choices=["full", "128k_followup"], default="full")
     parser.add_argument("--lengths", type=int, nargs="+", default=[32768, 131072])
-    parser.add_argument("--optional-64k", action="store_true", default=True)
+    parser.add_argument("--optional-64k", action="store_true", default=False)
     parser.add_argument("--optional-64k-max-elapsed-s", type=float, default=500.0)
     parser.add_argument("--n-books", type=int, default=5)
     parser.add_argument("--nll-eval-tokens", type=int, default=64)
     parser.add_argument("--max-new-tokens", type=int, default=24)
+    parser.add_argument("--amr-stride", type=int, default=8)
+    parser.add_argument("--skip-retrieval", action="store_true", default=False)
+    parser.add_argument("--skip-speed", action="store_true", default=False)
     parser.add_argument("--speed-gen-tokens", type=int, default=64)
     parser.add_argument("--speed-repeats", type=int, default=3)
     parser.add_argument("--max-wall-s", type=float, default=780.0)
@@ -1226,6 +1285,8 @@ def main() -> int:
     bank, _meta = IndexerBank.load_checkpoint(args.checkpoint, map_location=device)
     bank = bank.to(device=device, dtype=torch.bfloat16).eval()
     block_size = int(bank.config.block_size)
+    arms = build_ablation_arms(block_size=block_size, arm_set=args.arm_set)
+    _log(t0, f"Unified block_size={block_size} (from bank.config.block_size), arm_set={args.arm_set} ({len(arms)} arms), amr_stride={args.amr_stride}")
 
     max_len_needed = max(list(args.lengths) + ([65536] if args.optional_64k else [])) + args.nll_eval_tokens
     common_books = select_common_long_books(
@@ -1281,12 +1342,14 @@ def main() -> int:
         ),
         "oracle_alignment": {
             "granularity": f"block_{block_size}_tokens_layer_shared_matching_hhsa",
+            "block_size_tokens": block_size,
             "gqa_aggregation": "mean_attention_mass_over_all_q_heads",
             "recent_window": "active_current_block_tail_matching_direct_expand_block_slots_to_tokens",
-            "sink_handling": "natural_exact_mass_top_k_plus_sink_block0_selection_rate_logged",
-            "layer_sharing": "independent_8_full_attn_layers_comparable_to_hhsa_indep8l",
+            "sink_handling": "mandatory_sink_blocks_1_enforced_in_sel_blks_matching_fixed_hhsa",
+            "layer_sharing": "independent_8_full_attn_layers",
             "full_attention_matrix_materialized": False,
-            "streaming_chunk_blocks": 32,
+            "streaming_chunk_blocks": max(32, 4096 // max(1, block_size)),
+            "amr_stride": int(args.amr_stride),
         },
         "gpu_name": torch.cuda.get_device_name(device) if device.type == "cuda" else "cpu",
         "corpus_split": split_meta,
@@ -1315,11 +1378,11 @@ def main() -> int:
                         f"Skipping optional L=65536 (elapsed={elapsed_s:.1f}s > guard={args.optional_64k_max_elapsed_s:.1f}s)",
                     )
                     continue
-            if elapsed_s > args.max_wall_s - 60.0:
+            if elapsed_s > args.max_wall_s - 20.0:
                 _log(t0, f"Stopping before L={seq_len} due to max_wall_s guard (elapsed={elapsed_s:.1f}s)")
                 break
 
-            _log(t0, f"================ ABLATION L={seq_len} ({len(common_books)} books + 2 retrieval x {len(ABLATION_ARMS)} arms) ================")
+            _log(t0, f"================ ABLATION L={seq_len} ({len(common_books)} books x {len(arms)} arms, block_size={block_size}) ================")
             t_len0 = time.perf_counter()
 
             # Build paired_nll samples from the exact same common books
@@ -1342,16 +1405,6 @@ def main() -> int:
                 )
                 for idx, book in enumerate(common_books)
             ]
-            # Build 2 custom RULER-style retrieval samples for Evidence Recall
-            base_seed = 10_000 + seq_len * 17
-            ret_samples = [
-                build_mk_niah_sample(
-                    tokenizer, docs, seq_len=seq_len, split="dev", sample_idx=0, seed=base_seed + 100
-                ),
-                build_decoy_resistance_sample(
-                    tokenizer, docs, seq_len=seq_len, split="dev", sample_idx=0, seed=base_seed + 500
-                ),
-            ]
 
             nll_records: list[dict[str, dict[str, Any]]] = []
             for samp in nll_samples:
@@ -1363,7 +1416,7 @@ def main() -> int:
                         tokenizer=tokenizer,
                         adapter=adapter,
                         bank=bank,
-                        arms=ABLATION_ARMS,
+                        arms=arms,
                         cache_argument=host.cache_argument,
                         full_attn_layers=full_attn_layers,
                         num_q_heads=num_q_heads,
@@ -1375,56 +1428,70 @@ def main() -> int:
                         records_jsonl=records_jsonl,
                         t0=t0,
                         max_wall_s=args.max_wall_s,
+                        amr_stride=args.amr_stride,
                     )
                 )
 
             ret_records: list[dict[str, dict[str, Any]]] = []
-            for samp in ret_samples:
-                if time.perf_counter() - t0 > args.max_wall_s:
-                    break
-                ret_records.append(
-                    evaluate_sample_across_arms_shared_prefill(
-                        model=model,
-                        tokenizer=tokenizer,
-                        adapter=adapter,
-                        bank=bank,
-                        arms=ABLATION_ARMS,
-                        cache_argument=host.cache_argument,
-                        full_attn_layers=full_attn_layers,
-                        num_q_heads=num_q_heads,
-                        head_dim=head_dim,
-                        block_size=block_size,
-                        sample=samp,
-                        max_new_tokens=args.max_new_tokens,
-                        device=device,
-                        records_jsonl=records_jsonl,
-                        t0=t0,
-                        max_wall_s=args.max_wall_s,
+            if not args.skip_retrieval:
+                base_seed = 10_000 + seq_len * 17
+                ret_samples = [
+                    build_mk_niah_sample(
+                        tokenizer, docs, seq_len=seq_len, split="dev", sample_idx=0, seed=base_seed + 100
+                    ),
+                    build_decoy_resistance_sample(
+                        tokenizer, docs, seq_len=seq_len, split="dev", sample_idx=0, seed=base_seed + 500
+                    ),
+                ]
+                for samp in ret_samples:
+                    if time.perf_counter() - t0 > args.max_wall_s:
+                        break
+                    ret_records.append(
+                        evaluate_sample_across_arms_shared_prefill(
+                            model=model,
+                            tokenizer=tokenizer,
+                            adapter=adapter,
+                            bank=bank,
+                            arms=arms,
+                            cache_argument=host.cache_argument,
+                            full_attn_layers=full_attn_layers,
+                            num_q_heads=num_q_heads,
+                            head_dim=head_dim,
+                            block_size=block_size,
+                            sample=samp,
+                            max_new_tokens=args.max_new_tokens,
+                            device=device,
+                            records_jsonl=records_jsonl,
+                            t0=t0,
+                            max_wall_s=args.max_wall_s,
+                            amr_stride=args.amr_stride,
+                        )
                     )
-                )
 
-            speed_results = benchmark_graph_decode_speed(
-                model=model,
-                adapter=adapter,
-                bank=bank,
-                arms=ABLATION_ARMS,
-                cache_argument=host.cache_argument,
-                vocab_size=vocab_size,
-                full_attn_layers=full_attn_layers,
-                num_q_heads=num_q_heads,
-                head_dim=head_dim,
-                block_size=block_size,
-                prompt_ids=common_books[0]["tokens"][:seq_len],
-                gen_tokens=args.speed_gen_tokens,
-                repeats=args.speed_repeats,
-                device=device,
-                t0=t0,
-                max_wall_s=args.max_wall_s,
-            )
+            speed_results: dict[str, Any] = {}
+            if not args.skip_speed:
+                speed_results = benchmark_graph_decode_speed(
+                    model=model,
+                    adapter=adapter,
+                    bank=bank,
+                    arms=arms,
+                    cache_argument=host.cache_argument,
+                    vocab_size=vocab_size,
+                    full_attn_layers=full_attn_layers,
+                    num_q_heads=num_q_heads,
+                    head_dim=head_dim,
+                    block_size=block_size,
+                    prompt_ids=common_books[0]["tokens"][:seq_len],
+                    gen_tokens=args.speed_gen_tokens,
+                    repeats=args.speed_repeats,
+                    device=device,
+                    t0=t0,
+                    max_wall_s=args.max_wall_s,
+                )
 
             len_agg = _aggregate_length_results(
                 seq_len=seq_len,
-                arms=ABLATION_ARMS,
+                arms=arms,
                 nll_records=nll_records,
                 retrieval_records=ret_records,
                 speed_results=speed_results,

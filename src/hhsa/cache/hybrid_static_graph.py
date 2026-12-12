@@ -302,6 +302,7 @@ class StaticFusedSparseBackend:
         token_budget: int = 512,
         candidate_budget: int = 2048,
         mandatory_sink_blocks: int = 1,
+        enforce_sink_in_sel: bool = True,
         dtype: torch.dtype = torch.bfloat16,
         device: torch.device,
         enable_partial_graph: bool = False,
@@ -322,6 +323,7 @@ class StaticFusedSparseBackend:
         self.token_budget = int(token_budget)
         self.candidate_budget = int(candidate_budget)
         self.mandatory_sink_blocks = int(mandatory_sink_blocks)
+        self.enforce_sink_in_sel = bool(enforce_sink_in_sel)
         self.block_size = int(indexer_bank.config.block_size)
         self.dtype = dtype
         self.device = device
@@ -433,6 +435,7 @@ class StaticFusedSparseBackend:
                 token_budget=self.token_budget,
                 candidate_budget=self.candidate_budget,
                 mandatory_sink_blocks=self.mandatory_sink_blocks,
+                enforce_sink_in_sel=self.enforce_sink_in_sel,
                 score_buf=self.candidate_buf.score_scratch_buf(lid),
                 packed_buf=self.candidate_buf.packed_scratch_buf(lid),
                 token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),

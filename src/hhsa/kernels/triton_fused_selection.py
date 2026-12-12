@@ -39,6 +39,7 @@ TILE_N: int = 256
 _MAX_HEADS: int = 16
 _MAX_HEAD_DIM: int = 256
 _MIN_FINITE_PACKED: int = (-0x7F800000) << 31
+_SINK_BOOST_PACKED: int = 0x7F800000 << 31
 
 
 @dataclass(frozen=True)
@@ -300,6 +301,7 @@ def tile_local_topk_and_global_merge(
     k_blks: int,
     c_blks: int,
     mandatory_sink_blocks: int = 1,
+    enforce_sink_in_sel: bool = True,
     tile_size: int = TILE_N,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Two-stage Tile-Local Top-M + Global Merge with Top-C -> Top-K reuse."""
@@ -350,13 +352,28 @@ def tile_local_topk_and_global_merge(
         cand_ids = torch.arange(max_blocks, device=device, dtype=torch.int64)
 
     top_c_scores, top_c_ids = _deterministic_topk_with_tiebreak(cand_scores, cand_ids, k=c_blks)
-    sel_ids = top_c_ids[:k_blks]
 
     sink_n = min(max(0, int(mandatory_sink_blocks)), c_blks, max_blocks)
     if sink_n > 0:
         sink_ids = torch.arange(sink_n, device=device, dtype=torch.int32)
         sink_valid = torch.isfinite(scores[:sink_n])
-        if sink_n == 1:
+        if enforce_sink_in_sel:
+            # Boost causal sink blocks to rank 0..sink_n-1 in BOTH pool_ids and sel_ids
+            # (guarantees sink is never truncated by eff_k_blks, zero duplicates, exact K)
+            non_sink = cand_ids >= sink_n
+            ns_scores = torch.where(non_sink, cand_scores, torch.full_like(cand_scores, float("-inf")))
+            ns_ids = torch.where(non_sink, cand_ids, torch.full_like(cand_ids, -1))
+            sink_scores_boosted = torch.where(
+                sink_valid,
+                torch.full((sink_n,), 1e30, dtype=torch.float32, device=device),
+                torch.full((sink_n,), float("-inf"), dtype=torch.float32, device=device),
+            )
+            merged_scores = torch.cat([sink_scores_boosted, ns_scores], dim=0)
+            merged_ids = torch.cat([sink_ids.to(torch.int64), ns_ids], dim=0)
+            _, pool_ids = _deterministic_topk_with_tiebreak(merged_scores, merged_ids, k=c_blks)
+            sel_ids = pool_ids[:k_blks]
+        elif sink_n == 1:
+            sel_ids = top_c_ids[:k_blks]
             has_zero = (top_c_ids == 0).any()
             need_insert = sink_valid[0] & (~has_zero)
             if c_blks == 1:
@@ -365,6 +382,7 @@ def tile_local_topk_and_global_merge(
                 last_entry = torch.where(need_insert, sink_ids[0:1], top_c_ids[-1:])
                 pool_ids = torch.cat([top_c_ids[:-1], last_entry], dim=0)
         else:
+            sel_ids = top_c_ids[:k_blks]
             non_sink = cand_ids >= sink_n
             ns_scores = torch.where(non_sink, cand_scores, torch.full_like(cand_scores, float("-inf")))
             ns_ids = torch.where(non_sink, cand_ids, torch.full_like(cand_ids, -1))
@@ -378,6 +396,7 @@ def tile_local_topk_and_global_merge(
             _, pool_ids = _deterministic_topk_with_tiebreak(merged_scores, merged_ids, k=c_blks)
     else:
         pool_ids = top_c_ids
+        sel_ids = top_c_ids[:k_blks]
 
     return sel_ids, pool_ids
 
@@ -453,6 +472,7 @@ def fused_leader_score_select_expand(
     token_budget: int,
     candidate_budget: int,
     mandatory_sink_blocks: int = 1,
+    enforce_sink_in_sel: bool = True,
     scaling: float | None = None,
     score_buf: torch.Tensor | None = None,
     packed_buf: torch.Tensor | None = None,
@@ -485,6 +505,12 @@ def fused_leader_score_select_expand(
             w_idx.stride(1) if w_idx is not None else 0,
             max_blocks, r, scale, HQ=hq, D=d, HAS_W=w_idx is not None, BLOCK_N=64, BLOCK_D=block_d,
         )
+        if mandatory_sink_blocks == 1 and enforce_sink_in_sel:
+            # Boost block 0 in-place when strictly causal (packed_buf[0] >= _MIN_FINITE_PACKED)
+            # so block 0 lands at rank 0 of top_c_ids & sel_blks (zero dupes, never truncated, graph-safe)
+            sink_valid = packed_buf[0:1] >= _MIN_FINITE_PACKED
+            boosted = torch.full((1,), _SINK_BOOST_PACKED | 0x7FFFFFFF, dtype=torch.int64, device=q_idx.device)
+            packed_buf[0:1].copy_(torch.where(sink_valid, boosted, packed_buf[0:1]))
         top_vals, top_idx = torch.topk(packed_buf, k=c_blks, dim=0, largest=True, sorted=True)
         top_c_ids = torch.where(
             top_vals >= _MIN_FINITE_PACKED,
@@ -492,7 +518,7 @@ def fused_leader_score_select_expand(
             torch.full((c_blks,), -1, dtype=torch.int32, device=q_idx.device),
         )
         sel_blks = top_c_ids[:k_blks]
-        if mandatory_sink_blocks == 1:
+        if mandatory_sink_blocks == 1 and not enforce_sink_in_sel:
             sink_valid = packed_buf[0] >= _MIN_FINITE_PACKED
             need_insert = sink_valid & (~(top_c_ids == 0).any())
             if c_blks == 1:
@@ -525,6 +551,7 @@ def fused_leader_score_select_expand(
         k_blks=k_blks,
         c_blks=c_blks,
         mandatory_sink_blocks=mandatory_sink_blocks,
+        enforce_sink_in_sel=enforce_sink_in_sel,
     )
     tok_slots = direct_expand_block_slots_to_tokens(
         sel_blks,

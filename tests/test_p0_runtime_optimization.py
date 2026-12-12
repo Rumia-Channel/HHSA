@@ -64,14 +64,19 @@ def test_p02_tile_local_global_merge_exact_tiebreak_and_sinks(
     assert sel_ids.shape == (k_blks,)
     assert pool_ids.shape == (c_blks,)
 
-    ref_sel = _ref_global_topk_tiebreak(scores, k_blks)
-    got_sel = [int(x) for x in sel_ids.tolist() if x >= 0]
-    assert got_sel == ref_sel
-
     boosted = scores.clone()
     for s in range(mandatory_sink_blocks):
         if torch.isfinite(boosted[s]):
             boosted[s] = 1e30
+
+    # Default enforce_sink_in_sel=True guarantees mandatory sink blocks in BOTH sel_ids and pool_ids
+    ref_sel = _ref_global_topk_tiebreak(boosted, k_blks)
+    got_sel = [int(x) for x in sel_ids.tolist() if x >= 0]
+    assert got_sel == ref_sel
+    assert len(got_sel) == len(set(got_sel))
+    for s in range(mandatory_sink_blocks):
+        assert s in got_sel
+
     ref_pool = set(_ref_global_topk_tiebreak(boosted, c_blks))
     got_pool = {int(x) for x in pool_ids.tolist() if x >= 0}
     assert got_pool == ref_pool
@@ -79,6 +84,18 @@ def test_p02_tile_local_global_merge_exact_tiebreak_and_sinks(
         assert s in got_pool
     assert all(b < q_blk for b in got_sel)
     assert all(b < q_blk for b in got_pool)
+
+    # Legacy enforce_sink_in_sel=False preserves old pre-fix behavior (sink only forced in pool_ids)
+    sel_legacy, pool_legacy = tile_local_topk_and_global_merge(
+        scores,
+        k_blks=k_blks,
+        c_blks=c_blks,
+        mandatory_sink_blocks=mandatory_sink_blocks,
+        enforce_sink_in_sel=False,
+        tile_size=TILE_N,
+    )
+    assert [int(x) for x in sel_legacy.tolist() if x >= 0] == _ref_global_topk_tiebreak(scores, k_blks)
+    assert {int(x) for x in pool_legacy.tolist() if x >= 0} == ref_pool
 
 
 @pytest.mark.parametrize("tail_offset", [0, 1, 2, 3])
