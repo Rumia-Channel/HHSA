@@ -380,3 +380,37 @@ experiments:
       - "8"
       - --k4v4-splits
       - "8"
+
+  s1_kivi_graph_long_128k:
+    priority: S1-kivi-long-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 1200
+    description: "Phase 3 progressive 64K -> 128K expansion with incremental persistence, stage-level scaling breakdown, separated prefill/decode VRAM, and dynamic 128K feasibility guard."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s1_kivi_graph_long_128k
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --lengths
+      - "65536"
+      - "131072"
+      - --gen-tokens
+      - "128"
+      - --repeats
+      - "3"
+      - --warmup-steps
+      - "3"
+      - --k8v4-splits
+      - "8"
+      - --k4v4-splits
+      - "8"
+      - --max-wall-s
+      - "1060"
