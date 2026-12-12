@@ -879,6 +879,7 @@ class GADRecallDistillationBackend:
         self._pool_captured = 0
         self._pool_total = 0
         self._pool_rows = 0
+        self.last_teacher_time_s = 0.0
         self._current_labels: SampleRecallLabels | None = None
         self._current_step = 0
         self._current_seed = 42
@@ -896,6 +897,7 @@ class GADRecallDistillationBackend:
         self._pool_captured = 0
         self._pool_total = 0
         self._pool_rows = 0
+        self.last_teacher_time_s = 0.0
 
     def set_step_context(
         self,
@@ -1633,6 +1635,8 @@ class GADRecallDistillationBackend:
 
                 teacher_c: torch.Tensor | None = None
                 if need_kl_c:
+                    synchronize(device)
+                    _t_teach_0 = time.perf_counter()
                     q_chunk = inputs.query[:, :, row_idx_c, :]
                     teacher_c = compute_streaming_block_teacher_probs(
                         q_chunk,
@@ -1644,6 +1648,8 @@ class GADRecallDistillationBackend:
                         mode=self.teacher_pool,
                         k_chunk_blocks=self.k_chunk_blocks,
                     )
+                    synchronize(device)
+                    self.last_teacher_time_s += time.perf_counter() - _t_teach_0
 
                 h_c = hidden_det[:, row_idx_c, :]
                 if is_leader:
@@ -1980,6 +1986,7 @@ def _stage_sample_plan(
     synthetic_buckets: Sequence[_PreparedSyntheticBucket],
     synthetic_ratio: float,
     seed: int,
+    match_synthetic_to_stage: bool = False,
 ) -> _StagePlan:
     steps = max(1, int(stage.tokens) // int(stage.seq_len))
     general_windows: list[list[int]] = []
@@ -1997,8 +2004,17 @@ def _stage_sample_plan(
     # deterministically per source, and round-robin interleave so EN/JA files stay balanced.
     active_buckets: list[tuple[str, list[tuple[list[int], SampleRecallLabels]]]] = []
     if synthetic_ratio > 0.0:
+        min_syn_len = (
+            int(stage.seq_len) // 2
+            if (match_synthetic_to_stage and int(stage.seq_len) > 8192)
+            else 0
+        )
         for bucket_idx, bucket in enumerate(synthetic_buckets):
-            fitting = [pair for pair in bucket.samples if len(pair[0]) <= int(stage.seq_len)]
+            fitting = [
+                pair
+                for pair in bucket.samples
+                if min_syn_len < len(pair[0]) <= int(stage.seq_len)
+            ]
             if fitting:
                 shuf_rng = random.Random(
                     int(seed) + 1337 + stage_index * 65_537 + bucket_idx * 997
@@ -2478,6 +2494,11 @@ def run_gad_recall_distillation(
             max_seq_len=max(stage.seq_len for stage in stages),
         )
 
+    match_synthetic_to_stage = bool(
+        arm_cfg.get(
+            "match_synthetic_to_stage", training_cfg.get("match_synthetic_to_stage", False)
+        )
+    )
     stage_plans = [
         _stage_sample_plan(
             stage_index=index,
@@ -2487,6 +2508,7 @@ def run_gad_recall_distillation(
             synthetic_buckets=synthetic_buckets,
             synthetic_ratio=synthetic_ratio,
             seed=seed,
+            match_synthetic_to_stage=match_synthetic_to_stage,
         )
         for index, stage in enumerate(stages)
     ]
@@ -2740,6 +2762,23 @@ def run_gad_recall_distillation(
 
     active_stage_index = -1
     backbone_module = model.model if hasattr(model, "model") else model
+    overall_peak_alloc = 0
+    overall_peak_reserved = 0
+    stage_telemetry: dict[int, dict[str, Any]] = {
+        int(stage.index): {
+            "executed_steps": 0,
+            "executed_tokens": 0,
+            "step_time_sum_s": 0.0,
+            "teacher_time_sum_s": 0.0,
+            "kl_sum": 0.0,
+            "answer_sum": 0.0,
+            "margin_sum": 0.0,
+            "grad_norm_sum": 0.0,
+            "peak_vram_allocated_bytes": 0,
+            "peak_vram_reserved_bytes": 0,
+        }
+        for stage in stage_plans
+    }
     try:
         for global_step in range(start_step, len(flat)):
             if max_opt_steps is not None and opt_step >= int(max_opt_steps):
@@ -2750,6 +2789,7 @@ def run_gad_recall_distillation(
                 adapter.set_query_chunk_size(
                     _resolve_stage_query_chunk_size(config, stage.seq_len, default_qc)
                 )
+                reset_peak_memory_stats(resolved_device)
                 active_stage_index = planned.stage_index
 
             sample = planned.sample
@@ -2762,6 +2802,8 @@ def run_gad_recall_distillation(
             optimizer.zero_grad(set_to_none=True)
             backend.set_step_context(labels=sample.labels, step=global_step, seed=seed)
             input_ids = torch.tensor([sample.ids], dtype=torch.long, device=resolved_device)
+            synchronize(resolved_device)
+            _t_step_0 = time.perf_counter()
             with torch.no_grad():
                 backbone_module(input_ids=input_ids, use_cache=False)
 
@@ -2771,6 +2813,14 @@ def run_gad_recall_distillation(
             if not math.isfinite(grad_norm):
                 raise RuntimeError(f"Non-finite gradient norm {grad_norm} at step {global_step}")
             optimizer.step()
+            synchronize(resolved_device)
+            step_time_s = max(1e-9, time.perf_counter() - _t_step_0)
+            step_tok_per_s = float(len(sample.ids)) / step_time_s
+            teacher_time_s = float(backend.last_teacher_time_s)
+            stage_peak_alloc = int(max_memory_allocated(resolved_device) or 0)
+            stage_peak_reserved = int(max_memory_reserved(resolved_device) or 0)
+            overall_peak_alloc = max(overall_peak_alloc, stage_peak_alloc)
+            overall_peak_reserved = max(overall_peak_reserved, stage_peak_reserved)
             opt_step += 1
             tokens_seen += len(sample.ids)
 
@@ -2785,6 +2835,21 @@ def run_gad_recall_distillation(
             mean_kl = _avg(layer_values, "kl")
             mean_answer = _avg(layer_values, "answer_loss")
             mean_margin = _avg(layer_values, "margin_loss")
+            st = stage_telemetry[int(planned.stage_index)]
+            st["executed_steps"] += 1
+            st["executed_tokens"] += len(sample.ids)
+            st["step_time_sum_s"] += step_time_s
+            st["teacher_time_sum_s"] += teacher_time_s
+            st["kl_sum"] += float(mean_kl)
+            st["answer_sum"] += float(mean_answer)
+            st["margin_sum"] += float(mean_margin)
+            st["grad_norm_sum"] += float(grad_norm)
+            st["peak_vram_allocated_bytes"] = max(
+                int(st["peak_vram_allocated_bytes"]), stage_peak_alloc
+            )
+            st["peak_vram_reserved_bytes"] = max(
+                int(st["peak_vram_reserved_bytes"]), stage_peak_reserved
+            )
             step_pool_captured = sum(
                 int(v.get("leader_gold_pool_captured", 0.0)) for v in leader_values
             )
@@ -2809,9 +2874,15 @@ def run_gad_recall_distillation(
                 "stage_index": int(planned.stage_index),
                 "stage_step": int(planned.stage_step),
                 "seq_len": int(stage.seq_len),
+                "sample_tokens": int(len(sample.ids)),
                 "tokens_seen": int(tokens_seen),
                 "lr": float(current_lr),
                 "grad_norm": float(grad_norm),
+                "step_time_s": float(step_time_s),
+                "tok_per_s": float(step_tok_per_s),
+                "teacher_time_s": float(teacher_time_s),
+                "peak_vram_allocated_bytes": int(stage_peak_alloc),
+                "peak_vram_reserved_bytes": int(stage_peak_reserved),
                 "mean_kl": float(mean_kl),
                 "mean_answer_loss": float(mean_answer),
                 "mean_margin_loss": float(mean_margin),
@@ -2844,9 +2915,11 @@ def run_gad_recall_distillation(
                 )
                 print(
                     f"[GAD {arm}] step {opt_step}/{len(flat)} stage={planned.stage_index} "
-                    f"L={stage.seq_len} ({sample.source[:3]}) tok={tokens_seen:,} "
+                    f"L={stage.seq_len} ({sample.source[:3]},n={len(sample.ids)}) tok={tokens_seen:,} "
                     f"kl={mean_kl:.4f} ans={mean_answer:.4f} mar={mean_margin:.4f} "
-                    f"poolGoldRec={step_pool_recall:.3f} gn={grad_norm:.3f}",
+                    f"poolGoldRec={step_pool_recall:.3f} gn={grad_norm:.3f} "
+                    f"tok/s={step_tok_per_s:.0f} t_step={step_time_s:.2f}s t_teach={teacher_time_s:.2f}s "
+                    f"vram={stage_peak_alloc / (1024**3):.2f}GiB",
                     flush=True,
                 )
 
@@ -2890,21 +2963,39 @@ def run_gad_recall_distillation(
         *[entry["path"] for entry in ckpts],
     ]
 
-    stage_summaries = [
-        {
-            "index": int(stage.index),
-            "seq_len": int(stage.seq_len),
-            "tokens_budget": int(stage.tokens),
-            "steps": sum(1 for step in flat if int(step.stage_index) == int(stage.index)),
-            "tokens": sum(
-                len(step.sample.ids) for step in flat if int(step.stage_index) == int(stage.index)
-            ),
-            "fingerprint": stage.fingerprint,
-            "general_available": int(stage.general_available),
-            "synthetic_available": int(stage.synthetic_available),
-        }
-        for stage in stage_plans
-    ]
+    stage_summaries = []
+    for stage in stage_plans:
+        st = stage_telemetry[int(stage.index)]
+        ex_steps = int(st["executed_steps"])
+        ex_tok = int(st["executed_tokens"])
+        step_t_sum = float(st["step_time_sum_s"])
+        teach_t_sum = float(st["teacher_time_sum_s"])
+        stage_summaries.append(
+            {
+                "index": int(stage.index),
+                "seq_len": int(stage.seq_len),
+                "tokens_budget": int(stage.tokens),
+                "steps": sum(1 for step in flat if int(step.stage_index) == int(stage.index)),
+                "tokens": sum(
+                    len(step.sample.ids) for step in flat if int(step.stage_index) == int(stage.index)
+                ),
+                "executed_steps": ex_steps,
+                "executed_tokens": ex_tok,
+                "mean_step_time_s": (step_t_sum / ex_steps) if ex_steps > 0 else 0.0,
+                "mean_tok_per_s": (float(ex_tok) / step_t_sum) if step_t_sum > 0.0 else 0.0,
+                "mean_teacher_time_s": (teach_t_sum / ex_steps) if ex_steps > 0 else 0.0,
+                "teacher_time_frac": (teach_t_sum / step_t_sum) if step_t_sum > 0.0 else 0.0,
+                "peak_vram_allocated_bytes": int(st["peak_vram_allocated_bytes"]),
+                "peak_vram_reserved_bytes": int(st["peak_vram_reserved_bytes"]),
+                "mean_kl": (float(st["kl_sum"]) / ex_steps) if ex_steps > 0 else 0.0,
+                "mean_answer_loss": (float(st["answer_sum"]) / ex_steps) if ex_steps > 0 else 0.0,
+                "mean_margin_loss": (float(st["margin_sum"]) / ex_steps) if ex_steps > 0 else 0.0,
+                "mean_grad_norm": (float(st["grad_norm_sum"]) / ex_steps) if ex_steps > 0 else 0.0,
+                "fingerprint": stage.fingerprint,
+                "general_available": int(stage.general_available),
+                "synthetic_available": int(stage.synthetic_available),
+            }
+        )
     leader_gold_pool_recall_total = (
         float(pool_captured_total) / float(pool_total_total) if pool_total_total > 0 else 0.0
     )
@@ -2965,8 +3056,16 @@ def run_gad_recall_distillation(
         "leader_gold_pool_recall_by_layer": leader_gold_pool_recall_by_layer,
         "final_step": last_step_metrics or None,
         "elapsed_s": float(elapsed_s),
-        "peak_vram_allocated_bytes": max_memory_allocated(resolved_device),
-        "peak_vram_reserved_bytes": max_memory_reserved(resolved_device),
+        "peak_vram_allocated_bytes": (
+            max(overall_peak_alloc, int(max_memory_allocated(resolved_device) or 0))
+            if resolved_device.type in ("cuda", "xpu")
+            else max_memory_allocated(resolved_device)
+        ),
+        "peak_vram_reserved_bytes": (
+            max(overall_peak_reserved, int(max_memory_reserved(resolved_device) or 0))
+            if resolved_device.type in ("cuda", "xpu")
+            else max_memory_reserved(resolved_device)
+        ),
         "checkpoint_files": ckpts,
         "checkpoint_artifacts": ckpts,
         "artifact_paths": artifact_paths,

@@ -683,7 +683,10 @@ def build_train_token_windows(
                 by_dom.setdefault(dom, []).append(ids[wi * seq_len : (wi + 1) * seq_len])
 
     rng = random.Random(seed)
-    buckets = [by_dom[d] for d in ("en", "ja", "code") if by_dom[d]]
+    ordered_domains = ["en", "ja", "code"] + sorted(
+        d for d in by_dom if d not in ("en", "ja", "code")
+    )
+    buckets = [by_dom[d] for d in ordered_domains if by_dom[d]]
     for b in buckets:
         rng.shuffle(b)
 

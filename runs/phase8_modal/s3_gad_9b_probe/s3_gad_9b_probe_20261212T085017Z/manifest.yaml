@@ -1,0 +1,89 @@
+run_id: s3_gad_9b_probe_20261212T085017Z
+phase: 8
+parent_run: null
+status: passed
+git_sha: null
+git_dirty: null
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: null
+seed: 42
+environment:
+  gpu: NVIDIA A100 80GB PCIe
+  device_type: cuda
+  backend: cuda
+  vram_total_bytes: 85123137536
+  torch: 2.9.1+cu128
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: '12.8'
+  hip: null
+  python: 3.12.15
+  os: Linux-4.19.0-gvisor-x86_64-with-glibc2.35
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 8192
+  block_size: 4
+  token_budget: 512
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  kv_mode: independent
+  train_tokens: 353471
+  sequence_lengths:
+  - 8192
+  - 16384
+  mandatory_sink_blocks: 1
+  arm: probe_v1_8k16k_gad_recall
+  loss_config:
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    restrict_topk_blocks: 128
+    kl_rows: 2048
+    teacher_pool: sum
+  leader_gold_pool_recall: 0.49966469957081544
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 21267608576
+  kv_bytes_per_token: null
+  leader_gold_pool_recall: 0.49966469957081544
+failure_reason: null
+artifact_paths:
+- /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/train_steps.jsonl
+- /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/train_summary.json
+- /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/indexer.pt
+- /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/trainer_state.pt
+checkpoint_files:
+- path: /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/indexer.pt
+  sha256: c03ee9a0ee953525a9271fd193104538925416e0947b988c5538ce180abfc307
+  bytes: 84434451
+- path: /vol/runs/phase8_modal/s3_gad_9b_probe/s3_gad_9b_probe_20261212T085017Z/trainer_state.pt
+  sha256: 3804a31927ea6d26ac5b8ca314b4337273b05a6a8fde34a7fb3c273e550ee9df
+  bytes: 168893683
+strict_resume: false
+resumed_from_sha256: a9946ba24b26412bfb36eb5cbc313c001e838a52d76ec5272bffae989bd02c98
+init_checkpoint: /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+leader_gold_pool_recall_by_layer:
+  '3': 0.3606491416309013
+  '7': 0.48068669527896996
+  '15': 0.7333690987124464
+  '27': 0.4239538626609442

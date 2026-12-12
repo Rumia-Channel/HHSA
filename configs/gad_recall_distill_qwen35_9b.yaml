@@ -5,18 +5,22 @@
 # Reuses src/hhsa/training/gad_recall_distillation.py (with O(1)-matrix Streaming LSE
 # teacher + active-row subsetting + D1 strict trainer_state.pt resume).
 #
-# Matched ablation design (identical parent checkpoint, seed, token budget, and curriculum;
-# one variable changes per arm):
+# Matched ablation design (identical parent checkpoint, seed, token budget, and curriculum):
 #   arm0_len_only_indep8l_kl : Independent 8L (g=1), general text only, pure KL
 #                              -> isolates sequence-length extension alone
 #   arm1_len_gad_g4_kl       : Selective g4 (4L leaders + 4L followers), general text, pure KL
-#                              -> isolates GAD hierarchical sharing at matched length/data
+#                              -> combined effect of GAD + Selective Sharing structure vs arm0
 #   arm2_mix_gad_g4_kl       : Selective g4, general + Recall Grid (30% synth), pure KL
-#                              -> isolates Recall Grid data mix without auxiliary losses
-#   arm3_mix_gad_g4_recall   : Selective g4, general + Recall Grid, KL + Answer Mass + Decoy Margin
-#                              -> isolates Recall Loss on top of GAD + data mix
+#                              -> exact same data stream/order/budget as arm3 (including synthetic),
+#                                 with lambda_answer=0, mu_margin=0
+#   arm3_mix_gad_g4_recall   : Selective g4, exact same data stream/order/budget as arm2,
+#                              + KL + Answer Mass + Decoy Margin
+#                              -> isolates pure Recall Loss effect vs arm2
 #   arm4_mix_gad_g4_recall_rkl: Arm 3 + Restricted KL (Top-128 blocks)
 #                              -> isolates Restricted KL at long context
+#
+# Note: train_corpus_v1 has only 15 docs >=32K and 2 docs >=64K; formal 32K/64K stages
+# require train_corpus_v2 (FineWeb-Edu + PG-19 train + length-matched Recall Grid 8K-64K).
 
 phase: 8
 subsystem: "8C"
@@ -75,6 +79,7 @@ hierarchical:
 training:
   use_streaming_teacher: true
   k_chunk_blocks: 1024
+  match_synthetic_to_stage: true
   # Full 4-stage curriculum (total 4.0M tokens = 512K + 1.0M + 1.0M + 1.5M)
   # Override via --seq-len / --max-tokens for the <=$0.50 probe or per-stage runs.
   stages:

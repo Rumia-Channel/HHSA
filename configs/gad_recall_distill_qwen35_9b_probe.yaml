@@ -1,0 +1,91 @@
+# Phase 8C Shortened Training Probe (8K -> 16K, 32 steps, 393,216 tokens)
+# Distinct from formal arm3_mix_gad_g4_recall: uses existing train_corpus_v1 +
+# genuine 8K & 16K Recall Grid training files (no 8K repetition in 16K stage).
+
+phase: 8
+subsystem: "8C-probe"
+description: >-
+  Shortened 8K (16 steps) -> 16K (16 steps) Streaming LSE GAD + Recall Distillation
+  calibration probe on Qwen3.5-9B-Base (v1 + genuine 8K/16K Recall Grid).
+
+model:
+  host: "qwen35-9b"
+  repo: "Qwen/Qwen3.5-9B-Base"
+  revision: "68c46c4b3498877f3ef123c856ecfde50c39f404"
+  attn_implementation: "sdpa"
+
+corpus:
+  train_dir: "/vol/data/train_corpus_v1"
+  recall_train_files:
+    - "/vol/data/recall_grid/train_en_8k_s42.jsonl.gz"
+    - "/vol/data/recall_grid/train_ja_8k_s42.jsonl.gz"
+    - "/vol/data/recall_grid/train_en_16k_s42.jsonl.gz"
+    - "/vol/data/recall_grid/train_ja_16k_s42.jsonl.gz"
+
+indexer:
+  block_size: 4
+  token_budget: 512
+  teacher_pool: "sum"
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  rope_theta: 10000000.0
+  rms_norm_eps: 1.0e-6
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  block_rope_position: "start"
+
+hierarchical:
+  group_size: 4
+  follower_to_leader:
+    11: 7
+    19: 15
+    23: 15
+    31: 27
+  candidate_budget: 2048
+  token_budget: 512
+  mandatory_sink_blocks: 1
+  warmup_full_layers: 0
+  release_after_group: true
+  reuse_layers: []
+  skip_reuse_layers: false
+
+training:
+  use_streaming_teacher: true
+  k_chunk_blocks: 1024
+  match_synthetic_to_stage: true
+  stages:
+    - seq_len: 8192
+      tokens: 131072     # 16 steps @ 8K
+    - seq_len: 16384
+      tokens: 262144     # 16 steps @ 16K
+  target_tokens: 393216
+  lr: 5.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 128
+  save_every_steps: 16
+
+arms:
+  probe_v1_8k16k_gad_recall:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+
+gpu_safety:
+  lm_head_chunk_size: 512
+  inter_step_cooldown_seconds: 0.0
+  max_vram_fraction: 0.90
+  chunk_sizes:
+    8192: 128
+    16384: 128

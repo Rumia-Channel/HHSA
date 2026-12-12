@@ -29,19 +29,28 @@
   3. Stage 3 (`32,768`): 32 steps（1,048,576 tokens）
   4. Stage 4 (`65,536`): 24 steps（1,572,864 tokens）
 
-### 2.2 効果分離のための Matched Ablation（同一初期値・同一 seed・同一トークン予算・1 変数ずつ変更）
+### 2.2 効果分離のための Matched Ablation（同一初期値・同一 seed・同一トークン予算）
 
 | アーム名 | 共有構成 | 合成比率 | 損失構成 | 分離対象 |
 | --- | --- | ---: | --- | --- |
 | `arm0_len_only_indep8l_kl` | Independent 8L (`g=1`) | 0% | KL のみ | **系列長延長単独**の効果（GAD・Recall なし） |
-| `arm1_len_gad_g4_kl` | Selective g4 (`{11:7, 19:15, 23:15, 31:27}`) | 0% | KL のみ | `arm0` 比較で **GAD 階層共有** の効果 |
-| `arm2_mix_gad_g4_kl` | Selective g4 | 30% | KL のみ | `arm1` 比較で **Recall Grid データ混合** の効果 |
-| `arm3_mix_gad_g4_recall` | Selective g4 | 30% | KL + Answer Mass (`λ=0.3`) + Decoy Margin (`μ=0.1, m=2.0`) | `arm2` 比較で **Recall Loss** の効果 |
+| `arm1_len_gad_g4_kl` | Selective g4 (`{11:7, 19:15, 23:15, 31:27}`) | 0% | KL のみ | `arm0` 比較で **GAD＋Selective Sharing 構造の複合効果** |
+| `arm2_mix_gad_g4_kl` | Selective g4 | 30% | KL のみ（`λ_ans=0, μ_mar=0`） | `arm3` と **合成課題を含むデータ列・順序・予算を完全一致**させた対照群 |
+| `arm3_mix_gad_g4_recall` | Selective g4 | 30% | KL + Answer Mass (`λ=0.3`) + Decoy Margin (`μ=0.1, m=2.0`) | `arm2` 比較で **Recall Loss 単独の効果**を純粋分離 |
 | `arm4_mix_gad_g4_recall_rkl` | Selective g4 | 30% | Arm 3 + Restricted KL (`Top-128 blk`) | `arm3` 比較で **Restricted KL** の効果（Stage 3/4 向け） |
 
-※ 全 5 アームをいきなり 64K まで回さず、まず **Probe（8K+16K）** で実測スループット・VRAM・収束を確認し、次に **16K/32K Matched Screen**（例: `arm0` vs `arm1` vs `arm2` vs `arm3`）で勝ち筋を特定してから、最良構成のみを 64K フルカリキュラムへ進める。
+※ 全 5 アームをいきなり 64K まで回さず、まず短縮プローブ（`s3_gad_9b_probe`, `probe_v1_8k16k_gad_recall`：正式 `arm3` とは明確に区別）で実測値を確定させ、次に `train_corpus_v2` 上で 16K/32K Matched Screen を行い、最良構成のみを 64K フルカリキュラムへ進める。
 
-## 3. 学習データ構成と厳格な汚染防止契約
+## 3. 学習データ構成・v1 長さ監査・厳格な汚染防止契約
+
+### 3.0 `train_corpus_v1` の非反復長文系列数監査（実測）
+`build_train_token_windows` は文書境界を跨いで連結せず単一文書から非重複ウィンドウを切り出す仕様である。`data/train_corpus_v1/train.jsonl`（計 977 文書、7.52M tokens）の文書長分布を実測した結果：
+- `>= 8,192` tokens: **303 文書**（8K 学習に十分）
+- `>= 16,384` tokens: **96 文書**（16K 学習に十分）
+- `>= 32,768` tokens: **15 文書のみ**（Stage 3 の 32 steps に対して不足・反復が発生）
+- `>= 65,536` tokens: **2 文書のみ**（Stage 4 の 24 steps に対して大幅不足）
+
+したがって、`v1` は 8K/16K プローブには十分だが、**32K/64K 本番カリキュラムには `train_corpus_v2`（FineWeb-Edu + PG-19 `train` + 各長さに整合した Recall Grid）の構築が必須**である。CPU 構築スクリプト `scripts/build_train_corpus_v2.py` および多ドメイン対応 `build_train_token_windows` を整備済み。
 
 ### 3.1 目標トークン混合比（拡張学習コーパス `train_corpus_v2`）
 既存の `data/train_corpus_v1`（Wikipedia EN/JA + CodeParrot、計 7.52M tokens）を保持したまま、別バージョン `data/train_corpus_v2` を構築する：
@@ -58,25 +67,33 @@
 3. **Recall Grid 分離**: `gad_recall_distillation.py` の `split == "train"` 強制チェックにより、`dev`/`test`/`E`/`V`/`F1`/`F2` はローダーが即座に拒否する。
 4. **RULER・その他評価専用ベンチマーク**: 学習データへの混入を全面禁止。
 
-## 4. 計算量・VRAM・スループット・費用見積もり（Modal A100-80GB）
+## 4. 計算量・VRAM・スループット・費用見積もり（プローブ実測較正済み・Modal A100-80GB）
 
-Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.0001048/s` + RAM 64 GiB `$0.00014208/s` = **\$0.0009939/s ≈ \$3.58/hr**）での事前見積もり（Probe で実測較正する）：
+Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.0001048/s` + RAM 64 GiB `$0.00014208/s` = **\$0.0009939/s ≈ \$3.58/hr**）。
 
-- **静的 VRAM**: Qwen3.5-9B-Base BF16 凍結重み (~18.0 GiB) ＋ IndexerBank FP32 + Grad + AdamW (~0.34 GiB) ＋ CUDA/SDPA/FLA 作業領域 (~2.5 GiB) = **約 20.8 GiB**。
-- **Streaming Teacher 計算量（2-pass LSE, 8 full-attn 層, `Hq=16, D=256, kl_rows=2048`）**: `4 * 8 * 16 * 2048 * T * 256` FLOPs（全行列実体化なし、Teacher ピーク VRAM は 64K でも **~16–32 MiB**）。
+### 4.1 `s3_gad_9b_probe` 実測結果（`s3_gad_9b_probe_20261212T085017Z`, 2026-12-12）
+- **構成**: `probe_v1_8k16k_gad_recall`（`configs/gad_recall_distill_qwen35_9b_probe.yaml`、v1 + 8K/16K Recall Grid、正式 `arm3` とは明確に区別）。
+- **全体実績**: 32 steps / 353,471 tokens 完走（exit 0）、`container_wall_s = 274.23s`（うち初期化・トークナイズ ~160.2s、学習ループ `114.01s`、Step 1 Triton/FLA JIT `50.29s`）、**Function 費用 `\$0.2725 USD`**（上限 `\$0.4472 USD`・付随費込 `\$0.50 USD` 以内）。`backbone_preserved = true`、NaN/Inf 0 件。
 
-| 段階 | 系列長 `T` | Steps / Tokens | 推定 Peak VRAM | Teacher FLOPs / step | 推定速度 (tok/s) | 推定 GPU 時間 | 推定 Function 費用 (USD) |
+| Stage | 実行 Steps / Tokens | 定常 tok/s（全Step） | 定常 Step 時間 | Teacher 時間（比率） | Peak VRAM (Alloc / Resv) | Mean KL | Synth Ans / Margin | Mean Grad Norm |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stage 0 (8K) | 16 / 115,503 | **4,910** (1,601) | 1.457s (Step1: 50.29s) | **0.390s** (26.7%) | **18.83 / 18.95 GiB** | 0.2788 | 0.930 / 1.522 | 3.930 |
+| Stage 1 (16K) | 16 / 237,968 | **5,824** (5,824) | 2.554s | **0.772s** (30.2%) | **19.81 / 20.01 GiB** | 0.3902 | 0.968 / 1.577 | 6.145 |
+
+※ 16K Stage の合成 4 サンプル（8,306 / 8,772 / 9,478 / 14,804 tok）はすべて 8K Stage と非重複だが、実トークナイザ長が 8,192 を超過した `8k` 生成ファイル由来サンプルが 3 件含まれた。本番 v2 では `min_syn_len = int(seq_len * 0.75)`（16K なら > 12,288 tok）へ厳格化する。
+
+### 4.2 プローブ実測に基づく 8K→64K 較正見積もり（A100-80GB）
+- **VRAM スケーリング**: 8K (`18.83 GiB`) → 16K (`19.81 GiB`) の増分は **+0.98 GiB** に過ぎず、32K (~22 GiB)・64K (~26 GiB) でも A100-80GB に極めて大きな余裕がある。
+- **速度・時間スケーリング**: Teacher 時間（`0.390s -> 0.772s`, 1.98x）および本体時間（`1.067s -> 1.782s`, 1.67x）とも系列長に対しほぼ線形。固定オーバーヘッド（モデル読込＋コーパス前処理＋Step1 JIT）は約 **210s**（`\$0.21`）。
+
+| 段階 | 系列長 `T` | Steps / Tokens | 較正 Peak VRAM | 較正 Teacher 時間/step | 較正定常速度 (tok/s) | 較正 GPU 時間 | 較正 Function 費用 (USD) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Stage 1 | 8,192 | 64 / 524K | ~23–25 GiB | 2.2 TFLOPs | 5,500–8,000 | 70–95s (+30s 起動) | \$0.10–\$0.12 |
-| Stage 2 | 16,384 | 64 / 1.05M | ~25–28 GiB | 4.4 TFLOPs | 6,500–8,600 | 125–160s | \$0.12–\$0.16 |
-| Stage 3 | 32,768 | 32 / 1.05M | ~29–33 GiB | 8.8 TFLOPs | 6,500–8,200 | 130–160s | \$0.13–\$0.16 |
-| Stage 4 | 65,536 | 24 / 1.57M | ~36–44 GiB | 17.6 TFLOPs | 5,700–7,700 | 205–275s | \$0.20–\$0.27 |
-| **計（1 アーム完走）** | **8K→64K** | **184 / 4.19M** | **≤ 44 GiB** | — | — | **~9.5–12.0 min** | **\$0.55–\$0.71** |
-
-### 最初の学習プローブ設計（ハード上限 ≤ \$0.50 USD）
-- **実験 ID**: `s3_gad_9b_probe`（`configs/modal/experiments.yaml` に事前登録、`timeout_s=450`、最大 Function 費用上限 **\$0.4472 USD**、付随費用込みで **\$0.50 USD 以内**）。
-- **内容**: 既存 `data/train_corpus_v1` ＋ 既存 `recall_grid/train_{en,ja}_8k_s42.jsonl.gz` を用い、`arm3_mix_gad_g4_recall` で `8K × 16 steps (131K tok)` → `16K × 16 steps (262K tok)`（計 32 steps / 393K tokens、推定実行時間 ~120–160s、推定費用 **\$0.12–\$0.18 USD**）を実行。
-- **検証項目**: 実測 Peak VRAM、実測 tokens/sec、Step あたり Teacher 時間、NaN/Inf ゼロ、凍結 Backbone SHA-256 不変、Leader Pool Recall 推移、`trainer_state.pt` 保存。これに基づき 32K/64K 本学習の正確な時間・費用を再計算する。
+| 固定起動・JIT | — | — | — | — | — | ~210s | \$0.21 |
+| Stage 1 | 8,192 | 64 / 524K | **18.8 GiB**（実測） | **0.39s**（実測） | **4,910**（実測） | ~93s | \$0.09 |
+| Stage 2 | 16,384 | 64 / 1.05M | **19.8 GiB**（実測） | **0.77s**（実測） | **5,824**（実測） | ~163s | \$0.16 |
+| Stage 3 | 32,768 | 32 / 1.05M | ~22–23 GiB | ~1.54s | ~5,900–6,300 | ~165–178s | \$0.16–\$0.18 |
+| Stage 4 | 65,536 | 24 / 1.57M | ~26–29 GiB | ~3.09s | ~5,700–6,200 | ~250–275s | \$0.25–\$0.27 |
+| **計（1 アーム完走）** | **8K→64K** | **184 / 4.19M** | **≤ 29 GiB** | — | — | **~14.7–15.3 min** | **\$0.87–\$0.91**（付随費込 ~\$0.95–\$1.05） |
 
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
