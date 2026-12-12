@@ -18,8 +18,9 @@
 #   arm3_mix_gad_g4_recall   : Selective g4, bit-identical stream/order/actual tokens to arm2,
 #                              + KL + Answer Mass + Decoy Margin
 #                              -> isolates pure Recall Loss effect vs arm2
-#   arm4_mix_gad_g4_recall_rkl: Arm 3 + Restricted KL (Top-128 blocks), bit-identical stream to arm2/arm3
-#                              -> isolates pure Restricted KL effect vs arm3
+#   arm4_mix_gad_g4_recall_restricted_kl: Arm 3 + Restricted KL (Forward KL KL(p_teacher || q_indexer)
+#                              re-normalized over Top-128 blocks S_q ∩ V_q; NOT Reverse KL KL(q || p)),
+#                              bit-identical stream to arm2/arm3 -> isolates pure Restricted KL effect vs arm3
 
 phase: 8
 subsystem: "8C"
@@ -38,6 +39,7 @@ corpus:
   # Leakage-audited long-context corpus v2 (Wiki EN/JA + CodeParrot + FineWeb-Edu + PG-19 train,
   # 1,215 docs / 16.48M Qwen3.5-9B tokens, 190x 32K & 75x 64K non-overlapping windows).
   train_dir: "/vol/data/train_corpus_v2"
+  prep_cache_dir: "/vol/data/prep_cache"
   recall_train_files:
     - "/vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz"
     - "/vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz"
@@ -148,7 +150,8 @@ arms:
     kl_rows: 2048
     teacher_pool: sum
 
-  arm4_mix_gad_g4_recall_rkl:
+  # Restricted KL (Forward KL re-normalized over Top-K blocks S_q ∩ V_q; NOT Reverse KL)
+  arm4_mix_gad_g4_recall_restricted_kl:
     synthetic_ratio: 0.3
     lambda_kl: 1.0
     lambda_answer: 0.3

@@ -662,25 +662,37 @@ def _select_screen_docs(docs: list[dict[str, Any]], per_domain: int, seq_len: in
     return out
 
 
-def build_train_token_windows(
+def tokenize_train_corpus_docs(
     train_jsonl: Path,
     tokenizer: Any,
-    *,
-    seq_len: int,
-    seed: int,
-) -> list[list[int]]:
-    """Slice train docs into non-overlapping `seq_len` token windows, domain-balanced and shuffled."""
-    by_dom: dict[str, list[list[int]]] = {"en": [], "ja": [], "code": []}
+) -> list[tuple[str, list[int]]]:
+    """Tokenize every document in `train_jsonl` once into `(domain, token_ids)` pairs."""
+    docs: list[tuple[str, list[int]]] = []
     with train_jsonl.open("r", encoding="utf-8") as f:
         for line in f:
             if not line.strip():
                 continue
             rec = json.loads(line)
             ids = tokenizer.encode(rec["text"], add_special_tokens=False)
-            n_win = len(ids) // seq_len
-            dom = str(rec["domain"])
-            for wi in range(n_win):
-                by_dom.setdefault(dom, []).append(ids[wi * seq_len : (wi + 1) * seq_len])
+            docs.append((str(rec["domain"]), [int(x) for x in ids]))
+    return docs
+
+
+def build_train_token_windows_from_docs(
+    tokenized_docs: Sequence[tuple[str, Sequence[int]]],
+    *,
+    seq_len: int,
+    seed: int,
+) -> list[list[int]]:
+    """Slice pre-tokenized `(domain, token_ids)` docs into non-overlapping `seq_len` windows."""
+    by_dom: dict[str, list[list[int]]] = {"en": [], "ja": [], "code": []}
+    for dom, ids in tokenized_docs:
+        n_win = len(ids) // seq_len
+        if n_win <= 0:
+            continue
+        bucket = by_dom.setdefault(str(dom), [])
+        for wi in range(n_win):
+            bucket.append(list(ids[wi * seq_len : (wi + 1) * seq_len]))
 
     rng = random.Random(seed)
     ordered_domains = ["en", "ja", "code"] + sorted(
@@ -702,6 +714,18 @@ def build_train_token_windows(
             break
         idx += 1
     return interleaved
+
+
+def build_train_token_windows(
+    train_jsonl: Path,
+    tokenizer: Any,
+    *,
+    seq_len: int,
+    seed: int,
+) -> list[list[int]]:
+    """Slice train docs into non-overlapping `seq_len` token windows, domain-balanced and shuffled."""
+    tokenized_docs = tokenize_train_corpus_docs(train_jsonl, tokenizer)
+    return build_train_token_windows_from_docs(tokenized_docs, seq_len=seq_len, seed=seed)
 
 
 def _cosine_warmup_lr_multiplier(step: int, total_steps: int, warmup_steps: int, min_ratio: float) -> float:

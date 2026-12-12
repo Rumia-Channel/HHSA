@@ -24,7 +24,9 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import math
+import os
 import random
 import time
 from dataclasses import dataclass
@@ -60,12 +62,14 @@ from hhsa.training.distillation import (
     _append_jsonl,
     _cosine_warmup_lr_multiplier,
     build_train_token_windows,
+    build_train_token_windows_from_docs,
     build_trainer_state,
     compute_backbone_fingerprint,
     fingerprint_token_windows,
     resolve_resume_inputs,
     restore_rng_state,
     save_trainer_state,
+    tokenize_train_corpus_docs,
     validate_strict_resume_state,
     verify_checkpoint_sha256,
 )
@@ -1943,6 +1947,175 @@ class _PreparedSyntheticBucket:
     samples: list[tuple[list[int], SampleRecallLabels]]
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with Path(path).open("rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _tokenizer_cache_identity(
+    tokenizer: Any,
+    *,
+    model_repo: str | None = None,
+    model_revision: str | None = None,
+) -> dict[str, Any]:
+    """Portable tokenizer identity (independent of OS/mount path) for cache keys."""
+    vocab_size = getattr(tokenizer, "vocab_size", None)
+    if vocab_size is None:
+        try:
+            vocab_size = len(tokenizer)
+        except Exception:
+            vocab_size = None
+    return {
+        "model_repo": str(model_repo) if model_repo is not None else None,
+        "model_revision": str(model_revision) if model_revision is not None else None,
+        "tokenizer_class": type(tokenizer).__name__,
+        "vocab_size": int(vocab_size) if vocab_size is not None else None,
+        "eos_token_id": (
+            int(tokenizer.eos_token_id)
+            if getattr(tokenizer, "eos_token_id", None) is not None
+            else None
+        ),
+    }
+
+
+def _hash_cache_payload(payload: Mapping[str, Any]) -> str:
+    canonical = json.dumps(payload, sort_keys=True, ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def build_general_prep_cache_key(
+    train_jsonl: Path,
+    tokenizer: Any,
+    *,
+    model_repo: str | None = None,
+    model_revision: str | None = None,
+    train_dataset_sha: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Build deterministic cache key covering tokenizer revision, corpus SHA, and prep settings."""
+    payload: dict[str, Any] = {
+        "schema_version": "gad_general_prep_v1",
+        "tokenizer": _tokenizer_cache_identity(
+            tokenizer, model_repo=model_repo, model_revision=model_revision
+        ),
+        "train_jsonl_sha256": _file_sha256(train_jsonl),
+        "train_dataset_sha": str(train_dataset_sha) if train_dataset_sha is not None else None,
+        "add_special_tokens": False,
+    }
+    return _hash_cache_payload(payload), payload
+
+
+def build_recall_prep_cache_key(
+    paths: Sequence[Path],
+    tokenizer: Any,
+    *,
+    block_size: int,
+    max_seq_len: int,
+    model_repo: str | None = None,
+    model_revision: str | None = None,
+) -> tuple[str, dict[str, Any]]:
+    """Build deterministic cache key covering tokenizer revision, recall file SHAs, and prep settings."""
+    file_entries = [
+        {"name": Path(p).name, "sha256": _file_sha256(Path(p))}
+        for p in paths
+    ]
+    payload: dict[str, Any] = {
+        "schema_version": "gad_recall_prep_v1",
+        "tokenizer": _tokenizer_cache_identity(
+            tokenizer, model_repo=model_repo, model_revision=model_revision
+        ),
+        "files": file_entries,
+        "block_size": int(block_size),
+        "max_seq_len": int(max_seq_len),
+        "prompt_template": "{doc_text}\\n\\nQuestion: {question}\\nAnswer:",
+        "add_special_tokens": False,
+    }
+    return _hash_cache_payload(payload), payload
+
+
+def _atomic_torch_save(obj: Any, target_path: Path) -> None:
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target_path.with_suffix(f"{target_path.suffix}.tmp.{os.getpid()}")
+    torch.save(obj, tmp_path)
+    os.replace(tmp_path, target_path)
+
+
+def load_or_build_general_tokenized_docs(
+    train_jsonl: Path,
+    tokenizer: Any,
+    *,
+    prep_cache_dir: Path | None = None,
+    model_repo: str | None = None,
+    model_revision: str | None = None,
+    train_dataset_sha: str | None = None,
+) -> tuple[list[tuple[str, list[int]]], dict[str, Any]]:
+    """Tokenize `train_jsonl` once per document, loading/saving a keyed CPU cache when enabled."""
+    t0 = time.perf_counter()
+    cache_key, key_payload = build_general_prep_cache_key(
+        train_jsonl,
+        tokenizer,
+        model_repo=model_repo,
+        model_revision=model_revision,
+        train_dataset_sha=train_dataset_sha,
+    )
+    cache_path = (
+        Path(prep_cache_dir) / f"general_docs_{cache_key[:24]}.pt"
+        if prep_cache_dir is not None
+        else None
+    )
+    if cache_path is not None and cache_path.is_file():
+        blob = torch.load(cache_path, map_location="cpu", weights_only=False)
+        if isinstance(blob, Mapping) and blob.get("cache_key") == cache_key:
+            domains = list(blob["domains"])
+            lengths = [int(x) for x in blob["lengths"]]
+            flat_ids = blob["token_ids"].tolist()
+            docs: list[tuple[str, list[int]]] = []
+            offset = 0
+            for dom, length in zip(domains, lengths):
+                docs.append((str(dom), flat_ids[offset : offset + length]))
+                offset += length
+            return docs, {
+                "enabled": True,
+                "hit": True,
+                "cache_key": cache_key,
+                "cache_file": cache_path.name,
+                "docs": len(docs),
+                "tokens": offset,
+                "elapsed_s": round(time.perf_counter() - t0, 4),
+            }
+
+    docs = tokenize_train_corpus_docs(train_jsonl, tokenizer)
+    total_tokens = sum(len(ids) for _dom, ids in docs)
+    if cache_path is not None:
+        flat_tensor = torch.tensor(
+            [tok for _dom, ids in docs for tok in ids], dtype=torch.int32
+        )
+        _atomic_torch_save(
+            {
+                "cache_key": cache_key,
+                "key_payload": key_payload,
+                "domains": [dom for dom, _ids in docs],
+                "lengths": [len(ids) for _dom, ids in docs],
+                "token_ids": flat_tensor,
+            },
+            cache_path,
+        )
+    return docs, {
+        "enabled": cache_path is not None,
+        "hit": False,
+        "cache_key": cache_key,
+        "cache_file": cache_path.name if cache_path is not None else None,
+        "docs": len(docs),
+        "tokens": total_tokens,
+        "elapsed_s": round(time.perf_counter() - t0, 4),
+    }
+
+
 def _read_and_prepare_synthetic_buckets(
     paths: Sequence[Path],
     tokenizer: Any,
@@ -1977,6 +2150,126 @@ def _read_and_prepare_synthetic_buckets(
     return buckets
 
 
+def load_or_build_synthetic_buckets(
+    paths: Sequence[Path],
+    tokenizer: Any,
+    tokenizer_adapter: HFTokenizerAdapter,
+    *,
+    block_size: int,
+    max_seq_len: int,
+    prep_cache_dir: Path | None = None,
+    model_repo: str | None = None,
+    model_revision: str | None = None,
+) -> tuple[list[_PreparedSyntheticBucket], dict[str, Any]]:
+    """Load or build tokenized + offset-mapped Recall Grid buckets with keyed CPU cache."""
+    t0 = time.perf_counter()
+    if not paths:
+        return [], {
+            "enabled": prep_cache_dir is not None,
+            "hit": False,
+            "cache_key": None,
+            "cache_file": None,
+            "samples": 0,
+            "elapsed_s": 0.0,
+        }
+    cache_key, key_payload = build_recall_prep_cache_key(
+        paths,
+        tokenizer,
+        block_size=int(block_size),
+        max_seq_len=int(max_seq_len),
+        model_repo=model_repo,
+        model_revision=model_revision,
+    )
+    cache_path = (
+        Path(prep_cache_dir) / f"recall_buckets_{cache_key[:24]}.pt"
+        if prep_cache_dir is not None
+        else None
+    )
+    if cache_path is not None and cache_path.is_file():
+        blob = torch.load(cache_path, map_location="cpu", weights_only=False)
+        if isinstance(blob, Mapping) and blob.get("cache_key") == cache_key:
+            flat_ids = blob["token_ids"].tolist()
+            buckets: list[_PreparedSyntheticBucket] = []
+            offset = 0
+            total_samples = 0
+            for b_meta in blob["buckets"]:
+                samples: list[tuple[list[int], SampleRecallLabels]] = []
+                for s_meta in b_meta["samples"]:
+                    length = int(s_meta["length"])
+                    ids = flat_ids[offset : offset + length]
+                    offset += length
+                    labels = SampleRecallLabels(
+                        answer_block_ids=list(s_meta["answer_block_ids"]),
+                        decoy_block_ids=list(s_meta["decoy_block_ids"]),
+                        question_start_token=int(s_meta["question_start_token"]),
+                        question_end_token=int(s_meta["question_end_token"]),
+                        overlap_blocks=list(s_meta["overlap_blocks"]),
+                    )
+                    samples.append((ids, labels))
+                total_samples += len(samples)
+                buckets.append(
+                    _PreparedSyntheticBucket(
+                        source_file=str(b_meta["source_file"]),
+                        samples=samples,
+                    )
+                )
+            return buckets, {
+                "enabled": True,
+                "hit": True,
+                "cache_key": cache_key,
+                "cache_file": cache_path.name,
+                "samples": total_samples,
+                "tokens": offset,
+                "elapsed_s": round(time.perf_counter() - t0, 4),
+            }
+
+    buckets = _read_and_prepare_synthetic_buckets(
+        paths,
+        tokenizer,
+        tokenizer_adapter,
+        block_size=int(block_size),
+        max_seq_len=int(max_seq_len),
+    )
+    total_samples = sum(len(b.samples) for b in buckets)
+    total_tokens = sum(len(ids) for b in buckets for ids, _lbl in b.samples)
+    if cache_path is not None:
+        flat_list: list[int] = []
+        serialized_buckets: list[dict[str, Any]] = []
+        for b in buckets:
+            s_list: list[dict[str, Any]] = []
+            for ids, lbl in b.samples:
+                flat_list.extend(int(x) for x in ids)
+                s_list.append(
+                    {
+                        "length": len(ids),
+                        "answer_block_ids": list(lbl.answer_block_ids),
+                        "decoy_block_ids": list(lbl.decoy_block_ids),
+                        "question_start_token": int(lbl.question_start_token),
+                        "question_end_token": int(lbl.question_end_token),
+                        "overlap_blocks": list(lbl.overlap_blocks),
+                    }
+                )
+            serialized_buckets.append({"source_file": b.source_file, "samples": s_list})
+        _atomic_torch_save(
+            {
+                "cache_key": cache_key,
+                "key_payload": key_payload,
+                "buckets": serialized_buckets,
+                "token_ids": torch.tensor(flat_list, dtype=torch.int32),
+            },
+            cache_path,
+        )
+    return buckets, {
+        "enabled": cache_path is not None,
+        "hit": False,
+        "cache_key": cache_key,
+        "cache_file": cache_path.name if cache_path is not None else None,
+        "samples": total_samples,
+        "tokens": total_tokens,
+        "elapsed_s": round(time.perf_counter() - t0, 4),
+    }
+
+
 def _stage_sample_plan(
     *,
     stage_index: int,
@@ -1987,13 +2280,19 @@ def _stage_sample_plan(
     synthetic_ratio: float,
     seed: int,
     match_synthetic_to_stage: bool = False,
+    tokenized_general_docs: Sequence[tuple[str, Sequence[int]]] | None = None,
 ) -> _StagePlan:
     steps = max(1, int(stage.tokens) // int(stage.seq_len))
     general_windows: list[list[int]] = []
     if synthetic_ratio < 1.0:
-        general_windows = build_train_token_windows(
-            train_jsonl, tokenizer, seq_len=int(stage.seq_len), seed=seed + stage_index * 1009
-        )
+        if tokenized_general_docs is not None:
+            general_windows = build_train_token_windows_from_docs(
+                tokenized_general_docs, seq_len=int(stage.seq_len), seed=seed + stage_index * 1009
+            )
+        else:
+            general_windows = build_train_token_windows(
+                train_jsonl, tokenizer, seq_len=int(stage.seq_len), seed=seed + stage_index * 1009
+            )
         if not general_windows:
             raise ValueError(
                 f"No general training windows of length {stage.seq_len} could be built from "
@@ -2249,6 +2548,8 @@ def run_gad_recall_distillation(
     batch_size: int | str = 1,
     save_every_steps: int | None = None,
     log_every_steps: int = 1,
+    prep_cache_dir: Path | str | None = None,
+    save_stage_checkpoints: bool = True,
 ) -> dict[str, Any]:
     """Run GAD x Answer Mass / Decoy Margin / Restricted-KL distillation.
 
@@ -2483,15 +2784,50 @@ def run_gad_recall_distillation(
     else:
         recall_paths = [Path(p) for p in raw_recall_files]
 
+    raw_prep_cache = (
+        prep_cache_dir
+        if prep_cache_dir is not None
+        else (config.get("corpus") or {}).get("prep_cache_dir")
+    )
+    resolved_prep_cache_dir = Path(raw_prep_cache) if raw_prep_cache is not None else None
+
+    tokenized_general_docs: list[tuple[str, list[int]]] | None = None
+    general_cache_info: dict[str, Any] | None = None
+    if synthetic_ratio < 1.0:
+        tokenized_general_docs, general_cache_info = load_or_build_general_tokenized_docs(
+            train_jsonl,
+            tokenizer,
+            prep_cache_dir=resolved_prep_cache_dir,
+            model_repo=model_repo,
+            model_revision=model_rev,
+            train_dataset_sha=train_dataset_sha,
+        )
+        print(
+            f"[GAD prep] general_docs cache hit={general_cache_info['hit']} "
+            f"docs={general_cache_info['docs']} tok={general_cache_info['tokens']:,} "
+            f"elapsed={general_cache_info['elapsed_s']:.2f}s key={str(general_cache_info['cache_key'])[:12]}",
+            flush=True,
+        )
+
     synthetic_buckets: list[_PreparedSyntheticBucket] = []
+    recall_cache_info: dict[str, Any] | None = None
     if synthetic_ratio > 0.0:
         tokenizer_adapter = HFTokenizerAdapter(tokenizer, desc=host or model_repo)
-        synthetic_buckets = _read_and_prepare_synthetic_buckets(
+        synthetic_buckets, recall_cache_info = load_or_build_synthetic_buckets(
             recall_paths,
             tokenizer,
             tokenizer_adapter,
             block_size=r,
             max_seq_len=max(stage.seq_len for stage in stages),
+            prep_cache_dir=resolved_prep_cache_dir,
+            model_repo=model_repo,
+            model_revision=model_rev,
+        )
+        print(
+            f"[GAD prep] recall_buckets cache hit={recall_cache_info['hit']} "
+            f"samples={recall_cache_info['samples']} "
+            f"elapsed={recall_cache_info['elapsed_s']:.2f}s key={str(recall_cache_info['cache_key'])[:12]}",
+            flush=True,
         )
 
     match_synthetic_to_stage = bool(
@@ -2509,6 +2845,7 @@ def run_gad_recall_distillation(
             synthetic_ratio=synthetic_ratio,
             seed=seed,
             match_synthetic_to_stage=match_synthetic_to_stage,
+            tokenized_general_docs=tokenized_general_docs,
         )
         for index, stage in enumerate(stages)
     ]
@@ -2764,10 +3101,15 @@ def run_gad_recall_distillation(
     backbone_module = model.model if hasattr(model, "model") else model
     overall_peak_alloc = 0
     overall_peak_reserved = 0
+    saved_stage_checkpoints: list[dict[str, Any]] = []
     stage_telemetry: dict[int, dict[str, Any]] = {
         int(stage.index): {
             "executed_steps": 0,
             "executed_tokens": 0,
+            "general_steps": 0,
+            "synthetic_steps": 0,
+            "general_tokens": 0,
+            "synthetic_tokens": 0,
             "step_time_sum_s": 0.0,
             "teacher_time_sum_s": 0.0,
             "kl_sum": 0.0,
@@ -2838,6 +3180,12 @@ def run_gad_recall_distillation(
             st = stage_telemetry[int(planned.stage_index)]
             st["executed_steps"] += 1
             st["executed_tokens"] += len(sample.ids)
+            if sample.source == "synthetic":
+                st["synthetic_steps"] += 1
+                st["synthetic_tokens"] += len(sample.ids)
+            else:
+                st["general_steps"] += 1
+                st["general_tokens"] += len(sample.ids)
             st["step_time_sum_s"] += step_time_s
             st["teacher_time_sum_s"] += teacher_time_s
             st["kl_sum"] += float(mean_kl)
@@ -2930,6 +3278,42 @@ def run_gad_recall_distillation(
             within_limit = max_opt_steps is None or opt_step < int(max_opt_steps)
             if opt_step % save_every == 0 or is_stage_end or (not within_limit):
                 _save_checkpoint(opt_step)
+            if is_stage_end and save_stage_checkpoints:
+                stage_ckpt_dir = output_dir / "stage_checkpoints"
+                stage_ckpt_dir.mkdir(parents=True, exist_ok=True)
+                stage_ckpt_path = stage_ckpt_dir / (
+                    f"stage{int(planned.stage_index)}_L{int(stage.seq_len)}_indexer.pt"
+                )
+                stage_meta = {
+                    "run_id": output_dir.name,
+                    "phase": 8,
+                    "subsystem": "8C",
+                    "arm": str(arm),
+                    "seed": int(seed),
+                    "stage_index": int(planned.stage_index),
+                    "stage_seq_len": int(stage.seq_len),
+                    "opt_steps": int(opt_step),
+                    "tokens_seen": int(tokens_seen),
+                    "stage_executed_steps": int(st["executed_steps"]),
+                    "stage_executed_tokens": int(st["executed_tokens"]),
+                    "block_size": r,
+                    "group_size": group_size,
+                    "candidate_budget": candidate_budget,
+                    "token_budget": hcfg.token_budget,
+                    "mandatory_sink_blocks": mandatory_sink_blocks,
+                    "backbone_sha": backbone_sha_before,
+                }
+                indexer_bank.save_checkpoint(stage_ckpt_path, metadata=stage_meta)
+                saved_stage_checkpoints.append(
+                    {
+                        "stage_index": int(planned.stage_index),
+                        "seq_len": int(stage.seq_len),
+                        "opt_step": int(opt_step),
+                        "tokens_seen": int(tokens_seen),
+                        "path": str(stage_ckpt_path.as_posix()),
+                        "sha256": _file_sha256(stage_ckpt_path),
+                    }
+                )
             if cooldown_s > 0.0:
                 time.sleep(cooldown_s)
             if not within_limit:
@@ -2968,6 +3352,10 @@ def run_gad_recall_distillation(
         st = stage_telemetry[int(stage.index)]
         ex_steps = int(st["executed_steps"])
         ex_tok = int(st["executed_tokens"])
+        st_gen_steps = int(st["general_steps"])
+        st_syn_steps = int(st["synthetic_steps"])
+        st_gen_tok = int(st["general_tokens"])
+        st_syn_tok = int(st["synthetic_tokens"])
         step_t_sum = float(st["step_time_sum_s"])
         teach_t_sum = float(st["teacher_time_sum_s"])
         stage_summaries.append(
@@ -2981,6 +3369,16 @@ def run_gad_recall_distillation(
                 ),
                 "executed_steps": ex_steps,
                 "executed_tokens": ex_tok,
+                "general_steps": st_gen_steps,
+                "synthetic_steps": st_syn_steps,
+                "actual_synthetic_step_ratio": (
+                    float(st_syn_steps) / float(ex_steps) if ex_steps > 0 else 0.0
+                ),
+                "general_tokens": st_gen_tok,
+                "synthetic_tokens": st_syn_tok,
+                "actual_synthetic_token_ratio": (
+                    float(st_syn_tok) / float(ex_tok) if ex_tok > 0 else 0.0
+                ),
                 "mean_step_time_s": (step_t_sum / ex_steps) if ex_steps > 0 else 0.0,
                 "mean_tok_per_s": (float(ex_tok) / step_t_sum) if step_t_sum > 0.0 else 0.0,
                 "mean_teacher_time_s": (teach_t_sum / ex_steps) if ex_steps > 0 else 0.0,
@@ -2996,6 +3394,13 @@ def run_gad_recall_distillation(
                 "synthetic_available": int(stage.synthetic_available),
             }
         )
+    overall_data_fingerprint = hashlib.sha256(
+        ":".join(stage_fingerprints).encode("utf-8")
+    ).hexdigest()
+    total_gen_steps = sum(1 for step in flat[:opt_step] if step.sample.source == "general")
+    total_syn_steps = sum(1 for step in flat[:opt_step] if step.sample.source == "synthetic")
+    total_gen_tokens = sum(len(step.sample.ids) for step in flat[:opt_step] if step.sample.source == "general")
+    total_syn_tokens = sum(len(step.sample.ids) for step in flat[:opt_step] if step.sample.source == "synthetic")
     leader_gold_pool_recall_total = (
         float(pool_captured_total) / float(pool_total_total) if pool_total_total > 0 else 0.0
     )
@@ -3033,7 +3438,15 @@ def run_gad_recall_distillation(
         "reuse_layers": list(reuse_layers),
         "loss_config": loss_config.to_dict(),
         "synthetic_ratio": float(synthetic_ratio),
+        "configured_synthetic_ratio": float(synthetic_ratio),
+        "overall_data_fingerprint": overall_data_fingerprint,
+        "prep_cache": {
+            "dir": str(resolved_prep_cache_dir.as_posix()) if resolved_prep_cache_dir is not None else None,
+            "general": general_cache_info,
+            "recall": recall_cache_info,
+        },
         "stages": stage_summaries,
+        "stage_checkpoints": saved_stage_checkpoints,
         "planned_steps": int(len(flat)),
         "opt_steps": int(opt_step),
         "tokens_seen": int(tokens_seen),
@@ -3047,8 +3460,16 @@ def run_gad_recall_distillation(
             if strict_resume is not None and strict_resume.get("indexer_path")
             else None
         ),
-        "general_steps": sum(1 for step in flat[:opt_step] if step.sample.source == "general"),
-        "synthetic_steps": sum(1 for step in flat[:opt_step] if step.sample.source == "synthetic"),
+        "general_steps": int(total_gen_steps),
+        "synthetic_steps": int(total_syn_steps),
+        "actual_synthetic_step_ratio": (
+            float(total_syn_steps) / float(opt_step) if opt_step > 0 else 0.0
+        ),
+        "general_tokens": int(total_gen_tokens),
+        "synthetic_tokens": int(total_syn_tokens),
+        "actual_synthetic_token_ratio": (
+            float(total_syn_tokens) / float(tokens_seen) if tokens_seen > 0 else 0.0
+        ),
         "leader_gold_pool_recall": float(leader_gold_pool_recall_total),
         "leader_gold_pool_captured": int(pool_captured_total),
         "leader_gold_pool_total": int(pool_total_total),
@@ -3206,6 +3627,17 @@ def main() -> None:
         default=None,
         help="Override synthetic recall-grid train file(s); repeatable",
     )
+    parser.add_argument(
+        "--prep-cache-dir",
+        type=Path,
+        default=None,
+        help="Directory for keyed CPU tokenization/offset preprocessing cache",
+    )
+    parser.add_argument(
+        "--no-stage-checkpoints",
+        action="store_true",
+        help="Disable archival per-stage indexer checkpoints under stage_checkpoints/",
+    )
     args = parser.parse_args()
     run_dir = (
         args.run_dir
@@ -3232,6 +3664,8 @@ def main() -> None:
         grad_accum_steps=args.grad_accum_steps,
         save_every_steps=args.save_every_steps,
         log_every_steps=args.log_every_steps,
+        prep_cache_dir=args.prep_cache_dir,
+        save_stage_checkpoints=not args.no_stage_checkpoints,
     )
 
 

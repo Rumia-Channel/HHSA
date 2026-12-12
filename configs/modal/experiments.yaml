@@ -586,3 +586,130 @@ experiments:
       - --seed
       - "42"
 
+  s3_gad_9b_arm2_32k_screen:
+    priority: S3-gad-9b-arm2-32k-screen
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 720
+    description: "Matched screen Arm 2 (Selective g4, v2 general + Recall Grid v2 30%, pure KL, 8K->16K->32K = 2.62M planned tok, keyed CPU prep cache, per-stage checkpoints)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm2_mix_gad_g4_kl
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --init-checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --save-every-steps
+      - "32"
+      - --seed
+      - "42"
+
+  s3_gad_9b_arm3_32k_screen:
+    priority: S3-gad-9b-arm3-32k-screen
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 720
+    description: "Matched screen Arm 3 (Selective g4, bit-identical stream/order/budget to arm2 + Answer Mass + Decoy Margin, 8K->16K->32K = 2.62M planned tok, keyed CPU prep cache, per-stage checkpoints)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm3_mix_gad_g4_recall
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --init-checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --save-every-steps
+      - "32"
+      - --seed
+      - "42"
+
+  s3_dev_eval_base_32k128k:
+    priority: S3-dev-eval-base
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 260
+    description: "Pre-distillation baseline (4K r2_qwen35_9b_5m_s42) 32K/128K dev quality screen (Dense vs Sink-fixed K512/K2048: Paired delta-NLL, Streaming AMR stride=8, Evidence Recall)."
+    required_checkpoints:
+      - runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "32768"
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-speed
+      - --max-wall-s
+      - "220"
+

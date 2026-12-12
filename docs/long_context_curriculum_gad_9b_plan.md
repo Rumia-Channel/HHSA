@@ -37,9 +37,10 @@
 | `arm1_len_gad_g4_kl` | Selective g4 (`{11:7, 19:15, 23:15, 31:27}`) | 0% | KL のみ | `arm0` 比較で **GAD＋Selective Sharing 構造の複合効果** |
 | `arm2_mix_gad_g4_kl` | Selective g4 | 30% | KL のみ（`λ_ans=0, μ_mar=0`） | `arm3` と **合成課題を含むデータ列・順序・予算を完全一致**させた対照群 |
 | `arm3_mix_gad_g4_recall` | Selective g4 | 30% | KL + Answer Mass (`λ=0.3`) + Decoy Margin (`μ=0.1, m=2.0`) | `arm2` 比較で **Recall Loss 単独の効果**を純粋分離 |
-| `arm4_mix_gad_g4_recall_rkl` | Selective g4 | 30% | Arm 3 + Restricted KL (`Top-128 blk`) | `arm3` 比較で **Restricted KL** の効果（Stage 3/4 向け） |
+| `arm4_mix_gad_g4_recall_restricted_kl` | Selective g4 | 30% | Arm 3 + **Restricted KL** (`Top-128 blk`、Top-K 上で再正規化した Forward KL `KL(p_teacher \|\| q_indexer)` であり Reverse KL `KL(q \|\| p)` ではない) | `arm3` 比較で **Restricted KL** 単独の効果を分離 |
 
-※ 全 5 アームをいきなり 64K まで回さず、まず短縮プローブ（`s3_gad_9b_probe`, `probe_v1_8k16k_gad_recall`：正式 `arm3` とは明確に区別）で実測値を確定させ、次に `train_corpus_v2` 上で 16K/32K Matched Screen を行い、最良構成のみを 64K フルカリキュラムへ進める。
+※ **記述統一メモ**: `arm4` は **Restricted KL**（`restrict_kl: true`、`compute_restricted_kl_loss` による Top-K ブロック集合 $S_q \cap V_q$ 上の Forward KL）であり、Reverse KL ではない。誤読防止のためアーム名を `arm4_mix_gad_g4_recall_restricted_kl` に統一した。
+※ **QSA v2 公開学習レシピの参考整理**: QSA v2 の公開レシピ（合成比率 80〜100%、学習時 `K=2048`、正解・Decoy 全範囲ラベル、Restricted KL）は次段階（32K スクリーニング後の高合成比／Restricted KL 拡張）の有力候補として参照するが、今回の `arm2` vs `arm3` 短縮スクリーニングでは **30% 混合対照条件を変更せず**、`train_summary.json` に **Step 比率**（`actual_synthetic_step_ratio`）と **実トークン比率**（`actual_synthetic_token_ratio`）を区別して記録する。また各ステージ（8K / 16K / 32K）終了時に `stage_checkpoints/stage{i}_L{seq_len}_indexer.pt` を自動保存する。
 
 ## 3. 学習データ構成・v1 長さ監査・厳格な汚染防止契約
 

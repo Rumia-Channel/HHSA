@@ -1241,7 +1241,7 @@ def main() -> int:
         default=Path("/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt"),
     )
     parser.add_argument("--split", choices=["dev"], default="dev")
-    parser.add_argument("--arm-set", choices=["full", "128k_followup"], default="full")
+    parser.add_argument("--arm-set", choices=["full", "128k_followup", "distill_screen"], default="full")
     parser.add_argument("--lengths", type=int, nargs="+", default=[32768, 131072])
     parser.add_argument("--optional-64k", action="store_true", default=False)
     parser.add_argument("--optional-64k-max-elapsed-s", type=float, default=500.0)

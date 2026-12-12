@@ -1659,8 +1659,117 @@ def test_qwen35_9b_long_curriculum_config_validates_cleanly() -> None:
         "arm1_len_gad_g4_kl",
         "arm2_mix_gad_g4_kl",
         "arm3_mix_gad_g4_recall",
-        "arm4_mix_gad_g4_recall_rkl",
+        "arm4_mix_gad_g4_recall_restricted_kl",
     ):
         arm_cfg = gad.resolve_arm(cfg, arm_name)
         lc = gad.build_loss_config(arm_cfg, block_size=4, token_budget=512)
         lc.validate()
+        if arm_name == "arm4_mix_gad_g4_recall_restricted_kl":
+            assert lc.restrict_kl is True
+
+
+def test_prep_cache_key_invalidation_and_bit_exact_roundtrip(tmp_path: Path) -> None:
+    import json
+
+    class _SimpleTok:
+        vocab_size = 100
+        eos_token_id = 0
+
+        def encode(self, text: str, add_special_tokens: bool = False) -> list[int]:
+            return [(ord(c) % 97) + 1 for c in text]
+
+    tok = _SimpleTok()
+    train_jsonl = tmp_path / "train.jsonl"
+    train_jsonl.write_text(
+        json.dumps({"domain": "en", "text": "hello world " * 4}) + "\n"
+        + json.dumps({"domain": "ja", "text": "abcdef " * 4}) + "\n",
+        encoding="utf-8",
+    )
+    cache_dir = tmp_path / "prep_cache"
+
+    k1, _ = gad.build_general_prep_cache_key(
+        train_jsonl, tok, model_repo="repo/a", model_revision="rev1", train_dataset_sha="sha1"
+    )
+    k_rev, _ = gad.build_general_prep_cache_key(
+        train_jsonl, tok, model_repo="repo/a", model_revision="rev2", train_dataset_sha="sha1"
+    )
+    assert k1 != k_rev
+
+    docs1, info1 = gad.load_or_build_general_tokenized_docs(
+        train_jsonl, tok, prep_cache_dir=cache_dir, model_repo="repo/a", model_revision="rev1"
+    )
+    docs2, info2 = gad.load_or_build_general_tokenized_docs(
+        train_jsonl, tok, prep_cache_dir=cache_dir, model_repo="repo/a", model_revision="rev1"
+    )
+    assert info1["hit"] is False
+    assert info2["hit"] is True
+    assert info1["cache_key"] == info2["cache_key"]
+    assert docs1 == docs2
+
+    # Mutating corpus file invalidates cache key
+    train_jsonl.write_text(
+        json.dumps({"domain": "en", "text": "changed text " * 4}) + "\n",
+        encoding="utf-8",
+    )
+    k_mut, _ = gad.build_general_prep_cache_key(
+        train_jsonl, tok, model_repo="repo/a", model_revision="rev1", train_dataset_sha="sha1"
+    )
+    assert k_mut != k1
+
+    # Recall cache key invalidates on block_size / max_seq_len / revision
+    rec_file = tmp_path / "rec.jsonl"
+    rec_file.write_text(
+        json.dumps(
+            {
+                "id": "x1",
+                "split": "train",
+                "document": "alpha beta gamma delta " * 2,
+                "question": "what?",
+                "evidence_spans": [[0, 5]],
+                "decoy_spans": [[6, 10]],
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    rk1, _ = gad.build_recall_prep_cache_key(
+        [rec_file], tok, block_size=4, max_seq_len=1024, model_repo="repo/a", model_revision="rev1"
+    )
+    rk_blk, _ = gad.build_recall_prep_cache_key(
+        [rec_file], tok, block_size=8, max_seq_len=1024, model_repo="repo/a", model_revision="rev1"
+    )
+    rk_len, _ = gad.build_recall_prep_cache_key(
+        [rec_file], tok, block_size=4, max_seq_len=2048, model_repo="repo/a", model_revision="rev1"
+    )
+    rk_rev, _ = gad.build_recall_prep_cache_key(
+        [rec_file], tok, block_size=4, max_seq_len=1024, model_repo="repo/a", model_revision="rev2"
+    )
+    assert len({rk1, rk_blk, rk_len, rk_rev}) == 4
+
+    class _SimpleAdapter:
+        def offsets(self, text: str) -> list[tuple[int, int]]:
+            return [(i, i + 1) for i in range(len(text))]
+
+    b1, binfo1 = gad.load_or_build_synthetic_buckets(
+        [rec_file],
+        tok,
+        _SimpleAdapter(),  # type: ignore[arg-type]
+        block_size=4,
+        max_seq_len=1024,
+        prep_cache_dir=cache_dir,
+        model_repo="repo/a",
+        model_revision="rev1",
+    )
+    b2, binfo2 = gad.load_or_build_synthetic_buckets(
+        [rec_file],
+        tok,
+        _SimpleAdapter(),  # type: ignore[arg-type]
+        block_size=4,
+        max_seq_len=1024,
+        prep_cache_dir=cache_dir,
+        model_repo="repo/a",
+        model_revision="rev1",
+    )
+    assert binfo1["hit"] is False
+    assert binfo2["hit"] is True
+    assert b1 == b2
