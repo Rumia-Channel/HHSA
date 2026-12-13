@@ -178,6 +178,7 @@ class StaticCandidateBuffer:
         self,
         *,
         leader_layers: Sequence[int],
+        rerank_followers: Sequence[int] = (),
         token_budget: int,
         candidate_budget: int,
         block_size: int,
@@ -185,6 +186,7 @@ class StaticCandidateBuffer:
         device: torch.device,
     ) -> None:
         self.leader_layers: tuple[int, ...] = tuple(int(x) for x in leader_layers)
+        self.rerank_followers: tuple[int, ...] = tuple(int(x) for x in rerank_followers)
         self.token_budget = int(token_budget)
         self.block_size = max(1, int(block_size))
         self.c_blks = max(1, int(candidate_budget) // self.block_size)
@@ -195,6 +197,7 @@ class StaticCandidateBuffer:
         self._pool_slots: dict[int, torch.Tensor] = {}
         self._score_scratch: dict[int, torch.Tensor] = {}
         self._packed_scratch: dict[int, torch.Tensor] = {}
+        self._rerank_packed_scratch: dict[int, torch.Tensor] = {}
         for lid in self.leader_layers:
             ts = torch.full((1, 1, self.token_budget), -1, dtype=torch.int32, device=device)
             ps = torch.full((1, 1, self.c_blks), -1, dtype=torch.int32, device=device)
@@ -208,9 +211,19 @@ class StaticCandidateBuffer:
             _mark_static(pk)
             self._score_scratch[lid] = sc
             self._packed_scratch[lid] = pk
+        for fid in self.rerank_followers:
+            ts = torch.full((1, 1, self.token_budget), -1, dtype=torch.int32, device=device)
+            rpk = torch.empty((self.c_blks,), dtype=torch.int64, device=device)
+            _mark_static(ts)
+            _mark_static(rpk)
+            self._token_slots[fid] = ts
+            self._rerank_packed_scratch[fid] = rpk
 
     def token_slots_buf(self, leader_layer: int) -> torch.Tensor:
         return self._token_slots[int(leader_layer)]
+
+    def rerank_packed_buf(self, follower_layer: int) -> torch.Tensor:
+        return self._rerank_packed_scratch[int(follower_layer)]
 
     def pool_slots_buf(self, leader_layer: int) -> torch.Tensor:
         return self._pool_slots[int(leader_layer)]
@@ -240,3 +253,5 @@ class StaticCandidateBuffer:
             self._token_slots[lid].fill_(-1)
             self._pool_slots[lid].fill_(-1)
             self._score_scratch[lid].fill_(float("-inf"))
+        for fid in self.rerank_followers:
+            self._token_slots[fid].fill_(-1)

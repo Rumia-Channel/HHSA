@@ -427,6 +427,31 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   2. **L11 の Final Selection / Mode E 盲目コピーが最大の局所ボトルネック**: K4096 では L7 の既存候補プール `C_7` の中で L11 自身が Final Top-K を選ぶだけで ΔNLL が `+0.0818 → +0.0271`（`-0.0547`、8層 Oracle `+0.0225` に肉薄）へ劇的に改善し、下流の L15/L19/L23 AMR も `+0.01〜+0.02` 底上げされる。K2048 でも `l11_only_full_oracle`（`+0.0733`, `-0.0309`）が `l7_only`（`+0.0854`, `-0.0188`）を上回る。
   3. **128K での16倍長外挿ギャップ＋L27 劣化が全体の残差**: L11 に 100% Oracle Pool `C_11` を渡しても現行 Indexer の 128K Final Selection Recall は `0.527`（16K の `0.884` から急落）に留まり、さらに L7/L11 双方を Oracle 化しても **L27（AMR `0.239〜0.307`）と L31（`0.418〜0.478`）はほぼ無変化**であるため、L7/L11 単独改修だけでは 8 層 Oracle（`+0.0463` / `+0.0225`）へ届かない。
 
+### 4.15 Mode E + L11 限定 Follower Re-ranking 実装・128K 品質／CUDA Graph Decode 速度検証および Indexer 限定 RoPE 長文外挿 CPU 設計（完了・2026-12-13）
+
+- **実装と検証範囲**:
+  - Mode E (`StaticFusedSparseBackend`) を維持しつつ、**L11 のみ**自身の Indexer Key Cache (`+1` 層) を保持し、L7 の Candidate Pool `C_7` 内を Triton 融合カーネル (`_fused_rerank_pool_and_pack_decode_kernel` / `fused_follower_rerank_select_expand`) で再スコアして L11 独自の Final Top-K を決定する 100% 静的形状・CUDA Graph 互換パスを実装 (`src/hhsa/kernels/triton_fused_selection.py`, `src/hhsa/cache/static_candidate_cache.py`, `src/hhsa/cache/hybrid_static_graph.py`, `tests/test_l11_follower_rerank.py` 2/2 passed)。
+  - Modal 実行:
+    - Run 1 (`s3_eval_l11_rerank_128k_20261213T084941Z`): `torch.inference_mode()` 由来の `restore_shared_prefill_state` in-place 例外で失敗 (`143.69s`, Function **\$0.1428 USD**)。`torch.no_grad()` へ修正。
+    - Run 2 (`s3_eval_l11_rerank_128k_20261213T085708Z`): A100-80GB、`timeout_s=215` (subprocess 155s 上限) で Book 1–2 (`pg19_validation_004`, `pg19_validation_006`) の全 5 アーム品質評価と **128K Full-Model CUDA Graph Decode 速度比較全 6 構成**を完了して永続保存 (`container_wall_s=165.56s`, Function **\$0.1646 USD**)。
+    - 本タスク合計 Function **\$0.3074 USD**（付随費約 10% 込み推定 **~\$0.338 USD** <= 上限 `\$0.40 USD`、累積推定 **~\$17.39 USD** <= 上限 `\$17.50 USD`）。残予算保護のため 3 回目再実行は行わず、`001`/`002` 2 冊および単体 CUDA-event micro-cost 分解は未計測のまま記録。
+- **128K 品質比較（未使用 PG-19 `dev` 2 冊 `004`/`006`、既存 Mode E g4 基準と比較）**:
+
+| Checkpoint / 構成 (`004`/`006` 2 冊, 128K) | K2048 ΔNLL (vs g4) | K2048 All AMR / L11 AMR | K2048 L11 FinalSelRec | K4096 ΔNLL (vs g4) | K4096 All AMR / L11 AMR | K4096 L11 FinalSelRec |
+| --- | --- | --- | --- | --- | --- | --- |
+| `arm3_stage0` Mode E g4 (基準) | `+0.0360` (`+0.1095`/`-0.0375`) | `0.4103` / `0.3586` | `0.0861` | `+0.0177` (`+0.0811`/`-0.0457`) | `0.4809` / `0.4186` | `0.1014` |
+| `arm3_stage0` **+ L11 Re-rank** | **`+0.0291`** (`-0.0069`) | **`0.4320`** / **`0.4584`** (`+0.100`) | **`0.2160`** (`2.51x`) | **`+0.0066`** (`-0.0111`) | **`0.5069`** / **`0.5557`** (`+0.137`) | **`0.2763`** (`2.72x`) |
+| `arm3_stage0` L11 Oracle-in-`C_7` (上限参考) | `+0.0191` | `0.4322` / `0.4697` | `0.2309` | `+0.0033` | `0.5094` / `0.5726` | `0.3122` |
+| `arm6e_stage1` Mode E g4 (基準) | `+0.0353` (`+0.1110`/`-0.0404`) | `0.4156` / `0.3547` | `0.0886` | **`+0.0018`** (`+0.0649`/`-0.0614`) | `0.4923` / `0.4304` | `0.1037` |
+| `arm6e_stage1` **+ L11 Re-rank** | **`+0.0326`** (`-0.0027`) | **`0.4333`** / **`0.4598`** (`+0.105`) | **`0.2184`** (`2.47x`) | `+0.0031` (`+0.0013`) | **`0.5103`** / **`0.5596`** (`+0.129`) | **`0.2790`** (`2.69x`) |
+
+- **128K Full-Model CUDA Graph Decode 速度・追加メモリ（A100-80GB、`graph=True`、`std <= 0.006 ms/tok`）**:
+  - **K2048/C8192**: `mode_e_g4` = **`18.350 ms/tok`** (`54.50 tok/s`) / **`mode_e_l11_rerank` = `18.559 ms/tok`** (`53.88 tok/s`, **`+0.209 ms/tok` / `+1.14%`**) / `mode_e_5leader` = `18.618 ms/tok` (`53.71 tok/s`, `+0.268 ms/tok` / `+1.46%`)。
+  - **K4096/C16384**: `mode_e_g4` = **`21.153 ms/tok`** (`47.27 tok/s`) / **`mode_e_l11_rerank` = `21.425 ms/tok`** (`46.67 tok/s`, **`+0.272 ms/tok` / `+1.29%`**) / `mode_e_5leader` = `21.488 ms/tok` (`46.54 tok/s`, `+0.335 ms/tok` / `+1.58%`)。
+  - **L11 追加メモリコスト ($L=131,072$)**: Indexer Key Cache (`N_blk=32,768`, `H_k=1`, `d=128`, BF16) = **`+8.00 MiB`** (`32.00 -> 40.00 MiB`; 5-Leader と同一、モデル本体 8 層 Full-Attention KV Cache `4,096 MiB` の **`+0.195%`**)。静的ワークスペース (`token_slots` + `rerank_packed`) は **`< 0.05 MiB`**。
+  - **重要結論**: 既存の学習済み L11 Indexer 重みをそのまま使うだけで、`C_7` 内の **L11 Oracle-in-Pool 質量の 97.0〜97.6%**、**Final Selection Recall の 88.5〜93.5%** をすでに回収できており、Decode オーバーヘッドはわずか **`+1.14%〜+1.29%` (`+0.21〜+0.27 ms/tok`)** に収まる（5-Leader より `0.06 ms/tok` 高速）。
+- **Indexer 限定 RoPE スケーリング・長文外挿 CPU 設計**: `docs/indexer_rope_length_extrapolation_design.md` を作成。相対距離 ($\Delta p$)・候補数/競合希釈 ($N_{\text{blk}}$)・選択率 ($K/L$) の 3 軸分離診断プロトコルと、YaRN/NTK 非前提の 7 候補比較（位置距離クランプ/対数圧縮、partial RoPE/NoPE、2-Head RoPE + 2-Head NoPE ハイブリッド、32K/64K 低選択率 Ranking 蒸留など）を整理済み。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

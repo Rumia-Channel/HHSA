@@ -12,7 +12,10 @@ from transformers import StaticCache
 from hhsa.adapters.base import AttentionInputs, AttentionOutput
 from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
 from hhsa.core.indexer import IndexerBank
-from hhsa.kernels.triton_fused_selection import fused_leader_score_select_expand
+from hhsa.kernels.triton_fused_selection import (
+    fused_follower_rerank_select_expand,
+    fused_leader_score_select_expand,
+)
 from hhsa.kernels.triton_kivi_static_graph import (
     KiviSplitKWorkspace,
     allocate_kivi_splitk_workspace,
@@ -310,6 +313,7 @@ class StaticFusedSparseBackend:
         kivi_num_splits: int = 1,
         num_q_heads: int | None = None,
         head_dim: int | None = None,
+        rerank_followers: Sequence[int] = (),
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -318,6 +322,18 @@ class StaticFusedSparseBackend:
         }
         self.leader_layers = tuple(
             lid for lid in self.full_attention_layers if lid not in self.follower_to_leader
+        )
+        self.rerank_followers: tuple[int, ...] = tuple(int(x) for x in rerank_followers)
+        self._rerank_follower_set: frozenset[int] = frozenset(self.rerank_followers)
+        for fid in self.rerank_followers:
+            if fid not in self.follower_to_leader:
+                raise ValueError(
+                    f"rerank_follower {fid} must be in follower_to_leader={self.follower_to_leader}"
+                )
+        self.indexer_cache_layers: tuple[int, ...] = tuple(
+            lid
+            for lid in self.full_attention_layers
+            if (lid in self.leader_layers or lid in self._rerank_follower_set)
         )
         self.max_cache_len = int(max_cache_len)
         self.token_budget = int(token_budget)
@@ -339,7 +355,7 @@ class StaticFusedSparseBackend:
         )
 
         self.indexer_cache = StaticIndexerKVCache(
-            active_layers=self.leader_layers,
+            active_layers=self.indexer_cache_layers,
             max_cache_len=self.max_cache_len,
             block_size=self.block_size,
             num_k_heads=int(indexer_bank.config.num_k_heads),
@@ -349,6 +365,7 @@ class StaticFusedSparseBackend:
         )
         self.candidate_buf = StaticCandidateBuffer(
             leader_layers=self.leader_layers,
+            rerank_followers=self.rerank_followers,
             token_budget=self.token_budget,
             candidate_budget=self.candidate_budget,
             block_size=self.block_size,
@@ -407,7 +424,39 @@ class StaticFusedSparseBackend:
         scaling: float,
         kivi_cache: Any = None,
     ) -> torch.Tensor:
-        if lid in self.follower_to_leader:
+        if lid in self._rerank_follower_set:
+            leader_id = self.follower_to_leader[lid]
+            layer_idx_mod = self.indexer_bank.get_layer(lid)
+            h_tok = hidden_states[:, :1, :]
+            q_idx = layer_idx_mod.project_q(h_tok, q_pos.view(1, 1))
+            w_idx = layer_idx_mod.project_w(h_tok)
+            raw_k = layer_idx_mod.project_k_raw(h_tok)
+            blk_keys = self.indexer_cache.decode_update_inplace(
+                lid,
+                raw_k,
+                q_pos,
+                k_norm=layer_idx_mod.k_norm,
+                rope_theta=float(layer_idx_mod.config.rope_theta),
+                rotary_dim=int(layer_idx_mod.config.rotary_dim),
+                pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
+                rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
+            )
+            pool_slots = self.candidate_buf.pool_slots_buf(leader_id)
+            fused_follower_rerank_select_expand(
+                q_idx,
+                blk_keys,
+                w_idx,
+                pool_slots,
+                q_pos,
+                block_size=self.block_size,
+                token_budget=self.token_budget,
+                mandatory_sink_blocks=self.mandatory_sink_blocks,
+                enforce_sink_in_sel=self.enforce_sink_in_sel,
+                packed_buf=self.candidate_buf.rerank_packed_buf(lid),
+                token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
+            )
+            tok_slots = self.candidate_buf.token_slots_buf(lid)
+        elif lid in self.follower_to_leader:
             leader_id = self.follower_to_leader[lid]
             tok_slots = self.candidate_buf.read_follower_tokens(leader_id)
         else:
@@ -470,7 +519,7 @@ class StaticFusedSparseBackend:
         scaling = float(inputs.scaling)
 
         if tq > 1:
-            if lid in self.leader_layers:
+            if lid in self.indexer_cache_layers:
                 layer_idx_mod = self.indexer_bank.get_layer(lid)
                 raw_k = layer_idx_mod.project_k_raw(inputs.hidden_states)
                 self.indexer_cache.prefill_layer(

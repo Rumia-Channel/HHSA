@@ -194,6 +194,70 @@ if TRITON_AVAILABLE:
         tl.store(OUT_PACKED + n_offs, packed, mask=in_bounds)
 
     @triton.jit
+    def _fused_rerank_pool_and_pack_decode_kernel(
+        Q,  # [1, Hq, 1, D]
+        K,  # [1, 1, max_blocks, D] (Follower's own Indexer block keys)
+        W,  # [1, Hq, 1] or unused
+        POOL_SLOTS,  # [C_blks] int32, -1 padded (Leader's Candidate Pool)
+        Q_POS,  # [1] int64 GPU-resident query position
+        OUT_PACKED,  # [C_blks] int64
+        sqh,
+        sqd,
+        skn,
+        skd,
+        swh,
+        c_blks,
+        max_blocks,
+        block_size,
+        scale,
+        mandatory_sink_blocks,
+        enforce_sink_in_sel: tl.constexpr,
+        HQ: tl.constexpr,
+        D: tl.constexpr,
+        HAS_W: tl.constexpr,
+        BLOCK_C: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        """Fused Candidate Gather + Follower Re-score + Deterministic Pack (CUDA-Graph-safe)."""
+        q_pos = tl.load(Q_POS).to(tl.int64)
+        q_blk = q_pos // block_size
+        c_offs = tl.program_id(0).to(tl.int64) * BLOCK_C + tl.arange(0, BLOCK_C)
+        in_bounds = c_offs < c_blks
+        blk_id = tl.load(POOL_SLOTS + c_offs, mask=in_bounds, other=-1).to(tl.int64)
+        valid = in_bounds & (blk_id >= 0) & (blk_id < q_blk) & (blk_id < max_blocks)
+        safe_blk = tl.where(valid, blk_id, 0)
+
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+        k_ptr = K + safe_blk[:, None] * skn + d_offs[None, :] * skd
+        k_tile = tl.load(k_ptr, mask=valid[:, None] & d_mask[None, :], other=0.0)
+        k_fp32 = k_tile.to(tl.float32)
+
+        scores = tl.zeros([BLOCK_C], dtype=tl.float32)
+        for h in tl.static_range(HQ):
+            q_ptr = Q + h * tl.cast(sqh, tl.int64) + d_offs * sqd
+            q = tl.load(q_ptr, mask=d_mask, other=0.0).to(tl.float32)
+            dot = tl.sum(k_fp32 * q[None, :], axis=1)
+            relu_dot = tl.maximum(dot * scale, 0.0, propagate_nan=tl.PropagateNan.ALL)
+            if HAS_W:
+                w = tl.load(W + h * tl.cast(swh, tl.int64)).to(tl.float32)
+                scores += w * relu_dot
+            else:
+                scores += relu_dot
+
+        clean = tl.where(valid & (scores == scores), scores, float("-inf"))
+        bits = clean.to(tl.int32, bitcast=True).to(tl.int64) & 0xFFFFFFFF
+        sign = (bits >> 31) & 1
+        ordered = tl.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+        inv_id = tl.where(valid, 0x7FFFFFFF - blk_id, 0)
+        packed = ((ordered - 0x80000000) << 31) | inv_id
+        if enforce_sink_in_sel:
+            is_sink = valid & (blk_id < mandatory_sink_blocks)
+            sink_packed = (tl.cast(0x7F800000, tl.int64) << 31) | inv_id
+            packed = tl.where(is_sink, sink_packed, packed)
+        tl.store(OUT_PACKED + c_offs, packed, mask=in_bounds)
+
+    @triton.jit
     def _direct_expand_block_slots_kernel(
         SEL_BLOCKS,  # [K_blks] int32, -1 padded
         Q_POS,  # [1] int64 GPU-resident query position
@@ -563,5 +627,134 @@ def fused_leader_score_select_expand(
     return FusedSelectionOutput(
         sel_block_slots=sel_blks.view(1, 1, k_blks),
         pool_block_slots=pool_blks.view(1, 1, c_blks),
+        token_slots=tok_slots.view(1, 1, int(token_budget)),
+    )
+
+
+def fused_follower_rerank_select_expand(
+    q_idx: torch.Tensor,
+    k_idx: torch.Tensor,
+    w_idx: torch.Tensor | None,
+    pool_block_slots: torch.Tensor,
+    q_pos: torch.Tensor,
+    *,
+    block_size: int,
+    token_budget: int,
+    mandatory_sink_blocks: int = 1,
+    enforce_sink_in_sel: bool = True,
+    scaling: float | None = None,
+    packed_buf: torch.Tensor | None = None,
+    token_buf: torch.Tensor | None = None,
+) -> FusedSelectionOutput:
+    """CUDA-Graph-safe Follower Re-ranking inside Leader's Candidate Pool C.
+
+    Gathers only the Leader's `C_blks` candidate keys from the Follower's own Indexer
+    block-key cache, re-scores them with the Follower's Indexer, selects Final Top-K
+    blocks (with mandatory sink priority and deterministic tie-breaking), and expands
+    directly into physical token slots. Zero host sync, fixed shapes throughout.
+    """
+    r = int(block_size)
+    k_blks = max(0, int(token_budget) // r)
+    pool_flat = pool_block_slots.reshape(-1)
+    c_blks = int(pool_flat.numel())
+    max_blocks = int(k_idx.shape[2])
+    hq = int(q_idx.shape[1])
+    hk = int(k_idx.shape[1])
+    d = int(q_idx.shape[3])
+    scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(d))
+    k_eff = min(k_blks, c_blks)
+
+    if (
+        TRITON_AVAILABLE
+        and q_idx.is_cuda
+        and hk == 1
+        and c_blks > 0
+        and k_eff > 0
+        and hq <= _MAX_HEADS
+        and d <= _MAX_HEAD_DIM
+    ):
+        if packed_buf is None or int(packed_buf.numel()) != c_blks:
+            packed_buf = torch.empty((c_blks,), dtype=torch.int64, device=q_idx.device)
+        block_d = 1 << (d - 1).bit_length()
+        grid = (triton.cdiv(c_blks, 64),)
+        _fused_rerank_pool_and_pack_decode_kernel[grid](
+            q_idx,
+            k_idx,
+            w_idx if w_idx is not None else q_idx,
+            pool_flat,
+            q_pos,
+            packed_buf,
+            q_idx.stride(1),
+            q_idx.stride(3),
+            k_idx.stride(2),
+            k_idx.stride(3),
+            w_idx.stride(1) if w_idx is not None else 0,
+            c_blks,
+            max_blocks,
+            r,
+            scale,
+            int(mandatory_sink_blocks),
+            enforce_sink_in_sel=bool(enforce_sink_in_sel and mandatory_sink_blocks > 0),
+            HQ=hq,
+            D=d,
+            HAS_W=w_idx is not None,
+            BLOCK_C=64,
+            BLOCK_D=block_d,
+        )
+        top_vals, top_local = torch.topk(packed_buf, k=k_eff, dim=0, largest=True, sorted=True)
+        sel_blks = torch.where(
+            top_vals >= _MIN_FINITE_PACKED,
+            pool_flat.index_select(0, top_local).to(torch.int32),
+            torch.full((k_eff,), -1, dtype=torch.int32, device=q_idx.device),
+        )
+    else:
+        # Exact PyTorch reference path (CPU, Hk > 1, or parity verification)
+        q_blk = torch.div(q_pos.reshape(1).to(torch.int64), r, rounding_mode="floor")
+        pool_i64 = pool_flat.to(torch.int64)
+        valid = (pool_i64 >= 0) & (pool_i64 < q_blk) & (pool_i64 < max_blocks)
+        safe_idx = torch.where(valid, pool_i64, torch.zeros_like(pool_i64))
+        k_gathered = k_idx.index_select(2, safe_idx)  # [1, Hk, C_blks, D]
+        n_rep = hq // hk
+        if n_rep > 1:
+            k_exp = k_gathered.repeat_interleave(n_rep, dim=1)
+        else:
+            k_exp = k_gathered
+        dots = torch.matmul(
+            q_idx.to(torch.float32), k_exp.to(torch.float32).transpose(-1, -2)
+        )  # [1, Hq, 1, C_blks]
+        relu_dots = torch.relu(dots * scale)
+        if w_idx is not None:
+            scores = (relu_dots * w_idx.to(torch.float32).unsqueeze(-1)).sum(dim=1).view(-1)
+        else:
+            scores = relu_dots.sum(dim=1).view(-1)
+        scores = torch.where(valid, scores, torch.full_like(scores, float("-inf")))
+        if enforce_sink_in_sel and mandatory_sink_blocks > 0:
+            is_sink = valid & (pool_i64 < int(mandatory_sink_blocks))
+            scores = torch.where(is_sink, torch.full_like(scores, float("inf")), scores)
+        if k_eff > 0:
+            # Handle +inf sink boost deterministically via _deterministic_topk_with_tiebreak
+            s_fin = torch.where(
+                torch.isposinf(scores),
+                torch.full_like(scores, 3.4e38),
+                scores,
+            )
+            _, sel_blks = _deterministic_topk_with_tiebreak(s_fin, pool_flat.to(torch.int32), k_eff)
+        else:
+            sel_blks = torch.empty((0,), dtype=torch.int32, device=q_idx.device)
+
+    if k_eff < k_blks:
+        pad = torch.full((k_blks - k_eff,), -1, dtype=torch.int32, device=q_idx.device)
+        sel_blks = torch.cat([sel_blks, pad], dim=0)
+
+    tok_slots = direct_expand_block_slots_to_tokens(
+        sel_blks,
+        q_pos,
+        token_budget=int(token_budget),
+        block_size=r,
+        out_tokens=token_buf,
+    )
+    return FusedSelectionOutput(
+        sel_block_slots=sel_blks.view(1, 1, k_blks),
+        pool_block_slots=pool_flat.view(1, 1, c_blks),
         token_slots=tok_slots.view(1, 1, int(token_budget)),
     )
