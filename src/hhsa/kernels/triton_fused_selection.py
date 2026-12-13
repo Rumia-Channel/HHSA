@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Literal
 
 import torch
 
@@ -35,10 +36,13 @@ try:
 except ImportError:  # pragma: no cover
     TRITON_AVAILABLE = False
 
+SelectionMode = Literal["exact", "approx_hierarchical"]
+
 TILE_N: int = 256
 _MAX_HEADS: int = 16
 _MAX_HEAD_DIM: int = 256
 _MIN_FINITE_PACKED: int = (-0x7F800000) << 31
+_NEG_INF_PACKED: int = (-0x7F800001) << 31
 _SINK_BOOST_PACKED: int = 0x7F800000 << 31
 
 
@@ -373,6 +377,32 @@ if TRITON_AVAILABLE:
             tl.where(sel_valid, blk_id * block_size + in_blk_off, -1),
         )
         tl.store(OUT_TOKENS + t_offs, tok, mask=t_mask)
+
+    @triton.jit
+    def _triton_tile_local_topm_packed_kernel(
+        PACKED_IN,  # [N] int64 (upper 33 bits ordered score, lower 31 bits inv_id)
+        OUT_TILE_PACKED,  # [num_tiles, M_LOCAL] int64
+        n_items,
+        TILE_SIZE: tl.constexpr,
+        M_LOCAL: tl.constexpr,
+        NEG_INF_PACKED: tl.constexpr,
+    ):
+        """Extract top-M_LOCAL packed int64 winners per TILE_SIZE tile in registers (0 host sync).
+
+        Works identically for contiguous INT8 Indexer packed scores and predicated Super-Block
+        packed scores because each int64 word embeds both ordered score and block ID.
+        """
+        pid = tl.program_id(0)
+        local_offs = tl.arange(0, TILE_SIZE)
+        global_offs = pid * TILE_SIZE + local_offs
+        vals = tl.load(PACKED_IN + global_offs, mask=global_offs < n_items, other=NEG_INF_PACKED)
+        out_base = pid * M_LOCAL
+
+        for m in tl.static_range(M_LOCAL):
+            best_v = tl.max(vals, axis=0)
+            best_idx = tl.argmax(vals, axis=0)
+            tl.store(OUT_TILE_PACKED + out_base + m, best_v)
+            vals = tl.where(local_offs == best_idx, NEG_INF_PACKED, vals)
 
 
 def score_blocks_gpu_resident(
@@ -881,4 +911,205 @@ def fused_follower_rerank_select_expand(
         sel_block_slots=sel_blks.view(1, 1, k_blks),
         pool_block_slots=pool_flat.view(1, 1, c_blks),
         token_slots=tok_slots.view(1, 1, int(token_budget)),
+    )
+
+
+@dataclass
+class CommonSelectionWorkspace:
+    """Pre-allocated static workspace shared by INT8 Indexer and Super-Block selection.
+
+    All tensors have fixed GPU addresses for zero-allocation CUDA Graph capture/replay.
+    """
+
+    packed_buf: torch.Tensor  # [max_candidates] int64
+    tile_packed_buf: torch.Tensor  # [num_tiles * tile_m_local] int64
+    token_slots_buf: torch.Tensor  # [token_budget] int32
+    max_candidates: int
+    tile_size: int
+    tile_m_local: int
+    token_budget: int
+
+    def bytes(self) -> int:
+        return int(
+            self.packed_buf.numel() * self.packed_buf.element_size()
+            + self.tile_packed_buf.numel() * self.tile_packed_buf.element_size()
+            + self.token_slots_buf.numel() * self.token_slots_buf.element_size()
+        )
+
+    def data_ptrs(self) -> dict[str, int]:
+        return {
+            "packed_buf": int(self.packed_buf.data_ptr()),
+            "tile_packed_buf": int(self.tile_packed_buf.data_ptr()),
+            "token_slots_buf": int(self.token_slots_buf.data_ptr()),
+        }
+
+
+def allocate_common_selection_workspace(
+    *,
+    max_candidates: int,
+    token_budget: int,
+    tile_size: int = 128,
+    tile_m_local: int = 16,
+    device: torch.device | str = "cpu",
+) -> CommonSelectionWorkspace:
+    n = max(1, int(max_candidates))
+    ts = max(16, int(tile_size))
+    ml = max(1, min(ts, int(tile_m_local)))
+    num_tiles = (n + ts - 1) // ts
+    dev = torch.device(device)
+    return CommonSelectionWorkspace(
+        packed_buf=torch.empty((n,), dtype=torch.int64, device=dev),
+        tile_packed_buf=torch.empty((num_tiles * ml,), dtype=torch.int64, device=dev),
+        token_slots_buf=torch.empty((max(1, int(token_budget)),), dtype=torch.int32, device=dev),
+        max_candidates=n,
+        tile_size=ts,
+        tile_m_local=ml,
+        token_budget=int(token_budget),
+    )
+
+
+def pack_scores_and_ids(
+    scores: torch.Tensor,  # [N] fp32
+    ids: torch.Tensor,  # [N] int32/int64 (-1 for invalid)
+    *,
+    mandatory_sink_blocks: int = 0,
+    out_packed: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Pack `(scores, ids)` into monotonic `int64` keys with smaller-ID tie-break & sink boost.
+
+    Bit layout (identical to Triton kernels):
+      - Upper 33 bits: signed monotonic IEEE-754 float32 ordering
+      - Lower 31 bits: `inv_id = 0x7FFFFFFF - blk_id` (0 when invalid)
+      - Mandatory sink blocks (`0 <= id < mandatory_sink_blocks` and finite) receive
+        `_SINK_BOOST_PACKED | inv_id`, placing them at ranks `0..sink-1` with smaller-ID order.
+    """
+    id_i64 = ids.to(torch.int64)
+    valid = (id_i64 >= 0) & torch.isfinite(scores)
+    s_clean = torch.where(valid, scores.to(torch.float32), torch.full_like(scores, float("-inf"), dtype=torch.float32))
+    bits = s_clean.view(torch.int32).to(torch.int64) & 0xFFFFFFFF
+    sign = (bits >> 31) & 1
+    ordered = torch.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+    inv_id = torch.where(valid, (0x7FFFFFFF - id_i64).clamp(min=1), torch.zeros_like(id_i64))
+    packed = ((ordered - 0x80000000) << 31) | inv_id
+    if int(mandatory_sink_blocks) > 0:
+        is_sink = valid & (id_i64 < int(mandatory_sink_blocks))
+        sink_packed = _SINK_BOOST_PACKED | inv_id
+        packed = torch.where(is_sink, sink_packed, packed)
+    if out_packed is not None:
+        out_packed.copy_(packed)
+        return out_packed
+    return packed
+
+
+def decode_packed_block_ids(packed_vals: torch.Tensor) -> torch.Tensor:
+    """Recover exact `int32` block IDs (`-1` for invalid / `-inf`) from packed `int64` words."""
+    valid = packed_vals >= _MIN_FINITE_PACKED
+    blk_id = (0x7FFFFFFF - (packed_vals & 0x7FFFFFFF)).to(torch.int32)
+    return torch.where(valid, blk_id, torch.full_like(blk_id, -1))
+
+
+def common_fused_selection_from_packed(
+    packed_in: torch.Tensor,  # [N] int64 (already causally masked & sink-boosted)
+    q_pos: torch.Tensor,  # [1] int64
+    *,
+    k_blks: int,
+    c_blks: int,
+    token_budget: int,
+    block_size: int,
+    selection_mode: SelectionMode = "exact",
+    tile_size: int = 128,
+    tile_m_local: int = 16,
+    mandatory_sink_blocks: int = 4,
+    workspace: CommonSelectionWorkspace | None = None,
+    use_triton: bool = True,
+) -> FusedSelectionOutput:
+    """Common CUDA-Graph-safe selection kernel shared by INT8 Indexer & Super-Block Search.
+
+    Explicitly separates:
+      - `selection_mode="exact"`: Single-pass global `topk` over `packed_in` -> exact Top-C,
+        Top-K (`pool[:k_blks]`), and fused physical slot expansion.
+      - `selection_mode="approx_hierarchical"`:
+          Stage 1: Tile-Local Top-M (`_triton_tile_local_topm_packed_kernel` on CUDA, exact
+                   matching batched tile `topk` on CPU) reducing `N -> num_tiles * tile_m_local`.
+          Stage 2: Hierarchical Global Merge `topk(..., k=c_blks)` -> `pool_slots` & `sel_slots`.
+          Stage 3: Fused physical slot expansion (`direct_expand_block_slots_to_tokens`).
+        Note: Mathematically exact whenever `tile_m_local >= c_blks`; approximate when
+        `tile_m_local < c_blks` (requires `tile_m_local >= mandatory_sink_blocks` to guarantee
+        sink preservation).
+    """
+    if selection_mode not in ("exact", "approx_hierarchical"):
+        raise ValueError(f"Unknown selection_mode={selection_mode!r}; expected 'exact' or 'approx_hierarchical'")
+
+    n = int(packed_in.numel())
+    k_b = max(0, int(k_blks))
+    c_b = max(k_b, int(c_blks))
+    tb = int(token_budget)
+    r = int(block_size)
+    device = packed_in.device
+
+    if selection_mode == "approx_hierarchical" and int(tile_m_local) < int(mandatory_sink_blocks):
+        raise ValueError(
+            f"tile_m_local={tile_m_local} must be >= mandatory_sink_blocks={mandatory_sink_blocks} "
+            "to guarantee sink protection in approx_hierarchical mode"
+        )
+
+    merge_source = packed_in
+    if selection_mode == "approx_hierarchical" and n > int(tile_size):
+        ts = int(tile_size)
+        ml = int(tile_m_local)
+        if (ts & (ts - 1)) != 0:
+            raise ValueError(f"tile_size must be a power of two, got {ts}")
+        num_tiles = (n + ts - 1) // ts
+        reduced_n = num_tiles * ml
+        if reduced_n >= c_b and reduced_n < n:
+            if workspace is not None and int(workspace.tile_packed_buf.numel()) >= reduced_n:
+                tile_out = workspace.tile_packed_buf[:reduced_n]
+            else:
+                tile_out = torch.empty((reduced_n,), dtype=torch.int64, device=device)
+
+            if use_triton and TRITON_AVAILABLE and packed_in.is_cuda:
+                _triton_tile_local_topm_packed_kernel[(num_tiles,)](
+                    packed_in,
+                    tile_out,
+                    n,
+                    TILE_SIZE=ts,
+                    M_LOCAL=ml,
+                    NEG_INF_PACKED=_NEG_INF_PACKED,
+                )
+            else:
+                padded_n = num_tiles * ts
+                if padded_n > n:
+                    pad = torch.full((padded_n - n,), _NEG_INF_PACKED, dtype=torch.int64, device=device)
+                    tiled = torch.cat([packed_in, pad], dim=0).view(num_tiles, ts)
+                else:
+                    tiled = packed_in.view(num_tiles, ts)
+                top_vals = torch.topk(tiled, k=ml, dim=1, largest=True, sorted=True).values
+                tile_out.copy_(top_vals.reshape(-1))
+            merge_source = tile_out
+
+    m_n = int(merge_source.numel())
+    if c_b > m_n:
+        pad = torch.full((c_b - m_n,), _NEG_INF_PACKED, dtype=torch.int64, device=device)
+        merge_source = torch.cat([merge_source, pad], dim=0)
+
+    top_c_packed = torch.topk(merge_source, k=c_b, dim=0, largest=True, sorted=True).values
+    pool_ids = decode_packed_block_ids(top_c_packed)
+    sel_ids = pool_ids[:k_b]
+
+    tok_buf = (
+        workspace.token_slots_buf[:tb]
+        if (workspace is not None and int(workspace.token_slots_buf.numel()) >= tb)
+        else None
+    )
+    tok_slots = direct_expand_block_slots_to_tokens(
+        sel_ids,
+        q_pos.to(torch.int64),
+        token_budget=tb,
+        block_size=r,
+        out_tokens=tok_buf,
+    )
+    return FusedSelectionOutput(
+        sel_block_slots=sel_ids.view(1, 1, k_b),
+        pool_block_slots=pool_ids.view(1, 1, c_b),
+        token_slots=tok_slots.view(1, 1, tb),
     )

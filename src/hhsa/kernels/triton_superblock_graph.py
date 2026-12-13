@@ -24,8 +24,12 @@ import torch
 from hhsa.core.layer_adaptive_budget import AdaptiveBudgetPolicy, ResolvedAdaptiveBudgets
 from hhsa.core.superblock_search import StaticSuperBlockCache, SuperBlockConfig
 from hhsa.kernels.triton_fused_selection import (
-    _deterministic_topk_with_tiebreak,
-    direct_expand_block_slots_to_tokens,
+    CommonSelectionWorkspace,
+    SelectionMode,
+    _NEG_INF_PACKED,
+    allocate_common_selection_workspace,
+    common_fused_selection_from_packed,
+    pack_scores_and_ids,
 )
 
 try:
@@ -134,6 +138,81 @@ if TRITON_AVAILABLE:
         tl.store(out_scores_ptr + offs_t, scores, mask=in_out)
         tl.store(out_ids_ptr + offs_t, ids, mask=in_out)
 
+    @triton.jit
+    def _triton_predicated_microblock_score_and_pack_kernel(
+        q_ptr,  # [H_idx, D_idx] fp16/bf16/fp32
+        w_ptr,  # [H_idx] fp32
+        k_blk_ptr,  # [max_blocks, D_idx] fp16/bf16/fp32
+        selected_sb_ptr,  # [M_sb] int32
+        fallback_flag_ptr,  # [1] int32 (0=two-stage, 1=fullscan)
+        q_pos_ptr,  # [1] int64
+        out_packed_ptr,  # [max_blocks] int64
+        stride_qh: tl.constexpr,
+        stride_kb: tl.constexpr,
+        H_IDX: tl.constexpr,
+        D_IDX: tl.constexpr,
+        BLOCK_SIZE: tl.constexpr,
+        SUPER_BLOCK_BLOCKS: tl.constexpr,
+        M_SB: tl.constexpr,
+        MANDATORY_SINK_BLOCKS: tl.constexpr,
+        TILE_N: tl.constexpr,
+        MAX_BLOCKS: tl.constexpr,
+        NEG_INF_PACKED: tl.constexpr,
+    ):
+        """Fused predicated micro-block scorer + int64 packer feeding the common Selection Kernel."""
+        pid = tl.program_id(0)
+        fallback = tl.load(fallback_flag_ptr)
+        q_pos = tl.load(q_pos_ptr)
+        q_blk = (q_pos // BLOCK_SIZE).to(tl.int64)
+
+        offs_t = pid * TILE_N + tl.arange(0, TILE_N).to(tl.int64)
+        in_out = offs_t < MAX_BLOCKS
+
+        if fallback == 0:
+            twostage_cap = M_SB * SUPER_BLOCK_BLOCKS
+            if pid * TILE_N >= twostage_cap:
+                tl.store(out_packed_ptr + offs_t, NEG_INF_PACKED, mask=in_out)
+                return
+
+            in_ts = offs_t < twostage_cap
+            sb_slot = offs_t // SUPER_BLOCK_BLOCKS
+            sb_rem = offs_t - sb_slot * SUPER_BLOCK_BLOCKS
+            sb_id = tl.load(selected_sb_ptr + sb_slot, mask=in_ts, other=-1).to(tl.int64)
+            blk_ids = tl.where(sb_id >= 0, sb_id * SUPER_BLOCK_BLOCKS + sb_rem, -1)
+        else:
+            blk_ids = tl.where(offs_t < q_blk, offs_t, -1)
+
+        valid = (blk_ids >= 0) & (blk_ids < q_blk) & in_out
+        safe_blk = tl.where(valid, blk_ids, 0)
+
+        offs_d = tl.arange(0, D_IDX)
+        k_tile = tl.load(
+            k_blk_ptr + safe_blk[:, None] * stride_kb + offs_d[None, :],
+            mask=valid[:, None],
+            other=0.0,
+        ).to(tl.float32)
+
+        acc = tl.zeros((TILE_N,), dtype=tl.float32)
+        for h in range(0, H_IDX):
+            qh = tl.load(q_ptr + h * stride_qh + offs_d).to(tl.float32)
+            wh = tl.load(w_ptr + h).to(tl.float32)
+            dot = tl.sum(k_tile * qh[None, :], axis=1)
+            acc += wh * tl.maximum(dot, 0.0)
+
+        clean = tl.where(valid & (acc == acc), acc, -float("inf"))
+        bits = clean.to(tl.int32, bitcast=True).to(tl.int64) & 0xFFFFFFFF
+        sign = (bits >> 31) & 1
+        ordered = tl.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+        inv_id = tl.where(valid, 0x7FFFFFFF - blk_ids, 0)
+        packed = ((ordered - 0x80000000) << 31) | inv_id
+
+        if MANDATORY_SINK_BLOCKS > 0:
+            is_sink = valid & (blk_ids < MANDATORY_SINK_BLOCKS)
+            sink_packed = (tl.cast(0x7F800000, tl.int64) << 31) | inv_id
+            packed = tl.where(is_sink, sink_packed, packed)
+
+        tl.store(out_packed_ptr + offs_t, packed, mask=in_out)
+
 
 def compute_device_fallback_flag(
     coarse_scores: torch.Tensor,
@@ -233,14 +312,19 @@ def predicated_superblock_or_fullscan_select(
     token_budget: int,
     block_size: int = 4,
     mandatory_sink_blocks: int = 4,
+    selection_mode: SelectionMode = "exact",
+    tile_size: int = 128,
+    tile_m_local: int = 16,
+    selection_workspace: CommonSelectionWorkspace | None = None,
     out_scores_staging: torch.Tensor | None = None,
     out_ids_staging: torch.Tensor | None = None,
     use_triton: bool = True,
 ) -> SuperBlockGraphOutput:
     """Zero-host-sync predicated 2-stage Super-Block or Full-Scan selection.
 
-    All dynamic decisions (causality, active super-blocks, confidence fallback)
-    stay strictly in GPU tensors so this function is safe inside `torch.cuda.CUDAGraph`.
+    Shares `common_fused_selection_from_packed` with INT8 Tensor Core Indexer so both
+    exact and approx_hierarchical (Tile-Local Top-M + Hierarchical Merge + Direct Slot
+    Expansion) optimizations apply uniformly with zero host-device synchronization.
     """
     device = q_idx.device
     max_blocks = int(k_blk_buf.shape[0])
@@ -271,23 +355,23 @@ def predicated_superblock_or_fullscan_select(
         confidence_threshold=float(config.confidence_margin_threshold),
     )
 
-    if out_scores_staging is None:
-        out_scores_staging = torch.empty((max_blocks,), dtype=torch.float32, device=device)
-    if out_ids_staging is None:
-        out_ids_staging = torch.empty((max_blocks,), dtype=torch.int32, device=device)
+    packed_buf = (
+        selection_workspace.packed_buf[:max_blocks]
+        if (selection_workspace is not None and int(selection_workspace.packed_buf.numel()) >= max_blocks)
+        else torch.empty((max_blocks,), dtype=torch.int64, device=device)
+    )
 
     if use_triton and TRITON_AVAILABLE and q_idx.is_cuda and (d_idx & (d_idx - 1)) == 0:
         tile_n = 64
         grid = ((max_blocks + tile_n - 1) // tile_n,)
-        _triton_predicated_microblock_score_kernel[grid](
+        _triton_predicated_microblock_score_and_pack_kernel[grid](
             q_idx,
             w_f32,
             k_blk_buf,
             selected_sb_ids,
             fallback_flag,
             q_pos_buf.to(torch.int64),
-            out_scores_staging,
-            out_ids_staging,
+            packed_buf,
             stride_qh=q_idx.stride(0),
             stride_kb=k_blk_buf.stride(0),
             H_IDX=h_idx,
@@ -295,17 +379,16 @@ def predicated_superblock_or_fullscan_select(
             BLOCK_SIZE=int(block_size),
             SUPER_BLOCK_BLOCKS=sb_size,
             M_SB=m_sb,
+            MANDATORY_SINK_BLOCKS=int(mandatory_sink_blocks),
             TILE_N=tile_n,
             MAX_BLOCKS=max_blocks,
+            NEG_INF_PACKED=_NEG_INF_PACKED,
         )
-        cand_scores = out_scores_staging
-        cand_ids = out_ids_staging
     else:
         # Branchless PyTorch reference (zero host sync!) matching Triton kernel semantics
         all_blk_ids = torch.arange(max_blocks, device=device, dtype=torch.int32)
         full_valid = all_blk_ids.to(torch.int64) < q_blk_buf
 
-        # Build two-stage block IDs of fixed length max_blocks
         ts_cap = min(max_blocks, m_sb * sb_size)
         ts_pos = torch.arange(max_blocks, device=device, dtype=torch.int64)
         in_ts = ts_pos < ts_cap
@@ -318,7 +401,6 @@ def predicated_superblock_or_fullscan_select(
             torch.full((max_blocks,), -1, dtype=torch.int32, device=device),
         )
 
-        # Predicated selection of which block IDs to score (zero host sync)
         is_fallback = (fallback_flag != 0).expand(max_blocks)
         blk_ids = torch.where(is_fallback, torch.where(full_valid, all_blk_ids, -1), ts_blk_ids)
         valid = (blk_ids >= 0) & (blk_ids.to(torch.int64) < q_blk_buf)
@@ -329,29 +411,35 @@ def predicated_superblock_or_fullscan_select(
         raw_scores = (torch.relu(dots) * w_f32[:, None]).sum(dim=0)
         cand_scores = torch.where(valid, raw_scores, torch.full_like(raw_scores, float("-inf")))
         cand_ids = torch.where(valid, blk_ids, torch.full_like(blk_ids, -1))
-        out_scores_staging.copy_(cand_scores)
-        out_ids_staging.copy_(cand_ids)
+        if out_scores_staging is not None:
+            out_scores_staging.copy_(cand_scores)
+        if out_ids_staging is not None:
+            out_ids_staging.copy_(cand_ids)
+        pack_scores_and_ids(
+            cand_scores,
+            cand_ids,
+            mandatory_sink_blocks=int(mandatory_sink_blocks),
+            out_packed=packed_buf,
+        )
 
-    # Guarantee mandatory sink blocks are boosted without host sync
-    is_sink = (cand_ids >= 0) & (cand_ids < int(mandatory_sink_blocks))
-    boosted_scores = torch.where(is_sink, torch.full_like(cand_scores, 1e30), cand_scores)
-
-    # Single-pass Top-C -> Top-K deterministic merge (fixed shape)
-    pool_scores, pool_ids = _deterministic_topk_with_tiebreak(boosted_scores, cand_ids, int(c_blocks))
-    _, sel_ids = _deterministic_topk_with_tiebreak(pool_scores, pool_ids, int(k_blocks))
-
-    pool_slots = pool_ids.view(1, 1, int(c_blocks)).to(torch.int32)
-    sel_slots = sel_ids.view(1, 1, int(k_blocks)).to(torch.int32)
-    token_slots = direct_expand_block_slots_to_tokens(
-        sel_ids.to(torch.int32),
+    fused = common_fused_selection_from_packed(
+        packed_buf,
         q_pos_buf.to(torch.int64),
-        block_size=int(block_size),
+        k_blks=int(k_blocks),
+        c_blks=int(c_blocks),
         token_budget=int(token_budget),
-    ).view(1, 1, int(token_budget))
+        block_size=int(block_size),
+        selection_mode=selection_mode,
+        tile_size=int(tile_size),
+        tile_m_local=int(tile_m_local),
+        mandatory_sink_blocks=int(mandatory_sink_blocks),
+        workspace=selection_workspace,
+        use_triton=use_triton,
+    )
     return SuperBlockGraphOutput(
-        sel_block_slots=sel_slots,
-        pool_block_slots=pool_slots,
-        token_slots=token_slots,
+        sel_block_slots=fused.sel_block_slots,
+        pool_block_slots=fused.pool_block_slots,
+        token_slots=fused.token_slots,
         fallback_flag=fallback_flag,
         coarse_confidence=confidence,
     )
@@ -371,6 +459,9 @@ class SuperBlockStaticGraphRuntime:
         d_idx: int,
         sb_config: SuperBlockConfig | None = None,
         block_size: int = 4,
+        max_token_budget: int = 4096,
+        tile_size: int = 128,
+        tile_m_local: int = 16,
         device: torch.device | str = "cpu",
         dtype: torch.dtype = torch.float32,
     ) -> None:
@@ -382,10 +473,12 @@ class SuperBlockStaticGraphRuntime:
         self.d_idx = int(d_idx)
         self.sb_config = sb_config or SuperBlockConfig()
         self.block_size = int(block_size)
+        self.tile_size = int(tile_size)
+        self.tile_m_local = int(tile_m_local)
         self.device = torch.device(device)
         self.dtype = dtype
 
-        # Pre-allocate fixed-address super-block cache & staging buffers per leader
+        # Pre-allocate fixed-address super-block cache & shared selection workspaces per leader
         self.sb_cache = StaticSuperBlockCache(
             active_layers=self.leader_layers,
             max_micro_blocks=self.max_blocks,
@@ -402,6 +495,16 @@ class SuperBlockStaticGraphRuntime:
         }
         self._ids_staging: dict[int, torch.Tensor] = {
             lid: torch.empty((self.max_blocks,), dtype=torch.int32, device=self.device)
+            for lid in self.leader_layers
+        }
+        self._selection_ws: dict[int, CommonSelectionWorkspace] = {
+            lid: allocate_common_selection_workspace(
+                max_candidates=self.max_blocks,
+                token_budget=int(max_token_budget),
+                tile_size=self.tile_size,
+                tile_m_local=self.tile_m_local,
+                device=self.device,
+            )
             for lid in self.leader_layers
         }
 
@@ -441,6 +544,7 @@ class SuperBlockStaticGraphRuntime:
         k_blk_buf: torch.Tensor,
         q_pos_buf: torch.Tensor,
         mandatory_sink_blocks: int = 4,
+        selection_mode: SelectionMode = "exact",
         use_triton: bool = True,
     ) -> SuperBlockGraphOutput:
         lid = int(leader_layer)
@@ -461,6 +565,10 @@ class SuperBlockStaticGraphRuntime:
             token_budget=k_tokens,
             block_size=self.block_size,
             mandatory_sink_blocks=mandatory_sink_blocks,
+            selection_mode=selection_mode,
+            tile_size=self.tile_size,
+            tile_m_local=self.tile_m_local,
+            selection_workspace=self._selection_ws[lid],
             out_scores_staging=self._scores_staging[lid],
             out_ids_staging=self._ids_staging[lid],
             use_triton=use_triton,
@@ -468,8 +576,10 @@ class SuperBlockStaticGraphRuntime:
 
     def staging_data_ptrs(self, leader_layer: int) -> dict[str, int]:
         lid = int(leader_layer)
-        return {
+        ptrs = {
             "sb_keys": int(self.sb_cache.super_keys(lid).data_ptr()),
             "scores_staging": int(self._scores_staging[lid].data_ptr()),
             "ids_staging": int(self._ids_staging[lid].data_ptr()),
         }
+        ptrs.update(self._selection_ws[lid].data_ptrs())
+        return ptrs

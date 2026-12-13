@@ -40,17 +40,19 @@ from hhsa.kernels.triton_block_sparse_prefill_2d import (
 from hhsa.kernels.triton_d512_kivi_shared_kv import (
     KiviSharedKVConfig,
     KiviSharedProjectionKVCache,
+    allocate_kivi_splitk_workspace,
     build_proportional_rope_cos_sin,
     d512_kivi_shared_kv_sparse_decode,
 )
 from hhsa.kernels.triton_fused_selection import _deterministic_topk_with_tiebreak
 from hhsa.kernels.triton_int8_indexer_selection import (
+    StaticPrePaddedInt8KeyCache,
     TC_BLOCK_K,
     TC_BLOCK_M,
     TC_BLOCK_N,
-    _pad_k_for_int8_tc,
-    _pad_q_for_int8_tc,
     _triton_int8_tc_indexer_score_kernel,
+    _triton_int8_tc_score_and_pack_kernel,
+    audit_int8_indexer_parity,
     fused_int8_tc_indexer_select,
 )
 from hhsa.kernels.triton_superblock_graph import SuperBlockStaticGraphRuntime
@@ -111,52 +113,76 @@ def verify_step1_cuda_graph_superblock(device: torch.device) -> dict[str, Any]:
     q_pos_buf = torch.tensor([131072 - 4], dtype=torch.int64, device=device)
     rt.prefill_superblocks(7, k_buf, n_blocks=32767)
 
-    # Parity check Triton vs PyTorch ref before graph capture
+    # Parity check Triton vs PyTorch ref before graph capture (exact mode)
     out_tri = rt.select_for_leader(
-        leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf, use_triton=True
+        leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf,
+        selection_mode="exact", use_triton=True,
     )
     out_ref = rt.select_for_leader(
-        leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf, use_triton=False
+        leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf,
+        selection_mode="exact", use_triton=False,
     )
     topk_overlap = len(
         set(out_tri.sel_block_slots.flatten().tolist()) & set(out_ref.sel_block_slots.flatten().tolist())
     ) / max(1, out_tri.sel_block_slots.numel())
 
-    # Warmup + CUDA Graph Capture
-    for _ in range(3):
-        _ = rt.select_for_leader(
-            leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf
-        )
-    torch.cuda.synchronize()
+    # Compare Exact vs Approx Hierarchical common selection inside CUDA Graph (without recapture)
+    mode_results: dict[str, Any] = {}
+    for sel_mode in ("exact", "approx_hierarchical"):
+        # Restore sparse signal before capturing
+        k_buf.normal_(0.0, 0.05)
+        for sb in (10, 120, 400, 800):
+            k_buf[sb * 32 : (sb + 1) * 32] = q_idx[0] * 6.0
+        rt.prefill_superblocks(7, k_buf, n_blocks=32767)
 
-    g = torch.cuda.CUDAGraph()
-    with torch.cuda.graph(g):
-        out_graph = rt.select_for_leader(
-            leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx, k_blk_buf=k_buf, q_pos_buf=q_pos_buf
-        )
+        for _ in range(3):
+            _ = rt.select_for_leader(
+                leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx,
+                k_blk_buf=k_buf, q_pos_buf=q_pos_buf, selection_mode=sel_mode,
+            )
+        torch.cuda.synchronize()
 
-    # Replay 1: Sparse signal (2-stage active, flag == 0)
-    ms_twostage = _cuda_time_ms(g.replay)
-    flag_ts = int(out_graph.fallback_flag.item())
-    conf_ts = float(out_graph.coarse_confidence.item())
+        g = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(g):
+            out_graph = rt.select_for_leader(
+                leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx,
+                k_blk_buf=k_buf, q_pos_buf=q_pos_buf, selection_mode=sel_mode,
+            )
 
-    # Replay 2: Mutate keys in-place to flat noise WITHOUT recapturing graph -> dynamic fallback (flag == 1)
-    k_buf.fill_(0.25)
-    rt.prefill_superblocks(7, k_buf, n_blocks=32767)
-    ms_fallback = _cuda_time_ms(g.replay)
-    flag_fb = int(out_graph.fallback_flag.item())
-    conf_fb = float(out_graph.coarse_confidence.item())
+        ms_twostage = _cuda_time_ms(g.replay)
+        flag_ts = int(out_graph.fallback_flag.item())
+        conf_ts = float(out_graph.coarse_confidence.item())
+        sel_ts_set = set(out_graph.sel_block_slots.flatten().tolist())
+
+        # Mutate keys in-place to flat noise WITHOUT recapturing graph -> dynamic fallback (flag == 1)
+        k_buf.fill_(0.25)
+        rt.prefill_superblocks(7, k_buf, n_blocks=32767)
+        ms_fallback = _cuda_time_ms(g.replay)
+        flag_fb = int(out_graph.fallback_flag.item())
+        conf_fb = float(out_graph.coarse_confidence.item())
+
+        mode_results[sel_mode] = {
+            "flag_twostage": flag_ts,
+            "conf_twostage": round(conf_ts, 4),
+            "flag_fallback": flag_fb,
+            "conf_fallback": round(conf_fb, 4),
+            "replay_twostage_ms": round(ms_twostage, 4),
+            "replay_fallback_ms": round(ms_fallback, 4),
+            "twostage_speedup_vs_fallback": round(ms_fallback / max(1e-6, ms_twostage), 3),
+            "_sel_ts_set": sel_ts_set,
+        }
+
+    approx_vs_exact_overlap = len(
+        mode_results["approx_hierarchical"]["_sel_ts_set"] & mode_results["exact"]["_sel_ts_set"]
+    ) / max(1, len(mode_results["exact"]["_sel_ts_set"]))
+    for m in mode_results.values():
+        m.pop("_sel_ts_set", None)
 
     return {
         "cuda_graph_captured": True,
         "triton_vs_ref_topk_overlap": round(topk_overlap, 4),
-        "flag_twostage": flag_ts,
-        "conf_twostage": round(conf_ts, 4),
-        "flag_fallback": flag_fb,
-        "conf_fallback": round(conf_fb, 4),
-        "replay_twostage_ms": round(ms_twostage, 4),
-        "replay_fallback_ms": round(ms_fallback, 4),
-        "twostage_speedup_vs_fallback": round(ms_fallback / max(1e-6, ms_twostage), 3),
+        "approx_vs_exact_topk_overlap": round(approx_vs_exact_overlap, 4),
+        "modes": mode_results,
     }
 
 
@@ -171,25 +197,35 @@ def verify_step2_int8_tc_indexer(device: torch.device) -> dict[str, Any]:
     k_scale = k_scale.squeeze(-1)
     q_pos_buf = torch.tensor([131072 - 4], dtype=torch.int64, device=device)
 
-    # 1) Compile kernel directly & inspect PTX/SASS for real INT8 Tensor Core MMA instructions
-    q_i8, q_s = quantize_symmetric_int8(q_idx)
-    q_pad, s_pad, w_pad = _pad_q_for_int8_tc(q_i8, q_s.squeeze(-1), w_idx, TC_BLOCK_M, TC_BLOCK_K)
-    k_pad = _pad_k_for_int8_tc(k_i8, TC_BLOCK_K)
-    out_scores = torch.empty((max_blocks,), dtype=torch.float32, device=device)
+    # Static pre-padded INT8 key cache (eliminates runtime K/Q padding)
+    cache = StaticPrePaddedInt8KeyCache(
+        max_blocks=max_blocks,
+        h_idx=h_idx,
+        d_idx=d_idx,
+        token_budget=2048,
+        tile_size=128,
+        tile_m_local=16,
+        device=device,
+    )
+    cache.prefill_from_quantized(k_i8, k_scale)
+    q_pad, s_pad, w_pad = cache.stage_query_inplace(q_idx, w_idx)
+
+    # 1) Compile fused score+pack kernel & inspect PTX for real INT8 Tensor Core MMA instructions
     grid = ((max_blocks + TC_BLOCK_N - 1) // TC_BLOCK_N,)
-    compiled = _triton_int8_tc_indexer_score_kernel[grid](
+    compiled = _triton_int8_tc_score_and_pack_kernel[grid](
         q_pad,
         s_pad,
         w_pad,
-        k_pad,
-        k_scale.to(torch.float32).contiguous(),
+        cache.k_i8_pad,
+        cache.k_scale,
         q_pos_buf,
-        out_scores,
+        cache.workspace.packed_buf,
         stride_qm=q_pad.stride(0),
-        stride_kb=k_pad.stride(0),
+        stride_kb=cache.k_i8_pad.stride(0),
         BLOCK_SIZE=4,
         MAX_BLOCKS=max_blocks,
-        D_PAD=128,
+        MANDATORY_SINK_BLOCKS=4,
+        D_PAD=cache.d_pad,
         BLOCK_M=TC_BLOCK_M,
         BLOCK_N=TC_BLOCK_N,
         BLOCK_K=TC_BLOCK_K,
@@ -202,27 +238,54 @@ def verify_step2_int8_tc_indexer(device: torch.device) -> dict[str, Any]:
     ]
     all_mma_lines = [ln.strip() for ln in ptx_text.splitlines() if "mma.sync" in ln]
 
-    # 2) Parity Triton vs INT32 reference
-    out_tri, spec = fused_int8_tc_indexer_select(
-        q_idx, w_idx, k_i8, k_scale, q_pos_buf, k_blocks=512, c_blocks=2048, token_budget=2048, use_triton=True
+    # 2) Forensic stage-by-stage audit (raw INT32, dequant, mask, sink, tie-break — zero assumption)
+    forensic_audit = audit_int8_indexer_parity(
+        q_idx, w_idx, k_i8, k_scale, q_pos_buf,
+        k_blocks=512, c_blocks=2048, token_budget=2048, block_size=4, mandatory_sink_blocks=4,
     )
-    out_ref, _ = fused_int8_tc_indexer_select(
-        q_idx, w_idx, k_i8, k_scale, q_pos_buf, k_blocks=512, c_blocks=2048, token_budget=2048, use_triton=False
-    )
-    exact_match = bool(torch.equal(out_tri.sel_block_slots, out_ref.sel_block_slots))
 
-    # 3) Latency comparison: INT8 TC Score-only & Fused Select vs BF16 Score-only & Select
+    # 3) Exact vs Approx Hierarchical Recall comparison
+    out_exact, spec = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=512, c_blocks=2048, token_budget=2048,
+        selection_mode="exact", pre_padded_cache=cache, use_triton=True,
+    )
+    out_approx, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=512, c_blocks=2048, token_budget=2048,
+        selection_mode="approx_hierarchical", tile_size=128, tile_m_local=16,
+        pre_padded_cache=cache, use_triton=True,
+    )
+    approx_topk_recall = len(
+        set(out_approx.sel_block_slots.flatten().tolist()) & set(out_exact.sel_block_slots.flatten().tolist())
+    ) / 512.0
+    approx_topc_recall = len(
+        set(out_approx.pool_block_slots.flatten().tolist()) & set(out_exact.pool_block_slots.flatten().tolist())
+    ) / 2048.0
+
+    # 4) Latency comparison at 128K: INT8 Score-only, Fused Exact, Fused Approx vs BF16
+    out_scores = torch.empty((max_blocks,), dtype=torch.float32, device=device)
     ms_int8_score = _cuda_time_ms(
         lambda: _triton_int8_tc_indexer_score_kernel[grid](
-            q_pad, s_pad, w_pad, k_pad, k_scale, q_pos_buf, out_scores,
-            stride_qm=q_pad.stride(0), stride_kb=k_pad.stride(0),
-            BLOCK_SIZE=4, MAX_BLOCKS=max_blocks, D_PAD=128,
+            q_pad, s_pad, w_pad, cache.k_i8_pad, cache.k_scale, q_pos_buf, out_scores,
+            stride_qm=q_pad.stride(0), stride_kb=cache.k_i8_pad.stride(0),
+            BLOCK_SIZE=4, MAX_BLOCKS=max_blocks, D_PAD=cache.d_pad,
             BLOCK_M=TC_BLOCK_M, BLOCK_N=TC_BLOCK_N, BLOCK_K=TC_BLOCK_K,
         )
     )
-    ms_int8_fused = _cuda_time_ms(
+    ms_int8_exact = _cuda_time_ms(
         lambda: fused_int8_tc_indexer_select(
-            q_idx, w_idx, k_i8, k_scale, q_pos_buf, k_blocks=512, c_blocks=2048, token_budget=2048, use_triton=True
+            q_idx, w_idx, None, None, q_pos_buf,
+            k_blocks=512, c_blocks=2048, token_budget=2048,
+            selection_mode="exact", pre_padded_cache=cache, use_triton=True,
+        )
+    )
+    ms_int8_approx = _cuda_time_ms(
+        lambda: fused_int8_tc_indexer_select(
+            q_idx, w_idx, None, None, q_pos_buf,
+            k_blocks=512, c_blocks=2048, token_budget=2048,
+            selection_mode="approx_hierarchical", tile_size=128, tile_m_local=16,
+            pre_padded_cache=cache, use_triton=True,
         )
     )
 
@@ -245,22 +308,37 @@ def verify_step2_int8_tc_indexer(device: torch.device) -> dict[str, Any]:
         "ptx_int8_mma_instruction_count": len(mma_int8_lines),
         "ptx_all_mma_count": len(all_mma_lines),
         "ptx_int8_mma_sample": mma_int8_lines[:4],
-        "triton_vs_ref_exact_topk_match": exact_match,
-        "int8_tc_score_128k_ms": round(ms_int8_score, 4),
-        "bf16_score_128k_ms": round(ms_bf16_score, 4),
-        "score_speedup_int8_vs_bf16": round(ms_bf16_score / max(1e-6, ms_int8_score), 3),
-        "int8_tc_fused_select_128k_ms": round(ms_int8_fused, 4),
-        "bf16_select_128k_ms": round(ms_bf16_select, 4),
+        "forensic_parity_audit": forensic_audit,
+        "approx_hierarchical_vs_exact": {
+            "tile_size": 128,
+            "tile_m_local": 16,
+            "topk_recall": round(approx_topk_recall, 6),
+            "topc_recall": round(approx_topc_recall, 6),
+        },
+        "latency_128k_ms": {
+            "int8_tc_score_only": round(ms_int8_score, 4),
+            "bf16_score_only": round(ms_bf16_score, 4),
+            "score_speedup_int8_vs_bf16": round(ms_bf16_score / max(1e-6, ms_int8_score), 3),
+            "int8_tc_fused_exact_select": round(ms_int8_exact, 4),
+            "int8_tc_fused_approx_hierarchical_select": round(ms_int8_approx, 4),
+            "bf16_select": round(ms_bf16_select, 4),
+            "exact_speedup_vs_bf16": round(ms_bf16_select / max(1e-6, ms_int8_exact), 3),
+            "approx_speedup_vs_bf16": round(ms_bf16_select / max(1e-6, ms_int8_approx), 3),
+        },
+        "static_cache_and_workspace_bytes": cache.bytes(),
     }
 
 
 def verify_step3_d512_kivi_shared_kv_matrix(device: torch.device) -> dict[str, Any]:
-    """Compare MQA (H_kv=1) vs GQA (H_kv=2), INT8 vs INT4, K=2048 vs K=4096 with official p=0.25."""
+    """Compare MQA/GQA x INT8/INT4 x K2048/K4096 across Single-CTA vs Split-K (16 & 32 splits)."""
     cos_t, sin_t = build_proportional_rope_cos_sin(
         8192, head_dim=512, partial_rotary_factor=0.25, device=device
     )
     k_norm_w = torch.ones((512,), device=device, dtype=torch.float32)
     q = torch.randn((1, 8, 1, 512), device=device, dtype=torch.float32)
+    ws_16 = allocate_kivi_splitk_workspace(8, 512, 16, device)
+    ws_32 = allocate_kivi_splitk_workspace(8, 512, 32, device)
+    out_buf = torch.empty_like(q)
 
     rows: list[dict[str, Any]] = []
     for h_kv in (1, 2):
@@ -274,26 +352,69 @@ def verify_step3_d512_kivi_shared_kv_matrix(device: torch.device) -> dict[str, A
             mem = cache.memory_bytes()
             for k_sel in (2048, 4096):
                 slot_ids = torch.arange(0, k_sel, device=device, dtype=torch.int32)
-                out_tri = d512_kivi_shared_kv_sparse_decode(q, cache, slot_ids, k_norm_w, cos_t, sin_t, use_triton=True)
-                out_ref = d512_kivi_shared_kv_sparse_decode(q, cache, slot_ids, k_norm_w, cos_t, sin_t, use_triton=False)
-                max_diff = float((out_tri - out_ref).abs().max().item())
-                rel_l2 = float((out_tri - out_ref).norm() / out_ref.norm().clamp_min(1e-8))
-                ms = _cuda_time_ms(
-                    lambda: d512_kivi_shared_kv_sparse_decode(q, cache, slot_ids, k_norm_w, cos_t, sin_t, use_triton=True)
+                out_ref = d512_kivi_shared_kv_sparse_decode(
+                    q, cache, slot_ids, k_norm_w, cos_t, sin_t, num_splits=1, use_triton=False
                 )
+                out_s1 = d512_kivi_shared_kv_sparse_decode(
+                    q, cache, slot_ids, k_norm_w, cos_t, sin_t, num_splits=1, use_triton=True
+                )
+                out_s16 = d512_kivi_shared_kv_sparse_decode(
+                    q, cache, slot_ids, k_norm_w, cos_t, sin_t,
+                    num_splits=16, splitk_workspace=ws_16, out=out_buf, use_triton=True,
+                ).clone()
+                out_s32 = d512_kivi_shared_kv_sparse_decode(
+                    q, cache, slot_ids, k_norm_w, cos_t, sin_t,
+                    num_splits=32, splitk_workspace=ws_32, out=out_buf, use_triton=True,
+                ).clone()
+
+                diff_s1 = float((out_s1 - out_ref).abs().max().item())
+                diff_s16 = float((out_s16 - out_ref).abs().max().item())
+                diff_s32 = float((out_s32 - out_ref).abs().max().item())
+                rel_s16 = float((out_s16 - out_ref).norm() / out_ref.norm().clamp_min(1e-8))
+                rel_s32 = float((out_s32 - out_ref).norm() / out_ref.norm().clamp_min(1e-8))
+
+                ms_s1 = _cuda_time_ms(
+                    lambda: d512_kivi_shared_kv_sparse_decode(
+                        q, cache, slot_ids, k_norm_w, cos_t, sin_t, num_splits=1, out=out_buf, use_triton=True
+                    )
+                )
+                ms_s16 = _cuda_time_ms(
+                    lambda: d512_kivi_shared_kv_sparse_decode(
+                        q, cache, slot_ids, k_norm_w, cos_t, sin_t,
+                        num_splits=16, splitk_workspace=ws_16, out=out_buf, use_triton=True,
+                    )
+                )
+                ms_s32 = _cuda_time_ms(
+                    lambda: d512_kivi_shared_kv_sparse_decode(
+                        q, cache, slot_ids, k_norm_w, cos_t, sin_t,
+                        num_splits=32, splitk_workspace=ws_32, out=out_buf, use_triton=True,
+                    )
+                )
+                best_split_ms = min(ms_s16, ms_s32)
                 rows.append(
                     {
                         "mode": "MQA" if h_kv == 1 else "GQA",
                         "h_kv": h_kv,
                         "bits": bits,
                         "k_sel": k_sel,
-                        "triton_vs_ref_max_diff": round(max_diff, 6),
-                        "triton_vs_ref_rel_l2": round(rel_l2, 6),
-                        "decode_ms": round(ms, 4),
+                        "single_cta_ms": round(ms_s1, 4),
+                        "splitk_16_ms": round(ms_s16, 4),
+                        "splitk_32_ms": round(ms_s32, 4),
+                        "splitk_best_speedup": round(ms_s1 / max(1e-6, best_split_ms), 3),
+                        "single_vs_ref_max_diff": round(diff_s1, 6),
+                        "splitk_16_vs_ref_max_diff": round(diff_s16, 6),
+                        "splitk_32_vs_ref_max_diff": round(diff_s32, 6),
+                        "splitk_16_vs_ref_rel_l2": round(rel_s16, 6),
+                        "splitk_32_vs_ref_rel_l2": round(rel_s32, 6),
                         "compression_ratio_vs_std_bf16": mem["compression_ratio_vs_std_bf16"],
                     }
                 )
-    return {"partial_rotary_factor": 0.25, "matrix": rows}
+    return {
+        "partial_rotary_factor": 0.25,
+        "workspace_bytes_split16": ws_16.bytes(),
+        "workspace_bytes_split32": ws_32.bytes(),
+        "matrix": rows,
+    }
 
 
 def verify_step4_triton_prefill_2d_vs_dense(device: torch.device) -> dict[str, Any]:

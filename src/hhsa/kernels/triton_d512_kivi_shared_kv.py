@@ -26,9 +26,18 @@ from dataclasses import dataclass
 
 import torch
 
+from hhsa.kernels.triton_kivi_static_graph import (
+    KiviSplitKWorkspace,
+    allocate_kivi_splitk_workspace,
+)
+
 try:
     import triton
     import triton.language as tl
+
+    from hhsa.kernels.triton_kivi_static_graph import (
+        _static_kivi_sparse_attn_splitk_reduce_kernel,
+    )
 
     TRITON_AVAILABLE: bool = True
 except ImportError:  # pragma: no cover - CPU-only environments
@@ -39,6 +48,10 @@ __all__ = [
     "TRITON_AVAILABLE",
     "KiviSharedKVConfig",
     "KiviSharedProjectionKVCache",
+    "KiviSplitKWorkspace",
+    "allocate_kivi_splitk_workspace",
+    "resolve_d512_splitk_num_splits",
+    "merge_splitk_online_softmax",
     "compute_proportional_rope_inv_freq",
     "build_proportional_rope_cos_sin",
     "apply_proportional_rope",
@@ -395,7 +408,7 @@ if TRITON_AVAILABLE:
                 score = (tl.sum(q_lo * k_lo_rot) + tl.sum(q_hi * k_hi_rot)) * SCALE
 
                 m_new = tl.maximum(m_i, score)
-                alpha = tl.exp(m_i - m_new)
+                alpha = tl.where(m_i == -float("inf"), 0.0, tl.exp(m_i - m_new))
                 p_w = tl.exp(score - m_new)
                 l_i = l_i * alpha + p_w
                 acc_lo = acc_lo * alpha + p_w * v_lo
@@ -406,6 +419,182 @@ if TRITON_AVAILABLE:
         tl.store(out_ptr + hq_id * stride_qh + offs_h, acc_lo * inv_l)
         tl.store(out_ptr + hq_id * stride_qh + HALF_D + offs_h, acc_hi * inv_l)
 
+    @triton.jit
+    def _triton_d512_kivi_shared_kv_decode_splitk_stage1_kernel(
+        q_ptr,  # [H_q, 512] fp32/bf16
+        sink_p_ptr,  # [H_kv, S, 512]
+        quant_q_ptr,  # [H_kv, max_groups, G, 512] int8
+        quant_s_ptr,  # [H_kv, max_groups, 512] fp32
+        ring_p_ptr,  # [H_kv, R_cap, 512]
+        k_norm_w_ptr,  # [512] fp32
+        cos_half_ptr,  # [max_seq, 256] fp32
+        sin_half_ptr,  # [max_seq, 256] fp32
+        slot_ids_ptr,  # [K_sel] int32
+        total_len_ptr,  # [1] int64
+        quant_len_ptr,  # [1] int64
+        partial_acc_ptr,  # [H_q, NUM_SPLITS, 512] fp32 (reuses KiviSplitKWorkspace)
+        partial_m_ptr,  # [H_q, NUM_SPLITS] fp32
+        partial_l_ptr,  # [H_q, NUM_SPLITS] fp32
+        stride_qh: tl.constexpr,
+        stride_sh: tl.constexpr,
+        stride_st: tl.constexpr,
+        stride_qgh: tl.constexpr,
+        stride_qgg: tl.constexpr,
+        stride_qgt: tl.constexpr,
+        stride_qsh: tl.constexpr,
+        stride_qsg: tl.constexpr,
+        stride_rh: tl.constexpr,
+        stride_rt: tl.constexpr,
+        stride_cos: tl.constexpr,
+        stride_pah: tl.constexpr,
+        stride_pas: tl.constexpr,
+        stride_pmh: tl.constexpr,
+        stride_pms: tl.constexpr,
+        stride_plh: tl.constexpr,
+        stride_pls: tl.constexpr,
+        k_sel,
+        split_len,
+        H_Q_PER_KV: tl.constexpr,
+        SINK_TOKENS: tl.constexpr,
+        GROUP_SIZE: tl.constexpr,
+        RING_CAP: tl.constexpr,
+        NORM_EPS: tl.constexpr,
+        SCALE: tl.constexpr,
+        HALF_D: tl.constexpr,  # 256
+    ):
+        """Split-K Stage 1 for D=512 Split-D (2x256) KIVI + Shared-Projection KV + Proportional RoPE.
+
+        Grid: `(H_q, num_splits)`. Populates `KiviSplitKWorkspace` (`partial_acc`, `partial_m`,
+        `partial_l`) so Stage 2 directly reuses D=256 `_static_kivi_sparse_attn_splitk_reduce_kernel`.
+        """
+        hq_id = tl.program_id(0).to(tl.int64)
+        split_id = tl.program_id(1).to(tl.int64)
+        hkv_id = hq_id // H_Q_PER_KV
+
+        total_len = tl.load(total_len_ptr)
+        quant_len = tl.load(quant_len_ptr)
+
+        k_start = split_id * split_len
+        k_end = tl.minimum(k_start + split_len, k_sel)
+
+        offs_h = tl.arange(0, HALF_D)
+
+        q_lo = tl.load(q_ptr + hq_id * stride_qh + offs_h).to(tl.float32)
+        q_hi = tl.load(q_ptr + hq_id * stride_qh + HALF_D + offs_h).to(tl.float32)
+
+        knw_lo = tl.load(k_norm_w_ptr + offs_h).to(tl.float32)
+        knw_hi = tl.load(k_norm_w_ptr + HALF_D + offs_h).to(tl.float32)
+
+        m_i = -float("inf")
+        l_i = 0.0
+        acc_lo = tl.zeros((HALF_D,), dtype=tl.float32)
+        acc_hi = tl.zeros((HALF_D,), dtype=tl.float32)
+
+        for idx in range(k_start, k_end):
+            slot = tl.load(slot_ids_ptr + idx).to(tl.int64)
+            if (slot >= 0) & (slot < total_len):
+                if slot < SINK_TOKENS:
+                    base = hkv_id * stride_sh + slot * stride_st
+                    p_lo = tl.load(sink_p_ptr + base + offs_h).to(tl.float32)
+                    p_hi = tl.load(sink_p_ptr + base + HALF_D + offs_h).to(tl.float32)
+                else:
+                    rel = slot - SINK_TOKENS
+                    if rel < quant_len:
+                        g_id = rel // GROUP_SIZE
+                        g_off = rel - g_id * GROUP_SIZE
+                        q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
+                        s_base = hkv_id * stride_qsh + g_id * stride_qsg
+                        p_lo = tl.load(quant_q_ptr + q_base + offs_h).to(tl.float32) * tl.load(
+                            quant_s_ptr + s_base + offs_h
+                        )
+                        p_hi = tl.load(quant_q_ptr + q_base + HALF_D + offs_h).to(tl.float32) * tl.load(
+                            quant_s_ptr + s_base + HALF_D + offs_h
+                        )
+                    else:
+                        r_idx = rel % RING_CAP
+                        r_base = hkv_id * stride_rh + r_idx * stride_rt
+                        p_lo = tl.load(ring_p_ptr + r_base + offs_h).to(tl.float32)
+                        p_hi = tl.load(ring_p_ptr + r_base + HALF_D + offs_h).to(tl.float32)
+
+                ss = (tl.sum(p_lo * p_lo) + tl.sum(p_hi * p_hi)) / 512.0
+                rms_inv = 1.0 / tl.sqrt(ss + NORM_EPS)
+
+                v_lo = p_lo * rms_inv
+                v_hi = p_hi * rms_inv
+
+                k_lo_pre = v_lo * knw_lo
+                k_hi_pre = v_hi * knw_hi
+
+                cos_v = tl.load(cos_half_ptr + slot * stride_cos + offs_h)
+                sin_v = tl.load(sin_half_ptr + slot * stride_cos + offs_h)
+                k_lo_rot = k_lo_pre * cos_v - k_hi_pre * sin_v
+                k_hi_rot = k_lo_pre * sin_v + k_hi_pre * cos_v
+
+                score = (tl.sum(q_lo * k_lo_rot) + tl.sum(q_hi * k_hi_rot)) * SCALE
+
+                m_new = tl.maximum(m_i, score)
+                alpha = tl.where(m_i == -float("inf"), 0.0, tl.exp(m_i - m_new))
+                p_w = tl.exp(score - m_new)
+                l_i = l_i * alpha + p_w
+                acc_lo = acc_lo * alpha + p_w * v_lo
+                acc_hi = acc_hi * alpha + p_w * v_hi
+                m_i = m_new
+
+        pa_base = hq_id * stride_pah + split_id * stride_pas
+        tl.store(partial_acc_ptr + pa_base + offs_h, acc_lo)
+        tl.store(partial_acc_ptr + pa_base + HALF_D + offs_h, acc_hi)
+        tl.store(partial_m_ptr + hq_id * stride_pmh + split_id * stride_pms, m_i)
+        tl.store(partial_l_ptr + hq_id * stride_plh + split_id * stride_pls, l_i)
+
+
+def resolve_d512_splitk_num_splits(
+    h_q: int,
+    k_sel: int,
+    *,
+    target_ctas: int = 128,
+    min_tokens_per_split: int = 64,
+    max_splits: int = 32,
+) -> int:
+    """Choose a power-of-two `num_splits` so `(H_q * num_splits)` saturates GPU SMs."""
+    hq = max(1, int(h_q))
+    ks = max(1, int(k_sel))
+    desired = max(1, (int(target_ctas) + hq - 1) // hq)
+    cap_by_tokens = max(1, ks // max(1, int(min_tokens_per_split)))
+    raw = min(desired, cap_by_tokens, max(1, int(max_splits)))
+    # Largest power of two <= raw (minimum 1)
+    p = 1
+    while (p << 1) <= raw:
+        p <<= 1
+    return p
+
+
+def merge_splitk_online_softmax(
+    partial_acc: torch.Tensor,  # [H_q, S, D] fp32
+    partial_m: torch.Tensor,  # [H_q, S] fp32
+    partial_l: torch.Tensor,  # [H_q, S] fp32
+) -> torch.Tensor:
+    """Exact numerically-stable online-softmax reduction matching D=256 Split-K Stage 2."""
+    h_q, num_splits, d = partial_acc.shape
+    device = partial_acc.device
+    m_glob = torch.full((h_q,), float("-inf"), dtype=torch.float32, device=device)
+    l_glob = torch.zeros((h_q,), dtype=torch.float32, device=device)
+    acc_glob = torch.zeros((h_q, d), dtype=torch.float32, device=device)
+
+    for s_idx in range(num_splits):
+        m_s = partial_m[:, s_idx]
+        l_s = partial_l[:, s_idx]
+        acc_s = partial_acc[:, s_idx, :]
+        has_s = l_s > 0.0
+        new_m = torch.where(has_s, torch.maximum(m_glob, m_s), m_glob)
+        alpha_g = torch.where(m_glob == float("-inf"), torch.zeros_like(new_m), torch.exp(m_glob - new_m))
+        alpha_s = torch.where(has_s, torch.exp(m_s - new_m), torch.zeros_like(new_m))
+        l_glob = l_glob * alpha_g + l_s * alpha_s
+        acc_glob = acc_glob * alpha_g.unsqueeze(-1) + acc_s * alpha_s.unsqueeze(-1)
+        m_glob = new_m
+
+    inv_l = torch.where(l_glob > 0.0, 1.0 / l_glob, torch.zeros_like(l_glob))
+    return acc_glob * inv_l.unsqueeze(-1)
+
 
 def d512_kivi_shared_kv_sparse_decode(
     q: torch.Tensor,  # [B, H_q, 1, D] (already Q-normed + Proportional-RoPEd)
@@ -415,9 +604,16 @@ def d512_kivi_shared_kv_sparse_decode(
     cos_half_table: torch.Tensor,  # [max_seq, D // 2]
     sin_half_table: torch.Tensor,  # [max_seq, D // 2]
     *,
+    num_splits: int = 1,
+    splitk_workspace: KiviSplitKWorkspace | None = None,
+    out: torch.Tensor | None = None,
     use_triton: bool = True,
 ) -> torch.Tensor:
-    """Execute D=512 Sparse Decode with KIVI + Gemma 4 Shared-Projection KV + Proportional RoPE."""
+    """Execute D=512 Sparse Decode with KIVI + Gemma 4 Shared-Projection KV + Proportional RoPE.
+
+    When `num_splits > 1`, parallelizes across K-slices (`grid=(H_q, num_splits)`) using the
+    reused D=256 `KiviSplitKWorkspace` and `_static_kivi_sparse_attn_splitk_reduce_kernel`.
+    """
     b, h_q, q_len, d = q.shape
     c = cache.config
     assert q_len == 1, "Decode expects q_len == 1"
@@ -426,12 +622,60 @@ def d512_kivi_shared_kv_sparse_decode(
     assert cos_half_table.shape[-1] == d // 2, f"Expected cos_half width {d // 2}, got {cos_half_table.shape[-1]}"
     h_q_per_kv = h_q // c.h_kv
     scale = 1.0 / math.sqrt(float(d))
+    ns = max(1, int(num_splits))
+    k_sel = int(slot_ids.numel())
 
     if use_triton and TRITON_AVAILABLE and q.is_cuda and b == 1 and d == 512:
         q_2d = q.squeeze(0).squeeze(1).contiguous()
-        out_2d = torch.empty((h_q, d), dtype=torch.float32, device=q.device)
-        k_sel = int(slot_ids.numel())
-        _triton_d512_kivi_shared_kv_decode_kernel[(h_q,)](
+        out_4d = out if out is not None else torch.empty((1, h_q, 1, d), dtype=torch.float32, device=q.device)
+        out_2d = out_4d.view(h_q, d)
+
+        if ns <= 1:
+            _triton_d512_kivi_shared_kv_decode_kernel[(h_q,)](
+                q_2d,
+                cache.sink_p.squeeze(0),
+                cache.quant_p_q.squeeze(0),
+                cache.quant_p_scale.squeeze(0),
+                cache.ring_p.squeeze(0),
+                k_norm_weight.to(torch.float32).contiguous(),
+                cos_half_table.to(torch.float32).contiguous(),
+                sin_half_table.to(torch.float32).contiguous(),
+                slot_ids.to(torch.int32).contiguous(),
+                cache.total_len_buf,
+                cache.quant_len_buf,
+                out_2d,
+                stride_qh=q_2d.stride(0),
+                stride_sh=cache.sink_p.stride(1),
+                stride_st=cache.sink_p.stride(2),
+                stride_qgh=cache.quant_p_q.stride(1),
+                stride_qgg=cache.quant_p_q.stride(2),
+                stride_qgt=cache.quant_p_q.stride(3),
+                stride_qsh=cache.quant_p_scale.stride(1),
+                stride_qsg=cache.quant_p_scale.stride(2),
+                stride_rh=cache.ring_p.stride(1),
+                stride_rt=cache.ring_p.stride(2),
+                stride_cos=cos_half_table.stride(0),
+                H_Q_PER_KV=h_q_per_kv,
+                SINK_TOKENS=c.sink_tokens,
+                GROUP_SIZE=c.group_size,
+                RING_CAP=cache.ring_cap,
+                K_SEL=k_sel,
+                NORM_EPS=c.norm_eps,
+                SCALE=scale,
+                HALF_D=256,
+            )
+            return out_4d
+
+        ws = splitk_workspace
+        if ws is None:
+            ws = allocate_kivi_splitk_workspace(h_q, d, ns, q.device)
+        if ws.num_splits < ns or ws.partial_acc.shape[0] < h_q or ws.partial_acc.shape[2] != d:
+            raise ValueError(
+                f"splitk_workspace shape mismatch: got ({ws.partial_acc.shape}), need (>= {h_q}, >= {ns}, {d})"
+            )
+
+        split_len = max(1, (k_sel + ns - 1) // ns)
+        _triton_d512_kivi_shared_kv_decode_splitk_stage1_kernel[(h_q, ns)](
             q_2d,
             cache.sink_p.squeeze(0),
             cache.quant_p_q.squeeze(0),
@@ -443,7 +687,9 @@ def d512_kivi_shared_kv_sparse_decode(
             slot_ids.to(torch.int32).contiguous(),
             cache.total_len_buf,
             cache.quant_len_buf,
-            out_2d,
+            ws.partial_acc,
+            ws.partial_m,
+            ws.partial_l,
             stride_qh=q_2d.stride(0),
             stride_sh=cache.sink_p.stride(1),
             stride_st=cache.sink_p.stride(2),
@@ -455,16 +701,42 @@ def d512_kivi_shared_kv_sparse_decode(
             stride_rh=cache.ring_p.stride(1),
             stride_rt=cache.ring_p.stride(2),
             stride_cos=cos_half_table.stride(0),
+            stride_pah=ws.partial_acc.stride(0),
+            stride_pas=ws.partial_acc.stride(1),
+            stride_pmh=ws.partial_m.stride(0),
+            stride_pms=ws.partial_m.stride(1),
+            stride_plh=ws.partial_l.stride(0),
+            stride_pls=ws.partial_l.stride(1),
+            k_sel=k_sel,
+            split_len=split_len,
             H_Q_PER_KV=h_q_per_kv,
             SINK_TOKENS=c.sink_tokens,
             GROUP_SIZE=c.group_size,
             RING_CAP=cache.ring_cap,
-            K_SEL=k_sel,
             NORM_EPS=c.norm_eps,
             SCALE=scale,
             HALF_D=256,
         )
-        return out_2d.view(1, h_q, 1, d)
+        # Directly reuse D=256 Stage-2 Split-K online-softmax merge kernel
+        _static_kivi_sparse_attn_splitk_reduce_kernel[(h_q,)](
+            ws.partial_acc,
+            ws.partial_m,
+            ws.partial_l,
+            out_4d,
+            ws.partial_acc.stride(0),
+            ws.partial_acc.stride(1),
+            ws.partial_acc.stride(2),
+            ws.partial_m.stride(0),
+            ws.partial_m.stride(1),
+            ws.partial_l.stride(0),
+            ws.partial_l.stride(1),
+            out_4d.stride(1),
+            out_4d.stride(3),
+            NUM_SPLITS=ns,
+            D=d,
+            BLOCK_D=512,
+        )
+        return out_4d
 
     # Exact PyTorch reference: gather & dequantize ONLY K_sel slots, then fuse K/V reconstruction
     slots = slot_ids.to(torch.int64).to(q.device)
@@ -478,13 +750,58 @@ def d512_kivi_shared_kv_sparse_decode(
 
     cos_sel = cos_half_table[safe_slots].to(torch.float32).view(1, 1, -1, d // 2)
     sin_sel = sin_half_table[safe_slots].to(torch.float32).view(1, 1, -1, d // 2)
-    k_sel = apply_proportional_rope(k_pre, cos_sel, sin_sel)
+    k_sel_t = apply_proportional_rope(k_pre, cos_sel, sin_sel)
 
-    k_exp = k_sel.repeat_interleave(h_q_per_kv, dim=1)
+    k_exp = k_sel_t.repeat_interleave(h_q_per_kv, dim=1)
     v_exp = v_sel.repeat_interleave(h_q_per_kv, dim=1)
 
     scores = torch.matmul(q.to(torch.float32), k_exp.transpose(-2, -1)) * scale
     scores = scores.masked_fill(~valid.view(1, 1, 1, -1), float("-inf"))
+
+    if ns > 1 and b == 1:
+        ws = splitk_workspace
+        if ws is None:
+            ws = allocate_kivi_splitk_workspace(h_q, d, ns, q.device)
+        if ws.num_splits < ns or ws.partial_acc.shape[0] < h_q or ws.partial_acc.shape[2] != d:
+            raise ValueError(
+                f"splitk_workspace shape mismatch: got ({ws.partial_acc.shape}), need (>= {h_q}, >= {ns}, {d})"
+            )
+        split_len = max(1, (k_sel + ns - 1) // ns)
+        sc_2d = scores[0, :, 0, :]  # [H_q, K_sel]
+        v_3d = v_exp[0]  # [H_q, K_sel, D]
+        for s_idx in range(ns):
+            s0 = s_idx * split_len
+            s1 = min(s0 + split_len, k_sel)
+            if s0 >= s1:
+                ws.partial_m[:h_q, s_idx].fill_(float("-inf"))
+                ws.partial_l[:h_q, s_idx].zero_()
+                ws.partial_acc[:h_q, s_idx, :].zero_()
+                continue
+            sc_slice = sc_2d[:, s0:s1]
+            v_slice = v_3d[:, s0:s1, :]
+            m_s = sc_slice.max(dim=-1).values
+            has_valid = torch.isfinite(m_s)
+            m_safe = torch.where(has_valid, m_s, torch.zeros_like(m_s))
+            p_s = torch.where(torch.isfinite(sc_slice), torch.exp(sc_slice - m_safe.unsqueeze(-1)), torch.zeros_like(sc_slice))
+            l_s = p_s.sum(dim=-1)
+            acc_s = torch.bmm(p_s.unsqueeze(1), v_slice).squeeze(1)
+            ws.partial_m[:h_q, s_idx].copy_(m_s)
+            ws.partial_l[:h_q, s_idx].copy_(l_s)
+            ws.partial_acc[:h_q, s_idx, :].copy_(acc_s)
+        merged = merge_splitk_online_softmax(
+            ws.partial_acc[:h_q, :ns, :],
+            ws.partial_m[:h_q, :ns],
+            ws.partial_l[:h_q, :ns],
+        ).view(1, h_q, 1, d)
+        if out is not None:
+            out.copy_(merged)
+            return out
+        return merged
+
     probs = torch.softmax(scores, dim=-1)
     probs = torch.where(torch.isfinite(probs), probs, torch.zeros_like(probs))
-    return torch.matmul(probs, v_exp)
+    res = torch.matmul(probs, v_exp)
+    if out is not None:
+        out.copy_(res)
+        return out
+    return res

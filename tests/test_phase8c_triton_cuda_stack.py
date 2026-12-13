@@ -36,15 +36,20 @@ from hhsa.kernels.triton_block_sparse_prefill_2d import (
 from hhsa.kernels.triton_d512_kivi_shared_kv import (
     KiviSharedKVConfig,
     KiviSharedProjectionKVCache,
+    allocate_kivi_splitk_workspace,
     apply_proportional_rope,
     build_proportional_rope_cos_sin,
     compute_proportional_rope_inv_freq,
     d512_kivi_shared_kv_sparse_decode,
+    merge_splitk_online_softmax,
+    resolve_d512_splitk_num_splits,
 )
 from hhsa.kernels.triton_int8_indexer_selection import (
+    StaticPrePaddedInt8KeyCache,
     TC_BLOCK_K,
     TC_BLOCK_M,
     TC_BLOCK_N,
+    audit_int8_indexer_parity,
     fused_int8_tc_indexer_select,
     verify_int8_tensor_core_geometry,
 )
@@ -360,3 +365,210 @@ def test_step5_teacher_mode_comparison_streaming_sampled_restricted() -> None:
     proj = rep["scaling_256k_projection"]
     assert proj["exact_full"]["peak_logit_mib"] > 1_000_000.0  # > 1 TB at 256K!
     assert proj["streaming"]["peak_logit_mib"] < 128.0
+
+
+@pytest.mark.parametrize("h_kv,bits", [(1, 8), (1, 4), (2, 8), (2, 4)])
+def test_step3_d512_splitk_online_softmax_workspace_mqa_gqa_int8_int4(h_kv: int, bits: int) -> None:
+    """Verify D=512 Split-K reuses D=256 KiviSplitKWorkspace, handles empty splits,
+    and matches single-pass online softmax across MQA/GQA x INT8/INT4."""
+    torch.manual_seed(601 + h_kv * 10 + bits)
+    b, h_q, seq_len, d = 1, 8, 256, 512
+    cfg = KiviSharedKVConfig(
+        head_dim=d, partial_rotary_factor=0.25, h_kv=h_kv, sink_tokens=16, recent_window=48, group_size=32, bits=bits
+    )
+    cache = KiviSharedProjectionKVCache(batch_size=b, max_seq_len=512, config=cfg)
+    cache.prefill_from_shared_proj(torch.randn((b, h_kv, seq_len, d), dtype=torch.float32) * 0.5)
+
+    k_norm_w = torch.randn((d,), dtype=torch.float32) * 0.1 + 1.0
+    cos_t, sin_t = build_proportional_rope_cos_sin(512, head_dim=d, partial_rotary_factor=0.25)
+    q = torch.randn((b, h_q, 1, d), dtype=torch.float32)
+
+    # Mix valid slots + invalid (-1) padding slots to test partial/empty split handling
+    slot_ids = torch.tensor(list(range(0, 128)) + [-1] * 32, dtype=torch.int32)
+    out_single = d512_kivi_shared_kv_sparse_decode(
+        q, cache, slot_ids, k_norm_w, cos_t, sin_t, num_splits=1, use_triton=False
+    )
+
+    ws = allocate_kivi_splitk_workspace(h_q, d, 16, torch.device("cpu"))
+    # Exact workspace footprint: H_q * S * (D + 2) * 4 bytes
+    assert ws.bytes() == h_q * 16 * (d + 2) * 4
+    ws_ptrs_before = (ws.partial_acc.data_ptr(), ws.partial_m.data_ptr(), ws.partial_l.data_ptr())
+    out_buf = torch.empty_like(q)
+
+    for ns in (4, 8, 16):
+        out_sk = d512_kivi_shared_kv_sparse_decode(
+            q, cache, slot_ids, k_norm_w, cos_t, sin_t,
+            num_splits=ns, splitk_workspace=ws, out=out_buf, use_triton=False,
+        )
+        assert out_sk.data_ptr() == out_buf.data_ptr()
+        assert torch.isfinite(out_sk).all()
+        max_diff = float((out_sk - out_single).abs().max().item())
+        rel_l2 = float((out_sk - out_single).norm() / out_single.norm().clamp_min(1e-8))
+        assert max_diff < 1e-5, f"Split-K (ns={ns}) max_diff={max_diff}"
+        assert rel_l2 < 1e-6, f"Split-K (ns={ns}) rel_l2={rel_l2}"
+
+    # Edge case: k_sel < num_splits (strictly empty trailing splits) -> zero NaNs, exact parity
+    short_slots = torch.tensor([0, 3, 17, 45, 99], dtype=torch.int32)
+    out_short_s1 = d512_kivi_shared_kv_sparse_decode(
+        q, cache, short_slots, k_norm_w, cos_t, sin_t, num_splits=1, use_triton=False
+    )
+    out_short_s16 = d512_kivi_shared_kv_sparse_decode(
+        q, cache, short_slots, k_norm_w, cos_t, sin_t,
+        num_splits=16, splitk_workspace=ws, use_triton=False,
+    )
+    assert torch.isfinite(out_short_s16).all()
+    assert float((out_short_s16 - out_short_s1).abs().max().item()) < 1e-5
+    assert (ws.partial_acc.data_ptr(), ws.partial_m.data_ptr(), ws.partial_l.data_ptr()) == ws_ptrs_before
+    assert resolve_d512_splitk_num_splits(8, 2048) == 16
+    assert resolve_d512_splitk_num_splits(8, 4096) == 16
+
+
+def test_step2_int8_static_prepad_exact_vs_approx_and_forensic_audit() -> None:
+    """Verify StaticPrePaddedInt8KeyCache, explicit Exact vs Approx Hierarchical separation,
+    and stage-by-stage forensic audit (raw INT32, dequant, mask, sink, tie-break)."""
+    torch.manual_seed(702)
+    h_idx, d_idx, max_blocks = 4, 80, 1024  # non-multiple of 32 -> d_pad=96; 8 tiles x 8 = 64 >= c_blocks
+    q_idx = torch.randn((h_idx, d_idx), dtype=torch.float32)
+    w_idx = torch.tensor([1.0, 0.9, 1.1, 0.8], dtype=torch.float32)
+    k_f32 = torch.randn((max_blocks, d_idx), dtype=torch.float32) * 0.2
+
+    # Plant exact ties (blocks 20..25 identical) + clustered hot blocks in tile 1 (blocks 128..147)
+    tie_vec = q_idx.mean(dim=0) * 3.0
+    for b_id in range(20, 26):
+        k_f32[b_id] = tie_vec
+    hot_cluster = list(range(128, 148))  # 20 hot blocks inside tile 1 (tile_size=128)
+    for b_id in hot_cluster:
+        k_f32[b_id] = q_idx.mean(dim=0) * 8.0
+
+    cache = StaticPrePaddedInt8KeyCache(
+        max_blocks=max_blocks, h_idx=h_idx, d_idx=d_idx, token_budget=128, tile_size=128, tile_m_local=8
+    )
+    assert cache.d_pad == 96
+    ptrs_before = cache.data_ptrs()
+    cache.prefill_from_float(k_f32)
+    assert torch.equal(cache.k_i8_pad[:, d_idx:], torch.zeros((max_blocks, 16), dtype=torch.int8))
+
+    q_pos_buf = torch.tensor([960 * 4], dtype=torch.int64)
+    k_i8, k_sc = quantize_symmetric_int8(k_f32)
+    k_sc = k_sc.squeeze(-1)
+
+    # 1) Static pre-padded cache matches dynamic path bit-for-bit in exact mode
+    out_exact_static, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=32, c_blocks=64, token_budget=128, mandatory_sink_blocks=4,
+        selection_mode="exact", pre_padded_cache=cache, use_triton=False,
+    )
+    out_exact_dyn, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, k_i8, k_sc, q_pos_buf,
+        k_blocks=32, c_blocks=64, token_budget=128, mandatory_sink_blocks=4,
+        selection_mode="exact", use_triton=False,
+    )
+    assert torch.equal(out_exact_static.sel_block_slots, out_exact_dyn.sel_block_slots)
+    assert torch.equal(out_exact_static.pool_block_slots, out_exact_dyn.pool_block_slots)
+    assert torch.equal(out_exact_static.token_slots, out_exact_dyn.token_slots)
+    assert cache.data_ptrs() == ptrs_before
+
+    # Verify exact tie-break: blocks 20..25 have identical scores, so 20 < 21 < 22 < 23 < 24 < 25
+    sel_list = out_exact_static.sel_block_slots.flatten().tolist()
+    assert sel_list[:4] == [0, 1, 2, 3], "Mandatory sink blocks must occupy ranks 0..3"
+    tie_positions = [sel_list.index(b) for b in range(20, 26)]
+    assert tie_positions == sorted(tie_positions), f"Smaller ID must win exact ties: {tie_positions}"
+
+    # 2) Explicit distinction: exact retrieves all 20 clustered hot blocks; approx (tile_m_local=8) caps tile 1 at 8
+    exact_cluster_hits = sum(1 for b in hot_cluster if b in set(sel_list))
+    assert exact_cluster_hits == 20
+
+    out_approx, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=32, c_blocks=64, token_budget=128, mandatory_sink_blocks=4,
+        selection_mode="approx_hierarchical", tile_size=128, tile_m_local=8,
+        pre_padded_cache=cache, use_triton=False,
+    )
+    approx_sel_list = out_approx.sel_block_slots.flatten().tolist()
+    assert approx_sel_list[:4] == [0, 1, 2, 3], "Sink blocks must be preserved in approx_hierarchical mode"
+    approx_cluster_hits = sum(1 for b in hot_cluster if b in set(approx_sel_list))
+    assert approx_cluster_hits == 8, f"Expected tile_m_local=8 cap on clustered tile, got {approx_cluster_hits}"
+
+    # 3) Safety guard: tile_m_local < mandatory_sink_blocks must fail loudly
+    with pytest.raises(ValueError, match="mandatory_sink_blocks"):
+        fused_int8_tc_indexer_select(
+            q_idx, w_idx, None, None, q_pos_buf,
+            k_blocks=32, c_blocks=64, token_budget=128, mandatory_sink_blocks=4,
+            selection_mode="approx_hierarchical", tile_size=128, tile_m_local=2,
+            pre_padded_cache=cache, use_triton=False,
+        )
+
+    # 4) Forensic stage-by-stage audit check
+    audit = audit_int8_indexer_parity(
+        q_idx, w_idx, k_i8, k_sc, q_pos_buf,
+        k_blocks=32, c_blocks=64, token_budget=128, mandatory_sink_blocks=4,
+    )
+    assert audit["raw_i32_audit"]["triton_vs_exact_i32_max_abs_diff"] == 0
+    assert audit["dequant_f32_audit"]["max_abs_diff_f32"] == 0.0
+    assert audit["causal_mask_audit"]["mask_mismatch_count"] == 0
+    assert audit["sink_protection_audit"]["triton_sinks_preserved_no_dupes"] is True
+    assert audit["tie_break_and_selection_audit"]["num_score_ties_in_valid"] >= 5
+    assert audit["tie_break_and_selection_audit"]["exact_topk_match"] is True
+
+
+def test_step1_superblock_shared_common_selection_exact_and_approx_zero_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Super-Block search must share common_fused_selection_from_packed in both exact and
+    approx_hierarchical modes with zero host sync and static buffer addresses."""
+    torch.manual_seed(803)
+    policy = make_deep_weighted_adaptive_policy()
+    leader_for_layer = {i: (i // 4) * 4 + 3 for i in range(32)}
+    leaders = sorted(set(leader_for_layer.values()))
+    max_blocks, d_idx = 512, 32
+    sb_cfg = SuperBlockConfig(
+        super_block_size=16, min_blocks_for_twostage=128, coarse_top_m_multiplier=1.0, confidence_margin_threshold=0.05
+    )
+    rt = SuperBlockStaticGraphRuntime(
+        policy=policy,
+        total_layers=32,
+        leader_layers=leaders,
+        leader_for_layer=leader_for_layer,
+        max_blocks=max_blocks,
+        d_idx=d_idx,
+        sb_config=sb_cfg,
+        block_size=4,
+        max_token_budget=128,
+        tile_size=128,
+        tile_m_local=16,
+    )
+    resolved = rt.resolve_budgets(seq_len=8192, explicit_k_overrides={7: 64}, explicit_c_overrides={7: 128})
+    ptrs_before = rt.staging_data_ptrs(7)
+    assert "packed_buf" in ptrs_before and "tile_packed_buf" in ptrs_before and "token_slots_buf" in ptrs_before
+
+    q_idx = F.normalize(torch.randn((4, d_idx)), dim=-1)
+    w_idx = torch.ones((4,))
+    k_buf = torch.randn((max_blocks, d_idx)) * 0.05
+    k_buf[0:4] = q_idx[0] * 5.0
+    k_buf[160:176] = q_idx[0] * 6.0
+    rt.prefill_superblocks(7, k_buf, n_blocks=384)
+    q_pos_buf = torch.tensor([384 * 4], dtype=torch.int64)
+
+    def _forbid_sync(*args, **kwargs):
+        raise AssertionError("Host-device sync forbidden!")
+
+    with monkeypatch.context() as m:
+        m.setattr(torch.Tensor, "item", _forbid_sync)
+        m.setattr(torch.Tensor, "tolist", _forbid_sync)
+
+        out_exact = rt.select_for_leader(
+            leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx,
+            k_blk_buf=k_buf, q_pos_buf=q_pos_buf, selection_mode="exact", use_triton=False,
+        )
+        out_approx = rt.select_for_leader(
+            leader_layer=7, resolved=resolved, q_idx=q_idx, w_idx=w_idx,
+            k_blk_buf=k_buf, q_pos_buf=q_pos_buf, selection_mode="approx_hierarchical", use_triton=False,
+        )
+
+    assert rt.staging_data_ptrs(7) == ptrs_before
+    assert int(out_exact.fallback_flag.item()) == 0
+    assert int(out_approx.fallback_flag.item()) == 0
+    assert out_exact.sel_block_slots.flatten()[:4].tolist() == [0, 1, 2, 3]
+    assert out_approx.sel_block_slots.flatten()[:4].tolist() == [0, 1, 2, 3]
+    assert out_exact.token_slots.shape == (1, 1, 64)
+    assert out_approx.token_slots.shape == (1, 1, 64)
