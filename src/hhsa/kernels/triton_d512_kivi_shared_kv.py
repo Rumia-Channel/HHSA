@@ -1,28 +1,28 @@
 """Step 3 (Phase 8C): D=512 Sparse Decode + KIVI + Gemma 4 Shared-Projection KV Fused Kernel.
 
-Design highlights:
+Aligned strictly with official Gemma 4 Config & HuggingFace Transformers v5.x primary implementation:
+  - **Gemma 4 Proportional RoPE (`_compute_proportional_rope_parameters` + `rotate_half`)**:
+    * Default `partial_rotary_factor = 0.25` for `full_attention` (`global_head_dim = 512`),
+      giving `rope_angles = int(0.25 * 512 // 2) = 64` rotated pairs (`128` channels) and
+      `nope_angles = 256 - 64 = 192` identity pairs (`384` channels).
+    * Frequency formula uses FULL `head_dim` as denominator (NOT `rotary_dim`):
+        `inv_freq_rotated = 1.0 / (theta ** (arange(0, 2 * rope_angles, 2) / head_dim))`
+        `inv_freq = cat([inv_freq_rotated, zeros(nope_angles)])`  # length `head_dim // 2`
+    * NeoX-style `rotate_half` layout pairs `[0 : D//2]` with `[D//2 : D]`:
+        - `[0 : rope_angles]` rotates with `[D//2 : D//2 + rope_angles]` (`[0:64]` <-> `[256:320]`)
+        - `[rope_angles : D//2]` and `[D//2 + rope_angles : D]` have `cos=1, sin=0` (exact identity).
   - **D=512 Split-D Register Tiling (`2 x 256`)**:
-    Splits `D=512` cleanly into `lo = [0, 256)` and `hi = [256, 512)`, aligning directly
-    with Gemma 4 Proportional RoPE (`partial_rotary_factor=0.5` -> `rotary_dim=256`)
-    while preventing register spilling on Hopper/Ada SMs.
+    Holds `lo = [0, 256)` and `hi = [256, 512)` in registers, aligning 1-to-1 with
+    NeoX `rotate_half` for ANY `partial_rotary_factor` without extra L1 reloads or register spills.
   - **Gemma 4 `attention_k_eq_v=true` Shared-Projection + KIVI**:
-    Stores ONLY ONE projection buffer `p = k_proj(x)` (sink BF16 + KIVI per-channel
-    INT8/INT4 quantized prefix + BF16 residual ring buffer) — cutting KV cache storage
-    by 50% on top of KIVI quantization.
-  - **Fused On-the-Fly Reconstruction on `K_sel` Only**:
-    Inside the Sparse Decode kernel, only selected `K_sel` token slots are loaded,
-    dequantized from KIVI if needed, and reconstructed in registers:
-      * `rms_inv = rsqrt(mean(p^2) + eps)` over full `D=512`
-      * `K = ProportionalRoPE(p * rms_inv * k_norm_weight, pos, rotary_dim)`
-      * `V = p * rms_inv` (`v_norm_no_scale`)
-    Never materializes dense `[L, D]` K or V tensors.
+    Stores ONLY ONE projection buffer `p = k_proj(x)` (sink BF16 + KIVI per-channel INT8/INT4
+    quantized prefix + BF16 residual ring buffer), reconstructing `K` and `V` strictly on `K_sel`.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any
 
 import torch
 
@@ -39,8 +39,9 @@ __all__ = [
     "TRITON_AVAILABLE",
     "KiviSharedKVConfig",
     "KiviSharedProjectionKVCache",
-    "apply_proportional_rope",
+    "compute_proportional_rope_inv_freq",
     "build_proportional_rope_cos_sin",
+    "apply_proportional_rope",
     "d512_kivi_shared_kv_sparse_decode",
 ]
 
@@ -50,69 +51,109 @@ class KiviSharedKVConfig:
     """Configuration for Gemma 4 D=512 KIVI Shared-Projection KV Cache."""
 
     head_dim: int = 512
-    rotary_dim: int = 256  # Gemma 4 proportional RoPE (partial_rotary_factor=0.5 for D=512)
+    partial_rotary_factor: float = 0.25  # Official Gemma 4 full_attention default (0.25)
     h_kv: int = 2  # MQA=1 or GQA=2
     sink_tokens: int = 16
     recent_window: int = 64
     group_size: int = 32
-    bits: int = 8  # 8 (INT8) or 4 (INT4 symmetric/asymmetric per-channel)
+    bits: int = 8  # 8 (INT8) or 4 (INT4 per-channel)
     norm_eps: float = 1e-6
     rope_theta: float = 1_000_000.0
+
+    @property
+    def rope_angles(self) -> int:
+        return int(float(self.partial_rotary_factor) * int(self.head_dim) // 2)
+
+    @property
+    def nope_angles(self) -> int:
+        return int(self.head_dim) // 2 - self.rope_angles
+
+
+def compute_proportional_rope_inv_freq(
+    head_dim: int,
+    *,
+    partial_rotary_factor: float = 0.25,
+    theta: float = 1_000_000.0,
+    device: torch.device | str = "cpu",
+) -> torch.Tensor:
+    """Exact replica of HF Transformers `_compute_proportional_rope_parameters`.
+
+    Returns `inv_freq` of shape `[head_dim // 2]` (float32):
+      - First `rope_angles = int(partial_rotary_factor * head_dim // 2)` entries use
+        `1.0 / (theta ** (arange(0, 2 * rope_angles, 2) / head_dim))` (denominator = `head_dim`).
+      - Remaining `nope_angles = head_dim // 2 - rope_angles` entries are `0.0`.
+    """
+    hd = int(head_dim)
+    if hd % 2 != 0:
+        raise ValueError(f"head_dim must be even, got {hd}")
+    rope_angles = int(float(partial_rotary_factor) * hd // 2)
+    nope_angles = hd // 2 - rope_angles
+    if rope_angles > 0:
+        inv_freq_rot = 1.0 / (
+            float(theta)
+            ** (torch.arange(0, 2 * rope_angles, 2, device=device, dtype=torch.float32) / float(hd))
+        )
+    else:
+        inv_freq_rot = torch.empty((0,), device=device, dtype=torch.float32)
+    if nope_angles > 0:
+        inv_freq = torch.cat(
+            [inv_freq_rot, torch.zeros((nope_angles,), device=device, dtype=torch.float32)],
+            dim=0,
+        )
+    else:
+        inv_freq = inv_freq_rot
+    return inv_freq
 
 
 def build_proportional_rope_cos_sin(
     max_seq_len: int,
-    rotary_dim: int,
+    head_dim: int = 512,
     *,
+    partial_rotary_factor: float = 0.25,
     theta: float = 1_000_000.0,
     device: torch.device | str = "cpu",
     dtype: torch.dtype = torch.float32,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Build `[max_seq_len, rotary_dim // 2]` cos/sin tables for Proportional RoPE."""
-    half_r = int(rotary_dim) // 2
-    inv_freq = 1.0 / (float(theta) ** (torch.arange(0, half_r, device=device, dtype=torch.float32) / half_r))
+    """Build `[max_seq_len, head_dim // 2]` cos/sin tables matching Gemma 4 Proportional RoPE.
+
+    For `nope_angles` (`[rope_angles : head_dim // 2]`), `freqs == 0`, so `cos == 1.0`, `sin == 0.0`.
+    Note: Concatenating `(cos_half, cos_half)` and `(sin_half, sin_half)` yields the exact
+    `[max_seq_len, head_dim]` tensors returned by HF Transformers `Gemma4RotaryEmbedding`.
+    """
+    inv_freq = compute_proportional_rope_inv_freq(
+        head_dim,
+        partial_rotary_factor=partial_rotary_factor,
+        theta=theta,
+        device=device,
+    )
     pos = torch.arange(int(max_seq_len), device=device, dtype=torch.float32)
-    freqs = torch.outer(pos, inv_freq)  # [max_seq_len, half_r]
+    freqs = torch.outer(pos, inv_freq)  # [max_seq_len, head_dim // 2]
     return freqs.cos().to(dtype), freqs.sin().to(dtype)
 
 
 def apply_proportional_rope(
     x: torch.Tensor,
-    cos: torch.Tensor,
-    sin: torch.Tensor,
-    rotary_dim: int,
+    cos_half: torch.Tensor,
+    sin_half: torch.Tensor,
 ) -> torch.Tensor:
-    """Apply Gemma 4 Proportional RoPE: rotate first `rotary_dim` channels, pass rest untouched.
+    """Apply Gemma 4 Proportional RoPE matching HF Transformers `apply_rotary_pos_emb`.
 
-    Args:
-        x: `[..., D]`
-        cos: `[..., rotary_dim // 2]` broadcastable to `x[..., :rotary_dim // 2]`
-        sin: `[..., rotary_dim // 2]` broadcastable to `x[..., :rotary_dim // 2]`
-        rotary_dim: Even integer `<= D`.
+    Exact equivalence with `x * cat(cos_half, cos_half) + rotate_half(x) * cat(sin_half, sin_half)`
+    where `rotate_half(x) = cat(-x[..., D//2:], x[..., :D//2])`:
+      - `out_lo = x_lo * cos_half - x_hi * sin_half`
+      - `out_hi = x_lo * sin_half + x_hi * cos_half`
+    For `nope_angles` (`cos_half=1, sin_half=0`), `out_lo = x_lo` and `out_hi = x_hi` identically.
     """
-    r = int(rotary_dim)
-    if r == 0:
-        return x
-    half = r // 2
-    x_rot_1 = x[..., :half]
-    x_rot_2 = x[..., half:r]
-    x_pass = x[..., r:]
-    out_1 = x_rot_1 * cos - x_rot_2 * sin
-    out_2 = x_rot_1 * sin + x_rot_2 * cos
-    if x_pass.shape[-1] == 0:
-        return torch.cat([out_1, out_2], dim=-1)
-    return torch.cat([out_1, out_2, x_pass], dim=-1)
+    half = x.shape[-1] // 2
+    x_lo = x[..., :half]
+    x_hi = x[..., half:]
+    out_lo = x_lo * cos_half - x_hi * sin_half
+    out_hi = x_lo * sin_half + x_hi * cos_half
+    return torch.cat([out_lo, out_hi], dim=-1)
 
 
 class KiviSharedProjectionKVCache:
-    """Single-buffer KIVI-quantized Shared-Projection KV Cache (`attention_k_eq_v=true`).
-
-    Stores `p = k_proj(x)` once across:
-      - `sink_p`: `[B, H_kv, S, D]` exact
-      - `quant_p_q`: `[B, H_kv, max_groups, G, D]` int8 (range `[-qmax, qmax]`)
-      - `quant_p_scale`: `[B, H_kv, max_groups, D]` float32 (per-channel scale over group G)
-      - `ring_p`: `[B, H_kv, R_cap, D]` exact residual window
-    """
+    """Single-buffer KIVI-quantized Shared-Projection KV Cache (`attention_k_eq_v=true`)."""
 
     def __init__(
         self,
@@ -152,7 +193,6 @@ class KiviSharedProjectionKVCache:
             (self.batch_size, c.h_kv, self.ring_cap, c.head_dim), dtype=dtype, device=self.device
         )
 
-        # Device-resident state cursors for CUDA Graph compatibility
         self.total_len_buf = torch.zeros((1,), dtype=torch.int64, device=self.device)
         self.quant_len_buf = torch.zeros((1,), dtype=torch.int64, device=self.device)
         self.total_len: int = 0
@@ -176,17 +216,17 @@ class KiviSharedProjectionKVCache:
         if n_groups > 0:
             q_slice = p[:, :, c.sink_tokens : c.sink_tokens + quant_tokens, :].to(torch.float32)
             q_slice = q_slice.view(self.batch_size, c.h_kv, n_groups, c.group_size, c.head_dim)
-            # KIVI per-channel quantization across group dimension G
-            amax = q_slice.abs().amax(dim=3)  # [B, H_kv, n_groups, D]
+            amax = q_slice.abs().amax(dim=3)
             scale = (amax / float(self.qmax)).clamp_min(1e-8)
             q_int = torch.round(q_slice / scale.unsqueeze(3)).clamp(-self.qmax, self.qmax).to(torch.int8)
             self.quant_p_q[:, :, :n_groups, :, :].copy_(q_int)
             self.quant_p_scale[:, :, :n_groups, :].copy_(scale)
 
         res_start = c.sink_tokens + quant_tokens
-        for pos in range(res_start, seq_len):
-            ring_idx = (pos - c.sink_tokens) % self.ring_cap
-            self.ring_p[:, :, ring_idx, :].copy_(p[:, :, pos, :].to(self.dtype))
+        if res_start < seq_len:
+            positions = torch.arange(res_start, seq_len, device=p.device)
+            ring_indices = (positions - c.sink_tokens) % self.ring_cap
+            self.ring_p[:, :, ring_indices, :] = p[:, :, res_start:seq_len, :].to(self.dtype)
 
         self.total_len = seq_len
         self.quant_len = quant_tokens
@@ -205,13 +245,11 @@ class KiviSharedProjectionKVCache:
         rel = (safe - c.sink_tokens).clamp_min(0)
         is_quant = (~is_sink) & (rel < self.quant_len)
 
-        # Gather from all 3 regions strictly on K_sel indices (O(K_sel * D), never O(L * D))
         sink_idx = safe.clamp(max=max(0, c.sink_tokens - 1))
         p_sink = self.sink_p[:, :, sink_idx, :].to(torch.float32)
 
         grp_idx = (rel // c.group_size).clamp(max=self.max_groups - 1)
         in_grp = rel % c.group_size
-        # [B, H_kv, K_sel, D]
         q_vals = self.quant_p_q[:, :, grp_idx, in_grp, :].to(torch.float32)
         q_scales = self.quant_p_scale[:, :, grp_idx, :]
         p_quant = q_vals * q_scales
@@ -226,10 +264,10 @@ class KiviSharedProjectionKVCache:
         )
         return torch.where(valid.view(1, 1, k_sel, 1), p_sel, torch.zeros_like(p_sel))
 
-    def memory_bytes(self) -> dict[str, int]:
+    def memory_bytes(self) -> dict[str, int | float]:
         """Compare Shared-Projection KIVI footprint vs standard separate K+V BF16."""
         c = self.config
-        el_bytes = 2  # BF16 reference
+        el_bytes = 2
         std_kv_bf16 = 2 * self.batch_size * c.h_kv * self.total_len * c.head_dim * el_bytes
         shared_bf16 = self.batch_size * c.h_kv * self.total_len * c.head_dim * el_bytes
         sink_bytes = self.batch_size * c.h_kv * min(self.total_len, c.sink_tokens) * c.head_dim * el_bytes
@@ -237,7 +275,7 @@ class KiviSharedProjectionKVCache:
         n_groups = self.quant_len // c.group_size
         quant_bytes = int(
             self.batch_size * c.h_kv * self.quant_len * c.head_dim * quant_elem_bytes
-            + self.batch_size * c.h_kv * n_groups * c.head_dim * 2  # fp16 scales
+            + self.batch_size * c.h_kv * n_groups * c.head_dim * 2
         )
         res_tokens = max(0, self.total_len - min(self.total_len, c.sink_tokens) - self.quant_len)
         res_bytes = self.batch_size * c.h_kv * res_tokens * c.head_dim * el_bytes
@@ -260,8 +298,8 @@ if TRITON_AVAILABLE:
         quant_s_ptr,  # [H_kv, max_groups, 512] fp32
         ring_p_ptr,  # [H_kv, R_cap, 512]
         k_norm_w_ptr,  # [512] fp32
-        cos_ptr,  # [max_seq, 128] fp32 (rotary_dim=256 -> half=128)
-        sin_ptr,  # [max_seq, 128] fp32
+        cos_half_ptr,  # [max_seq, 256] fp32 (Gemma 4 proportional RoPE, nope dims cos=1)
+        sin_half_ptr,  # [max_seq, 256] fp32 (Gemma 4 proportional RoPE, nope dims sin=0)
         slot_ids_ptr,  # [K_sel] int32
         total_len_ptr,  # [1] int64
         quant_len_ptr,  # [1] int64
@@ -285,9 +323,12 @@ if TRITON_AVAILABLE:
         NORM_EPS: tl.constexpr,
         SCALE: tl.constexpr,
         HALF_D: tl.constexpr,  # 256
-        ROT_HALF: tl.constexpr,  # 128 (for rotary_dim=256)
     ):
-        """Fused D=512 Split-D (2x256) KIVI + Shared-Projection KV + Proportional RoPE Decode."""
+        """Fused D=512 Split-D (2x256) KIVI + Shared-Projection KV + Gemma 4 Proportional RoPE.
+
+        Directly matches HF Transformers `rotate_half` (`lo=[0..256)` paired with `hi=[256..512)`)
+        for ANY `partial_rotary_factor` (default 0.25) with zero extra L1 reloads.
+        """
         hq_id = tl.program_id(0)
         hkv_id = hq_id // H_Q_PER_KV
 
@@ -295,9 +336,7 @@ if TRITON_AVAILABLE:
         quant_len = tl.load(quant_len_ptr)
 
         offs_h = tl.arange(0, HALF_D)
-        offs_r = tl.arange(0, ROT_HALF)
 
-        # Load Q split into lo=[0..256) and hi=[256..512)
         q_lo = tl.load(q_ptr + hq_id * stride_qh + offs_h).to(tl.float32)
         q_hi = tl.load(q_ptr + hq_id * stride_qh + HALF_D + offs_h).to(tl.float32)
 
@@ -312,7 +351,6 @@ if TRITON_AVAILABLE:
         for idx in range(0, K_SEL):
             slot = tl.load(slot_ids_ptr + idx).to(tl.int64)
             if (slot >= 0) & (slot < total_len):
-                # Load & KIVI-dequantize shared projection p in 2x256 register halves
                 if slot < SINK_TOKENS:
                     base = hkv_id * stride_sh + slot * stride_st
                     p_lo = tl.load(sink_p_ptr + base + offs_h).to(tl.float32)
@@ -346,44 +384,15 @@ if TRITON_AVAILABLE:
 
                 # K_pre = k_norm(p)
                 k_lo_pre = v_lo * knw_lo
-                k_hi = v_hi * knw_hi
+                k_hi_pre = v_hi * knw_hi
 
-                # Proportional RoPE on lo=[0..256): split [0..128) and [128..256)
-                cos_v = tl.load(cos_ptr + slot * stride_cos + offs_r)
-                sin_v = tl.load(sin_ptr + slot * stride_cos + offs_r)
-                q1 = tl.load(q_ptr + hq_id * stride_qh + offs_r).to(tl.float32)
-                q2 = tl.load(q_ptr + hq_id * stride_qh + ROT_HALF + offs_r).to(tl.float32)
+                # Gemma 4 Proportional RoPE (NeoX rotate_half: lo <-> hi, nope dims cos=1, sin=0)
+                cos_v = tl.load(cos_half_ptr + slot * stride_cos + offs_h)
+                sin_v = tl.load(sin_half_ptr + slot * stride_cos + offs_h)
+                k_lo_rot = k_lo_pre * cos_v - k_hi_pre * sin_v
+                k_hi_rot = k_lo_pre * sin_v + k_hi_pre * cos_v
 
-                score = tl.sum(q_hi * k_hi)
-                # Load rotary halves [0..128) and [128..256) (L1-resident from p_lo load)
-                if slot < SINK_TOKENS:
-                    base = hkv_id * stride_sh + slot * stride_st
-                    p1 = tl.load(sink_p_ptr + base + offs_r).to(tl.float32)
-                    p2 = tl.load(sink_p_ptr + base + ROT_HALF + offs_r).to(tl.float32)
-                else:
-                    rel = slot - SINK_TOKENS
-                    if rel < quant_len:
-                        g_id = rel // GROUP_SIZE
-                        g_off = rel - g_id * GROUP_SIZE
-                        q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
-                        s_base = hkv_id * stride_qsh + g_id * stride_qsg
-                        p1 = tl.load(quant_q_ptr + q_base + offs_r).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + offs_r
-                        )
-                        p2 = tl.load(quant_q_ptr + q_base + ROT_HALF + offs_r).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + ROT_HALF + offs_r
-                        )
-                    else:
-                        r_idx = rel % RING_CAP
-                        r_base = hkv_id * stride_rh + r_idx * stride_rt
-                        p1 = tl.load(ring_p_ptr + r_base + offs_r).to(tl.float32)
-                        p2 = tl.load(ring_p_ptr + r_base + ROT_HALF + offs_r).to(tl.float32)
-
-                knw1 = tl.load(k_norm_w_ptr + offs_r).to(tl.float32)
-                knw2 = tl.load(k_norm_w_ptr + ROT_HALF + offs_r).to(tl.float32)
-                k1_r = (p1 * rms_inv * knw1) * cos_v - (p2 * rms_inv * knw2) * sin_v
-                k2_r = (p1 * rms_inv * knw1) * sin_v + (p2 * rms_inv * knw2) * cos_v
-                score = (score + tl.sum(q1 * k1_r) + tl.sum(q2 * k2_r)) * SCALE
+                score = (tl.sum(q_lo * k_lo_rot) + tl.sum(q_hi * k_hi_rot)) * SCALE
 
                 m_new = tl.maximum(m_i, score)
                 alpha = tl.exp(m_i - m_new)
@@ -403,32 +412,22 @@ def d512_kivi_shared_kv_sparse_decode(
     cache: KiviSharedProjectionKVCache,
     slot_ids: torch.Tensor,  # [K_sel] int32
     k_norm_weight: torch.Tensor,  # [D]
-    cos_table: torch.Tensor,  # [max_seq, rotary_dim // 2]
-    sin_table: torch.Tensor,  # [max_seq, rotary_dim // 2]
+    cos_half_table: torch.Tensor,  # [max_seq, D // 2]
+    sin_half_table: torch.Tensor,  # [max_seq, D // 2]
     *,
     use_triton: bool = True,
 ) -> torch.Tensor:
-    """Execute D=512 Sparse Decode with KIVI + Gemma 4 Shared-Projection KV + Proportional RoPE.
-
-    Returns:
-        `[B, H_q, 1, D]` float32 attention output.
-    """
+    """Execute D=512 Sparse Decode with KIVI + Gemma 4 Shared-Projection KV + Proportional RoPE."""
     b, h_q, q_len, d = q.shape
     c = cache.config
     assert q_len == 1, "Decode expects q_len == 1"
     assert d == c.head_dim, f"Expected D={c.head_dim}, got {d}"
     assert h_q % c.h_kv == 0, f"H_q={h_q} must be divisible by H_kv={c.h_kv}"
+    assert cos_half_table.shape[-1] == d // 2, f"Expected cos_half width {d // 2}, got {cos_half_table.shape[-1]}"
     h_q_per_kv = h_q // c.h_kv
     scale = 1.0 / math.sqrt(float(d))
 
-    if (
-        use_triton
-        and TRITON_AVAILABLE
-        and q.is_cuda
-        and b == 1
-        and d == 512
-        and c.rotary_dim == 256
-    ):
+    if use_triton and TRITON_AVAILABLE and q.is_cuda and b == 1 and d == 512:
         q_2d = q.squeeze(0).squeeze(1).contiguous()
         out_2d = torch.empty((h_q, d), dtype=torch.float32, device=q.device)
         k_sel = int(slot_ids.numel())
@@ -439,8 +438,8 @@ def d512_kivi_shared_kv_sparse_decode(
             cache.quant_p_scale.squeeze(0),
             cache.ring_p.squeeze(0),
             k_norm_weight.to(torch.float32).contiguous(),
-            cos_table.to(torch.float32).contiguous(),
-            sin_table.to(torch.float32).contiguous(),
+            cos_half_table.to(torch.float32).contiguous(),
+            sin_half_table.to(torch.float32).contiguous(),
             slot_ids.to(torch.int32).contiguous(),
             cache.total_len_buf,
             cache.quant_len_buf,
@@ -455,7 +454,7 @@ def d512_kivi_shared_kv_sparse_decode(
             stride_qsg=cache.quant_p_scale.stride(2),
             stride_rh=cache.ring_p.stride(1),
             stride_rt=cache.ring_p.stride(2),
-            stride_cos=cos_table.stride(0),
+            stride_cos=cos_half_table.stride(0),
             H_Q_PER_KV=h_q_per_kv,
             SINK_TOKENS=c.sink_tokens,
             GROUP_SIZE=c.group_size,
@@ -464,7 +463,6 @@ def d512_kivi_shared_kv_sparse_decode(
             NORM_EPS=c.norm_eps,
             SCALE=scale,
             HALF_D=256,
-            ROT_HALF=128,
         )
         return out_2d.view(1, h_q, 1, d)
 
@@ -478,15 +476,14 @@ def d512_kivi_shared_kv_sparse_decode(
     v_sel = p_sel * rms_inv  # Gemma 4 v_norm_no_scale
     k_pre = v_sel * k_norm_weight.to(torch.float32).view(1, 1, 1, d)
 
-    cos_sel = cos_table[safe_slots].to(torch.float32).view(1, 1, -1, c.rotary_dim // 2)
-    sin_sel = sin_table[safe_slots].to(torch.float32).view(1, 1, -1, c.rotary_dim // 2)
-    k_sel = apply_proportional_rope(k_pre, cos_sel, sin_sel, c.rotary_dim)
+    cos_sel = cos_half_table[safe_slots].to(torch.float32).view(1, 1, -1, d // 2)
+    sin_sel = sin_half_table[safe_slots].to(torch.float32).view(1, 1, -1, d // 2)
+    k_sel = apply_proportional_rope(k_pre, cos_sel, sin_sel)
 
-    # Expand GQA/MQA along H_kv -> H_q strictly on K_sel tokens
-    k_exp = k_sel.repeat_interleave(h_q_per_kv, dim=1)  # [B, H_q, K_sel, D]
-    v_exp = v_sel.repeat_interleave(h_q_per_kv, dim=1)  # [B, H_q, K_sel, D]
+    k_exp = k_sel.repeat_interleave(h_q_per_kv, dim=1)
+    v_exp = v_sel.repeat_interleave(h_q_per_kv, dim=1)
 
-    scores = torch.matmul(q.to(torch.float32), k_exp.transpose(-2, -1)) * scale  # [B, H_q, 1, K_sel]
+    scores = torch.matmul(q.to(torch.float32), k_exp.transpose(-2, -1)) * scale
     scores = scores.masked_fill(~valid.view(1, 1, 1, -1), float("-inf"))
     probs = torch.softmax(scores, dim=-1)
     probs = torch.where(torch.isfinite(probs), probs, torch.zeros_like(probs))

@@ -1781,3 +1781,19 @@ experiments:
       - "3"
       - --max-wall-s
       - "225"
+
+  p8c_triton_gpu_smoke:
+    priority: P8C-triton-gpu-smoke
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 240
+    description: "Consolidated Phase 8C Triton/CUDA GPU Smoke Test on A100-80GB: (1) CUDA Graph dynamic Super-Block fallback, (2) INT8 TC MMA PTX inspection + BF16 baseline, (3) D512 MQA/GQA x INT8/INT4 x K2048/K4096 w/ Gemma 4 official Proportional RoPE p=0.25, (4) CSR 2D Sparse Prefill vs Dense SDPA, (5) Lightweight Teacher smoke (formal 64K-256K deferred)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke

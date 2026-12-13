@@ -38,6 +38,7 @@ from hhsa.kernels.triton_d512_kivi_shared_kv import (
     KiviSharedProjectionKVCache,
     apply_proportional_rope,
     build_proportional_rope_cos_sin,
+    compute_proportional_rope_inv_freq,
     d512_kivi_shared_kv_sparse_decode,
 )
 from hhsa.kernels.triton_int8_indexer_selection import (
@@ -191,20 +192,28 @@ def test_step2_int8_tensor_core_geometry_and_fused_selection_parity() -> None:
 
 @pytest.mark.parametrize("h_kv,bits", [(1, 8), (2, 8), (2, 4)])
 def test_step3_d512_kivi_shared_kv_proportional_rope_parity(h_kv: int, bits: int) -> None:
-    """Verify D=512 Sparse Decode + KIVI + Gemma 4 Shared-Projection KV + Proportional RoPE."""
+    """Verify D=512 Sparse Decode + KIVI + Gemma 4 Shared-Projection KV + official Proportional RoPE (p=0.25)."""
     torch.manual_seed(303 + h_kv * 10 + bits)
     b, h_q, seq_len, d = 1, 8, 160, 512
-    rotary_dim = 256  # Gemma 4 partial_rotary_factor = 0.5
+    partial_rotary_factor = 0.25  # Official Gemma 4 full_attention default (64 rope pairs, 192 nope pairs)
+
+    # Audit exact Transformers _compute_proportional_rope_parameters formula:
+    inv_freq = compute_proportional_rope_inv_freq(d, partial_rotary_factor=partial_rotary_factor, theta=1_000_000.0)
+    assert inv_freq.shape == (256,)
+    expected_rot = 1.0 / (1_000_000.0 ** (torch.arange(0, 128, 2, dtype=torch.float32) / 512.0))
+    assert torch.allclose(inv_freq[:64], expected_rot, atol=1e-7)
+    assert torch.equal(inv_freq[64:], torch.zeros(192, dtype=torch.float32))
 
     cfg = KiviSharedKVConfig(
         head_dim=d,
-        rotary_dim=rotary_dim,
+        partial_rotary_factor=partial_rotary_factor,
         h_kv=h_kv,
         sink_tokens=16,
         recent_window=48,
         group_size=32,
         bits=bits,
     )
+    assert cfg.rope_angles == 64 and cfg.nope_angles == 192
     cache = KiviSharedProjectionKVCache(batch_size=b, max_seq_len=256, config=cfg)
     p_full = torch.randn((b, h_kv, seq_len, d), dtype=torch.float32) * 0.5
     cache.prefill_from_shared_proj(p_full)
@@ -215,10 +224,9 @@ def test_step3_d512_kivi_shared_kv_proportional_rope_parity(h_kv: int, bits: int
     assert mem["compression_ratio_vs_std_bf16"] > 2.2
 
     k_norm_w = torch.randn((d,), dtype=torch.float32) * 0.1 + 1.0
-    cos_t, sin_t = build_proportional_rope_cos_sin(256, rotary_dim)
+    cos_t, sin_t = build_proportional_rope_cos_sin(256, head_dim=d, partial_rotary_factor=partial_rotary_factor)
     q = torch.randn((b, h_q, 1, d), dtype=torch.float32)
 
-    # Select mix of sink, quantized prefix, and residual recent-window slots
     slot_ids = torch.tensor(
         list(range(0, 8)) + list(range(20, 60, 2)) + list(range(120, 160, 2)),
         dtype=torch.int32,
@@ -227,20 +235,28 @@ def test_step3_d512_kivi_shared_kv_proportional_rope_parity(h_kv: int, bits: int
         q, cache, slot_ids, k_norm_w, cos_t, sin_t, use_triton=False
     )
 
-    # Reference directly from unquantized BF16/FP32 p_full on the same slot_ids
+    # Exact HF Transformers `apply_rotary_pos_emb` reference (rotate_half over full D=512)
     slots_l = slot_ids.to(torch.int64)
     p_ref = p_full[:, :, slots_l, :]
     rms_inv = torch.rsqrt(p_ref.pow(2).mean(dim=-1, keepdim=True) + cfg.norm_eps)
     v_ref = p_ref * rms_inv
     k_ref_pre = v_ref * k_norm_w.view(1, 1, 1, d)
+
+    cos_full = torch.cat([cos_t[slots_l], cos_t[slots_l]], dim=-1).view(1, 1, -1, d)
+    sin_full = torch.cat([sin_t[slots_l], sin_t[slots_l]], dim=-1).view(1, 1, -1, d)
+    rotate_half_k = torch.cat([-k_ref_pre[..., d // 2 :], k_ref_pre[..., : d // 2]], dim=-1)
+    k_ref_hf = k_ref_pre * cos_full + rotate_half_k * sin_full
+
     k_ref = apply_proportional_rope(
         k_ref_pre,
-        cos_t[slots_l].view(1, 1, -1, rotary_dim // 2),
-        sin_t[slots_l].view(1, 1, -1, rotary_dim // 2),
-        rotary_dim,
+        cos_t[slots_l].view(1, 1, -1, d // 2),
+        sin_t[slots_l].view(1, 1, -1, d // 2),
     )
-    # Verify proportional RoPE actually left [256..512) untouched!
-    assert torch.allclose(k_ref[..., rotary_dim:], k_ref_pre[..., rotary_dim:], atol=1e-7)
+    # Bit-exact equivalence with HF Transformers `apply_rotary_pos_emb`!
+    assert torch.allclose(k_ref, k_ref_hf, atol=1e-6)
+    # Non-rotated dims [64:256] and [320:512] must remain exact identity!
+    assert torch.allclose(k_ref[..., 64:256], k_ref_pre[..., 64:256], atol=1e-7)
+    assert torch.allclose(k_ref[..., 320:512], k_ref_pre[..., 320:512], atol=1e-7)
 
     k_exp = k_ref.repeat_interleave(h_q // h_kv, dim=1)
     v_exp = v_ref.repeat_interleave(h_q // h_kv, dim=1)
