@@ -263,6 +263,53 @@ def verify_step2_int8_tc_indexer(device: torch.device) -> dict[str, Any]:
         set(out_approx.pool_block_slots.flatten().tolist()) & set(out_exact.pool_block_slots.flatten().tolist())
     ) / 2048.0
 
+    # 3b) Approx local Top-M clustered hot-block drop test (32 hot blocks inside tile 1 vs tile_m_local=16)
+    k_clust = k_f32.clone()
+    hot_cluster = list(range(128, 160))  # 32 blocks all inside tile 1 [128..255]
+    hot_vec = q_idx.mean(dim=0) * 12.0
+    for b_id in hot_cluster:
+        k_clust[b_id] = hot_vec
+    cache_clust = StaticPrePaddedInt8KeyCache(
+        max_blocks=max_blocks, h_idx=h_idx, d_idx=d_idx, token_budget=2048,
+        tile_size=128, tile_m_local=16, device=device,
+    )
+    cache_clust.prefill_from_float(k_clust)
+    out_clust_ex, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=512, c_blocks=2048, token_budget=2048,
+        selection_mode="exact", pre_padded_cache=cache_clust, use_triton=True,
+    )
+    out_clust_ap, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_buf,
+        k_blocks=512, c_blocks=2048, token_budget=2048,
+        selection_mode="approx_hierarchical", tile_size=128, tile_m_local=16,
+        pre_padded_cache=cache_clust, use_triton=True,
+    )
+    hot_set = set(hot_cluster)
+    clustered_hits_exact = len(hot_set & set(out_clust_ex.sel_block_slots.flatten().tolist()))
+    clustered_hits_approx = len(hot_set & set(out_clust_ap.sel_block_slots.flatten().tolist()))
+
+    # 3c) Under-C boundary test (valid_blocks=128 < k_blocks=256 < c_blocks=512)
+    q_pos_small = torch.tensor([128 * 4], dtype=torch.int64, device=device)
+    out_uc_ex, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_small,
+        k_blocks=256, c_blocks=512, token_budget=1024,
+        selection_mode="exact", pre_padded_cache=cache, use_triton=True,
+    )
+    out_uc_ap, _ = fused_int8_tc_indexer_select(
+        q_idx, w_idx, None, None, q_pos_small,
+        k_blocks=256, c_blocks=512, token_budget=1024,
+        selection_mode="approx_hierarchical", tile_size=128, tile_m_local=16,
+        pre_padded_cache=cache, use_triton=True,
+    )
+    uc_pool_valid = int((out_uc_ap.pool_block_slots >= 0).sum().item())
+    uc_pool_pad = int((out_uc_ap.pool_block_slots < 0).sum().item())
+    uc_sel_valid = int((out_uc_ap.sel_block_slots >= 0).sum().item())
+    uc_exact_match = bool(
+        torch.equal(out_uc_ex.sel_block_slots, out_uc_ap.sel_block_slots)
+        and torch.equal(out_uc_ex.pool_block_slots, out_uc_ap.pool_block_slots)
+    )
+
     # 4) Latency comparison at 128K: INT8 Score-only, Fused Exact, Fused Approx vs BF16
     out_scores = torch.empty((max_blocks,), dtype=torch.float32, device=device)
     ms_int8_score = _cuda_time_ms(
@@ -314,6 +361,18 @@ def verify_step2_int8_tc_indexer(device: torch.device) -> dict[str, Any]:
             "tile_m_local": 16,
             "topk_recall": round(approx_topk_recall, 6),
             "topc_recall": round(approx_topc_recall, 6),
+            "clustered_32_hot_hits_exact": clustered_hits_exact,
+            "clustered_32_hot_hits_approx": clustered_hits_approx,
+            "clustered_dropped_by_local_topm": clustered_hits_exact - clustered_hits_approx,
+            "under_c_boundary": {
+                "valid_causal_blocks": 128,
+                "requested_k_blocks": 256,
+                "requested_c_blocks": 512,
+                "returned_valid_pool_blocks": uc_pool_valid,
+                "returned_pad_pool_slots": uc_pool_pad,
+                "returned_valid_sel_blocks": uc_sel_valid,
+                "approx_matches_exact": uc_exact_match,
+            },
         },
         "latency_128k_ms": {
             "int8_tc_score_only": round(ms_int8_score, 4),
@@ -526,6 +585,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Phase 8C Triton/CUDA Consolidated GPU Verification")
     parser.add_argument("--out-dir", type=str, default=".")
     parser.add_argument("--mode", choices=("smoke", "formal_teacher_256k"), default="smoke")
+    parser.add_argument("--steps", type=str, default="1,2,3,4,5", help="Comma-separated steps to run in smoke mode")
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -533,20 +593,27 @@ def main() -> None:
 
     device = torch.device("cuda")
     out_dir = Path(args.out_dir)
+    selected_steps = {int(s.strip()) for s in args.steps.split(",") if s.strip()}
     summary: dict[str, Any] = {
         "gpu_name": torch.cuda.get_device_name(device),
         "mode": args.mode,
+        "steps": sorted(selected_steps),
     }
 
     if args.mode == "formal_teacher_256k":
         _persist_step(out_dir, "step5_formal_teacher_256k", verify_step5_teacher_modes_formal_256k(device), summary)
         return
 
-    _persist_step(out_dir, "step1_superblock_graph", verify_step1_cuda_graph_superblock(device), summary)
-    _persist_step(out_dir, "step2_int8_tc_indexer", verify_step2_int8_tc_indexer(device), summary)
-    _persist_step(out_dir, "step3_d512_kivi_shared_kv", verify_step3_d512_kivi_shared_kv_matrix(device), summary)
-    _persist_step(out_dir, "step4_triton_prefill_2d", verify_step4_triton_prefill_2d_vs_dense(device), summary)
-    _persist_step(out_dir, "step5_teacher_modes_smoke", verify_step5_teacher_modes_smoke(device), summary)
+    if 1 in selected_steps:
+        _persist_step(out_dir, "step1_superblock_graph", verify_step1_cuda_graph_superblock(device), summary)
+    if 2 in selected_steps:
+        _persist_step(out_dir, "step2_int8_tc_indexer", verify_step2_int8_tc_indexer(device), summary)
+    if 3 in selected_steps:
+        _persist_step(out_dir, "step3_d512_kivi_shared_kv", verify_step3_d512_kivi_shared_kv_matrix(device), summary)
+    if 4 in selected_steps:
+        _persist_step(out_dir, "step4_triton_prefill_2d", verify_step4_triton_prefill_2d_vs_dense(device), summary)
+    if 5 in selected_steps:
+        _persist_step(out_dir, "step5_teacher_modes_smoke", verify_step5_teacher_modes_smoke(device), summary)
 
 
 if __name__ == "__main__":
