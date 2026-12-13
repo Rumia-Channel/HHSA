@@ -1056,3 +1056,105 @@ experiments:
       - --unseen-32k-checkpoint
       - arm6a_stage2_L32768=/vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage2_L32768_indexer.pt
 
+  s3_gad_9b_arm6c_s1_branch:
+    priority: S3-arm6c-s1-branch
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Arm 6c (Student Top-512 blocks Restricted KL, Stage 1+ 0.2x LR) strict branch continuation from arm6a_stage0 trainer_state through Stage 1 (16K end, step 128)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm6c_low_lr_rkl512_student
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --resume
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_trainer_state.pt
+      - --resume-indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --expect-checkpoint-sha256
+      - fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077
+      - --allow-loss-branch
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --max-opt-steps
+      - "128"
+      - --save-every-steps
+      - "32"
+      - --seed
+      - "42"
+
+  s3_gad_9b_arm6d_s1_branch:
+    priority: S3-arm6d-s1-branch
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Arm 6d (Student Top-512 U Teacher Top-512 blocks Restricted KL, Stage 1+ 0.2x LR) strict branch continuation from arm6a_stage0 trainer_state through Stage 1 (16K end, step 128)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm6d_low_lr_rkl512_union
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --resume
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_trainer_state.pt
+      - --resume-indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --expect-checkpoint-sha256
+      - fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077
+      - --allow-loss-branch
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --max-opt-steps
+      - "128"
+      - --save-every-steps
+      - "32"
+      - --seed
+      - "42"
+

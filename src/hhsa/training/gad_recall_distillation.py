@@ -2530,6 +2530,7 @@ def _resolve_strict_resume_inputs(
     resume: Path | None,
     resume_state: Path | None,
     resume_dir: Path | None,
+    resume_indexer_checkpoint: Path | None = None,
     expect_checkpoint_sha256: str | None = None,
 ) -> dict[str, Any] | None:
     provided = [
@@ -2542,6 +2543,8 @@ def _resolve_strict_resume_inputs(
         if value is not None
     ]
     if not provided:
+        if resume_indexer_checkpoint is not None:
+            raise ValueError("--resume-indexer-checkpoint requires --resume / resume_state")
         return None
     if len(provided) > 1:
         raise ValueError(f"Strict resume sources are mutually exclusive; got {', '.join(provided)}")
@@ -2549,11 +2552,15 @@ def _resolve_strict_resume_inputs(
         path = Path(resume)
         if path.is_dir():
             info = resolve_resume_inputs(
-                resume_dir=path, expect_checkpoint_sha256=expect_checkpoint_sha256
+                resume_dir=path,
+                resume_indexer_override=resume_indexer_checkpoint,
+                expect_checkpoint_sha256=expect_checkpoint_sha256,
             )
         elif path.name == TRAINER_STATE_FILENAME or path.suffix == ".pt":
             info = resolve_resume_inputs(
-                resume_state=path, expect_checkpoint_sha256=expect_checkpoint_sha256
+                resume_state=path,
+                resume_indexer_override=resume_indexer_checkpoint,
+                expect_checkpoint_sha256=expect_checkpoint_sha256,
             )
         else:
             raise ValueError(
@@ -2561,12 +2568,16 @@ def _resolve_strict_resume_inputs(
             )
     elif resume_state is not None:
         info = resolve_resume_inputs(
-            resume_state=Path(resume_state), expect_checkpoint_sha256=expect_checkpoint_sha256
+            resume_state=Path(resume_state),
+            resume_indexer_override=resume_indexer_checkpoint,
+            expect_checkpoint_sha256=expect_checkpoint_sha256,
         )
     else:
         assert resume_dir is not None
         info = resolve_resume_inputs(
-            resume_dir=Path(resume_dir), expect_checkpoint_sha256=expect_checkpoint_sha256
+            resume_dir=Path(resume_dir),
+            resume_indexer_override=resume_indexer_checkpoint,
+            expect_checkpoint_sha256=expect_checkpoint_sha256,
         )
     if not info.get("strict") or info.get("state") is None:
         raise ValueError(
@@ -2588,6 +2599,8 @@ def run_gad_recall_distillation(
     resume: Path | str | None = None,
     resume_state: Path | str | None = None,
     resume_dir: Path | str | None = None,
+    resume_indexer_checkpoint: Path | str | None = None,
+    allow_loss_branch: bool = False,
     expect_checkpoint_sha256: str | None = None,
     max_opt_steps: int | None = None,
     max_tokens: int | None = None,
@@ -2638,8 +2651,13 @@ def run_gad_recall_distillation(
         resume=Path(resume) if resume is not None else None,
         resume_state=Path(resume_state) if resume_state is not None else None,
         resume_dir=Path(resume_dir) if resume_dir is not None else None,
+        resume_indexer_checkpoint=(
+            Path(resume_indexer_checkpoint) if resume_indexer_checkpoint is not None else None
+        ),
         expect_checkpoint_sha256=expect_checkpoint_sha256,
     )
+    if allow_loss_branch and strict_resume is None:
+        raise ValueError("--allow-loss-branch requires --resume / strict trainer_state.pt")
     warm_start = init_checkpoint if init_checkpoint is not None else resume_checkpoint
     if strict_resume is not None and warm_start is not None:
         raise ValueError(
@@ -2806,15 +2824,54 @@ def run_gad_recall_distillation(
     }
     if stage_lr_multipliers is not None:
         base_run_config["stage_lr_multipliers"] = list(stage_lr_multipliers)
+    loss_branch_meta: dict[str, Any] | None = None
     if strict_resume is not None:
         assert strict_resume["state"] is not None
+        resumed_state = strict_resume["state"]
+        if resume_indexer_checkpoint is not None:
+            meta_step = parent_meta.get("opt_steps")
+            meta_tokens = parent_meta.get("tokens_seen")
+            state_step = int(resumed_state.get("opt_step", -1))
+            state_tokens = int(resumed_state.get("tokens_seen", -1))
+            if meta_step is None or int(meta_step) != state_step:
+                raise ValueError(
+                    "Strict-resume indexer override opt_steps mismatch: "
+                    f"indexer={meta_step} != trainer_state={state_step}"
+                )
+            if meta_tokens is None or int(meta_tokens) != state_tokens:
+                raise ValueError(
+                    "Strict-resume indexer override tokens_seen mismatch: "
+                    f"indexer={meta_tokens} != trainer_state={state_tokens}"
+                )
+            meta_bb = parent_meta.get("backbone_sha")
+            if meta_bb is not None and str(meta_bb) != str(backbone_sha_before):
+                raise ValueError(
+                    "Strict-resume indexer override backbone_sha mismatch: "
+                    f"indexer={meta_bb} != current={backbone_sha_before}"
+                )
+        validate_cfg = (
+            {k: v for k, v in base_run_config.items() if k not in ("arm", "loss_config")}
+            if allow_loss_branch
+            else base_run_config
+        )
         validate_strict_resume_state(
-            strict_resume["state"],
+            resumed_state,
             trainer="gad_recall_distillation",
             seed=seed,
-            run_config=base_run_config,
+            run_config=validate_cfg,
         )
-        stored_opt_step = int(strict_resume["state"].get("opt_step", 0))
+        if allow_loss_branch:
+            prev_cfg = dict(resumed_state.get("config") or {})
+            loss_branch_meta = {
+                "from_arm": prev_cfg.get("arm"),
+                "from_loss_config": prev_cfg.get("loss_config"),
+                "from_opt_step": int(resumed_state.get("opt_step", 0)),
+                "from_tokens_seen": int(resumed_state.get("tokens_seen", 0)),
+                "from_trainer_state": str(Path(strict_resume["state_path"]).as_posix()),
+                "from_indexer_checkpoint": str(Path(strict_resume["indexer_path"]).as_posix()),
+                "from_indexer_sha256": strict_resume.get("resumed_from_sha256"),
+            }
+        stored_opt_step = int(resumed_state.get("opt_step", 0))
         if max_opt_steps is not None and stored_opt_step >= int(max_opt_steps):
             raise ValueError(
                 f"max_opt_steps={max_opt_steps} is not greater than the resumed "
@@ -3376,8 +3433,18 @@ def run_gad_recall_distillation(
                 )
                 src_trainer_state = output_dir / TRAINER_STATE_FILENAME
                 trainer_state_sha: str | None = None
+                stage_ckpt_sha = _file_sha256(stage_ckpt_path)
                 if src_trainer_state.exists():
-                    shutil.copy2(src_trainer_state, stage_trainer_state_path)
+                    stage_state_payload = torch.load(
+                        src_trainer_state, map_location="cpu", weights_only=False
+                    )
+                    if isinstance(stage_state_payload, dict):
+                        stage_state_payload["indexer_checkpoint"] = stage_ckpt_path.name
+                        stage_state_payload["indexer_sha256"] = stage_ckpt_sha
+                        stage_state_payload["indexer_bytes"] = int(stage_ckpt_path.stat().st_size)
+                        save_trainer_state(stage_trainer_state_path, stage_state_payload)
+                    else:
+                        shutil.copy2(src_trainer_state, stage_trainer_state_path)
                     trainer_state_sha = _file_sha256(stage_trainer_state_path)
                 saved_stage_checkpoints.append(
                     {
@@ -3386,7 +3453,7 @@ def run_gad_recall_distillation(
                         "opt_step": int(opt_step),
                         "tokens_seen": int(tokens_seen),
                         "path": str(stage_ckpt_path.as_posix()),
-                        "sha256": _file_sha256(stage_ckpt_path),
+                        "sha256": stage_ckpt_sha,
                         "trainer_state_path": (
                             str(stage_trainer_state_path.as_posix())
                             if trainer_state_sha is not None
@@ -3538,6 +3605,8 @@ def run_gad_recall_distillation(
         "parent_tokens_seen": int(parent_tokens_seen),
         "init_checkpoint": str(Path(warm_start).as_posix()) if warm_start is not None else None,
         "strict_resume": bool(strict),
+        "allow_loss_branch": bool(allow_loss_branch),
+        "loss_branch": loss_branch_meta,
         "resumed_from_sha256": resumed_from_sha256,
         "resumed_from": (
             str(Path(strict_resume["indexer_path"]).as_posix())
@@ -3661,6 +3730,23 @@ def main() -> None:
         help="D1 strict resume from trainer_state.pt or a run directory containing one",
     )
     parser.add_argument(
+        "--resume-indexer-checkpoint",
+        type=Path,
+        default=None,
+        help=(
+            "Override paired indexer checkpoint when resuming from an archived stage "
+            "trainer_state.pt (requires --resume and --expect-checkpoint-sha256)"
+        ),
+    )
+    parser.add_argument(
+        "--allow-loss-branch",
+        action="store_true",
+        help=(
+            "Allow branching from --resume trainer_state.pt with a different --arm / "
+            "loss_config while keeping optimizer, scheduler, RNG, LR schedule, and data order strict"
+        ),
+    )
+    parser.add_argument(
         "--host",
         type=str,
         default=None,
@@ -3734,6 +3820,8 @@ def main() -> None:
         run_dir=run_dir,
         init_checkpoint=args.init_checkpoint,
         resume=args.resume,
+        resume_indexer_checkpoint=args.resume_indexer_checkpoint,
+        allow_loss_branch=args.allow_loss_branch,
         expect_checkpoint_sha256=args.expect_checkpoint_sha256,
         max_opt_steps=args.max_opt_steps,
         max_tokens=args.max_tokens,

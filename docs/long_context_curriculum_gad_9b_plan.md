@@ -263,6 +263,27 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   2. 一方で、0.2x LR でも 128K 絶対値で `arm3_stage0`（`+0.2538` / `+0.1725`）を上回ることはできず、Stage 1+ の 128K 退行は高 LR が主因（6〜9 割）であるものの、残余ドリフトは損失設計（固定 K 予算・Full-history KL とのミスマッチ）に起因する。
   3. 今後は全ステージで保存した `stage0_L8192_trainer_state.pt` により厳密継続が可能であり、次の一手は **`arm4b` / `arm5b`（K2048 連動 + Union Top-K Restricted KL）** との分離比較または `arm3_stage0` のそのままの採用判断となる。
 
+### 4.9 暫定最良保全 & `arm6a_stage0` 起点の損失関数分岐継続設計（CPU 準備完了・GPU 未起動）
+- **暫定最良チェックポイント保全**:
+  - **`arm3_stage0_L8192`**（`/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt`、SHA-256 `d4a66f0e070f5ee7ca0a04e7752ca6c331e04ed5c9cfc951a296820fdfb411b7`）を暫定最良チェックポイント（128K K512 `+0.2538` / K2048 `+0.1725`、32K K512 `+0.0837` / K2048 `+0.0491`・EvRec `1.000`）として保全し、以降の実験では変更・上書きしない。
+- **共通起点からの厳密分岐継続設計（Optimizer / Scheduler / RNG / データ順序 / Stage 1+ 0.2x LR を完全固定、損失関数のみ変更）**:
+  - 共通起点: `arm6a_stage0` の `stage0_L8192_trainer_state.pt`（Step 64 / `518,431` tok）＋ `stage0_L8192_indexer.pt`（SHA-256 `fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077`）。
+  - 実装・検証済み機能: `gad_recall_distillation.py` / `distillation.py` に `--resume-indexer-checkpoint`（`--expect-checkpoint-sha256` と `opt_steps`/`tokens_seen`/`backbone_sha` の一致検証を強制）および `--allow-loss-branch`（`arm`・`loss_config` 以外の全設定・データ順序・LR スケジュール・RNG・Optimizer を厳密検証）を追加し、今後のステージ末 `trainer_state.pt` も自己整合保存へ修正（`pytest` 37/37 合格＋実 `arm6a_stage0` ファイルでの Pre-Flight 検証合格）。
+  - **3 アーム比較（まず Stage 1 = 16K 末・Step 128 まで実行し、128K K512/K2048 で改善が確認できた構成のみ 32K へ延長）**:
+    1. **Full KL（対照・再利用）**: 既存 `arm6a_stage1_L16384`（128K K512 `+0.2563` / AMR `0.2997`、128K K2048 `+0.1991` / AMR `0.4159`）。追加学習コスト `\$0.00`。
+    2. **`arm6c_low_lr_rkl512_student`**（`s3_gad_9b_arm6c_s1_branch`）: **Student Top-512 blocks Restricted Forward KL**（`restrict_k_tokens=2048` → `512 blocks @ r=4`、`restrict_kl_mode=student_topk`）。
+    3. **`arm6d_low_lr_rkl512_union`**（`s3_gad_9b_arm6d_s1_branch`）: **Student Top-512 ∪ Teacher Top-512 blocks Restricted Forward KL**（`restrict_k_tokens=2048` → `512 blocks @ r=4`、`restrict_kl_mode=union_topk`）。
+- **費用見積もり（A100-80GB、GPU 未起動）**:
+  - **Phase 1（16K 末までの 2 分岐学習 + 128K K512/K2048 同時評価）**:
+    - `s3_gad_9b_arm6c_s1_branch`（64 steps @ 16K, ~240s, `timeout_s=360`）: Function 約 **\$0.24 USD**（上限 \$0.36）
+    - `s3_gad_9b_arm6d_s1_branch`（64 steps @ 16K, ~240s, `timeout_s=360`）: Function 約 **\$0.24 USD**（上限 \$0.36）
+    - `s3_dev_eval_arm6cd_s1_128k`（`arm6c_stage1` + `arm6d_stage1` 128K K512/K2048 を 1 コンテナで評価, ~160s, `timeout_s=260`）: Function 約 **\$0.16 USD**（上限 \$0.26）
+    - **Phase 1 小計**: Function 約 **\$0.64 USD**（付随費込み目安 **\$0.72–\$0.75 USD**）。
+  - **Phase 2（条件付き：16K 末で `arm6a_stage1` / `arm3_stage0` 比改善が確認された 1 構成のみ 32K へ延長）**:
+    - Stage 2 厳密継続（Steps 129–160, 32 steps @ 32K, ~220s）: Function 約 **\$0.22 USD**
+    - 32K 末の 128K + 32K 評価（~180s）: Function 約 **\$0.18 USD**
+    - **Phase 2 小計**: Function 約 **\$0.40 USD**（付随費込み目安 **\$0.45 USD**）。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

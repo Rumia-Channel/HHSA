@@ -1858,3 +1858,145 @@ def test_k_linked_restricted_kl_and_stage_lr_multipliers_in_9b_config() -> None:
 
     with pytest.raises(ValueError, match="finite > 0"):
         gad.resolve_stage_lr_multipliers({"stage_lr_multipliers": [1.0, 0.0]})
+
+
+def test_arm6c_arm6d_config_and_strict_loss_branch_continuation(
+    case_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Verify arm6c/arm6d 9B config and strict Stage-0->Stage-1 loss-only branch continuation."""
+    cfg_9b = gad.load_gad_recall_config(Path("configs/gad_recall_distill_qwen35_9b.yaml"))
+    arm6a = gad.resolve_arm(cfg_9b, "arm6a_low_lr_stage1plus_arm3")
+    arm6c = gad.resolve_arm(cfg_9b, "arm6c_low_lr_rkl512_student")
+    arm6d = gad.resolve_arm(cfg_9b, "arm6d_low_lr_rkl512_union")
+    l6c = gad.build_loss_config(arm6c, block_size=4, token_budget=512)
+    l6d = gad.build_loss_config(arm6d, block_size=4, token_budget=512)
+    assert l6c.restrict_kl is True and l6c.restrict_topk_blocks == 512 and l6c.restrict_kl_mode == "student_topk"
+    assert l6d.restrict_kl is True and l6d.restrict_topk_blocks == 512 and l6d.restrict_kl_mode == "union_topk"
+    assert gad.resolve_stage_lr_multipliers(arm6c, cfg_9b.get("training")) == [1.0, 0.2, 0.2, 0.2]
+    assert gad.resolve_stage_lr_multipliers(arm6d, cfg_9b.get("training")) == [1.0, 0.2, 0.2, 0.2]
+    assert float(arm6c["synthetic_ratio"]) == float(arm6d["synthetic_ratio"]) == float(arm6a["synthetic_ratio"]) == 0.3
+
+    backbone = _tiny_backbone()
+    train_dir = _write_corpus(case_dir)
+    synthetic = _write_synthetic(case_dir)
+    config_path, config = _tiny_config(
+        case_dir, train_dir, synthetic, lr=0.01, target_tokens=SEQ_LEN * 4
+    )
+    config["training"]["stages"] = [  # type: ignore[index]
+        {"seq_len": 96, "tokens": 192},
+        {"seq_len": 128, "tokens": 256},
+    ]
+    config["gpu_safety"] = {"chunk_sizes": {96: 16, 128: 32}}
+    base_arm = dict(config["arms"]["arm_test_mix"])  # type: ignore[index]
+    base_arm["stage_lr_multipliers"] = [1.0, 0.2]
+    config["arms"]["arm_base_low_lr"] = dict(base_arm)  # type: ignore[index]
+    branch_stu = dict(base_arm)
+    branch_stu.update({"restrict_kl": True, "restrict_topk_blocks": 8, "restrict_kl_mode": "student_topk"})
+    config["arms"]["arm_branch_rkl_stu"] = branch_stu  # type: ignore[index]
+    branch_uni = dict(base_arm)
+    branch_uni.update({"restrict_kl": True, "restrict_topk_blocks": 8, "restrict_kl_mode": "union_topk"})
+    config["arms"]["arm_branch_rkl_uni"] = branch_uni  # type: ignore[index]
+    bad_lr_branch = dict(branch_stu)
+    bad_lr_branch["stage_lr_multipliers"] = [1.0, 0.5]
+    config["arms"]["arm_branch_bad_lr"] = bad_lr_branch  # type: ignore[index]
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+    parent = _parent_checkpoint(backbone, case_dir / "parent_branch.pt", config)
+    _patch_host(monkeypatch, backbone)
+
+    # 1. Run full baseline (Stage 0 + Stage 1) and verify per-stage trainer_state is self-consistent.
+    full_run = gad.run_gad_recall_distillation(
+        config_path=config_path,
+        arm="arm_base_low_lr",
+        run_dir=case_dir / "full_base",
+        init_checkpoint=parent,
+        seed=42,
+        device="cpu",
+        save_every_steps=1,
+    )
+    assert len(full_run["stage_checkpoints"]) == 2
+    s0_ckpt = Path(full_run["stage_checkpoints"][0]["path"])
+    s0_state = Path(full_run["stage_checkpoints"][0]["trainer_state_path"])
+    s0_sha = full_run["stage_checkpoints"][0]["sha256"]
+    assert s0_ckpt.is_file() and s0_state.is_file()
+
+    # 2. Same-loss strict resume from archived Stage 0 trainer_state must match uninterrupted Stage 1 bit-for-bit.
+    same_resumed = gad.run_gad_recall_distillation(
+        config_path=config_path,
+        arm="arm_base_low_lr",
+        run_dir=case_dir / "same_resumed",
+        resume=s0_state,
+        seed=42,
+        device="cpu",
+        save_every_steps=1,
+    )
+    _assert_same_weights(case_dir / "full_base" / "indexer.pt", case_dir / "same_resumed" / "indexer.pt")
+    assert same_resumed["overall_data_fingerprint"] == full_run["overall_data_fingerprint"]
+
+    # 3. Without --allow-loss-branch, changing arm/loss must fail strict validation.
+    with pytest.raises(ValueError):
+        gad.run_gad_recall_distillation(
+            config_path=config_path,
+            arm="arm_branch_rkl_stu",
+            run_dir=case_dir / "should_fail_no_flag",
+            resume=s0_state,
+            resume_indexer_checkpoint=s0_ckpt,
+            expect_checkpoint_sha256=s0_sha,
+            allow_loss_branch=False,
+            seed=42,
+            device="cpu",
+        )
+
+    # 4. With --allow-loss-branch, non-loss drift (stage_lr_multipliers) must STILL fail.
+    with pytest.raises(ValueError):
+        gad.run_gad_recall_distillation(
+            config_path=config_path,
+            arm="arm_branch_bad_lr",
+            run_dir=case_dir / "should_fail_bad_lr",
+            resume=s0_state,
+            resume_indexer_checkpoint=s0_ckpt,
+            expect_checkpoint_sha256=s0_sha,
+            allow_loss_branch=True,
+            seed=42,
+            device="cpu",
+        )
+
+    # 5. Valid loss-only branch continuation (student_topk and union_topk) via override + SHA-256.
+    b_stu = gad.run_gad_recall_distillation(
+        config_path=config_path,
+        arm="arm_branch_rkl_stu",
+        run_dir=case_dir / "branch_stu",
+        resume=s0_state,
+        resume_indexer_checkpoint=s0_ckpt,
+        expect_checkpoint_sha256=s0_sha,
+        allow_loss_branch=True,
+        max_opt_steps=4,
+        seed=42,
+        device="cpu",
+        save_every_steps=1,
+    )
+    b_uni = gad.run_gad_recall_distillation(
+        config_path=config_path,
+        arm="arm_branch_rkl_uni",
+        run_dir=case_dir / "branch_uni",
+        resume=s0_state,
+        resume_indexer_checkpoint=s0_ckpt,
+        expect_checkpoint_sha256=s0_sha,
+        allow_loss_branch=True,
+        max_opt_steps=4,
+        seed=42,
+        device="cpu",
+        save_every_steps=1,
+    )
+    for res, expected_mode in ((b_stu, "student_topk"), (b_uni, "union_topk")):
+        assert res["strict_resume"] is True
+        assert res["allow_loss_branch"] is True
+        assert res["loss_branch"]["from_arm"] == "arm_base_low_lr"
+        assert res["loss_branch"]["from_opt_step"] == 2
+        assert res["overall_data_fingerprint"] == full_run["overall_data_fingerprint"]
+        assert res["tokens_seen"] == full_run["tokens_seen"]
+        assert res["loss_config"]["restrict_kl_mode"] == expected_mode
+        assert _log_steps(Path(res["trainer_state_path"]).parent / "train_steps.jsonl") == [3, 4]
+        assert len(res["stage_checkpoints"]) == 1
+        assert res["stage_checkpoints"][0]["stage_index"] == 1
+

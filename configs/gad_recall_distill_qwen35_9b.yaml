@@ -237,6 +237,38 @@ arms:
     kl_rows: 2048
     teacher_pool: sum
 
+  # Arm 6c: Branch from arm6a_stage0 trainer_state with Stage 1+ 0.2x LR preserved,
+  # changing ONLY the KL loss to Student Top-512 blocks Restricted Forward KL (K=2048 @ r=4).
+  arm6c_low_lr_rkl512_student:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_k_tokens: 2048
+    restrict_topk_blocks: auto
+    restrict_kl_mode: student_topk
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+
+  # Arm 6d: Branch from arm6a_stage0 trainer_state with Stage 1+ 0.2x LR preserved,
+  # changing ONLY the KL loss to Student Top-512 ∪ Teacher Top-512 blocks Restricted Forward KL.
+  arm6d_low_lr_rkl512_union:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: true
+    restrict_k_tokens: 2048
+    restrict_topk_blocks: auto
+    restrict_kl_mode: union_topk
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+
 gpu_safety:
   lm_head_chunk_size: 512
   inter_step_cooldown_seconds: 0.0

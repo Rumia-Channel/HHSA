@@ -321,13 +321,17 @@ def resolve_resume_inputs(
     resume_checkpoint: Path | None = None,
     resume_state: Path | None = None,
     resume_dir: Path | None = None,
+    resume_indexer_override: Path | None = None,
     expect_checkpoint_sha256: str | None = None,
 ) -> dict[str, Any]:
     """Resolve weights-only warm start vs. strict `trainer_state.pt` resume sources.
 
     Exactly one of `resume_checkpoint`, `resume_state`, or `resume_dir` may be
     supplied. A `resume_dir` without `trainer_state.pt` falls back to a legacy
-    weights-only warm start from its `indexer.pt`.
+    weights-only warm start from its `indexer.pt`. When `resume_indexer_override`
+    is supplied alongside `resume_state` (e.g. archived `stage0_L8192_indexer.pt`
+    with matching `stage0_L8192_trainer_state.pt`), `expect_checkpoint_sha256` is
+    required and verified against the override file.
     """
     provided = [
         name
@@ -345,6 +349,7 @@ def resolve_resume_inputs(
     state_path: Path | None = None
     state: dict[str, Any] | None = None
     indexer_path: Path | None = None
+    using_indexer_override = False
     if resume_dir is not None:
         directory = Path(resume_dir)
         if not directory.is_dir():
@@ -366,9 +371,16 @@ def resolve_resume_inputs(
     elif resume_state is not None:
         state_path = Path(resume_state)
         state = load_trainer_state(state_path)
-        indexer_path = _indexer_path_from_state(state, state_path)
+        if resume_indexer_override is not None:
+            indexer_path = Path(resume_indexer_override)
+            using_indexer_override = True
+        else:
+            indexer_path = _indexer_path_from_state(state, state_path)
     elif resume_checkpoint is not None:
         indexer_path = Path(resume_checkpoint)
+
+    if resume_indexer_override is not None and not using_indexer_override:
+        raise ValueError("--resume-indexer-checkpoint requires --resume / resume_state")
 
     if indexer_path is not None and not indexer_path.is_file():
         raise ValueError(f"Resume checkpoint not found: {indexer_path}")
@@ -377,18 +389,28 @@ def resolve_resume_inputs(
     strict = False
     if state is not None:
         assert state_path is not None and indexer_path is not None
-        stored_sha = state.get("indexer_sha256")
-        if not stored_sha:
-            raise ValueError(
-                f"{state_path} is missing 'indexer_sha256'; strict resume cannot verify {indexer_path}"
+        if using_indexer_override:
+            if expected is None:
+                raise ValueError(
+                    "--resume-indexer-checkpoint requires --expect-checkpoint-sha256 "
+                    "to verify the overridden indexer checkpoint"
+                )
+            resumed_sha = verify_checkpoint_sha256(
+                indexer_path, expected, context="strict-resume override indexer checkpoint"
             )
-        resumed_sha = verify_checkpoint_sha256(
-            indexer_path, str(stored_sha), context="strict-resume indexer checkpoint"
-        )
-        if expected is not None and expected != resumed_sha:
-            raise ValueError(
-                f"--expect-checkpoint-sha256 mismatch for strict resume: expected {expected}, actual {resumed_sha}"
+        else:
+            stored_sha = state.get("indexer_sha256")
+            if not stored_sha:
+                raise ValueError(
+                    f"{state_path} is missing 'indexer_sha256'; strict resume cannot verify {indexer_path}"
+                )
+            resumed_sha = verify_checkpoint_sha256(
+                indexer_path, str(stored_sha), context="strict-resume indexer checkpoint"
             )
+            if expected is not None and expected != resumed_sha:
+                raise ValueError(
+                    f"--expect-checkpoint-sha256 mismatch for strict resume: expected {expected}, actual {resumed_sha}"
+                )
         strict = True
     elif indexer_path is not None:
         resumed_sha = verify_checkpoint_sha256(
