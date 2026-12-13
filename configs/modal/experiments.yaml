@@ -1670,3 +1670,51 @@ experiments:
       - pg19_validation_002_03927e9d14
       - --max-wall-s
       - "195"
+
+  s3_eval_l7_clamp_128k_resume:
+    priority: S3-eval-l7-clamp-128k-resume
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 225
+    description: "Complete remaining 19 arms of L7-only Zero-Shot Relative Distance Clamp + L11 Re-ranking (001/002 clamp8k first, then clamp16k, then 006 remaining 3 arms), reusing all prior none/dense and saved 13 clamp records with speed/tests skipped."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s3_l7_clamp_eval
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --arm3-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --arm6e-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6e_s1_branch/s3_gad_9b_arm6e_s1_branch_20261213T055627Z/indexer.pt
+      - --prior-records
+      - /vol/runs/phase8_modal/s3_eval_l11_rerank_128k/s3_eval_l11_rerank_128k_20261213T085708Z/l11_rerank_records.jsonl
+      - /vol/runs/phase8_modal/s3_eval_l11_rerank_001_002_and_3axis/s3_eval_l11_rerank_001_002_and_3axis_20261213T094615Z/l11_rerank_001_002_records.jsonl
+      - /vol/runs/phase8_modal/s3_eval_l7_clamp_128k/s3_eval_l7_clamp_128k_20261213T100613Z/l7_clamp_records.jsonl
+      - --seq-len
+      - "131072"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --budgets
+      - "2048"
+      - "4096"
+      - --clamp-dists
+      - "8192"
+      - "16384"
+      - --skip-speed
+      - --skip-dense-parity
+      - --skip-triton-audit
+      - --doc-ids
+      - pg19_validation_001_bfb98bc955
+      - pg19_validation_002_03927e9d14
+      - pg19_validation_006_de32b3713d
+      - pg19_validation_004_bc2797f46e
+      - --max-wall-s
+      - "155"

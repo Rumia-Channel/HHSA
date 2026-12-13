@@ -321,6 +321,9 @@ def main() -> None:
     parser.add_argument("--clamp-dists", type=int, nargs="+", default=[8192, 16384])
     parser.add_argument("--speed-gen-tokens", type=int, default=32)
     parser.add_argument("--speed-repeats", type=int, default=3)
+    parser.add_argument("--skip-speed", action="store_true")
+    parser.add_argument("--skip-dense-parity", action="store_true")
+    parser.add_argument("--skip-triton-audit", action="store_true")
     parser.add_argument(
         "--doc-ids",
         type=str,
@@ -342,9 +345,10 @@ def main() -> None:
     if records_jsonl.exists():
         records_jsonl.unlink()
 
-    # Load prior 4-book dense_bf16 + none (L11 Re-ranking, no clamp) records
+    # Load prior dense_bf16 + none (L11 Re-ranking) + any already-completed l7_clamp records
     prior_records: list[dict[str, Any]] = []
     prior_dense_by_doc: dict[str, dict[str, Any]] = {}
+    completed_pairs: set[tuple[str, str]] = set()
     for p in args.prior_records:
         if not p.exists():
             raise FileNotFoundError(f"Prior records JSONL not found: {p}")
@@ -354,16 +358,21 @@ def main() -> None:
                 if not line:
                     continue
                 rec = json.loads(line)
-                if str(rec.get("doc_id")) not in args.doc_ids:
+                did = str(rec.get("doc_id"))
+                if did not in args.doc_ids:
                     continue
                 arm = str(rec.get("arm"))
-                if arm == "dense_bf16" or "_l11_rerank_k" in arm:
+                if arm == "dense_bf16" or "_l11_rerank_" in arm:
+                    if (did, arm) in completed_pairs:
+                        continue
                     prior_records.append(rec)
+                    completed_pairs.add((did, arm))
                     if arm == "dense_bf16":
-                        prior_dense_by_doc[str(rec["doc_id"])] = rec
+                        prior_dense_by_doc[did] = rec
     _log(
         t0,
-        f"Loaded {len(prior_records)} prior none/dense records across {len(prior_dense_by_doc)} books",
+        f"Loaded {len(prior_records)} prior records across {len(prior_dense_by_doc)} books "
+        f"(completed pairs={len(completed_pairs)})",
     )
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -400,30 +409,12 @@ def main() -> None:
 
     docs, _ = load_split_documents(args.corpus_dir, "dev")
     docs_by_id = {str(d.get("doc_id")): d for d in docs}
-    samples: list[QualitySample] = []
-    for idx, doc_id in enumerate(args.doc_ids):
-        doc = docs_by_id[doc_id]
-        toks = tokenizer.encode(doc["text"][:900_000], add_special_tokens=False)
-        need = args.seq_len + args.nll_eval_tokens
-        if len(toks) < need:
-            toks = tokenizer.encode(doc["text"], add_special_tokens=False)
-        samples.append(
-            QualitySample(
-                sample_id=f"pg19_dev_{doc_id}_L{args.seq_len}",
-                task="paired_nll",
-                seq_len=args.seq_len,
-                split="dev",
-                seed=30_000 + args.seq_len + idx,
-                prompt_ids=toks[: args.seq_len],
-                eval_continuation_ids=toks[args.seq_len : need],
-                metadata={"doc_id": doc_id, "title": str(doc.get("title", ""))},
-            )
-        )
 
+    # Priority order: clamp_dists outer (8K first, then 16K), then ckpt, then budget
     arms: list[ClampArmSpec] = []
-    for ckpt_label in ("arm3_stage0", "arm6e_stage1"):
-        for dist in args.clamp_dists:
-            dtag = f"{dist // 1024}k" if (dist % 1024 == 0) else str(dist)
+    for dist in args.clamp_dists:
+        dtag = f"{dist // 1024}k" if (dist % 1024 == 0) else str(dist)
+        for ckpt_label in ("arm3_stage0", "arm6e_stage1"):
             for k_tok in args.budgets:
                 c_tok = int(k_tok) * 4
                 arms.append(
@@ -438,13 +429,17 @@ def main() -> None:
                 )
 
     max_cache_len = args.seq_len + max(args.nll_eval_tokens, args.speed_gen_tokens) + 24
-    cache_memory_accounting = compute_cache_memory_accounting(
-        seq_len=args.seq_len,
-        max_cache_len=max_cache_len,
-        block_size=block_size,
-        num_k_heads=int(bank_arm3.config.num_k_heads),
-        head_dim=int(bank_arm3.config.head_dim),
-        device=device,
+    cache_memory_accounting = (
+        {}
+        if args.skip_speed
+        else compute_cache_memory_accounting(
+            seq_len=args.seq_len,
+            max_cache_len=max_cache_len,
+            block_size=block_size,
+            num_k_heads=int(bank_arm3.config.num_k_heads),
+            head_dim=int(bank_arm3.config.head_dim),
+            device=device,
+        )
     )
 
     new_records: list[dict[str, Any]] = []
@@ -452,14 +447,38 @@ def main() -> None:
     triton_audit: dict[str, Any] = {}
     dense_parity_check: dict[str, Any] = {}
 
-    for s_idx, sample in enumerate(samples):
-        if s_idx > 0 and time.perf_counter() - t0 > args.max_wall_s - 25.0:
-            _log(t0, f"Hit wall guard before {sample.sample_id}; stopping quality loop cleanly.")
+    for s_idx, doc_id in enumerate(args.doc_ids):
+        pending_arms = [spec for spec in arms if (doc_id, spec.name) not in completed_pairs]
+        if not pending_arms:
+            _log(t0, f"Skipping {doc_id}: all {len(arms)} clamped arms already completed.")
+            continue
+        if new_records and time.perf_counter() - t0 > args.max_wall_s - 20.0:
+            _log(t0, f"Hit wall guard before {doc_id}; stopping quality loop cleanly.")
             break
+
+        doc = docs_by_id[doc_id]
+        need = args.seq_len + args.nll_eval_tokens
+        toks = tokenizer.encode(doc["text"][:750_000], add_special_tokens=False)
+        if len(toks) < need:
+            toks = tokenizer.encode(doc["text"], add_special_tokens=False)
+        sample = QualitySample(
+            sample_id=f"pg19_dev_{doc_id}_L{args.seq_len}",
+            task="paired_nll",
+            seq_len=args.seq_len,
+            split="dev",
+            seed=30_000 + args.seq_len + s_idx,
+            prompt_ids=toks[: args.seq_len],
+            eval_continuation_ids=toks[args.seq_len : need],
+            metadata={"doc_id": doc_id, "title": str(doc.get("title", ""))},
+        )
         seq_len = len(sample.prompt_ids)
-        doc_id = str(sample.metadata["doc_id"])
         prompt_t = torch.tensor([sample.prompt_ids], dtype=torch.long, device=device)
 
+        needed_ckpts = sorted({spec.ckpt_label for spec in pending_arms})
+        if s_idx == 0 and (not args.skip_speed or not args.skip_triton_audit):
+            if "arm3_stage0" not in needed_ckpts:
+                needed_ckpts.append("arm3_stage0")
+        active_banks = {label: banks[label] for label in needed_ckpts}
         idx_caches = {
             label: StaticIndexerKVCache(
                 active_layers=full_attn_layers,
@@ -471,11 +490,11 @@ def main() -> None:
                 device=device,
                 unrot_layers=(7,),
             )
-            for label, b in banks.items()
+            for label, b in active_banks.items()
         }
         cache = StaticCache(config=model.config, max_cache_len=max_cache_len)
         t_pre0 = time.perf_counter()
-        adapter.set_attention_backend(_DualBankPrefillBackend(banks, idx_caches))
+        adapter.set_attention_backend(_DualBankPrefillBackend(active_banks, idx_caches))
         with torch.no_grad():
             out_pre = model(
                 input_ids=prompt_t,
@@ -495,8 +514,8 @@ def main() -> None:
         idx_tails = {label: snapshot_indexer_cache_tail(c, start_blk) for label, c in idx_caches.items()}
         kv_checksum = compute_kv_prefix_checksum(cache, full_attn_layers, seq_len)
 
-        # Book 0: Triton vs exact 3-axis FP32 reference audit + dense_bf16 parity check
-        if s_idx == 0:
+        # Book 0: optional Triton vs exact 3-axis FP32 reference audit + dense_bf16 parity check
+        if s_idx == 0 and not args.skip_triton_audit:
             triton_audit = audit_triton_rel_clamp_equivalence(
                 bank=bank_arm3,
                 idx_cache=idx_caches["arm3_stage0"],
@@ -506,59 +525,62 @@ def main() -> None:
             )
             _log(t0, f"Triton rel-clamp equivalence audit: {json.dumps(triton_audit)}")
 
-            if doc_id in prior_dense_by_doc:
-                restore_shared_prefill_state(
-                    cache=cache,
-                    seq_len=seq_len,
-                    gdn_post=gdn_post,
-                    idx_tail_post=[],
-                    expected_kv_checksum=kv_checksum,
-                    full_attn_layers=full_attn_layers,
+        if s_idx == 0 and not args.skip_dense_parity and doc_id in prior_dense_by_doc:
+            restore_shared_prefill_state(
+                cache=cache,
+                seq_len=seq_len,
+                gdn_post=gdn_post,
+                idx_tail_post=[],
+                expected_kv_checksum=kv_checksum,
+                full_attn_layers=full_attn_layers,
+            )
+            adapter.set_attention_backend(
+                StaticDenseTritonGraphBackend(num_q_heads=num_q_heads, head_dim=head_dim, device=device)
+            )
+            cont_ids = sample.eval_continuation_ids
+            nlls_d: list[float] = []
+            with torch.no_grad():
+                nlls_d.append(
+                    float(
+                        F.cross_entropy(
+                            logits_pre_fp32, torch.tensor([cont_ids[0]], dtype=torch.long)
+                        ).item()
+                    )
                 )
-                adapter.set_attention_backend(
-                    StaticDenseTritonGraphBackend(num_q_heads=num_q_heads, head_dim=head_dim, device=device)
-                )
-                cont_ids = sample.eval_continuation_ids
-                nlls_d: list[float] = []
-                with torch.no_grad():
+                for step_idx in range(len(cont_ids) - 1):
+                    inp = torch.tensor([[cont_ids[step_idx]]], dtype=torch.long, device=device)
+                    cp = torch.tensor([seq_len + step_idx], dtype=torch.long, device=device)
+                    step_out = model(
+                        input_ids=inp,
+                        cache_position=cp,
+                        use_cache=True,
+                        logits_to_keep=1,
+                        **{cache_argument: cache},
+                    )
                     nlls_d.append(
                         float(
                             F.cross_entropy(
-                                logits_pre_fp32, torch.tensor([cont_ids[0]], dtype=torch.long)
+                                step_out.logits[:, -1, :].float(),
+                                torch.tensor([cont_ids[step_idx + 1]], dtype=torch.long, device=device),
                             ).item()
                         )
                     )
-                    for step_idx in range(len(cont_ids) - 1):
-                        inp = torch.tensor([[cont_ids[step_idx]]], dtype=torch.long, device=device)
-                        cp = torch.tensor([seq_len + step_idx], dtype=torch.long, device=device)
-                        step_out = model(
-                            input_ids=inp,
-                            cache_position=cp,
-                            use_cache=True,
-                            logits_to_keep=1,
-                            **{cache_argument: cache},
-                        )
-                        nlls_d.append(
-                            float(
-                                F.cross_entropy(
-                                    step_out.logits[:, -1, :].float(),
-                                    torch.tensor([cont_ids[step_idx + 1]], dtype=torch.long, device=device),
-                                ).item()
-                            )
-                        )
-                cur_dense_nll = round(statistics.fmean(nlls_d), 6)
-                prior_dense_nll = float(prior_dense_by_doc[doc_id]["mean_nll"])
-                diff = abs(cur_dense_nll - prior_dense_nll)
-                dense_parity_check = {
-                    "doc_id": doc_id,
-                    "cur_dense_mean_nll": cur_dense_nll,
-                    "prior_dense_mean_nll": prior_dense_nll,
-                    "abs_diff": round(diff, 6),
-                    "verified": diff < 1e-3,
-                }
-                _log(t0, f"Dense parity check ({doc_id}): diff={diff:.6f} (verified={diff < 1e-3})")
+            cur_dense_nll = round(statistics.fmean(nlls_d), 6)
+            prior_dense_nll = float(prior_dense_by_doc[doc_id]["mean_nll"])
+            diff = abs(cur_dense_nll - prior_dense_nll)
+            dense_parity_check = {
+                "doc_id": doc_id,
+                "cur_dense_mean_nll": cur_dense_nll,
+                "prior_dense_mean_nll": prior_dense_nll,
+                "abs_diff": round(diff, 6),
+                "verified": diff < 1e-3,
+            }
+            _log(t0, f"Dense parity check ({doc_id}): diff={diff:.6f} (verified={diff < 1e-3})")
 
-        for spec in arms:
+        for spec in pending_arms:
+            if time.perf_counter() - t0 > args.max_wall_s - 5.0:
+                _log(t0, f"Hit wall guard before arm {spec.name} on {doc_id}; exiting loop cleanly.")
+                break
             restore_shared_prefill_state(
                 cache=cache,
                 seq_len=seq_len,
@@ -658,7 +680,7 @@ def main() -> None:
             del arm_backend
 
         # Run Full-Model CUDA Graph Decode speed comparison on Book 0 (reusing prefill!)
-        if s_idx == 0:
+        if s_idx == 0 and not args.skip_speed:
             clamp_modes: list[tuple[str, dict[int, int] | None]] = [("none", None)]
             for dist in args.clamp_dists:
                 dtag = f"{dist // 1024}k" if (dist % 1024 == 0) else str(dist)
