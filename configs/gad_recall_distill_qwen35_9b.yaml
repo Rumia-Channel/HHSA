@@ -269,6 +269,19 @@ arms:
     kl_rows: 2048
     teacher_pool: sum
 
+  # Arm 6e: Branch from arm6a_stage0 trainer_state with identical data order, Full KL,
+  # and Stage 1+ 0.2x LR preserved, changing ONLY to disable Recall Loss (lambda_answer=0, mu_margin=0).
+  arm6e_low_lr_kl_only:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+
 gpu_safety:
   lm_head_chunk_size: 512
   inter_step_cooldown_seconds: 0.0

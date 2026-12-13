@@ -1247,3 +1247,98 @@ experiments:
       - --extra-128k-checkpoint
       - arm6d_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm6cd_s1_pair/s3_gad_9b_arm6cd_s1_pair_20261213T040320Z/arm6d_low_lr_rkl512_union/stage_checkpoints/stage1_L16384_indexer.pt
 
+  s3_dev_eval_arm3_s0_structural_128k:
+    priority: S3-dev-eval-arm3-s0-structural-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 500
+    description: "128K structural ablation on provisional best arm3_stage0_L8192: Selective g4 vs Independent 8L, K2048 vs K4096, Leader/Follower AMR + Candidate/Final Selection Recall, Same-Hidden-State Oracle decomposition, and strictly unused PG-19 dev books (004/006 + standard 001/002) with base_4k unseen baseline."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - structural_128k
+      - --lengths
+      - "131072"
+      - --doc-ids
+      - pg19_validation_004_bc2797f46e
+      - pg19_validation_006_de32b3713d
+      - pg19_validation_001_bfb98bc955
+      - pg19_validation_002_03927e9d14
+      - --same-hs-probe-budgets
+      - "2048"
+      - "4096"
+      - --unseen-128k-base-checkpoint
+      - base_4k=/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-128k-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "425"
+
+  s3_gad_9b_arm6e_s1_branch:
+    priority: S3-arm6e-s1-branch
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 400
+    description: "CPU-prepared candidate (GPU held): Arm 6e (Full KL only, Recall Loss disabled: lambda_answer=0, mu_margin=0, Stage 1+ 0.2x LR) strict branch continuation from arm6a_stage0 trainer_state through Stage 1 (step 128) with save-every-steps=8."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.training.gad_recall_distillation
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arm
+      - arm6e_low_lr_kl_only
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --resume
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_trainer_state.pt
+      - --resume-indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --expect-checkpoint-sha256
+      - fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077
+      - --allow-loss-branch
+      - --run-dir
+      - "{out_dir}"
+      - --max-tokens
+      - "2621440"
+      - --max-opt-steps
+      - "128"
+      - --save-every-steps
+      - "8"
+      - --seed
+      - "42"
+

@@ -70,7 +70,10 @@ from hhsa.eval.s2_long_quality_eval import (
     load_split_documents,
     score_retrieval_sample,
 )
-from hhsa.kernels.triton_fused_selection import direct_expand_block_slots_to_tokens
+from hhsa.kernels.triton_fused_selection import (
+    direct_expand_block_slots_to_tokens,
+    fused_leader_score_select_expand,
+)
 from hhsa.utils.device import synchronize
 
 
@@ -148,6 +151,16 @@ class AblationArmSpec:
 def build_ablation_arms(block_size: int, arm_set: str = "full") -> tuple[AblationArmSpec, ...]:
     """Build granularity-unified AblationArmSpecs using the actual Indexer `block_size`."""
     r = int(block_size)
+    if arm_set == "structural_128k":
+        return (
+            AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
+            AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, False),
+            AblationArmSpec("hhsa_indep8l_k2048_c8192", "hhsa", "independent_qsa_8L", 2048, 8192, r, True, False),
+            AblationArmSpec(f"oracle_8l_blk{r}_k2048", "oracle", "oracle_8L", 2048, None, r, True, False),
+            AblationArmSpec("hhsa_g4_k4096_c16384", "hhsa", "selective_g4_4L", 4096, 16384, r, True, False),
+            AblationArmSpec("hhsa_indep8l_k4096_c16384", "hhsa", "independent_qsa_8L", 4096, 16384, r, True, False),
+            AblationArmSpec(f"oracle_8l_blk{r}_k4096", "oracle", "oracle_8L", 4096, None, r, True, False),
+        )
     if arm_set == "distill_screen":
         return (
             AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
@@ -331,10 +344,15 @@ class _LayerDiagAccum:
     amr_sum: float = 0.0
     sink0_hits: int = 0
     selected_past_blocks_sum: int = 0
+    oracle_amr_sum: float = 0.0
+    candidate_amr_sum: float = 0.0
+    candidate_recall_sum: float = 0.0
+    final_selection_recall_sum: float = 0.0
+    recall_steps: int = 0
 
 
 class LayerDiagnosticsTracker:
-    """Tracks per-layer Attention Mass Recall (AMR) and Sink Block-0 selection rate."""
+    """Tracks per-layer Attention Mass Recall (AMR), Sink0 rate, Candidate Recall, and Final Selection Recall."""
 
     def __init__(self, full_attention_layers: Sequence[int], leader_layers: Sequence[int]) -> None:
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -347,12 +365,29 @@ class LayerDiagnosticsTracker:
         for lid in self.full_attention_layers:
             self._layers[lid] = _LayerDiagAccum()
 
-    def record(self, layer_idx: int, amr: float, sink0_selected: bool, num_past_blocks: int) -> None:
+    def record(
+        self,
+        layer_idx: int,
+        amr: float,
+        sink0_selected: bool,
+        num_past_blocks: int,
+        *,
+        oracle_amr: float | None = None,
+        candidate_amr: float | None = None,
+        candidate_recall: float | None = None,
+        final_selection_recall: float | None = None,
+    ) -> None:
         acc = self._layers.setdefault(int(layer_idx), _LayerDiagAccum())
         acc.steps += 1
         acc.amr_sum += float(amr)
         acc.sink0_hits += 1 if sink0_selected else 0
         acc.selected_past_blocks_sum += int(num_past_blocks)
+        if oracle_amr is not None and candidate_amr is not None and candidate_recall is not None and final_selection_recall is not None:
+            acc.recall_steps += 1
+            acc.oracle_amr_sum += float(oracle_amr)
+            acc.candidate_amr_sum += float(candidate_amr)
+            acc.candidate_recall_sum += float(candidate_recall)
+            acc.final_selection_recall_sum += float(final_selection_recall)
 
     def summary(self) -> dict[str, Any]:
         per_layer: dict[str, dict[str, Any]] = {}
@@ -362,6 +397,18 @@ class LayerDiagnosticsTracker:
         all_sink: list[float] = []
         leader_sink: list[float] = []
         follower_sink: list[float] = []
+        all_oamr: list[float] = []
+        leader_oamr: list[float] = []
+        follower_oamr: list[float] = []
+        all_camr: list[float] = []
+        leader_camr: list[float] = []
+        follower_camr: list[float] = []
+        all_crec: list[float] = []
+        leader_crec: list[float] = []
+        follower_crec: list[float] = []
+        all_frec: list[float] = []
+        leader_frec: list[float] = []
+        follower_frec: list[float] = []
         for lid in self.full_attention_layers:
             acc = self._layers[lid]
             if acc.steps == 0:
@@ -370,7 +417,7 @@ class LayerDiagnosticsTracker:
             amr_m = acc.amr_sum / acc.steps
             sink_m = acc.sink0_hits / acc.steps
             blks_m = acc.selected_past_blocks_sum / acc.steps
-            per_layer[f"L{lid}"] = {
+            entry: dict[str, Any] = {
                 "role": role,
                 "steps": acc.steps,
                 "amr_mean": round(amr_m, 6),
@@ -385,7 +432,31 @@ class LayerDiagnosticsTracker:
             else:
                 follower_amr.append(amr_m)
                 follower_sink.append(sink_m)
-        return {
+            if acc.recall_steps > 0:
+                oamr_m = acc.oracle_amr_sum / acc.recall_steps
+                camr_m = acc.candidate_amr_sum / acc.recall_steps
+                crec_m = acc.candidate_recall_sum / acc.recall_steps
+                frec_m = acc.final_selection_recall_sum / acc.recall_steps
+                entry["oracle_amr_mean"] = round(oamr_m, 6)
+                entry["candidate_amr_mean"] = round(camr_m, 6)
+                entry["candidate_recall_mean"] = round(crec_m, 6)
+                entry["final_selection_recall_mean"] = round(frec_m, 6)
+                all_oamr.append(oamr_m)
+                all_camr.append(camr_m)
+                all_crec.append(crec_m)
+                all_frec.append(frec_m)
+                if role == "leader":
+                    leader_oamr.append(oamr_m)
+                    leader_camr.append(camr_m)
+                    leader_crec.append(crec_m)
+                    leader_frec.append(frec_m)
+                else:
+                    follower_oamr.append(oamr_m)
+                    follower_camr.append(camr_m)
+                    follower_crec.append(crec_m)
+                    follower_frec.append(frec_m)
+            per_layer[f"L{lid}"] = entry
+        out: dict[str, Any] = {
             "amr_all_layers_mean": round(statistics.fmean(all_amr), 6) if all_amr else None,
             "amr_leader_layers_mean": round(statistics.fmean(leader_amr), 6) if leader_amr else None,
             "amr_follower_layers_mean": round(statistics.fmean(follower_amr), 6) if follower_amr else None,
@@ -394,6 +465,24 @@ class LayerDiagnosticsTracker:
             "sink_block0_rate_follower_mean": round(statistics.fmean(follower_sink), 4) if follower_sink else None,
             "per_layer": per_layer,
         }
+        if all_oamr:
+            out.update(
+                {
+                    "oracle_amr_all_layers_mean": round(statistics.fmean(all_oamr), 6),
+                    "oracle_amr_leader_layers_mean": round(statistics.fmean(leader_oamr), 6) if leader_oamr else None,
+                    "oracle_amr_follower_layers_mean": round(statistics.fmean(follower_oamr), 6) if follower_oamr else None,
+                    "candidate_amr_all_layers_mean": round(statistics.fmean(all_camr), 6),
+                    "candidate_amr_leader_layers_mean": round(statistics.fmean(leader_camr), 6) if leader_camr else None,
+                    "candidate_amr_follower_layers_mean": round(statistics.fmean(follower_camr), 6) if follower_camr else None,
+                    "candidate_recall_all_layers_mean": round(statistics.fmean(all_crec), 6),
+                    "candidate_recall_leader_layers_mean": round(statistics.fmean(leader_crec), 6) if leader_crec else None,
+                    "candidate_recall_follower_layers_mean": round(statistics.fmean(follower_crec), 6) if follower_crec else None,
+                    "final_selection_recall_all_layers_mean": round(statistics.fmean(all_frec), 6),
+                    "final_selection_recall_leader_layers_mean": round(statistics.fmean(leader_frec), 6) if leader_frec else None,
+                    "final_selection_recall_follower_layers_mean": round(statistics.fmean(follower_frec), 6) if follower_frec else None,
+                }
+            )
+        return out
 
 
 class DiagnosticSparseBackend:
@@ -458,7 +547,14 @@ class DiagnosticSparseBackend:
                 block_size=r,
                 chunk_blocks=self.chunk_blocks,
             )
+            oracle_amr: float | None = None
+            candidate_amr: float | None = None
+            candidate_recall: float | None = None
+            final_selection_recall: float | None = None
             if q_blk > 0:
+                tail_len = q_pos - q_blk * r + 1
+                eff_k_blks = max(0, (self.inner.token_budget - tail_len) // r)
+                k_sel = min(eff_k_blks, q_blk)
                 valid_past = tok_slots[(tok_slots >= 0) & (tok_slots < tail_start)]
                 if valid_past.numel() > 0:
                     past_blks = torch.unique(torch.div(valid_past.to(torch.long), r, rounding_mode="floor"))
@@ -467,14 +563,264 @@ class DiagnosticSparseBackend:
                     sink0 = bool((past_blks == 0).any().item())
                     n_blks = int(past_blks.numel())
                 else:
+                    past_blks = torch.empty((0,), dtype=torch.long, device=block_mass.device)
                     amr = tail_mass
                     sink0 = False
                     n_blks = 0
+                if k_sel > 0:
+                    scores_for_topk = block_mass.clone()
+                    if self.inner.enforce_sink_in_sel and self.inner.mandatory_sink_blocks > 0:
+                        sink_n = min(self.inner.mandatory_sink_blocks, k_sel, q_blk)
+                        scores_for_topk[:sink_n] = 2.0
+                    oracle_blks = torch.topk(scores_for_topk, k=k_sel, largest=True, sorted=False).indices
+                    oracle_amr = min(1.0, tail_mass + float(block_mass.index_select(0, oracle_blks).sum().item()))
+                    pool_slots = self.inner.candidate_buf.pool_slots_buf(leader_id).view(-1)
+                    valid_pool = torch.unique(pool_slots[(pool_slots >= 0) & (pool_slots < q_blk)].to(torch.long))
+                    if valid_pool.numel() > 0:
+                        candidate_amr = min(1.0, tail_mass + float(block_mass.index_select(0, valid_pool).sum().item()))
+                        candidate_recall = float(torch.isin(oracle_blks, valid_pool).float().mean().item())
+                    else:
+                        candidate_amr = min(1.0, tail_mass)
+                        candidate_recall = 0.0
+                    final_selection_recall = (
+                        float(torch.isin(oracle_blks, past_blks).float().mean().item())
+                        if past_blks.numel() > 0
+                        else 0.0
+                    )
             else:
                 amr = 1.0
                 sink0 = True
                 n_blks = 0
-            self.tracker.record(lid, min(1.0, amr), sink0, n_blks)
+            self.tracker.record(
+                lid,
+                min(1.0, amr),
+                sink0,
+                n_blks,
+                oracle_amr=oracle_amr,
+                candidate_amr=candidate_amr,
+                candidate_recall=candidate_recall,
+                final_selection_recall=final_selection_recall,
+            )
+        return out
+
+
+class SameHiddenStateProbeBackend:
+    """Wraps Dense decode to measure Oracle vs Independent 8L vs Selective g4 on IDENTICAL (h, Q, K, V)."""
+
+    def __init__(
+        self,
+        dense_inner: StaticDenseTritonGraphBackend,
+        *,
+        bank: IndexerBank,
+        shared_indexer_cache: StaticIndexerKVCache,
+        full_attention_layers: Sequence[int],
+        follower_to_leader: Mapping[int, int],
+        budgets: Sequence[int],
+        block_size: int = 4,
+        amr_stride: int = 8,
+        chunk_blocks: int = 1024,
+        device: torch.device,
+    ) -> None:
+        self.dense_inner = dense_inner
+        self.bank = bank
+        self.indexer_cache = shared_indexer_cache
+        self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
+        self.follower_to_leader = {int(k): int(v) for k, v in follower_to_leader.items()}
+        self.leader_set = set(self.full_attention_layers) - set(self.follower_to_leader.keys())
+        self.budgets = tuple(int(b) for b in budgets)
+        self.block_size = int(block_size)
+        self.amr_stride = max(1, int(amr_stride))
+        self.chunk_blocks = int(chunk_blocks)
+        self.device = device
+        self._layer_step_counts: dict[int, int] = {lid: 0 for lid in self.full_attention_layers}
+        # Cache leader selections for the current decode token so follower layers evaluate exact g4 sharing
+        self._step_leader_cache: dict[tuple[int, int], tuple[torch.Tensor, torch.Tensor, torch.Tensor]] = {}
+        self._accum: dict[int, dict[int, dict[str, list[float]]]] = {
+            b: {lid: {} for lid in self.full_attention_layers} for b in self.budgets
+        }
+
+    def reset_arm_state(self) -> None:
+        self._step_leader_cache.clear()
+        for lid in self.full_attention_layers:
+            self._layer_step_counts[lid] = 0
+        self._accum = {b: {lid: {} for lid in self.full_attention_layers} for b in self.budgets}
+
+    def _rec(self, budget: int, lid: int, key: str, val: float) -> None:
+        self._accum[budget][lid].setdefault(key, []).append(float(val))
+
+    def __call__(self, inputs: AttentionInputs, query_chunk_size: int | None = None, observer: Any = None) -> AttentionOutput:
+        return self.forward(inputs)
+
+    @torch.no_grad()
+    def forward(self, inputs: AttentionInputs) -> AttentionOutput:
+        out = self.dense_inner.forward(inputs)
+        if int(inputs.query.shape[2]) != 1:
+            return out
+        lid = int(inputs.layer_idx)
+        step_n = self._layer_step_counts.get(lid, 0)
+        self._layer_step_counts[lid] = step_n + 1
+        q_pos_t = inputs.query_positions.reshape(1).to(torch.long)
+        q_pos = int(q_pos_t.item())
+        r = self.block_size
+
+        # Always keep 8L indexer cache updated in lockstep with decode steps (restored after dense arm)
+        layer_idx_mod = self.bank.get_layer(lid)
+        h_tok = inputs.hidden_states[:, :1, :]
+        raw_k = layer_idx_mod.project_k_raw(h_tok)
+        blk_keys = self.indexer_cache.decode_update_inplace(
+            lid,
+            raw_k,
+            q_pos_t,
+            k_norm=layer_idx_mod.k_norm,
+            rope_theta=float(layer_idx_mod.config.rope_theta),
+            rotary_dim=int(layer_idx_mod.config.rotary_dim),
+            pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
+            rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
+        )
+        if (step_n % self.amr_stride) != 0:
+            return out
+
+        q_blk = q_pos // r
+        if q_blk <= 0:
+            return out
+        if lid == self.full_attention_layers[0]:
+            self._step_leader_cache.clear()
+
+        q, k, v = inputs.query, inputs.key, inputs.value
+        scaling = float(inputs.scaling)
+        o_dense = out.output.to(torch.float32)
+        o_dense_norm = float(o_dense.norm().item()) + 1e-8
+
+        block_mass, tail_mass = streaming_block_attention_mass(
+            q, k, q_pos, scaling=scaling, block_size=r, chunk_blocks=self.chunk_blocks
+        )
+        q_idx = layer_idx_mod.project_q(h_tok, q_pos_t.view(1, 1))
+        w_idx = layer_idx_mod.project_w(h_tok)
+        tail_len = q_pos - q_blk * r + 1
+
+        for k_tok in self.budgets:
+            c_tok = k_tok * 4
+            eff_k_blks = max(0, (k_tok - tail_len) // r)
+            k_sel = min(eff_k_blks, q_blk)
+            if k_sel <= 0:
+                continue
+
+            # 1. Exact Block-4 Oracle on the exact same (q, k, v)
+            scores_for_topk = block_mass.clone()
+            scores_for_topk[0] = 2.0
+            oracle_blks = torch.topk(scores_for_topk, k=k_sel, largest=True, sorted=True).indices
+            oracle_amr = min(1.0, tail_mass + float(block_mass.index_select(0, oracle_blks).sum().item()))
+            k_blks_fixed = max(1, k_tok // r)
+            o_blks_i32 = oracle_blks.to(torch.int32)
+            if o_blks_i32.numel() < k_blks_fixed:
+                pad = torch.full((k_blks_fixed - o_blks_i32.numel(),), -1, dtype=torch.int32, device=q.device)
+                o_blks_fixed = torch.cat([o_blks_i32, pad], dim=0)
+            else:
+                o_blks_fixed = o_blks_i32[:k_blks_fixed]
+            o_tok_slots = direct_expand_block_slots_to_tokens(
+                o_blks_fixed, q_pos_t, token_budget=k_tok, block_size=r
+            ).view(1, 1, k_tok)
+            o_oracle = _sparse_decode_core_reference(q, k, v, o_tok_slots, scaling=scaling).to(torch.float32)
+            oracle_rel_l2 = float((o_oracle - o_dense).norm().item()) / o_dense_norm
+
+            # 2. Independent 8L Indexer selection on the exact same (h, q, k, v)
+            sel = fused_leader_score_select_expand(
+                q_idx,
+                blk_keys,
+                w_idx,
+                q_pos_t,
+                block_size=r,
+                token_budget=k_tok,
+                candidate_budget=c_tok,
+                mandatory_sink_blocks=1,
+                enforce_sink_in_sel=True,
+            )
+            indep_tok_slots = sel.token_slots.view(1, 1, k_tok)
+            indep_pool_blks = torch.unique(
+                sel.pool_block_slots[(sel.pool_block_slots >= 0) & (sel.pool_block_slots < q_blk)].to(torch.long)
+            )
+            tail_start = q_blk * r
+            vp = indep_tok_slots.view(-1)
+            vp = vp[(vp >= 0) & (vp < tail_start)]
+            indep_sel_blks = (
+                torch.unique(torch.div(vp.to(torch.long), r, rounding_mode="floor"))
+                if vp.numel() > 0
+                else torch.empty((0,), dtype=torch.long, device=q.device)
+            )
+            indep_sel_blks = indep_sel_blks[indep_sel_blks < q_blk]
+            indep_amr = min(1.0, tail_mass + float(block_mass.index_select(0, indep_sel_blks).sum().item())) if indep_sel_blks.numel() > 0 else tail_mass
+            indep_cand_amr = min(1.0, tail_mass + float(block_mass.index_select(0, indep_pool_blks).sum().item())) if indep_pool_blks.numel() > 0 else tail_mass
+            indep_cand_rec = float(torch.isin(oracle_blks, indep_pool_blks).float().mean().item()) if indep_pool_blks.numel() > 0 else 0.0
+            indep_sel_rec = float(torch.isin(oracle_blks, indep_sel_blks).float().mean().item()) if indep_sel_blks.numel() > 0 else 0.0
+            o_indep = _sparse_decode_core_reference(q, k, v, indep_tok_slots, scaling=scaling).to(torch.float32)
+            indep_rel_l2 = float((o_indep - o_dense).norm().item()) / o_dense_norm
+
+            if lid in self.leader_set:
+                self._step_leader_cache[(k_tok, lid)] = (indep_tok_slots, indep_sel_blks, indep_pool_blks)
+                g4_amr, g4_cand_amr, g4_cand_rec, g4_sel_rec, g4_rel_l2 = (
+                    indep_amr,
+                    indep_cand_amr,
+                    indep_cand_rec,
+                    indep_sel_rec,
+                    indep_rel_l2,
+                )
+            else:
+                leader_id = self.follower_to_leader[lid]
+                g4_tok_slots, g4_sel_blks, g4_pool_blks = self._step_leader_cache[(k_tok, leader_id)]
+                g4_amr = min(1.0, tail_mass + float(block_mass.index_select(0, g4_sel_blks).sum().item())) if g4_sel_blks.numel() > 0 else tail_mass
+                g4_cand_amr = min(1.0, tail_mass + float(block_mass.index_select(0, g4_pool_blks).sum().item())) if g4_pool_blks.numel() > 0 else tail_mass
+                g4_cand_rec = float(torch.isin(oracle_blks, g4_pool_blks).float().mean().item()) if g4_pool_blks.numel() > 0 else 0.0
+                g4_sel_rec = float(torch.isin(oracle_blks, g4_sel_blks).float().mean().item()) if g4_sel_blks.numel() > 0 else 0.0
+                o_g4 = _sparse_decode_core_reference(q, k, v, g4_tok_slots, scaling=scaling).to(torch.float32)
+                g4_rel_l2 = float((o_g4 - o_dense).norm().item()) / o_dense_norm
+
+            self._rec(k_tok, lid, "oracle_amr", oracle_amr)
+            self._rec(k_tok, lid, "indep_amr", indep_amr)
+            self._rec(k_tok, lid, "g4_amr", g4_amr)
+            self._rec(k_tok, lid, "indep_cand_amr", indep_cand_amr)
+            self._rec(k_tok, lid, "g4_cand_amr", g4_cand_amr)
+            self._rec(k_tok, lid, "indep_cand_recall", indep_cand_rec)
+            self._rec(k_tok, lid, "indep_sel_recall", indep_sel_rec)
+            self._rec(k_tok, lid, "g4_cand_recall", g4_cand_rec)
+            self._rec(k_tok, lid, "g4_sel_recall", g4_sel_rec)
+            self._rec(k_tok, lid, "oracle_rel_l2", oracle_rel_l2)
+            self._rec(k_tok, lid, "indep_rel_l2", indep_rel_l2)
+            self._rec(k_tok, lid, "g4_rel_l2", g4_rel_l2)
+            self._rec(k_tok, lid, "selection_err_amr", oracle_amr - indep_amr)
+            self._rec(k_tok, lid, "sharing_err_amr", indep_amr - g4_amr)
+            self._rec(k_tok, lid, "selection_err_l2", indep_rel_l2 - oracle_rel_l2)
+            self._rec(k_tok, lid, "sharing_err_l2", g4_rel_l2 - indep_rel_l2)
+
+        return out
+
+    def summary(self) -> dict[str, Any]:
+        out: dict[str, Any] = {}
+        for k_tok in self.budgets:
+            per_layer: dict[str, dict[str, Any]] = {}
+            all_m: dict[str, list[float]] = {}
+            leader_m: dict[str, list[float]] = {}
+            follower_m: dict[str, list[float]] = {}
+            for lid in self.full_attention_layers:
+                role = "leader" if lid in self.leader_set else "follower"
+                ldat = self._accum[k_tok][lid]
+                if not ldat:
+                    continue
+                l_entry: dict[str, Any] = {"role": role}
+                for mkey, vals in ldat.items():
+                    mv = statistics.fmean(vals)
+                    l_entry[mkey] = round(mv, 6)
+                    all_m.setdefault(mkey, []).append(mv)
+                    if role == "leader":
+                        leader_m.setdefault(mkey, []).append(mv)
+                    else:
+                        follower_m.setdefault(mkey, []).append(mv)
+                per_layer[f"L{lid}"] = l_entry
+            out[f"K{k_tok}_C{k_tok * 4}"] = {
+                "all_layers_mean": {k: round(statistics.fmean(v), 6) for k, v in all_m.items()},
+                "leader_layers_mean": {k: round(statistics.fmean(v), 6) for k, v in leader_m.items()},
+                "follower_layers_mean": {k: round(statistics.fmean(v), 6) for k, v in follower_m.items()},
+                "per_layer": per_layer,
+            }
         return out
 
 
@@ -693,9 +1039,24 @@ def _build_arm_backend(
     measure_amr: bool,
     amr_stride: int = 8,
     chunk_blocks: int = 1024,
+    same_hs_probe_budgets: Sequence[int] = (),
 ) -> Any:
     if spec.kind == "dense":
-        return StaticDenseTritonGraphBackend(num_q_heads=num_q_heads, head_dim=head_dim, device=device)
+        dense_inner = StaticDenseTritonGraphBackend(num_q_heads=num_q_heads, head_dim=head_dim, device=device)
+        if same_hs_probe_budgets and measure_amr:
+            return SameHiddenStateProbeBackend(
+                dense_inner,
+                bank=bank,
+                shared_indexer_cache=shared_indexer_cache,
+                full_attention_layers=full_attn_layers,
+                follower_to_leader=DEFAULT_F2L,
+                budgets=same_hs_probe_budgets,
+                block_size=spec.block_size,
+                amr_stride=amr_stride,
+                chunk_blocks=chunk_blocks,
+                device=device,
+            )
+        return dense_inner
     if spec.kind == "oracle":
         assert spec.k_tokens is not None
         return StreamingBlockOracleBackend(
@@ -754,6 +1115,7 @@ def evaluate_sample_across_arms_shared_prefill(
     t0: float,
     max_wall_s: float,
     amr_stride: int = 8,
+    same_hs_probe_budgets: Sequence[int] = (),
 ) -> dict[str, dict[str, Any]]:
     """Run ONE shared BF16 prefill (populating Main KV, GDN, and 8L Indexer cache), then evaluate all arms."""
     seq_len = len(sample.prompt_ids)
@@ -825,9 +1187,10 @@ def evaluate_sample_across_arms_shared_prefill(
             num_q_heads=num_q_heads,
             head_dim=head_dim,
             device=device,
-            measure_amr=(spec.kind == "hhsa"),
+            measure_amr=(spec.kind in ("hhsa", "dense")),
             amr_stride=amr_stride,
             chunk_blocks=max(32, 4096 // max(1, spec.block_size)),
+            same_hs_probe_budgets=(same_hs_probe_budgets if sample.task == "paired_nll" else ()),
         )
         if hasattr(arm_backend, "reset_arm_state"):
             arm_backend.reset_arm_state()
@@ -856,6 +1219,9 @@ def evaluate_sample_across_arms_shared_prefill(
             synchronize(device)
             arm_wall_s = round(time.perf_counter() - t_a0, 3)
             amr_summary = arm_backend.tracker.summary() if hasattr(arm_backend, "tracker") else {}
+            same_hs_summary = (
+                arm_backend.summary() if isinstance(arm_backend, SameHiddenStateProbeBackend) else {}
+            )
             rec: dict[str, Any] = {
                 "record_type": "paired_nll",
                 "seq_len": seq_len,
@@ -871,6 +1237,7 @@ def evaluate_sample_across_arms_shared_prefill(
                 "mean_nll": round(statistics.fmean(nlls), 6),
                 "per_token_nll": [round(x, 6) for x in nlls],
                 "amr_summary": amr_summary,
+                "same_hs_decomposition": same_hs_summary,
                 "state_restore_verified": True,
             }
         else:
@@ -1147,27 +1514,48 @@ def _aggregate_length_results(
             "sink_block0_rate_all_mean",
             "sink_block0_rate_leader_mean",
             "sink_block0_rate_follower_mean",
+            "oracle_amr_all_layers_mean",
+            "oracle_amr_leader_layers_mean",
+            "oracle_amr_follower_layers_mean",
+            "candidate_amr_all_layers_mean",
+            "candidate_amr_leader_layers_mean",
+            "candidate_amr_follower_layers_mean",
+            "candidate_recall_all_layers_mean",
+            "candidate_recall_leader_layers_mean",
+            "candidate_recall_follower_layers_mean",
+            "final_selection_recall_all_layers_mean",
+            "final_selection_recall_leader_layers_mean",
+            "final_selection_recall_follower_layers_mean",
         )
         out: dict[str, Any] = {}
         for k in keys:
             vals = [s[k] for s in summaries if s.get(k) is not None]
-            out[k] = round(statistics.fmean(vals), 6) if vals else None
+            if vals:
+                out[k] = round(statistics.fmean(vals), 6)
+            elif k in ("amr_all_layers_mean", "amr_leader_layers_mean", "amr_follower_layers_mean", "sink_block0_rate_all_mean", "sink_block0_rate_leader_mean", "sink_block0_rate_follower_mean"):
+                out[k] = None
         per_layer_acc: dict[str, list[float]] = {}
         per_layer_role: dict[str, str] = {}
         per_layer_sink: dict[str, list[float]] = {}
+        per_layer_extra: dict[str, dict[str, list[float]]] = {}
         for s in summaries:
             for lname, ldat in (s.get("per_layer") or {}).items():
                 per_layer_role[lname] = ldat["role"]
                 per_layer_acc.setdefault(lname, []).append(ldat["amr_mean"])
                 per_layer_sink.setdefault(lname, []).append(ldat["sink_block0_rate"])
-        out["per_layer"] = {
-            lname: {
+                for ek in ("oracle_amr_mean", "candidate_amr_mean", "candidate_recall_mean", "final_selection_recall_mean"):
+                    if ldat.get(ek) is not None:
+                        per_layer_extra.setdefault(lname, {}).setdefault(ek, []).append(ldat[ek])
+        out["per_layer"] = {}
+        for lname in sorted(per_layer_acc.keys(), key=lambda x: int(x[1:])):
+            le: dict[str, Any] = {
                 "role": per_layer_role[lname],
                 "amr_mean": round(statistics.fmean(per_layer_acc[lname]), 6),
                 "sink_block0_rate": round(statistics.fmean(per_layer_sink[lname]), 4),
             }
-            for lname in sorted(per_layer_acc.keys(), key=lambda x: int(x[1:]))
-        }
+            for ek, evals in per_layer_extra.get(lname, {}).items():
+                le[ek] = round(statistics.fmean(evals), 6)
+            out["per_layer"][lname] = le
         return out
 
     arm_summary: dict[str, Any] = {}
@@ -1256,8 +1644,16 @@ def main() -> int:
     parser.add_argument("--split", choices=["dev"], default="dev")
     parser.add_argument(
         "--arm-set",
-        choices=["full", "128k_followup", "distill_screen", "k_sweep_speed"],
+        choices=["full", "128k_followup", "distill_screen", "k_sweep_speed", "structural_128k"],
         default="full",
+    )
+    parser.add_argument("--doc-ids", type=str, nargs="*", default=None)
+    parser.add_argument("--same-hs-probe-budgets", type=int, nargs="*", default=[])
+    parser.add_argument(
+        "--unseen-128k-base-checkpoint",
+        type=str,
+        default=None,
+        help="Optional label=path checkpoint to evaluate on strictly unseen 128K books (doc_ids beyond 001/002) at Selective g4 K2048/K4096.",
     )
     parser.add_argument("--lengths", type=int, nargs="+", default=[32768, 131072])
     parser.add_argument("--optional-64k", action="store_true", default=False)
@@ -1325,9 +1721,28 @@ def main() -> int:
     _log(t0, f"Unified block_size={block_size} (from bank.config.block_size), arm_set={args.arm_set} ({len(arms)} arms), amr_stride={args.amr_stride}")
 
     max_len_needed = max(list(args.lengths) + ([65536] if args.optional_64k else [])) + args.nll_eval_tokens
-    common_books = select_common_long_books(
-        tokenizer, docs, min_required_tokens=max_len_needed, n_books=args.n_books
-    )
+    if args.doc_ids:
+        doc_map = {str(d.get("doc_id")): d for d in docs}
+        common_books = []
+        for did in args.doc_ids:
+            if did not in doc_map:
+                raise ValueError(f"Requested --doc-ids {did!r} not found in dev split.")
+            doc = doc_map[did]
+            toks = tokenizer.encode(doc["text"], add_special_tokens=False)
+            if len(toks) < max_len_needed:
+                raise ValueError(f"Requested --doc-ids {did!r} has only {len(toks)} < {max_len_needed} tokens.")
+            common_books.append(
+                {
+                    "doc_id": did,
+                    "title": str(doc.get("title", "")),
+                    "tokens": toks,
+                    "token_count": len(toks),
+                }
+            )
+    else:
+        common_books = select_common_long_books(
+            tokenizer, docs, min_required_tokens=max_len_needed, n_books=args.n_books
+        )
     _log(
         t0,
         f"Selected {len(common_books)} common non-repeating PG-19 dev books (>= {max_len_needed} tok): "
@@ -1465,6 +1880,7 @@ def main() -> int:
                         t0=t0,
                         max_wall_s=args.max_wall_s,
                         amr_stride=args.amr_stride,
+                        same_hs_probe_budgets=tuple(args.same_hs_probe_budgets or ()),
                     )
                 )
 
@@ -1532,6 +1948,45 @@ def main() -> int:
                 retrieval_records=ret_records,
                 speed_results=speed_results,
             )
+            same_hs_per_book = {
+                str(rmap["dense_bf16"].get("doc_id") or rmap["dense_bf16"]["sample_id"]): rmap["dense_bf16"]["same_hs_decomposition"]
+                for rmap in nll_records
+                if rmap.get("dense_bf16") and rmap["dense_bf16"].get("same_hs_decomposition")
+            }
+            if same_hs_per_book:
+                agg_shs: dict[str, Any] = {}
+                first_b = next(iter(same_hs_per_book.values()))
+                for bkey in first_b.keys():
+                    agg_shs[bkey] = {}
+                    for grp in ("all_layers_mean", "leader_layers_mean", "follower_layers_mean"):
+                        mkeys = first_b[bkey][grp].keys()
+                        agg_shs[bkey][grp] = {
+                            mk: round(
+                                statistics.fmean(
+                                    bdata[bkey][grp][mk] for bdata in same_hs_per_book.values() if mk in bdata.get(bkey, {}).get(grp, {})
+                                ),
+                                6,
+                            )
+                            for mk in mkeys
+                        }
+                    per_l: dict[str, dict[str, Any]] = {}
+                    for lname, ldat in first_b[bkey]["per_layer"].items():
+                        le: dict[str, Any] = {"role": ldat["role"]}
+                        for mk in ldat.keys():
+                            if mk == "role":
+                                continue
+                            le[mk] = round(
+                                statistics.fmean(
+                                    bdata[bkey]["per_layer"][lname][mk]
+                                    for bdata in same_hs_per_book.values()
+                                    if lname in bdata.get(bkey, {}).get("per_layer", {})
+                                ),
+                                6,
+                            )
+                        per_l[lname] = le
+                    agg_shs[bkey]["per_layer"] = per_l
+                len_agg["same_hs_decomposition"] = agg_shs
+                len_agg["same_hs_decomposition_per_book"] = same_hs_per_book
             len_agg["length_wall_s"] = round(time.perf_counter() - t_len0, 2)
             len_agg["estimated_usd"] = round(len_agg["length_wall_s"] * A100_80GB_USD_PER_SEC, 4)
 
@@ -1841,6 +2296,87 @@ def main() -> int:
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                 _log(t0, f"Persisted unseen 32K diag {label} in {ex_agg['wall_s']:.1f}s")
+        if args.unseen_128k_base_checkpoint:
+            if "=" not in args.unseen_128k_base_checkpoint:
+                raise ValueError("--unseen-128k-base-checkpoint must be 'label=path'")
+            b_label, b_ckpt_str = args.unseen_128k_base_checkpoint.split("=", 1)
+            b_label = b_label.strip()
+            b_ckpt_path = Path(b_ckpt_str.strip())
+            unseen_128k_books = [
+                b for b in common_books if b["doc_id"] not in ("pg19_validation_001_bfb98bc955", "pg19_validation_002_03927e9d14")
+            ]
+            if unseen_128k_books and (time.perf_counter() - t0) < args.max_wall_s - 25.0:
+                _log(t0, f"================ UNSEEN 128K BASELINE {b_label} ({len(unseen_128k_books)} books) ================")
+                t_b0 = time.perf_counter()
+                b_bank, _ = IndexerBank.load_checkpoint(b_ckpt_path, map_location=device)
+                b_bank = b_bank.to(device=device, dtype=torch.bfloat16).eval()
+                r_b = int(b_bank.config.block_size)
+                b_arms = (
+                    AblationArmSpec("dense_bf16", "dense", "dense", None, None, r_b, True, False),
+                    AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r_b, True, False),
+                    AblationArmSpec("hhsa_g4_k4096_c16384", "hhsa", "selective_g4_4L", 4096, 16384, r_b, True, False),
+                )
+                b_nll_recs: list[dict[str, dict[str, Any]]] = []
+                b_jsonl = args.out_dir / f"s2_ablation_unseen_128k_{b_label}_records.jsonl"
+                for idx, book in enumerate(unseen_128k_books):
+                    if time.perf_counter() - t0 > args.max_wall_s:
+                        break
+                    samp = QualitySample(
+                        sample_id=f"dev_unseen128k_pg19_L131072_{idx:02d}",
+                        task="paired_nll",
+                        seq_len=131072,
+                        split="dev",
+                        seed=20_000 + idx,
+                        prompt_ids=book["tokens"][:131072],
+                        eval_continuation_ids=book["tokens"][131072 : 131072 + args.nll_eval_tokens],
+                        metadata={
+                            "doc_id": book["doc_id"],
+                            "title": book["title"],
+                            "eval_tokens": args.nll_eval_tokens,
+                            "single_coherent_document": True,
+                            "repetition_used": False,
+                        },
+                    )
+                    b_nll_recs.append(
+                        evaluate_sample_across_arms_shared_prefill(
+                            model=model,
+                            tokenizer=tokenizer,
+                            adapter=adapter,
+                            bank=b_bank,
+                            arms=b_arms,
+                            cache_argument=host.cache_argument,
+                            full_attn_layers=full_attn_layers,
+                            num_q_heads=num_q_heads,
+                            head_dim=head_dim,
+                            block_size=r_b,
+                            sample=samp,
+                            max_new_tokens=args.max_new_tokens,
+                            device=device,
+                            records_jsonl=b_jsonl,
+                            t0=t0,
+                            max_wall_s=args.max_wall_s,
+                            amr_stride=args.amr_stride,
+                        )
+                    )
+                b_agg = _aggregate_length_results(
+                    seq_len=131072,
+                    arms=b_arms,
+                    nll_records=b_nll_recs,
+                    retrieval_records=[],
+                    speed_results={},
+                )
+                b_agg["checkpoint_label"] = b_label
+                b_agg["checkpoint_path"] = str(b_ckpt_path)
+                b_agg["wall_s"] = round(time.perf_counter() - t_b0, 2)
+                (args.out_dir / f"s2_ablation_unseen_128k_{b_label}.json").write_text(
+                    json.dumps(b_agg, indent=2), encoding="utf-8"
+                )
+                summary["unseen_128k_baseline"] = b_agg
+                del b_bank
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+                _log(t0, f"Persisted unseen 128K baseline {b_label} in {b_agg['wall_s']:.1f}s")
     finally:
         adapter.uninstall(model)
 
