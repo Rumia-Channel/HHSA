@@ -1752,13 +1752,14 @@ def main() -> int:
         if args.unseen_32k_checkpoint:
             summary["unseen_32k_checkpoints"] = {}
             unseen_len = 32768
+            used_doc_ids = {str(b["doc_id"]) for b in common_books}
             all_long_32k = select_common_long_books(
                 tokenizer,
                 docs,
                 min_required_tokens=unseen_len + args.nll_eval_tokens,
-                n_books=args.n_books + 2,
+                n_books=len(docs),
             )
-            unseen_books = all_long_32k[args.n_books : args.n_books + 2]
+            unseen_books = [b for b in all_long_32k if str(b["doc_id"]) not in used_doc_ids][:2]
             summary["unseen_32k_books"] = [
                 {"doc_id": b["doc_id"], "title": b["title"], "token_count": b["token_count"]}
                 for b in unseen_books

@@ -236,6 +236,33 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   - Modal Volume 上の `s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt` は **重みのみ（weights-only）** であり、同 run の `trainer_state.pt` は最終 Step 160 で上書き済みのため、**Optimizer State（AdamW `exp_avg`/`exp_avg_sq`/`step`）・Scheduler State・RNG State を保持した厳密継続は既存ファイルからは不可能**。
   - `--init-checkpoint` による Stage 1（16K→32K）からの Warm Start で 8K を省略した場合（節約 `~$0.10 USD`）に生じる厳密差異は、(1) AdamW 1次/2次モーメントの 0 初期化、(2) Cosine LR 位相の step 0 リセット（厳密継続なら step 65 は `3.875e-5 × 0.2 = 7.75e-6` から減衰）、(3) RNG の seed 42 リセット、(4) `overall_data_fingerprint` が Stage 1–2 のみになる点の 4 項目。完全なビット厳密対照を優先する場合は `arm6a_low_lr_stage1plus_arm3` を 8K から通し実行する（8K 追加分は ~100s ≈ `\$0.10 USD`）。
 
+### 4.8 `arm6a`（Stage 1+ 低 LR 0.2x）8K→16K→32K 通し学習・Stage 0 一致検証・128K / 未使用書籍評価（2026-12-13 実測）
+- **実行実績と費用（追加費用上限 `\$1.00 USD`・累積上限 `\$14.00 USD` 厳守）**:
+  - 学習: `s3_gad_9b_arm6a_32k_screen_20261213T024501Z`（A100-80GB、`status=ok`、`container_wall_s = 614.04s`、Function 費用 **`\$0.6103 USD`**）。`backbone_preserved = true`、実消費トークン数 `2,603,853`（160 steps）、`overall_data_fingerprint = 8b275545dce4810efb7a63f7bf7ca3d86917387ba1d74b6b211b97c25aace39e`（`arm3` と完全一致）。
+  - 各ステージ末 `trainer_state`（Optimizer / Scheduler / RNG State）保存: `stage0_L8192_trainer_state.pt`（SHA-256 `40b567b9...`）、`stage1_L16384_trainer_state.pt`（`14d197f6...`）、`stage2_L32768_trainer_state.pt`（`ccbd5dc2...`）を全 3 ステージ末で Modal Volume へ保存完了。
+  - 評価: `s3_dev_eval_arm6a_128k_unseen_20261213T025829Z`（A100-80GB、`container_wall_s = 261.90s`、Function 費用 **`\$0.2603 USD`**）。`arm6a_stage1` / `arm6a_stage2` の 128K・32K 評価および未使用書籍 `base_4k` / `arm3_stage0`（2 冊完了）+ `arm6a_stage1`（1 冊目完了）を保存した直後、`app.py` 側 250s サブプロセス上限に到達して終了（**合計 Function 費用 `\$0.8706 USD`**、付随費込みでも `\$1.00 USD` 以内を維持するため再実行せず終了）。
+- **Stage 0 終了時（Step 64 / 8K）重みの `arm3` 一致検証**:
+  - ファイル SHA-256 は非一致（`arm3`: `d4a66f0e...` vs `arm6a`: `fd83abd0...`）だが、原因は CUDA/cuBLAS 並列リダクションの浮動小数点非決定性（FP32 の 1–3 ULP 差）および PyTorch zip アーカイブメタデータである。
+  - 全 48 テンソルでキー一致・完全一致 9/48 テンソル・**`max_abs_diff = 3.967e-07`**（`layers.31.q_proj.weight`）・**`mean_abs_diff = 2.948e-09`**。Step 1–64 のテレメトリ最大差も `lr = 0.0`、`mean_kl = 1.91e-07`、`mean_answer_loss = 2.55e-08`、`mean_margin_loss = 4.34e-07`、`grad_norm = 5.72e-05` であり、Step 65 開始時点で `kl = 0.326159`・`grad_norm = 4.9911` が一致した状態から `lr` のみが正確に `0.2000x`（`3.875e-5 → 7.750e-6`）へ分岐した（Stage 0 の微小数値差 `~4e-7` は存在するが、実質的に同一初期点からの Stage 1+ 0.2x LR 比較とみなせる）。
+- **128K / 32K 品質比較（PG-19 `dev` `001`/`002` + 32K retrieval、EM=1.0）**:
+
+| チェックポイント | Stage / LR 倍率 | 128K K512 ΔNLL (AMR) | 128K K2048 ΔNLL (AMR) | 32K K512 ΔNLL (AMR / EvRec) | 32K K2048 ΔNLL (AMR / EvRec) |
+| --- | --- | --- | --- | --- | --- |
+| `base_4k` | 親 4K | `+0.3077` (`0.2941`) | `+0.1934` (`0.4053`) | `+0.1121` (`0.5076` / `0.625`) | `+0.0516` (`0.6577` / `0.9375`) |
+| **`arm3_stage0_L8192`** | 8K / 1.0x | **`+0.2538`** (`0.2991`) | **`+0.1725`** (`0.4175`) | **`+0.0837`** (`0.5124` / `0.8125`) | `+0.0491` (`0.6676` / `1.000`) |
+| `arm3_stage1_L16384` | 16K / 1.0x | `+0.2975` (`0.3078`) | `+0.2412` (`0.4217`) | — | — |
+| `arm3_stage2_L32768` | 32K / 1.0x | `+0.2916` (`0.3056`) | `+0.2351` (`0.4230`) | `+0.1272` (`0.5162` / `0.8125`) | **`+0.0414`** (`0.6720` / `1.000`) |
+| **`arm6a_stage1_L16384`** | 16K / **0.2x** | **`+0.2563`** (`0.2997`) | `+0.1991` (`0.4159`) | — | — |
+| **`arm6a_stage2_L32768`** | 32K / **0.2x** | `+0.2650` (`0.3004`) | `+0.1944` (`0.4164`) | `+0.0924` (`0.5134` / `0.8125`) | `+0.0534` (`0.6664` / `1.000`) |
+
+- **未使用 PG-19 `dev` 書籍（`001`/`002` を厳密除外した `000` *The Making of Arguments* & `003` *Blackwood's*、32K）**:
+  - **Book `003` (*Blackwood's*)**: `base_4k` K512 `+0.0426` / K2048 `-0.0103` → **`arm3_stage0` K512 `+0.0330` / K2048 `-0.0232`**（両 K で改善、AMR も `0.3997→0.4074` / `0.6044→0.6112`）。
+  - **Book `000` (*The Making of Arguments*)**: `base_4k` K512 `+0.1111` (AMR `0.3787`) / K2048 `+0.0252` (AMR `0.5465`) に対し、`arm3_stage0` は AMR 改善（`0.3841` / `0.5536`）も ΔNLL は `+0.1361` / `+0.0437` と微悪化。`arm6a_stage1` は K512 **`+0.1191`**（AMR **`0.3860`**）で `arm3_stage0` 比 `-0.0170` 回復（K2048 `+0.0465` / AMR **`0.5544`**）。
+- **結論と示唆**:
+  1. Stage 1+ の低 LR（`0.2x`）は、`arm3` の 128K 退行を **16K 末で K512 94% 削減（`+0.2975 → +0.2563`）・K2048 61% 削減（`+0.2412 → +0.1991`）**、**32K 末で K512 70% 削減（`+0.2916 → +0.2650`）・K2048 65% 削減（`+0.2351 → +0.1944`）** し、32K K512 も `+0.1272 → +0.0924` へ改善した。
+  2. 一方で、0.2x LR でも 128K 絶対値で `arm3_stage0`（`+0.2538` / `+0.1725`）を上回ることはできず、Stage 1+ の 128K 退行は高 LR が主因（6〜9 割）であるものの、残余ドリフトは損失設計（固定 K 予算・Full-history KL とのミスマッチ）に起因する。
+  3. 今後は全ステージで保存した `stage0_L8192_trainer_state.pt` により厳密継続が可能であり、次の一手は **`arm4b` / `arm5b`（K2048 連動 + Union Top-K Restricted KL）** との分離比較または `arm3_stage0` のそのままの採用判断となる。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

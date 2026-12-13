@@ -28,6 +28,7 @@ import json
 import math
 import os
 import random
+import shutil
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -3370,6 +3371,14 @@ def run_gad_recall_distillation(
                     "backbone_sha": backbone_sha_before,
                 }
                 indexer_bank.save_checkpoint(stage_ckpt_path, metadata=stage_meta)
+                stage_trainer_state_path = stage_ckpt_dir / (
+                    f"stage{int(planned.stage_index)}_L{int(stage.seq_len)}_{TRAINER_STATE_FILENAME}"
+                )
+                src_trainer_state = output_dir / TRAINER_STATE_FILENAME
+                trainer_state_sha: str | None = None
+                if src_trainer_state.exists():
+                    shutil.copy2(src_trainer_state, stage_trainer_state_path)
+                    trainer_state_sha = _file_sha256(stage_trainer_state_path)
                 saved_stage_checkpoints.append(
                     {
                         "stage_index": int(planned.stage_index),
@@ -3378,6 +3387,12 @@ def run_gad_recall_distillation(
                         "tokens_seen": int(tokens_seen),
                         "path": str(stage_ckpt_path.as_posix()),
                         "sha256": _file_sha256(stage_ckpt_path),
+                        "trainer_state_path": (
+                            str(stage_trainer_state_path.as_posix())
+                            if trainer_state_sha is not None
+                            else None
+                        ),
+                        "trainer_state_sha256": trainer_state_sha,
                     }
                 )
             if cooldown_s > 0.0:
