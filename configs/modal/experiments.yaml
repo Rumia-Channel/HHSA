@@ -1384,3 +1384,98 @@ experiments:
       - --max-wall-s
       - "240"
 
+  s3_gad_9b_arm7ab_s1_pair:
+    priority: S3-arm7ab-s1-pair
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 760
+    description: "Run arm7a (Full KL + Teacher Top-K Ranking) and arm7b (Full KL + Attention Output Distillation) sequentially in one container sharing Triton JIT cache, strictly branching from arm6a_stage0 trainer_state through Stage 1 (step 128) with save-every-steps=8."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.training.run_loss_branch_pair
+      - --out-dir
+      - "{out_dir}"
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arms
+      - arm7a_low_lr_kl_ranking
+      - arm7b_low_lr_kl_output
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --resume
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_trainer_state.pt
+      - --resume-indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --expect-checkpoint-sha256
+      - fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077
+      - --max-tokens
+      - "2621440"
+      - --max-opt-steps
+      - "128"
+      - --save-every-steps
+      - "8"
+      - --seed
+      - "42"
+
+
+  s3_dev_eval_arm7ab_s1_128k:
+    priority: S3-arm7ab-eval-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 420
+    description: "Evaluate arm7a (KL+Ranking) and arm7b (KL+OutputDistill) Stage 1 checkpoints in one container on 128K PG-19 dev 4 books (004/006/001/002) with K2048/K4096 Selective g4 ΔNLL, Hard Top-K Same-HS Rel-L2, Selection Error, and L7/L11 breakdown."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm7ab_s1_pair/s3_gad_9b_arm7ab_s1_pair_20261213T062432Z/arm7a_low_lr_kl_ranking/indexer.pt
+      - --extra-128k-checkpoint
+      - arm7b_stage1=/vol/runs/phase8_modal/s3_gad_9b_arm7ab_s1_pair/s3_gad_9b_arm7ab_s1_pair_20261213T062432Z/arm7b_low_lr_kl_output/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen_k2k4
+      - --lengths
+      - "131072"
+      - --doc-ids
+      - pg19_validation_004_bc2797f46e
+      - pg19_validation_006_de32b3713d
+      - pg19_validation_001_bfb98bc955
+      - pg19_validation_002_03927e9d14
+      - --same-hs-probe-budgets
+      - "2048"
+      - "4096"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-128k-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "360"

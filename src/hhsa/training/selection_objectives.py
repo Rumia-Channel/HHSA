@@ -199,8 +199,10 @@ def compute_attention_output_distill_loss(
     block_size: int = 4,
     topk_blocks: int = 512,
     support_topk_blocks: int | None = None,
+    max_pos_fraction: float | None = None,
     gate_tau: float = 1.0,
     mandatory_sink_blocks: int = 1,
+    block_slot_ids: torch.LongTensor | None = None,
     row_chunk_size: int = 16,
     eps: float = 1e-6,
 ) -> tuple[torch.Tensor, int, dict[str, float]]:
@@ -279,7 +281,11 @@ def compute_attention_output_distill_loss(
                 with torch.no_grad():
                     s_det_i = s_i.detach().masked_fill(~v_mask_i, float("-inf"))
                     t_det_i = t_i.masked_fill(~v_mask_i, float("-inf"))
-                    k_th_i = min(k_thresh, n_val_i)
+                    if max_pos_fraction is not None:
+                        k_frac = max(1, int(n_val_i * float(max_pos_fraction)))
+                        k_th_i = min(k_thresh, k_frac, max(1, n_val_i - 1))
+                    else:
+                        k_th_i = min(k_thresh, n_val_i)
                     k_sp_i = min(k_sup, n_val_i)
 
                     all_kept = k_th_i >= n_val_i
@@ -296,14 +302,24 @@ def compute_attention_output_distill_loss(
                     u_mask = torch.zeros((n_blk,), dtype=torch.bool, device=device)
                     u_mask.scatter_(0, s_idx, True)
                     u_mask.scatter_(0, t_idx, True)
-                    n_sink = min(max(0, int(mandatory_sink_blocks)), n_blk)
-                    if n_sink > 0:
-                        u_mask[:n_sink] = True
+                    n_sink = max(0, int(mandatory_sink_blocks))
+                    if block_slot_ids is not None:
+                        slot_ids_i = block_slot_ids[bi, mi]  # [M_cand]
+                        if n_sink > 0:
+                            u_mask = u_mask | ((slot_ids_i >= 0) & (slot_ids_i < n_sink))
+                    else:
+                        if n_sink > 0:
+                            u_mask[: min(n_sink, n_blk)] = True
                     u_mask = u_mask & v_mask_i
-                    u_blks = torch.nonzero(u_mask, as_tuple=False).squeeze(-1)  # [U]
-                    n_u = int(u_blks.shape[0])
+                    u_slots = torch.nonzero(u_mask, as_tuple=False).squeeze(-1)  # [U] indices into s_i
+                    n_u = int(u_slots.shape[0])
                     if n_u == 0:
                         continue
+                    u_blks = (
+                        slot_ids_i.index_select(0, u_slots)
+                        if block_slot_ids is not None
+                        else u_slots
+                    )  # [U] actual global block IDs
 
                     # Expand past support blocks to token indices [U * r]
                     offs = torch.arange(r, device=device, dtype=torch.long)
@@ -334,7 +350,7 @@ def compute_attention_output_distill_loss(
                     is_sink_blk = u_blks < n_sink
 
                 # Differentiable block log-gate for past support blocks (0.0 for sink & active tail)
-                s_u = s_i.index_select(0, u_blks)  # [U] (grad flows here!)
+                s_u = s_i.index_select(0, u_slots)  # [U] (grad flows here!)
                 if theta_i is None:
                     blk_log_gate = s_u * 0.0
                 else:

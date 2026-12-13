@@ -282,6 +282,49 @@ arms:
     kl_rows: 2048
     teacher_pool: sum
 
+  # Arm 7a: Strict Stage 1 branch from arm6a_stage0 trainer_state (Full KL + Teacher Top-K Ranking Loss),
+  # preserving Stage 1+ 0.2x LR and data order, targeting K2048 (512 blocks @ r=4) boundary and
+  # including Teacher Top-K blocks outside Follower Candidate Pool so gradient reaches Indexer.
+  arm7a_low_lr_kl_ranking:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.5
+    ranking_topk_blocks: 512
+    ranking_max_pos_fraction: 0.25
+    ranking_hard_neg_blocks: 512
+    ranking_margin: 1.0
+    lambda_output: 0.0
+    include_teacher_topk_outside_pool: true
+
+  # Arm 7b: Strict Stage 1 branch from arm6a_stage0 trainer_state (Full KL + Attention Output Distillation),
+  # preserving Stage 1+ 0.2x LR and data order, value-aware midpoint log-sigmoid gated Rel-L2 against
+  # frozen dense SDPA out_full, including Teacher Top-K blocks outside Follower Candidate Pool.
+  arm7b_low_lr_kl_output:
+    synthetic_ratio: 0.3
+    lambda_kl: 1.0
+    lambda_answer: 0.0
+    mu_margin: 0.0
+    margin: 2.0
+    restrict_kl: false
+    stage_lr_multipliers: [1.0, 0.2, 0.2, 0.2]
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.0
+    lambda_output: 5.0
+    output_topk_blocks: 512
+    output_support_topk_blocks: 256
+    output_max_pos_fraction: 0.25
+    output_gate_tau: 1.0
+    output_rows: 128
+    include_teacher_topk_outside_pool: true
+
 gpu_safety:
   lm_head_chunk_size: 512
   inter_step_cooldown_seconds: 0.0

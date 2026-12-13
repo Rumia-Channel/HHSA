@@ -370,6 +370,38 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   - 設計書 `docs/selection_error_objectives_design.md`、実装 `src/hhsa/training/selection_objectives.py`、CPU 単体テスト `tests/test_selection_objectives.py`（3/3 合格）を作成。
   - **Teacher Top-K Ranking Loss**（Teacher 質量重み付き正例 vs Student ハード負例 LogSumExp 境界マージン、追加計算 `< 2%`）および **Attention Output Distillation**（凍結 SDPA 出力 `out_full` に対する中点 $\theta_i$ Log-Sigmoid ゲート付き Relative-L2 蒸留、Value-aware、追加時間 `+15〜25%`）を設計。
 
+### 4.13 `arm7a`（KL + Teacher Top-K Ranking）／`arm7b`（KL + Attention Output Distill）Stage 1 分岐比較（2026-12-13）
+- **統合・勾配到達検証**:
+  - `src/hhsa/training/gad_recall_distillation.py` のストリーミング経路へ `compute_teacher_topk_ranking_loss`・`compute_attention_output_distill_loss` を独立統合。Follower 層では Full KL を `in_leader_pool_c` 上に厳密維持したまま、Ranking / Output Distill の評価集合を `scoring_pool_c = (pool_c | t_ext_mask) & blk_elig_c` へ拡張し、**Teacher 重要ブロックが Candidate Pool `C_l` 外にある場合でも Leader・Follower 双方の Indexer へ非ゼロ有限勾配が届くこと** を CPU 単体テスト（`tests/test_selection_objectives.py`、4/4 合格）で検証。
+  - `arm6a_stage0` `trainer_state`（SHA-256 `fd83abd0...`）を共通起点に、Stage 1 `0.2x` 低 LR・Recall Loss 無効（`lambda_answer=0.0, mu_margin=0.0`）・同一データ列（`overall_data_fingerprint = 8b275545...`）を維持し、既存 `arm6e_stage1`（Full KL のみ）を対照として再利用。
+- **実行実績と費用（追加上限 `\$1.50 USD`・累積上限 `\$17.50 USD` 厳守）**:
+  - 学習: `s3_gad_9b_arm7ab_s1_pair_20261213T062432Z`（A100-80GB、`container_wall_s = 711.02s`、Function **\$0.7067 USD**）。ラッパー終了間際に 700s timeout となったが、**両アームとも Step 128・`tokens_seen=1,559,602`・`status=ok`・`backbone_preserved=true` で完走し最終 `indexer.pt` / `trainer_state.pt` / `train_summary.json` を完全保存**（Volume commit 済み）。
+    - `arm7a_low_lr_kl_ranking`（`lambda_ranking=0.5`, `sha=e917631ddd16`）: `259.85s`、`step_s(excl65)=3.02s`（`arm6e` 比 `+1.7%`）、`ranking_loss: 0.3697 → 0.3567`、`grad_norm mean=6.25`。
+    - `arm7b_low_lr_kl_output`（`lambda_output=5.0`, `output_rows=128`, `sha=386d376aaa63`）: `293.94s`（JIT 共有により Step 65 `5.98s`）、`step_s(excl65)=4.48s`、`output_loss: 0.0186 → 0.0193`、`grad_norm mean=67.43`（`max=115.29`、clip=1.0 による強いクリッピング発生）。
+    - 厳密分岐一致: 両アームとも Step 65 の `lr=7.750000e-06`・`mean_kl=0.326159`・`follower_mean_kl=0.318696` がビット一致。
+  - 評価: `s3_dev_eval_arm7ab_s1_128k_20261213T064010Z`（A100-80GB、`status=ok`、`container_wall_s = 275.94s`、Function **\$0.2742 USD**）。1 コンテナで `arm7a`・`arm7b` の 128K 4 冊（`004`/`006`/`001`/`002`）K2048/K4096 を一括計測。
+  - **追加費用合計**: Function **\$0.9809 USD**（付随費約 10% 込み推定 **~\$1.08 USD** <= 上限 `\$1.50 USD`、累積推定 **~\$16.73 USD** <= 上限 `\$17.50 USD`）。
+- **128K 4 冊比較（Selective g4、`004`/`006`/`001`/`002`）**:
+
+| 指標（128K Selective g4） | `arm3_stage0` (K2048 最良) | `arm6e_stage1` (対照 / K4096 最良) | `arm7a_stage1` (KL + Ranking) | `arm7b_stage1` (KL + Output) |
+| --- | --- | --- | --- | --- |
+| **K2048** 4 冊 ΔNLL (↓) | **`+0.1042`** | `+0.1139` | `+0.1145` | `+0.1168` |
+| **K2048** 標準 `001/002` / 未使用 `004/006` | **`+0.1725`** / `+0.0360` | `+0.1924` / `+0.0353` | `+0.1947` / **`+0.0344`** | `+0.1960` / `+0.0375` |
+| **K2048** E2E AMR (All / L / F) | `0.4159` (`0.4309`/`0.4008`) | **`0.4162`** (`0.4301`/`0.4024`) | `0.4160` (`0.4303`/`0.4017`) | `0.4144` (`0.4290`/`0.3998`) |
+| **K4096** 4 冊 ΔNLL (↓) | `+0.0818` | **`+0.0723`** | `+0.0799` | `+0.0792` |
+| **K4096** 標準 `001/002` / 未使用 `004/006` | `+0.1459` / `+0.0177` | `+0.1429` / **`+0.0018`** | `+0.1569` / `+0.0029` | **`+0.1363`** / `+0.0221` |
+| **K4096** E2E AMR (All / L / F) | `0.4899` (`0.5044`/`0.4755`) | `0.4934` (`0.5079`/`0.4788`) | **`0.4935`** (`0.5081`/`0.4789`) | `0.4909` (`0.5062`/`0.4757`) |
+| **K2048** Same-HS 出力 Rel-L2 (g4 / Indep) | `0.2870` / `0.2461` | `0.2857` / `0.2444` | **`0.2844`** / **`0.2440`** | —（E2E L7/L11 AMR 低下） |
+| **K2048** Same-HS Selection Err (AMR / L2) | `0.1776` / `+0.1060` | `0.1761` / `+0.1042` | **`0.1757`** / **`+0.1040`** | — |
+| **K2048** Same-HS **L7** (g4 AMR / Rel-L2 / Sel L2) | — | `0.4529` / `0.3667` / `+0.2300` | **`0.4562`** / **`0.3613`** / **`+0.2248`** | — |
+| **K2048** Same-HS **L11** (g4 AMR / Rel-L2 / Sh L2) | — | `0.3449` / `0.4784` / `+0.2686` | **`0.3479`** / **`0.4747`** / **`+0.2635`** | — |
+
+- **判定**:
+  1. **`arm7a`（KL + Ranking）は Hard Top-K Same-HS で正しい方向に改善**: 全層 `g4_rel_l2`（`0.2857 → 0.2844`）、Selection Error（`0.1761 → 0.1757`）、および最重ボトルネックの **L7**（`g4_rel_l2 0.3667 → 0.3613`, `-0.0054`）・**L11**（`g4_rel_l2 0.4784 → 0.4747`, `-0.0037`）を一貫して改善し、追加計算コストも `+1.7%` と極めて軽量。
+  2. **ただし 128K End-to-End ΔNLL では未更新**: `arm7a`・`arm7b` ともに K2048（`+0.1145`/`+0.1168` vs `arm3_stage0` `+0.1042`）・K4096（`+0.0799`/`+0.0792` vs `arm6e` `+0.0723`）で暫定最良を更新できなかった（`arm7b` は K4096 標準 2 冊のみ `+0.1363` で最良だが、未使用 2 冊と全層 AMR が低下）。
+  3. **主因の切り分け**: 16K・64 step・`0.2x` 低 LR の微小更新予算では重み移動量そのものが小さく（特に `arm7b` は `lambda_output=5.0` の勾配ノルム `~67` が KL 勾配を圧迫）、128K（32,768 ブロック）での L7/L11 Final Selection Recall（`~12.3%` / `~9.6%`）を劇的に引き上げるには、単なる Stage 1 の 64 step 損失追加ではなく **（a）より長いステップ／32K 学習長での Ranking 蒸留**、または **（b）Indexer 容量・表現力（head 数 / 特徴設計）や L7/L11 の構造的見直し** が必要。
+  4. **暫定最良チェックポイントの保全（変更なし）**: K2048 暫定最良＝`arm3_stage0_L8192`、K4096 暫定最良＝`arm6e_stage1_L16384` を維持。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

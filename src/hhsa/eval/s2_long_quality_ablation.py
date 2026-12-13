@@ -2073,6 +2073,7 @@ def main() -> int:
                             t0=t0,
                             max_wall_s=args.max_wall_s,
                             amr_stride=args.amr_stride,
+                            same_hs_probe_budgets=tuple(int(x) for x in args.same_hs_probe_budgets),
                         )
                     )
                 ex_agg = _aggregate_length_results(

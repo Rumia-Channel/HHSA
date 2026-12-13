@@ -84,6 +84,10 @@ from hhsa.training.recall_distillation import (
     compute_restricted_kl_loss,
     sample_kl_query_rows,
 )
+from hhsa.training.selection_objectives import (
+    compute_attention_output_distill_loss,
+    compute_teacher_topk_ranking_loss,
+)
 from hhsa.utils.device import (
     empty_cache,
     get_device,
@@ -120,6 +124,19 @@ class GADRecallLossConfig:
     restrict_kl_mode: str = "student_topk"
     kl_rows: int | None = None
     teacher_pool: str = "sum"
+    # Selection-Error-targeted objectives (arm7a / arm7b)
+    lambda_ranking: float = 0.0
+    ranking_topk_blocks: int = 512
+    ranking_max_pos_fraction: float = 0.25
+    ranking_hard_neg_blocks: int = 512
+    ranking_margin: float = 1.0
+    lambda_output: float = 0.0
+    output_topk_blocks: int = 512
+    output_support_topk_blocks: int = 256
+    output_max_pos_fraction: float = 0.25
+    output_gate_tau: float = 1.0
+    output_rows: int = 128
+    include_teacher_topk_outside_pool: bool = True
 
     def validate(self) -> None:
         if not math.isfinite(float(self.lambda_kl)) or self.lambda_kl < 0.0:
@@ -130,6 +147,10 @@ class GADRecallLossConfig:
             raise ValueError(f"mu_margin must be a finite value >= 0, got {self.mu_margin}")
         if not math.isfinite(float(self.margin)) or self.margin < 0.0:
             raise ValueError(f"margin must be a finite value >= 0, got {self.margin}")
+        if not math.isfinite(float(self.lambda_ranking)) or self.lambda_ranking < 0.0:
+            raise ValueError(f"lambda_ranking must be >= 0, got {self.lambda_ranking}")
+        if not math.isfinite(float(self.lambda_output)) or self.lambda_output < 0.0:
+            raise ValueError(f"lambda_output must be >= 0, got {self.lambda_output}")
         if self.kl_rows is not None and int(self.kl_rows) < 1:
             raise ValueError(f"kl_rows must be >= 1 when provided, got {self.kl_rows}")
         if self.restrict_topk_blocks < 2:
@@ -144,7 +165,7 @@ class GADRecallLossConfig:
             raise ValueError(f"teacher_pool must be 'sum' or 'max', got {self.teacher_pool!r}")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        d: dict[str, Any] = {
             "lambda_kl": float(self.lambda_kl),
             "lambda_answer": float(self.lambda_answer),
             "mu_margin": float(self.mu_margin),
@@ -155,6 +176,24 @@ class GADRecallLossConfig:
             "kl_rows": (int(self.kl_rows) if self.kl_rows is not None else None),
             "teacher_pool": str(self.teacher_pool),
         }
+        if self.lambda_ranking > 0.0 or self.lambda_output > 0.0:
+            d.update(
+                {
+                    "lambda_ranking": float(self.lambda_ranking),
+                    "ranking_topk_blocks": int(self.ranking_topk_blocks),
+                    "ranking_max_pos_fraction": float(self.ranking_max_pos_fraction),
+                    "ranking_hard_neg_blocks": int(self.ranking_hard_neg_blocks),
+                    "ranking_margin": float(self.ranking_margin),
+                    "lambda_output": float(self.lambda_output),
+                    "output_topk_blocks": int(self.output_topk_blocks),
+                    "output_support_topk_blocks": int(self.output_support_topk_blocks),
+                    "output_max_pos_fraction": float(self.output_max_pos_fraction),
+                    "output_gate_tau": float(self.output_gate_tau),
+                    "output_rows": int(self.output_rows),
+                    "include_teacher_topk_outside_pool": bool(self.include_teacher_topk_outside_pool),
+                }
+            )
+        return d
 
 
 GADRecallConfig = GADRecallLossConfig
@@ -1598,6 +1637,23 @@ class GADRecallDistillationBackend:
         ans_scale = float(lcfg.lambda_answer) / (max(1, total_answer) * accum)
         margin_scale = float(lcfg.mu_margin) / (max(1, total_margin) * accum)
 
+        # Deterministic sub-sampling of rows for Attention Output Distillation (keeps VRAM/speed tight)
+        if lcfg.lambda_output > 0.0 and m_active > 0 and n_blk > 0:
+            kl_act_mask = kl_row_sel[active_idx] & (blk_elig_act.sum(dim=-1)[0] >= 2)
+            kl_act_pos = torch.nonzero(kl_act_mask, as_tuple=False).squeeze(-1).tolist()
+            n_out_target = min(int(lcfg.output_rows), len(kl_act_pos))
+            out_row_act = torch.zeros((m_active,), dtype=torch.bool, device=device)
+            if n_out_target > 0:
+                rng_out = random.Random(int(self._current_seed) * 1_000_033 + int(self._current_step) * 7_919 + layer_idx * 97)
+                chosen_out = rng_out.sample(kl_act_pos, n_out_target)
+                out_row_act[chosen_out] = True
+            total_out = max(1, int(out_row_act.sum().item()) * b)
+        else:
+            out_row_act = torch.zeros((m_active,), dtype=torch.bool, device=device)
+            total_out = 1
+        rank_scale = float(lcfg.lambda_ranking) / (max(1, total_kl) * accum)
+        out_scale = float(lcfg.lambda_output) / (max(1, total_out) * accum)
+
         need_leader_pool_tensor = is_leader and (not plan.is_last_in_group)
         pool_mask_act: torch.BoolTensor | None = (
             torch.zeros((b, m_active, n_blk), dtype=torch.bool, device=device)
@@ -1617,6 +1673,10 @@ class GADRecallDistillationBackend:
         ans_cnt_val = 0
         margin_sum_val = 0.0
         margin_cnt_val = 0
+        rank_sum_val = 0.0
+        rank_cnt_val = 0
+        out_sum_val = 0.0
+        out_cnt_val = 0
         overlap_blocks = 0
         total_decoy_blocks = 0
         leader_pool_captured = 0
@@ -1637,19 +1697,22 @@ class GADRecallDistillationBackend:
                 q_pos_c = inputs.query_positions[:, row_idx_c]
                 q_row_c = q_row_mask[:, row_idx_c]
                 kl_sel_c = kl_row_sel[row_idx_c]
+                out_sel_c = out_row_act[c0:c1]
                 blk_elig_c = blk_elig_act[:, c0:c1, :]
 
                 has_q_c = bool(q_row_c.any().item())
                 need_kl_c = lcfg.lambda_kl > 0.0 and bool(kl_sel_c.any().item())
+                need_rank_c = lcfg.lambda_ranking > 0.0 and bool(kl_sel_c.any().item())
+                need_out_c = lcfg.lambda_output > 0.0 and bool(out_sel_c.any().item())
                 need_ans_c = lcfg.lambda_answer > 0.0 and total_answer > 0 and has_q_c
                 need_mar_c = lcfg.mu_margin > 0.0 and total_margin > 0 and has_q_c
-                need_loss_c = need_kl_c or need_ans_c or need_mar_c
+                need_loss_c = need_kl_c or need_rank_c or need_out_c or need_ans_c or need_mar_c
                 need_pool_c = need_leader_pool_tensor or (measure_leader_recall and has_q_c)
                 if not need_loss_c and not need_pool_c:
                     continue
 
                 teacher_c: torch.Tensor | None = None
-                if need_kl_c:
+                if need_kl_c or need_rank_c or need_out_c:
                     synchronize(device)
                     _t_teach_0 = time.perf_counter()
                     q_chunk = inputs.query[:, :, row_idx_c, :]
@@ -1667,6 +1730,7 @@ class GADRecallDistillationBackend:
                     self.last_teacher_time_s += time.perf_counter() - _t_teach_0
 
                 h_c = hidden_det[:, row_idx_c, :]
+                slot_ids_for_out: torch.LongTensor | None = None
                 if is_leader:
                     score_ctx = (
                         torch.enable_grad()
@@ -1700,14 +1764,38 @@ class GADRecallDistillationBackend:
                     if not need_loss_c:
                         continue
                     valid_c = blk_elig_c
+                    kl_valid_c = blk_elig_c
                     teacher_target = teacher_c
+                    sel_teacher_target = teacher_c
                     ans_mask_c: torch.BoolTensor = ans_blk
                     dec_mask_c: torch.BoolTensor = dec_blk
                 else:
                     assert pool_eff_active is not None
                     with torch.no_grad():
                         pool_c = pool_eff_active[:, c0:c1, :]
-                        cand_pos, cand_seg = extract_candidate_pool_from_mask(pool_c, blk_pos, None)
+                        scoring_pool_c = pool_c
+                        if (
+                            (need_rank_c or need_out_c)
+                            and lcfg.include_teacher_topk_outside_pool
+                            and teacher_c is not None
+                        ):
+                            k_ext = min(
+                                max(
+                                    int(lcfg.ranking_topk_blocks) if lcfg.lambda_ranking > 0.0 else 0,
+                                    int(lcfg.output_support_topk_blocks) if lcfg.lambda_output > 0.0 else 0,
+                                ),
+                                n_blk,
+                            )
+                            if k_ext >= 1:
+                                t_masked_all = teacher_c.masked_fill(~blk_elig_c, float("-inf"))
+                                _, t_ext_idx = torch.topk(
+                                    t_masked_all, k=k_ext, dim=-1, largest=True, sorted=False
+                                )
+                                t_ext_mask = torch.zeros_like(blk_elig_c, dtype=torch.bool)
+                                t_ext_mask.scatter_(dim=-1, index=t_ext_idx, value=True)
+                                scoring_pool_c = (pool_c | t_ext_mask) & blk_elig_c
+
+                        cand_pos, cand_seg = extract_candidate_pool_from_mask(scoring_pool_c, blk_pos, None)
                         cand_slot_idx, cand_elig, _ = map_candidate_pool_to_block_slots(
                             cand_pos,
                             cand_seg,
@@ -1717,19 +1805,25 @@ class GADRecallDistillationBackend:
                             block_size=r,
                             is_contiguous_blocks=True,
                         )
+                        safe_slots = cand_slot_idx.clamp_min(0)
+                        in_leader_pool_c = torch.gather(pool_c, dim=-1, index=safe_slots) & cand_elig
                         teacher_target = (
+                            renormalize_teacher_to_candidates(teacher_c, cand_slot_idx, in_leader_pool_c)
+                            if teacher_c is not None
+                            else None
+                        )
+                        sel_teacher_target = (
                             renormalize_teacher_to_candidates(teacher_c, cand_slot_idx, cand_elig)
                             if teacher_c is not None
                             else None
                         )
-                        safe_slots = cand_slot_idx.clamp_min(0)
                         ans_mask_c = (
                             torch.gather(
                                 ans_blk[:, None, :].expand(b, c1 - c0, n_blk),
                                 dim=-1,
                                 index=safe_slots,
                             )
-                            & cand_elig
+                            & in_leader_pool_c
                         )
                         dec_mask_c = (
                             torch.gather(
@@ -1737,9 +1831,11 @@ class GADRecallDistillationBackend:
                                 dim=-1,
                                 index=safe_slots,
                             )
-                            & cand_elig
+                            & in_leader_pool_c
                         )
                         valid_c = cand_elig
+                        kl_valid_c = in_leader_pool_c
+                        slot_ids_for_out = cand_slot_idx
 
                     score_ctx = torch.enable_grad() if self.backward_enabled else torch.no_grad()
                     with score_ctx:
@@ -1752,7 +1848,7 @@ class GADRecallDistillationBackend:
 
                     if need_kl_c and teacher_target is not None:
                         has_t_mass = teacher_target.sum(dim=-1) > 1e-12
-                        kl_mask_c = valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
+                        kl_mask_c = kl_valid_c & kl_sel_c[None, :, None] & has_t_mass.unsqueeze(-1)
                         if lcfg.restrict_kl:
                             kl_s, kl_c = compute_restricted_kl_loss(
                                 idx_scores,
@@ -1767,6 +1863,55 @@ class GADRecallDistillationBackend:
                         kl_cnt_val += int(kl_c)
                         if kl_c > 0:
                             chunk_loss = chunk_loss + kl_s * kl_scale
+                            has_grad_term = True
+
+                    if need_rank_c and sel_teacher_target is not None:
+                        rank_mask_c = valid_c & kl_sel_c[None, :, None]
+                        rk_s, rk_c, _rk_diag = compute_teacher_topk_ranking_loss(
+                            idx_scores,
+                            sel_teacher_target,
+                            rank_mask_c,
+                            topk_blocks=int(lcfg.ranking_topk_blocks),
+                            max_pos_fraction=float(lcfg.ranking_max_pos_fraction),
+                            hard_neg_blocks=int(lcfg.ranking_hard_neg_blocks),
+                            margin=float(lcfg.ranking_margin),
+                            weight_by_teacher_mass=True,
+                        )
+                        rank_sum_val += float(rk_s.detach().item())
+                        rank_cnt_val += int(rk_c)
+                        if rk_c > 0:
+                            chunk_loss = chunk_loss + rk_s * rank_scale
+                            has_grad_term = True
+
+                    if need_out_c and sel_teacher_target is not None:
+                        out_local_idx = torch.nonzero(out_sel_c, as_tuple=False).squeeze(-1)
+                        out_row_ids_c = row_idx_c.index_select(0, out_local_idx)
+                        o_s, o_c, _o_diag = compute_attention_output_distill_loss(
+                            idx_scores.index_select(1, out_local_idx),
+                            sel_teacher_target.index_select(1, out_local_idx),
+                            valid_c.index_select(1, out_local_idx),
+                            inputs.query.index_select(2, out_row_ids_c),
+                            inputs.key,
+                            inputs.value,
+                            out_full.index_select(2, out_row_ids_c),
+                            q_pos_c.index_select(1, out_local_idx),
+                            scaling=float(inputs.scaling),
+                            block_size=r,
+                            topk_blocks=int(lcfg.output_topk_blocks),
+                            support_topk_blocks=int(lcfg.output_support_topk_blocks),
+                            max_pos_fraction=float(lcfg.output_max_pos_fraction),
+                            gate_tau=float(lcfg.output_gate_tau),
+                            mandatory_sink_blocks=int(self.mandatory_sink_blocks),
+                            block_slot_ids=(
+                                slot_ids_for_out.index_select(1, out_local_idx)
+                                if slot_ids_for_out is not None
+                                else None
+                            ),
+                        )
+                        out_sum_val += float(o_s.detach().item())
+                        out_cnt_val += int(o_c)
+                        if o_c > 0:
+                            chunk_loss = chunk_loss + o_s * out_scale
                             has_grad_term = True
 
                     if need_ans_c:
@@ -1840,6 +1985,10 @@ class GADRecallDistillationBackend:
             "is_leader": 1.0 if is_leader else 0.0,
             "kl": (kl_sum_val / kl_cnt_val) if kl_cnt_val > 0 else 0.0,
             "kl_active_rows": float(kl_cnt_val),
+            "ranking_loss": (rank_sum_val / rank_cnt_val) if rank_cnt_val > 0 else 0.0,
+            "ranking_active_rows": float(rank_cnt_val),
+            "output_loss": (out_sum_val / out_cnt_val) if out_cnt_val > 0 else 0.0,
+            "output_active_rows": float(out_cnt_val),
             "answer_loss": (ans_sum_val / ans_cnt_val) if ans_cnt_val > 0 else 0.0,
             "answer_active_rows": float(ans_cnt_val),
             "margin_loss": (margin_sum_val / margin_cnt_val) if margin_cnt_val > 0 else 0.0,
@@ -1927,6 +2076,18 @@ def build_loss_config(
         restrict_kl_mode=str(arm_cfg.get("restrict_kl_mode", "student_topk")),
         kl_rows=(int(arm_cfg["kl_rows"]) if arm_cfg.get("kl_rows") is not None else None),
         teacher_pool=str(arm_cfg.get("teacher_pool", default_teacher_pool)),
+        lambda_ranking=float(arm_cfg.get("lambda_ranking", 0.0)),
+        ranking_topk_blocks=int(arm_cfg.get("ranking_topk_blocks", 512)),
+        ranking_max_pos_fraction=float(arm_cfg.get("ranking_max_pos_fraction", 0.25)),
+        ranking_hard_neg_blocks=int(arm_cfg.get("ranking_hard_neg_blocks", 512)),
+        ranking_margin=float(arm_cfg.get("ranking_margin", 1.0)),
+        lambda_output=float(arm_cfg.get("lambda_output", 0.0)),
+        output_topk_blocks=int(arm_cfg.get("output_topk_blocks", 512)),
+        output_support_topk_blocks=int(arm_cfg.get("output_support_topk_blocks", 256)),
+        output_max_pos_fraction=float(arm_cfg.get("output_max_pos_fraction", 0.25)),
+        output_gate_tau=float(arm_cfg.get("output_gate_tau", 1.0)),
+        output_rows=int(arm_cfg.get("output_rows", 128)),
+        include_teacher_topk_outside_pool=bool(arm_cfg.get("include_teacher_topk_outside_pool", True)),
     )
     config.validate()
     return config
