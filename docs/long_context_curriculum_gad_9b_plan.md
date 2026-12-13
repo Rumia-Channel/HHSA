@@ -346,6 +346,30 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   - `configs/gad_recall_distill_qwen35_9b.yaml` に `arm6e_low_lr_kl_only`、`configs/modal/experiments.yaml` に `s3_gad_9b_arm6e_s1_branch`（`timeout_s=400`, `--save-every-steps 8`）を追加し CPU 検証完了。
   - `arm6a_stage0` `trainer_state` を起点とし、同一データ列（`synthetic_ratio=0.3`）・Full KL・Stage 1+ `0.2x` 低 LR を完全維持したまま、**Recall Loss のみ無効化（`lambda_answer=0.0, mu_margin=0.0`）** して Stage 1（Step 128）まで分岐継続する設計（見込み Function 費用 `~$0.30 USD`、GPU 起動はユーザー承認まで保留）。
 
+### 4.12 `arm6e_low_lr_kl_only`（Recall Loss 除去）Stage 1 分岐学習・128K 4 冊評価 & Selection-Error 目的関数 CPU 設計（2026-12-13）
+- **実行実績と費用（追加上限 `\$0.65 USD`・累積上限 `\$16.00 USD` 厳守）**:
+  - 学習: `s3_gad_9b_arm6e_s1_branch_20261213T055627Z`（A100-80GB、`status=ok`、`container_wall_s = 309.29s`、Function **\$0.3074 USD**）。`backbone_preserved=true`、`overall_data_fingerprint = 8b275545...` 完全一致、`mean_answer_loss = 0.0`、`mean_margin_loss = 0.0`、`mean_kl = 0.4071`。
+  - 評価: `s3_dev_eval_arm6e_s1_128k_20261213T060314Z`（A100-80GB、`status=ok`、`container_wall_s = 158.99s`、Function **\$0.1580 USD**）。4 冊（`004`/`006`/`001`/`002`）での K2048/K4096 Selective g4 Paired ΔNLL・AMR・同一 Hidden State 出力 Rel-L2 を計測。
+  - **追加費用合計**: Function **\$0.4654 USD**（付随費約 10% 込み推定 **~\$0.51 USD** <= 上限 `\$0.65 USD`、累積推定 **~\$15.65 USD** <= 上限 `\$16.00 USD`）。
+- **128K 4 冊比較（`arm3_stage0_L8192` vs `arm6e_stage1_L16384`、Selective g4）**:
+
+| 指標（128K Selective g4） | `arm3_stage0` (K2048) | `arm6e_stage1` (K2048) | `arm3_stage0` (K4096) | `arm6e_stage1` (K4096) |
+| --- | --- | --- | --- | --- |
+| 4 冊平均 ΔNLL (↓) | **`+0.1042`** | `+0.1139` (`+0.0097`) | `+0.0818` | **`+0.0723`** (`-0.0095`) |
+| 標準 `001`/`002` ΔNLL (↓) | **`+0.1725`** | `+0.1924`（`arm6a`: `+0.1991`） | `+0.1459` | **`+0.1429`** (`-0.0030`) |
+| 未使用 `004`/`006` ΔNLL (↓) | `+0.0360` | `+0.0353` (`-0.0007`) | `+0.0177` | **`+0.0018`** (`-0.0159`) |
+| End-to-End AMR All (L / F) | `0.4159` (`0.4309`/`0.4008`) | `0.4162` (`0.4301`/`0.4024`) | `0.4899` (`0.5044`/`0.4755`) | `0.4934` (`0.5079`/`0.4788`) |
+| Same-HS 出力 Rel-L2 (g4 / Indep) | `0.2870` / `0.2461` | `0.2857` / `0.2444` | `0.2262` / `0.1930` | `0.2254` / `0.1924` |
+| Same-HS Selection Err (AMR / L2) | `0.1776` / `+0.1060` | `0.1761` / `+0.1042` | `0.1875` / `+0.0933` | `0.1857` / `+0.0925` |
+
+- **判定（既存 KL / Recall Loss 重み調整の終了）**:
+  1. 主力予算 K2048 では `arm6e_stage1` は `arm3_stage0` を更新できず（4 冊 `+0.1042 → +0.1139`、標準 `+0.1725 → +0.1924`）、`arm6a_stage1`（`+0.1991`）からの回復幅も `-0.0067` に留まった。
+  2. 同一 Hidden State 上の Attention 出力 Rel-L2 および Selection Error は K2048・K4096 ともに `< 1%` の微変（`0.2870 → 0.2857`, `0.2262 → 0.2254`）であり、Recall Loss 除去だけでは Selection Error ボトルネックを解消できないことが確定。
+  3. 方針どおり **既存 KL / Recall Loss の重み調整はここで終了** し、`arm3_stage0_L8192` を K2048 暫定最良として保全する。
+- **Selection-Error 直接削減目的関数の CPU 設計完了（GPU 未起動）**:
+  - 設計書 `docs/selection_error_objectives_design.md`、実装 `src/hhsa/training/selection_objectives.py`、CPU 単体テスト `tests/test_selection_objectives.py`（3/3 合格）を作成。
+  - **Teacher Top-K Ranking Loss**（Teacher 質量重み付き正例 vs Student ハード負例 LogSumExp 境界マージン、追加計算 `< 2%`）および **Attention Output Distillation**（凍結 SDPA 出力 `out_full` に対する中点 $\theta_i$ Log-Sigmoid ゲート付き Relative-L2 蒸留、Value-aware、追加時間 `+15〜25%`）を設計。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

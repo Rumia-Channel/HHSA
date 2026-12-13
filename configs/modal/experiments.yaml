@@ -1342,3 +1342,45 @@ experiments:
       - --seed
       - "42"
 
+  s3_dev_eval_arm6e_s1_128k:
+    priority: S3-dev-eval-arm6e-s1-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 280
+    description: "Evaluate arm6e_low_lr_kl_only Stage 1 (step 128) on 128K PG-19 dev (4 books: 004/006/001/002) at Selective g4 K2048/K4096 for Paired delta-NLL, AMR, and Same-Hidden-State Attention Output Rel-L2."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6e_s1_branch/s3_gad_9b_arm6e_s1_branch_20261213T055627Z/indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen_k2k4
+      - --lengths
+      - "131072"
+      - --doc-ids
+      - pg19_validation_004_bc2797f46e
+      - pg19_validation_006_de32b3713d
+      - pg19_validation_001_bfb98bc955
+      - pg19_validation_002_03927e9d14
+      - --same-hs-probe-budgets
+      - "2048"
+      - "4096"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-128k-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "240"
+

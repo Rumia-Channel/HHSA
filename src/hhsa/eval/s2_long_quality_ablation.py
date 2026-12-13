@@ -161,6 +161,12 @@ def build_ablation_arms(block_size: int, arm_set: str = "full") -> tuple[Ablatio
             AblationArmSpec("hhsa_indep8l_k4096_c16384", "hhsa", "independent_qsa_8L", 4096, 16384, r, True, False),
             AblationArmSpec(f"oracle_8l_blk{r}_k4096", "oracle", "oracle_8L", 4096, None, r, True, False),
         )
+    if arm_set == "distill_screen_k2k4":
+        return (
+            AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
+            AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, False),
+            AblationArmSpec("hhsa_g4_k4096_c16384", "hhsa", "selective_g4_4L", 4096, 16384, r, True, False),
+        )
     if arm_set == "distill_screen":
         return (
             AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
@@ -1644,7 +1650,7 @@ def main() -> int:
     parser.add_argument("--split", choices=["dev"], default="dev")
     parser.add_argument(
         "--arm-set",
-        choices=["full", "128k_followup", "distill_screen", "k_sweep_speed", "structural_128k"],
+        choices=["full", "128k_followup", "distill_screen", "distill_screen_k2k4", "k_sweep_speed", "structural_128k"],
         default="full",
     )
     parser.add_argument("--doc-ids", type=str, nargs="*", default=None)
