@@ -284,6 +284,33 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
     - 32K 末の 128K + 32K 評価（~180s）: Function 約 **\$0.18 USD**
     - **Phase 2 小計**: Function 約 **\$0.40 USD**（付随費込み目安 **\$0.45 USD**）。
 
+### 4.10 Phase 1 実行結果：`arm6c` / `arm6d` 厳密分岐継続（Stage 1）と 128K 品質比較（2026-12-13）
+- **実行方式（案 B：同一コンテナ逐次実行 + Triton JIT キャッシュ共有 + 8 step 途中保存）**:
+  - 初回単独実行 `s3_gad_9b_arm6c_s1_branch_20261213T034025Z` は Step 65 の Triton/FLA JIT（`76.98s`）により Step 90/128 でタイムアウト（`277.57s`, Function **\$0.2759 USD**）。
+  - 対策として `src/hhsa/training/run_loss_branch_pair.py` を新設し、共通 `TRITON_CACHE_DIR=/tmp/hhsa_triton_cache` を共有する 1 コンテナ内で `arm6c`・`arm6d` を個別サブプロセスとして実行（`--save-every-steps 8`、`timeout_s=660`）。
+  - **ペア学習完了**: `s3_gad_9b_arm6cd_s1_pair_20261213T040320Z`（A100-80GB、`status=ok`、`container_wall_s = 567.27s`、Function **\$0.5638 USD**）。
+    - `arm6c_low_lr_rkl512_student`: `302.74s`（Step 65 `51.81s`）、`stage1_L16384_indexer.pt`（SHA-256 `83536789...`）+ `stage1_L16384_trainer_state.pt`（`05e66f4a...`）保存完了。
+    - `arm6d_low_lr_rkl512_union`: `255.59s`（Step 65 `4.24s` — JIT 共有により **47.6s 短縮**）、`stage1_L16384_indexer.pt`（SHA-256 `fd6dc02f...`）+ `stage1_L16384_trainer_state.pt`（`04b1894b...`）保存完了。
+    - **厳密分岐検証**: 両アームとも `strict_resume=true` / `allow_loss_branch=true` / `backbone_preserved=true`、`opt_steps=128`、`tokens_seen=1,559,602`、`overall_data_fingerprint = 8b275545dce4810efb7a63f7bf7ca3d86917387ba1d74b6b211b97c25aace39e` 完全一致、Step 65 の `lr = 7.750000e-06`・`follower_mean_kl = 0.31869639` がビット一致した状態から損失関数のみが分岐。
+  - **128K 品質評価完了**: `s3_dev_eval_arm6cd_s1_128k_20261213T041509Z`（A100-80GB、`status=ok`、`container_wall_s = 181.34s`、Function **\$0.1802 USD**）。
+  - **Phase 1 合計 Function 費用**: `$0.2759 + $0.5638 + $0.1802 =` **\$1.0199 USD**（付随費約 10% 込み目安 **~\$1.12 USD** <= 上限 `\$1.15 USD`、累積推定 **~\$14.77 USD** <= 上限 `\$15.00 USD`）。
+- **128K PG-19 `dev` 品質比較（`001`/`002`、Sink 修正済み Selective g4）**:
+
+| チェックポイント | Stage 1 損失 / LR | 128K K512 ΔNLL (↓) | 128K K512 AMR (↑) | 128K K2048 ΔNLL (↓) | 128K K2048 AMR (↑) |
+| --- | --- | --- | --- | --- | --- |
+| `base_4k` | 親 4K | `+0.3077` | `0.2941` | `+0.1934` | `0.4053` |
+| **`arm3_stage0_L8192`（暫定最良）** | 8K 末 / Full KL | **`+0.2538`** | `0.2991` | **`+0.1725`** | **`0.4175`** |
+| `arm3_stage1_L16384` | 16K / Full KL / 1.0x | `+0.2975` | `0.3078` | `+0.2412` | `0.4217` |
+| **`arm6a_stage1_L16384`（対照）** | 16K / **Full KL** / 0.2x | **`+0.2563`** | `0.2997` | `+0.1991` | `0.4159` |
+| **`arm6c_stage1_L16384`** | 16K / **Student Top-512 RKL** / 0.2x | `+0.2697` (`+0.0134` vs 6a) | `0.2996` | **`+0.1941`** (`-0.0050` vs 6a) | `0.4152` |
+| **`arm6d_stage1_L16384`** | 16K / **Union Top-512 RKL** / 0.2x | `+0.2696` (`+0.0133` vs 6a) | `0.3006` | `+0.2079` (`+0.0088` vs 6a) | `0.4156` |
+
+- **判定（損失関数単独効果 & Phase 2 保留）**:
+  1. `arm6c`（Student Top-512 RKL）は `arm6a_stage1`（Full KL）比で 128K K2048 ΔNLL をわずかに改善（`+0.1991 → +0.1941`, `-0.0050`）した一方、K512 は悪化（`+0.2563 → +0.2697`, `+0.0134`）。
+  2. `arm6d`（Union Top-512 RKL）は `arm6a_stage1` 比で K512（`+0.2696`）・K2048（`+0.2079`）ともに悪化。
+  3. いずれも暫定最良 **`arm3_stage0_L8192`（K512 `+0.2538` / K2048 `+0.1725`）を更新できなかった**。Stage 1 の 128K K2048 退行は Full KL vs Restricted KL の違いだけでは解消せず、16K 合成データ比率または Recall 補助損失（`answer_loss` / `margin_loss`）による自然長文分布からのドリフトが主因である可能性が高い。
+  4. **Phase 2（32K 延長）は保留**し、`arm3_stage0_L8192` を暫定最良チェックポイントとして維持する。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

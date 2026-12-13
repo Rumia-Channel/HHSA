@@ -1060,7 +1060,7 @@ experiments:
     priority: S3-arm6c-s1-branch
     phase: phase8c
     profile: a100_80gb
-    timeout_s: 360
+    timeout_s: 320
     description: "Arm 6c (Student Top-512 blocks Restricted KL, Stage 1+ 0.2x LR) strict branch continuation from arm6a_stage0 trainer_state through Stage 1 (16K end, step 128)."
     required_checkpoints: []
     command:
@@ -1111,7 +1111,7 @@ experiments:
     priority: S3-arm6d-s1-branch
     phase: phase8c
     profile: a100_80gb
-    timeout_s: 360
+    timeout_s: 320
     description: "Arm 6d (Student Top-512 U Teacher Top-512 blocks Restricted KL, Stage 1+ 0.2x LR) strict branch continuation from arm6a_stage0 trainer_state through Stage 1 (16K end, step 128)."
     required_checkpoints: []
     command:
@@ -1157,4 +1157,93 @@ experiments:
       - "32"
       - --seed
       - "42"
+
+  s3_gad_9b_arm6cd_s1_pair:
+    priority: S3-arm6cd-s1-pair
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 660
+    description: "Run Arm 6c (Student Top-512 RKL) and Arm 6d (Student U Teacher Top-512 RKL) sequentially in one container sharing TRITON_CACHE_DIR, each strictly resuming from arm6a_stage0 trainer_state through Stage 1 (step 128) with save-every-steps=8."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.training.run_loss_branch_pair
+      - --out-dir
+      - "{out_dir}"
+      - --config
+      - configs/gad_recall_distill_qwen35_9b.yaml
+      - --arms
+      - arm6c_low_lr_rkl512_student
+      - arm6d_low_lr_rkl512_union
+      - --host
+      - qwen35-9b
+      - --model-root
+      - /vol/models
+      - --prep-cache-dir
+      - /vol/data/prep_cache
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_8k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_16k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_en_32k_qwen35_s42.jsonl.gz
+      - --recall-train-file
+      - /vol/data/recall_grid_v2/train_ja_32k_qwen35_s42.jsonl.gz
+      - --resume
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_trainer_state.pt
+      - --resume-indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6a_32k_screen/s3_gad_9b_arm6a_32k_screen_20261213T024501Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --expect-checkpoint-sha256
+      - fd83abd0303fed96c4bfaf40156f06e5acf4dcfdc1c0bc4cfca3dbaafa532077
+      - --max-tokens
+      - "2621440"
+      - --max-opt-steps
+      - "128"
+      - --save-every-steps
+      - "8"
+      - --seed
+      - "42"
+
+  s3_dev_eval_arm6cd_s1_128k:
+    priority: S3-dev-eval-arm6cd-s1-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 240
+    description: "Evaluate arm6c (Student Top-512 RKL) and arm6d (Student U Teacher Top-512 RKL) Stage 1 (16K end) checkpoints on 128K PG-19 dev (K512/K2048) in one container."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s2_long_quality_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm6cd_s1_pair/s3_gad_9b_arm6cd_s1_pair_20261213T040320Z/arm6c_low_lr_rkl512_student/stage_checkpoints/stage1_L16384_indexer.pt
+      - --split
+      - dev
+      - --arm-set
+      - distill_screen
+      - --lengths
+      - "131072"
+      - --n-books
+      - "2"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --skip-128k-retrieval
+      - --skip-speed
+      - --max-wall-s
+      - "170"
+      - --extra-128k-checkpoint
+      - arm6d_stage1_L16384=/vol/runs/phase8_modal/s3_gad_9b_arm6cd_s1_pair/s3_gad_9b_arm6cd_s1_pair_20261213T040320Z/arm6d_low_lr_rkl512_union/stage_checkpoints/stage1_L16384_indexer.pt
 
