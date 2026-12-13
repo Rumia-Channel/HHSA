@@ -479,6 +479,29 @@ Modal `a100_80gb` プロファイル（GPU `$0.000747/s` + CPU 8 cores `$0.00010
   - 非融合個別時間: Candidate Gather **`0.024 ms`**、Re-score **`0.141 ms`**、Top-K＋Expand **`0.071 ms`** (K2048) / **`0.075 ms`** (K4096)。
   - 融合 Triton Gather+Re-score+Pack: **`0.039 ms`**（非融合 `0.165 ms` 比 **4.2× 高速**）。本番 `fused_l11_rerank_select_expand` E2E は **`0.171 ms`** (K2048) / **`0.173 ms`** (K4096) で、Full 5-Leader 走査（**`0.312 ms`**）より **`0.141 ms` 高速**。
 
+### 4.17 L7 限定 Zero-Shot 相対距離クランプ＋L11 Re-ranking 実装・評価（中間完了・2026-12-13）
+
+- **実装と数学的等価性検証**:
+  - `StaticIndexerKVCache` に `unrot_layers=(7,)`（Post-Pool・Post-Norm・Pre-RoPE ブロック鍵 $\tilde{k}[b]$ を L7 限定保持）を追加し、`triton_fused_selection.py` に CUDA-Graph 対応の `_fused_score_rel_clamp_and_pack_decode_kernel` を実装。近傍ブロック ($p_q - b \cdot r \le D_{\max}$) は $\langle R(p_q)\tilde{q}, R(b \cdot r)\tilde{k}[b]\rangle$、遠方ブロック ($p_q - b \cdot r > D_{\max}$) は $\langle R(D_{\max})\tilde{q}, \tilde{k}[b]\rangle \equiv \langle R(p_q)\tilde{q}, R(p_q - D_{\max})\tilde{k}[b]\rangle$ を 1 ブロック 1 キャッシュ読み出しで計算（絶対 Position ID クランプではなく厳密な相対距離クランプであり、Backbone および L7 以外の Indexer RoPE は一切未変更）。
+  - CPU ユニットテスト `tests/test_l7_rel_dist_clamp.py`（`4 passed`）および A100 128K GPU 監査で先行 3 軸診断の FP32 参照式との一致を確認（`clamp8k`: Top-C 重複 `99.90%` / Top-K 重複 `99.80%`、`clamp16k`: Top-C `99.95%` / Top-K `100.00%`；Dense パリティ差 `0.000036`）。
+- **実行実績と予算制約**:
+  - `s3_eval_l7_clamp_128k_20261213T100613Z`（A100-80GB、`timeout_s=270` / subprocess `210s`、`container_wall_s=226.87s`、Function **\$0.2255 USD**、付随費約 10% 込み推定 **~\$0.248 USD** <= 追加上限 `\$0.30 USD`、累積推定 **~\$17.80 USD** <= 累積上限 `\$18.50 USD`）。
+  - Book 1（`004`）初回 prefill の Triton/`fla` JIT コンパイル＋トークナイズに約 100s 要したため、`004` 全 8 アーム＋全 6 構成の Full-Model CUDA Graph Decode 速度＋`006` の 5/8 アーム完了時点で `210s` ガードに到達。残予算（~\$0.052）内では残り 3 冊完走が不可のため追加起動せず停止。
+- **128K 品質比較（`004` 全 8 アーム完了・`006` 5/8 アーム完了、既存 `none` JSONL と照合）**:
+  - **L7 Candidate Recall / L11 Final Selection Recall は劇的改善（3 軸診断と完全一致）**:
+    - `004+006` 2 冊平均（`arm3_stage0`）:
+      - K2048: `L7 CandRec 0.2899 → 0.5548` (`clamp8k`, **1.91×**) / `0.5475` (`clamp16k`)、`L11 FinSelRec 0.2160 → 0.3669` (**1.70×**) / `0.3606`、`All AMR 0.4320 → 0.4567` (`+0.0247`)。
+      - K4096: `L7 CandRec 0.3963 → 0.6211` (`clamp8k`, **1.57×**) / `0.6201` (`clamp16k`)、`L11 FinSelRec 0.2763 → 0.3972` (**1.44×**) / `0.3992`、`All AMR 0.5069 → 0.5331` (`+0.0262`)。
+    - 非 L7 層の隔離確認（`004` `arm3` K2048）: `L3` は完全同一（`AMR 0.4850 → 0.4850`、`CandRec 0.7559 → 0.7559`、`FinRec 0.3953 → 0.3953`）。
+  - **一方、`004`・`006` の Paired ΔNLL は Zero-Shot クランプ単独では改善せず微増**:
+    - `004+006` 2 冊平均 ΔNLL（`arm3_stage0`）: K2048 `none +0.0291 → clamp8k +0.0373 (+0.0082) / clamp16k +0.0530 (+0.0239)`、K4096 `none +0.0066 → clamp8k +0.0114 (+0.0048) / clamp16k +0.0109 (+0.0043)`。`arm6e` K2048 は `006` 単体で `none -0.0345 → clamp8k -0.0390 (-0.0045)` と改善したものの 2 冊平均では `+0.0326 → +0.0361 (+0.0035)`。なお `clamp8k` は `clamp16k` を一貫して上回った。
+    - 高 ΔNLL 書籍である `001`・`002`（`none` 時点で K2048 ΔNLL `+0.143〜+0.175`）は未計測であり、4 冊平均での ΔNLL 確定には残り 19 アーム（`006` 残 3＋`001`/`002` 各 8、`--skip-speed`）の補完評価が必要。
+- **128K Full-Model CUDA Graph Decode 速度（全 6 構成完了、`graph=True`, `L=131,072`）**:
+  - **K2048/C8192**: `none 18.638 ms/tok` / `l7clamp8k 18.701 ms/tok (+0.063 ms/tok, +0.34%)` / `l7clamp16k 18.689 ms/tok (+0.051 ms/tok, +0.27%)`。
+  - **K4096/C16384**: `none 21.497 ms/tok` / `l7clamp8k 21.556 ms/tok (+0.059 ms/tok, +0.27%)` / `l7clamp16k 21.563 ms/tok (+0.066 ms/tok, +0.31%)`。
+- **追加キャッシュ容量（L7 非回転ブロック鍵キャッシュ）**:
+  - $L=131,072$（`32,769` ブロック、`H_k=1`, `d=128`, BF16）: **`+8,388,864 bytes` (`+8.0002 MiB`)** vs `l11_rerank_none`（`40.0020 → 48.0022 MiB`、対 `mode_e_g4` は `+16.0005 MiB`）。実行時 `max_cache_len=131,128` では `+8.0037 MiB`。
+
 ## 5. 蒸留後の評価・速度検証計画（`dev` のみ、`sealed_test` 保留）
 
 1. **K512 / K1024 / K2048 品質回復評価と Adaptive K/C 決定**:

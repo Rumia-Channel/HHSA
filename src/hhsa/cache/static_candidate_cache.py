@@ -40,8 +40,10 @@ class StaticIndexerKVCache:
         head_dim: int,
         dtype: torch.dtype,
         device: torch.device,
+        unrot_layers: Sequence[int] = (),
     ) -> None:
         self.active_layers: tuple[int, ...] = tuple(int(x) for x in active_layers)
+        self.unrot_layers: tuple[int, ...] = tuple(int(x) for x in unrot_layers)
         self.max_cache_len = int(max_cache_len)
         self.block_size = max(1, int(block_size))
         self.max_blocks = (self.max_cache_len + self.block_size - 1) // self.block_size + 1
@@ -51,6 +53,7 @@ class StaticIndexerKVCache:
         self.device = device
 
         self._block_keys: dict[int, torch.Tensor] = {}
+        self._unrot_block_keys: dict[int, torch.Tensor] = {}
         self._pending_raw: dict[int, torch.Tensor] = {}
         for lid in self.active_layers:
             bk = torch.zeros(
@@ -67,12 +70,28 @@ class StaticIndexerKVCache:
             _mark_static(pr)
             self._block_keys[lid] = bk
             self._pending_raw[lid] = pr
+        for lid in self.unrot_layers:
+            if lid not in self._block_keys:
+                raise ValueError(f"unrot_layer {lid} must be in active_layers={self.active_layers}")
+            ubk = torch.zeros(
+                (1, self.num_k_heads, self.max_blocks, self.head_dim),
+                dtype=dtype,
+                device=device,
+            )
+            _mark_static(ubk)
+            self._unrot_block_keys[lid] = ubk
 
     def has_layer(self, layer_idx: int) -> bool:
         return int(layer_idx) in self._block_keys
 
+    def has_unrot_layer(self, layer_idx: int) -> bool:
+        return int(layer_idx) in self._unrot_block_keys
+
     def block_keys(self, layer_idx: int) -> torch.Tensor:
         return self._block_keys[int(layer_idx)]
+
+    def unrot_block_keys(self, layer_idx: int) -> torch.Tensor:
+        return self._unrot_block_keys[int(layer_idx)]
 
     def pending_raw(self, layer_idx: int) -> torch.Tensor:
         return self._pending_raw[int(layer_idx)]
@@ -81,6 +100,8 @@ class StaticIndexerKVCache:
         for lid in self.active_layers:
             self._block_keys[lid].zero_()
             self._pending_raw[lid].zero_()
+        for lid in self._unrot_block_keys:
+            self._unrot_block_keys[lid].zero_()
 
     @torch.no_grad()
     def prefill_layer(
@@ -115,6 +136,8 @@ class StaticIndexerKVCache:
                 blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
             pooled = blk_slice.mean(dim=3).to(self.dtype)
             normed = k_norm(pooled) if k_norm is not None else pooled
+            if lid in self._unrot_block_keys:
+                self._unrot_block_keys[lid][:, :, :n_full, :].copy_(normed.detach())
             blk_start_pos = torch.arange(0, used, r, device=self.device, dtype=torch.long).view(1, n_full)
             roped = apply_rope_from_positions(
                 normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
@@ -155,6 +178,8 @@ class StaticIndexerKVCache:
             blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
         pooled = blk_slice.mean(dim=3).to(self.dtype)
         normed = k_norm(pooled) if k_norm is not None else pooled
+        if lid in self._unrot_block_keys:
+            self._unrot_block_keys[lid].index_copy_(2, blk_idx, normed)
         blk_start_pos = (blk_idx * r).view(1, 1)
         roped = apply_rope_from_positions(
             normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
@@ -168,6 +193,8 @@ class StaticIndexerKVCache:
             bk = self._block_keys[lid]
             pr = self._pending_raw[lid]
             total += bk.numel() * bk.element_size() + pr.numel() * pr.element_size()
+        for ubk in self._unrot_block_keys.values():
+            total += ubk.numel() * ubk.element_size()
         return total
 
 

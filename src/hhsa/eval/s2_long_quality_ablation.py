@@ -939,13 +939,16 @@ def snapshot_indexer_cache_tail(
     indexer_cache: StaticIndexerKVCache,
     start_blk: int,
 ) -> list[tuple[torch.Tensor, torch.Tensor]]:
-    """Capture live views + clones for post-prefill 8L Indexer cache tail restoration."""
+    """Capture live views + clones for post-prefill Indexer cache tail restoration."""
     pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
     for lid in indexer_cache.active_layers:
         bk_tail = indexer_cache.block_keys(lid)[:, :, start_blk:, :]
         pr = indexer_cache.pending_raw(lid)
         pairs.append((bk_tail, bk_tail.detach().clone()))
         pairs.append((pr, pr.detach().clone()))
+        if indexer_cache.has_unrot_layer(lid):
+            uk_tail = indexer_cache.unrot_block_keys(lid)[:, :, start_blk:, :]
+            pairs.append((uk_tail, uk_tail.detach().clone()))
     return pairs
 
 

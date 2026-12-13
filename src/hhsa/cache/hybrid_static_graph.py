@@ -314,6 +314,7 @@ class StaticFusedSparseBackend:
         num_q_heads: int | None = None,
         head_dim: int | None = None,
         rerank_followers: Sequence[int] = (),
+        leader_rel_dist_clamp: Mapping[int, int] | None = None,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -330,6 +331,18 @@ class StaticFusedSparseBackend:
                 raise ValueError(
                     f"rerank_follower {fid} must be in follower_to_leader={self.follower_to_leader}"
                 )
+        self.leader_rel_dist_clamp: dict[int, int] = {
+            int(lid): int(dist) for lid, dist in (leader_rel_dist_clamp or {}).items()
+        }
+        for lid, dist in self.leader_rel_dist_clamp.items():
+            if lid not in self.leader_layers:
+                raise ValueError(f"leader_rel_dist_clamp layer {lid} must be a leader in {self.leader_layers}")
+            if dist <= 0:
+                raise ValueError(f"leader_rel_dist_clamp distance must be > 0, got {dist}")
+        self._clamp_pos_bufs: dict[int, torch.Tensor] = {
+            lid: torch.tensor([[dist]], dtype=torch.long, device=device)
+            for lid, dist in self.leader_rel_dist_clamp.items()
+        }
         self.indexer_cache_layers: tuple[int, ...] = tuple(
             lid
             for lid in self.full_attention_layers
@@ -362,6 +375,7 @@ class StaticFusedSparseBackend:
             head_dim=int(indexer_bank.config.head_dim),
             dtype=dtype,
             device=device,
+            unrot_layers=tuple(self.leader_rel_dist_clamp.keys()),
         )
         self.candidate_buf = StaticCandidateBuffer(
             leader_layers=self.leader_layers,
@@ -475,6 +489,12 @@ class StaticFusedSparseBackend:
                 pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
                 rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
             )
+            max_rel_dist = self.leader_rel_dist_clamp.get(lid)
+            q_far = None
+            k_unrot = None
+            if max_rel_dist is not None:
+                q_far = layer_idx_mod.project_q(h_tok, self._clamp_pos_bufs[lid])
+                k_unrot = self.indexer_cache.unrot_block_keys(lid)
             sel = fused_leader_score_select_expand(
                 q_idx,
                 blk_keys,
@@ -488,6 +508,9 @@ class StaticFusedSparseBackend:
                 score_buf=self.candidate_buf.score_scratch_buf(lid),
                 packed_buf=self.candidate_buf.packed_scratch_buf(lid),
                 token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
+                q_far=q_far,
+                k_unrot=k_unrot,
+                max_rel_dist=max_rel_dist,
             )
             self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
             tok_slots = self.candidate_buf.token_slots_buf(lid)

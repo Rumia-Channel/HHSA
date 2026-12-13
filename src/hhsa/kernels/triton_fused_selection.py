@@ -194,6 +194,86 @@ if TRITON_AVAILABLE:
         tl.store(OUT_PACKED + n_offs, packed, mask=in_bounds)
 
     @triton.jit
+    def _fused_score_rel_clamp_and_pack_decode_kernel(
+        Q_NEAR,   # [1, Hq, 1, D] rotated at q_pos
+        Q_FAR,    # [1, Hq, 1, D] rotated at max_rel_dist
+        K_ROT,    # [1, 1, max_blocks, D] rotated at block_start
+        K_UNROT,  # [1, 1, max_blocks, D] pre-RoPE (post-pool, post-norm)
+        W,
+        Q_POS,
+        OUT_PACKED,
+        sqnh,
+        sqnd,
+        sqfh,
+        sqfd,
+        skrn,
+        skrd,
+        skun,
+        skud,
+        swh,
+        max_blocks,
+        block_size,
+        max_rel_dist,
+        scale,
+        HQ: tl.constexpr,
+        D: tl.constexpr,
+        HAS_W: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        """Fused Score+Pack with exact relative-distance RoPE clamp (Δp <= max_rel_dist, CUDA-Graph-safe).
+
+        For near blocks (q_pos - b*r <= max_rel_dist): <R(q_pos)q, R(b*r)k>.
+        For far  blocks (q_pos - b*r >  max_rel_dist): <R(max_rel_dist)q, k> == <R(q_pos)q, R(q_pos - max_rel_dist)k>.
+        Each block reads ONLY ONE key cache line (K_ROT or K_UNROT).
+        """
+        q_pos = tl.load(Q_POS).to(tl.int64)
+        q_blk = q_pos // block_size
+        n_offs = tl.program_id(0).to(tl.int64) * BLOCK_N + tl.arange(0, BLOCK_N)
+        in_bounds = n_offs < max_blocks
+        causal_valid = in_bounds & (n_offs < q_blk)
+        blk_starts = n_offs * block_size
+        is_far = (q_pos - blk_starts) > max_rel_dist
+        near_mask = causal_valid & (~is_far)
+        far_mask = causal_valid & is_far
+
+        d_offs = tl.arange(0, BLOCK_D).to(tl.int64)
+        d_mask = d_offs < D
+
+        k_rot_tile = tl.load(
+            K_ROT + n_offs[:, None] * skrn + d_offs[None, :] * skrd,
+            mask=near_mask[:, None] & d_mask[None, :],
+            other=0.0,
+        ).to(tl.float32)
+        k_unrot_tile = tl.load(
+            K_UNROT + n_offs[:, None] * skun + d_offs[None, :] * skud,
+            mask=far_mask[:, None] & d_mask[None, :],
+            other=0.0,
+        ).to(tl.float32)
+
+        scores = tl.zeros([BLOCK_N], dtype=tl.float32)
+        for h in tl.static_range(HQ):
+            q_near = tl.load(Q_NEAR + h * tl.cast(sqnh, tl.int64) + d_offs * sqnd, mask=d_mask, other=0.0).to(tl.float32)
+            q_far = tl.load(Q_FAR + h * tl.cast(sqfh, tl.int64) + d_offs * sqfd, mask=d_mask, other=0.0).to(tl.float32)
+            dot_near = tl.sum(k_rot_tile * q_near[None, :], axis=1)
+            dot_far = tl.sum(k_unrot_tile * q_far[None, :], axis=1)
+            dot = tl.where(is_far, dot_far, dot_near)
+            relu_dot = tl.maximum(dot * scale, 0.0, propagate_nan=tl.PropagateNan.ALL)
+            if HAS_W:
+                w = tl.load(W + h * tl.cast(swh, tl.int64)).to(tl.float32)
+                scores += w * relu_dot
+            else:
+                scores += relu_dot
+
+        clean = tl.where(causal_valid & (scores == scores), scores, float("-inf"))
+        bits = clean.to(tl.int32, bitcast=True).to(tl.int64) & 0xFFFFFFFF
+        sign = (bits >> 31) & 1
+        ordered = tl.where(sign == 0, bits ^ 0x80000000, (~bits) & 0xFFFFFFFF)
+        inv_id = tl.where(causal_valid, 0x7FFFFFFF - n_offs, 0)
+        packed = ((ordered - 0x80000000) << 31) | inv_id
+        tl.store(OUT_PACKED + n_offs, packed, mask=in_bounds)
+
+    @triton.jit
     def _fused_rerank_pool_and_pack_decode_kernel(
         Q,  # [1, Hq, 1, D]
         K,  # [1, 1, max_blocks, D] (Follower's own Indexer block keys)
@@ -541,6 +621,9 @@ def fused_leader_score_select_expand(
     score_buf: torch.Tensor | None = None,
     packed_buf: torch.Tensor | None = None,
     token_buf: torch.Tensor | None = None,
+    q_far: torch.Tensor | None = None,
+    k_unrot: torch.Tensor | None = None,
+    max_rel_dist: int | None = None,
 ) -> FusedSelectionOutput:
     """End-to-end P0-2 Leader step: Fused Score+Pack -> Single Top-C (Top-K Reuse) -> Direct Slot Expansion."""
     r = int(block_size)
@@ -549,6 +632,7 @@ def fused_leader_score_select_expand(
     max_blocks = int(k_idx.shape[2])
     hq = int(q_idx.shape[1])
     d = int(q_idx.shape[3])
+    use_rel_clamp = (q_far is not None) and (k_unrot is not None) and (max_rel_dist is not None)
 
     if (
         TRITON_AVAILABLE
@@ -563,12 +647,25 @@ def fused_leader_score_select_expand(
             packed_buf = torch.empty((max_blocks,), dtype=torch.int64, device=q_idx.device)
         block_d = 1 << (d - 1).bit_length()
         grid = (triton.cdiv(max_blocks, 64),)
-        _fused_score_and_pack_decode_kernel[grid](
-            q_idx, k_idx, w_idx if w_idx is not None else q_idx, q_pos, packed_buf,
-            q_idx.stride(1), q_idx.stride(3), k_idx.stride(2), k_idx.stride(3),
-            w_idx.stride(1) if w_idx is not None else 0,
-            max_blocks, r, scale, HQ=hq, D=d, HAS_W=w_idx is not None, BLOCK_N=64, BLOCK_D=block_d,
-        )
+        if use_rel_clamp:
+            assert q_far is not None and k_unrot is not None and max_rel_dist is not None
+            _fused_score_rel_clamp_and_pack_decode_kernel[grid](
+                q_idx, q_far, k_idx, k_unrot, w_idx if w_idx is not None else q_idx, q_pos, packed_buf,
+                q_idx.stride(1), q_idx.stride(3),
+                q_far.stride(1), q_far.stride(3),
+                k_idx.stride(2), k_idx.stride(3),
+                k_unrot.stride(2), k_unrot.stride(3),
+                w_idx.stride(1) if w_idx is not None else 0,
+                max_blocks, r, int(max_rel_dist), scale,
+                HQ=hq, D=d, HAS_W=w_idx is not None, BLOCK_N=64, BLOCK_D=block_d,
+            )
+        else:
+            _fused_score_and_pack_decode_kernel[grid](
+                q_idx, k_idx, w_idx if w_idx is not None else q_idx, q_pos, packed_buf,
+                q_idx.stride(1), q_idx.stride(3), k_idx.stride(2), k_idx.stride(3),
+                w_idx.stride(1) if w_idx is not None else 0,
+                max_blocks, r, scale, HQ=hq, D=d, HAS_W=w_idx is not None, BLOCK_N=64, BLOCK_D=block_d,
+            )
         if mandatory_sink_blocks == 1 and enforce_sink_in_sel:
             # Boost block 0 in-place when strictly causal (packed_buf[0] >= _MIN_FINITE_PACKED)
             # so block 0 lands at rank 0 of top_c_ids & sel_blks (zero dupes, never truncated, graph-safe)
@@ -601,15 +698,42 @@ def fused_leader_score_select_expand(
             token_slots=tok_slots.view(1, 1, int(token_budget)),
         )
 
-    scores = score_blocks_gpu_resident(
-        q_idx,
-        k_idx,
-        w_idx,
-        q_pos,
-        block_size=r,
-        scaling=scaling,
-        out_scores=score_buf,
-    )
+    if use_rel_clamp:
+        assert q_far is not None and k_unrot is not None and max_rel_dist is not None
+        scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(d))
+        q_near_fp32 = q_idx[0, :, 0, :].to(torch.float32)
+        q_far_fp32 = q_far[0, :, 0, :].to(torch.float32)
+        k_rot_fp32 = k_idx[0, 0, :, :].to(torch.float32)
+        k_unrot_fp32 = k_unrot[0, 0, :, :].to(torch.float32)
+        dots_near = torch.relu(torch.matmul(q_near_fp32, k_rot_fp32.transpose(0, 1)) * scale)
+        dots_far = torch.relu(torch.matmul(q_far_fp32, k_unrot_fp32.transpose(0, 1)) * scale)
+        if w_idx is not None:
+            w_fp32 = w_idx[0, :, 0].to(torch.float32).unsqueeze(1)
+            s_near = (dots_near * w_fp32).sum(dim=0)
+            s_far = (dots_far * w_fp32).sum(dim=0)
+        else:
+            s_near = dots_near.sum(dim=0)
+            s_far = dots_far.sum(dim=0)
+        q_p = q_pos.reshape(1).to(torch.long)
+        q_blk = q_p // r
+        blk_ids = torch.arange(max_blocks, device=q_idx.device, dtype=torch.long)
+        causal_valid = blk_ids < q_blk
+        is_far = (q_p - blk_ids * r) > int(max_rel_dist)
+        raw_scores = torch.where(is_far, s_far, s_near)
+        scores = torch.where(causal_valid, raw_scores, torch.full_like(raw_scores, float("-inf")))
+        if score_buf is not None and int(score_buf.numel()) == max_blocks:
+            score_buf.copy_(scores)
+            scores = score_buf
+    else:
+        scores = score_blocks_gpu_resident(
+            q_idx,
+            k_idx,
+            w_idx,
+            q_pos,
+            block_size=r,
+            scaling=scaling,
+            out_scores=score_buf,
+        )
     sel_blks, pool_blks = tile_local_topk_and_global_merge(
         scores,
         k_blks=k_blks,
