@@ -13,6 +13,7 @@ from hhsa.adapters.base import AttentionInputs, AttentionOutput
 from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
 from hhsa.core.indexer import IndexerBank
 from hhsa.kernels.triton_fused_selection import (
+    direct_expand_block_slots_to_tokens,
     fused_follower_rerank_select_expand,
     fused_leader_score_select_expand,
 )
@@ -315,6 +316,8 @@ class StaticFusedSparseBackend:
         head_dim: int | None = None,
         rerank_followers: Sequence[int] = (),
         leader_rel_dist_clamp: Mapping[int, int] | None = None,
+        token_budget_per_layer: Mapping[int, int] | None = None,
+        candidate_budget_per_leader: Mapping[int, int] | None = None,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -385,7 +388,16 @@ class StaticFusedSparseBackend:
             block_size=self.block_size,
             max_blocks=self.indexer_cache.max_blocks,
             device=device,
+            follower_to_leader=self.follower_to_leader,
+            token_budget_per_layer=token_budget_per_layer,
+            candidate_budget_per_leader=candidate_budget_per_leader,
         )
+        self.token_budget_per_layer: dict[int, int] = {
+            lid: self.candidate_buf.layer_token_budget(lid) for lid in self.full_attention_layers
+        }
+        self.candidate_budget_per_leader: dict[int, int] = {
+            lid: self.candidate_buf.leader_c_blks(lid) * self.block_size for lid in self.leader_layers
+        }
         self.gpu_q_pos = torch.zeros((1,), dtype=torch.long, device=device)
         self._partial_slots: dict[int, _PerLayerDecodeGraphSlot] = {
             lid: _PerLayerDecodeGraphSlot(lid) for lid in self.full_attention_layers
@@ -463,7 +475,7 @@ class StaticFusedSparseBackend:
                 pool_slots,
                 q_pos,
                 block_size=self.block_size,
-                token_budget=self.token_budget,
+                token_budget=self.token_budget_per_layer[lid],
                 mandatory_sink_blocks=self.mandatory_sink_blocks,
                 enforce_sink_in_sel=self.enforce_sink_in_sel,
                 packed_buf=self.candidate_buf.rerank_packed_buf(lid),
@@ -472,7 +484,20 @@ class StaticFusedSparseBackend:
             tok_slots = self.candidate_buf.token_slots_buf(lid)
         elif lid in self.follower_to_leader:
             leader_id = self.follower_to_leader[lid]
-            tok_slots = self.candidate_buf.read_follower_tokens(leader_id)
+            if self.candidate_buf.has_dedicated_token_buf(lid):
+                k_f = self.token_budget_per_layer[lid]
+                k_f_blks = max(1, k_f // self.block_size)
+                pool_slice = self.candidate_buf.pool_slots_buf(leader_id).view(-1)[:k_f_blks]
+                expanded = direct_expand_block_slots_to_tokens(
+                    pool_slice,
+                    q_pos,
+                    token_budget=k_f,
+                    block_size=self.block_size,
+                    out_tokens=self.candidate_buf.token_slots_buf(lid).view(-1),
+                )
+                tok_slots = expanded.view(1, 1, k_f)
+            else:
+                tok_slots = self.candidate_buf.read_follower_tokens(leader_id)
         else:
             layer_idx_mod = self.indexer_bank.get_layer(lid)
             h_tok = hidden_states[:, :1, :]
@@ -501,8 +526,8 @@ class StaticFusedSparseBackend:
                 w_idx,
                 q_pos,
                 block_size=self.block_size,
-                token_budget=self.token_budget,
-                candidate_budget=self.candidate_budget,
+                token_budget=self.token_budget_per_layer[lid],
+                candidate_budget=self.candidate_budget_per_leader[lid],
                 mandatory_sink_blocks=self.mandatory_sink_blocks,
                 enforce_sink_in_sel=self.enforce_sink_in_sel,
                 score_buf=self.candidate_buf.score_scratch_buf(lid),

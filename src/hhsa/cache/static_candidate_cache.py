@@ -7,7 +7,7 @@ Decode with fixed-shape, static-address GPU buffers updated strictly in-place vi
 
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Mapping, Sequence
 
 import torch
 
@@ -211,23 +211,39 @@ class StaticCandidateBuffer:
         block_size: int,
         max_blocks: int,
         device: torch.device,
+        follower_to_leader: Mapping[int, int] | None = None,
+        token_budget_per_layer: Mapping[int, int] | None = None,
+        candidate_budget_per_leader: Mapping[int, int] | None = None,
     ) -> None:
         self.leader_layers: tuple[int, ...] = tuple(int(x) for x in leader_layers)
         self.rerank_followers: tuple[int, ...] = tuple(int(x) for x in rerank_followers)
+        self.follower_to_leader: dict[int, int] = {
+            int(f): int(l) for f, l in (follower_to_leader or {}).items()
+        }
         self.token_budget = int(token_budget)
         self.block_size = max(1, int(block_size))
         self.c_blks = max(1, int(candidate_budget) // self.block_size)
         self.max_blocks = int(max_blocks)
         self.device = device
 
+        self._token_budget_map: dict[int, int] = {}
+        self._c_blks_map: dict[int, int] = {}
         self._token_slots: dict[int, torch.Tensor] = {}
         self._pool_slots: dict[int, torch.Tensor] = {}
         self._score_scratch: dict[int, torch.Tensor] = {}
         self._packed_scratch: dict[int, torch.Tensor] = {}
         self._rerank_packed_scratch: dict[int, torch.Tensor] = {}
+
         for lid in self.leader_layers:
-            ts = torch.full((1, 1, self.token_budget), -1, dtype=torch.int32, device=device)
-            ps = torch.full((1, 1, self.c_blks), -1, dtype=torch.int32, device=device)
+            k_lid = int((token_budget_per_layer or {}).get(lid, self.token_budget))
+            c_lid = int((candidate_budget_per_leader or {}).get(lid, candidate_budget))
+            if c_lid < k_lid:
+                raise ValueError(f"Leader {lid} candidate_budget ({c_lid}) < token_budget ({k_lid})")
+            c_blks_lid = max(1, c_lid // self.block_size)
+            self._token_budget_map[lid] = k_lid
+            self._c_blks_map[lid] = c_blks_lid
+            ts = torch.full((1, 1, k_lid), -1, dtype=torch.int32, device=device)
+            ps = torch.full((1, 1, c_blks_lid), -1, dtype=torch.int32, device=device)
             sc = torch.full((self.max_blocks,), float("-inf"), dtype=torch.float32, device=device)
             _mark_static(ts)
             _mark_static(ps)
@@ -238,13 +254,55 @@ class StaticCandidateBuffer:
             _mark_static(pk)
             self._score_scratch[lid] = sc
             self._packed_scratch[lid] = pk
+
+        rerank_set = frozenset(self.rerank_followers)
         for fid in self.rerank_followers:
-            ts = torch.full((1, 1, self.token_budget), -1, dtype=torch.int32, device=device)
-            rpk = torch.empty((self.c_blks,), dtype=torch.int64, device=device)
+            k_fid = int((token_budget_per_layer or {}).get(fid, self.token_budget))
+            leader_id = self.follower_to_leader.get(fid)
+            c_blks_l = self._c_blks_map[leader_id] if leader_id is not None else self.c_blks
+            if k_fid > c_blks_l * self.block_size:
+                raise ValueError(
+                    f"Rerank follower {fid} token_budget ({k_fid}) exceeds leader candidate_budget ({c_blks_l * self.block_size})"
+                )
+            self._token_budget_map[fid] = k_fid
+            ts = torch.full((1, 1, k_fid), -1, dtype=torch.int32, device=device)
+            rpk = torch.empty((c_blks_l,), dtype=torch.int64, device=device)
             _mark_static(ts)
             _mark_static(rpk)
             self._token_slots[fid] = ts
             self._rerank_packed_scratch[fid] = rpk
+
+        # Non-rerank shared followers with custom K != leader K get their own fixed-shape slot buffer
+        self._custom_k_shared_followers: tuple[int, ...] = tuple(
+            fid
+            for fid, lid in self.follower_to_leader.items()
+            if fid not in rerank_set
+            and int((token_budget_per_layer or {}).get(fid, self._token_budget_map[lid]))
+            != self._token_budget_map[lid]
+        )
+        for fid in self._custom_k_shared_followers:
+            lid = self.follower_to_leader[fid]
+            k_fid = int((token_budget_per_layer or {})[fid])
+            c_l_tokens = self._c_blks_map[lid] * self.block_size
+            if k_fid > c_l_tokens:
+                raise ValueError(
+                    f"Shared follower {fid} token_budget ({k_fid}) exceeds leader {lid} candidate_budget ({c_l_tokens})"
+                )
+            self._token_budget_map[fid] = k_fid
+            ts = torch.full((1, 1, k_fid), -1, dtype=torch.int32, device=device)
+            _mark_static(ts)
+            self._token_slots[fid] = ts
+
+    def layer_token_budget(self, layer_idx: int) -> int:
+        lid = int(layer_idx)
+        if lid in self._token_budget_map:
+            return self._token_budget_map[lid]
+        if lid in self.follower_to_leader:
+            return self._token_budget_map[self.follower_to_leader[lid]]
+        return self.token_budget
+
+    def leader_c_blks(self, leader_layer: int) -> int:
+        return self._c_blks_map[int(leader_layer)]
 
     def token_slots_buf(self, leader_layer: int) -> torch.Tensor:
         return self._token_slots[int(leader_layer)]
@@ -269,11 +327,14 @@ class StaticCandidateBuffer:
         pool_slots: torch.Tensor,
     ) -> None:
         lid = int(leader_layer)
-        self._token_slots[lid].copy_(token_slots.view(1, 1, self.token_budget))
-        self._pool_slots[lid].copy_(pool_slots.view(1, 1, self.c_blks))
+        self._token_slots[lid].copy_(token_slots.view(1, 1, self._token_budget_map[lid]))
+        self._pool_slots[lid].copy_(pool_slots.view(1, 1, self._c_blks_map[lid]))
 
     def read_follower_tokens(self, leader_layer: int) -> torch.Tensor:
         return self._token_slots[int(leader_layer)]
+
+    def has_dedicated_token_buf(self, layer_idx: int) -> bool:
+        return int(layer_idx) in self._token_slots
 
     def reset(self) -> None:
         for lid in self.leader_layers:
@@ -281,4 +342,6 @@ class StaticCandidateBuffer:
             self._pool_slots[lid].fill_(-1)
             self._score_scratch[lid].fill_(float("-inf"))
         for fid in self.rerank_followers:
+            self._token_slots[fid].fill_(-1)
+        for fid in self._custom_k_shared_followers:
             self._token_slots[fid].fill_(-1)
