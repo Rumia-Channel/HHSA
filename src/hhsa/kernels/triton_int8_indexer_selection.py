@@ -259,7 +259,12 @@ def fused_int8_tc_indexer_select(
         blk_ids = torch.arange(max_blocks, device=device, dtype=torch.int64)
         valid = blk_ids < q_blk_buf
 
-        acc_i32 = torch.matmul(q_pad.to(torch.int32), k_pad.to(torch.int32).t())  # [16, max_blocks]
+        if q_pad.is_cuda and hasattr(torch, "_int_mm") and q_pad.shape[0] >= 16 and k_pad.shape[0] >= 16:
+            acc_i32 = torch._int_mm(q_pad, k_pad.t())  # [16, max_blocks] int32 exact on CUDA
+        elif q_pad.is_cuda:
+            acc_i32 = torch.matmul(q_pad.to(torch.float32), k_pad.to(torch.float32).t()).to(torch.int32)
+        else:
+            acc_i32 = torch.matmul(q_pad.to(torch.int32), k_pad.to(torch.int32).t())  # [16, max_blocks]
         scores_f32 = acc_i32.to(torch.float32) * (s_pad[:, None] * k_scale_1d[None, :])
         raw = (torch.relu(scores_f32) * w_pad[:, None]).sum(dim=0)
         out_scores.copy_(torch.where(valid, raw, torch.full_like(raw, float("-inf"))))

@@ -88,7 +88,7 @@ def verify_step1_cuda_graph_superblock(device: torch.device) -> dict[str, Any]:
     leaders = sorted(set(leader_for_layer.values()))
     max_blocks, d_idx = 32768, 128  # 128K tokens @ block_size=4
     sb_cfg = SuperBlockConfig(
-        super_block_size=32, min_blocks_for_twostage=2048, confidence_margin_threshold=0.10
+        super_block_size=32, min_blocks_for_twostage=2048, confidence_margin_threshold=0.02
     )
     rt = SuperBlockStaticGraphRuntime(
         policy=policy,
