@@ -1479,3 +1479,56 @@ experiments:
       - --skip-speed
       - --max-wall-s
       - "360"
+
+
+  s3_diag_l7_l11_oracle_overfit:
+    priority: S3-diag-l7-l11
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 480
+    description: "Structural diagnosis on arm3_stage0_L8192: (1) 128K K2048/K4096 Local Oracle interventions (L7-only, L11 Pool vs Final Selection, L7+L11 both) on 4 PG-19 dev books with 8-layer propagation metrics, and (2) Fixed-HS Overfit Probe on train_corpus_v2 (L=16384, L7/L11/L15 x 5 capacity configs)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s3_l7_l11_structural_diag
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --train-corpus-dir
+      - /vol/data/train_corpus_v2
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --split
+      - dev
+      - --seq-len
+      - "131072"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --budgets
+      - "2048"
+      - "4096"
+      - --doc-ids
+      - pg19_validation_004_bc2797f46e
+      - pg19_validation_006_de32b3713d
+      - pg19_validation_001_bfb98bc955
+      - pg19_validation_002_03927e9d14
+      - --overfit-seq-len
+      - "16384"
+      - --overfit-query-rows
+      - "1024"
+      - --overfit-steps
+      - "300"
+      - --overfit-lr
+      - "0.001"
+      - --overfit-layers
+      - "7"
+      - "11"
+      - "15"
+      - --max-wall-s
+      - "420"
