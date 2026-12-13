@@ -1718,3 +1718,34 @@ experiments:
       - pg19_validation_004_bc2797f46e
       - --max-wall-s
       - "155"
+
+  s3_diag_l23_l27_128k:
+    priority: S3-diag-l23-l27-128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 270
+    description: "Diagnose L23 Follower Re-ranking (learned vs Oracle-in-C_15) and L27 Local Oracle (Pool Oracle vs Final Oracle vs Full Oracle) plus joint non-additive interaction on PG-19 dev 002/004 at 128K (K2048 w/ L7 clamp8k + L11 rerank; K4096 w/o clamp + L11 rerank), separating signed dNLL, per-token NLL diff, and Dense output fidelity (L1, KL, Top-1)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.s3_l23_l27_diag
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --seq-len
+      - "131072"
+      - --nll-eval-tokens
+      - "32"
+      - --amr-stride
+      - "8"
+      - --doc-ids
+      - pg19_validation_002_03927e9d14
+      - pg19_validation_004_bc2797f46e
+      - --max-wall-s
+      - "200"
