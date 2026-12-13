@@ -154,6 +154,13 @@ def build_ablation_arms(block_size: int, arm_set: str = "full") -> tuple[Ablatio
             AblationArmSpec("hhsa_g4_k512_c2048", "hhsa", "selective_g4_4L", 512, 2048, r, True, False),
             AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, False),
         )
+    if arm_set == "k_sweep_speed":
+        return (
+            AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, True),
+            AblationArmSpec("hhsa_g4_k512_c2048", "hhsa", "selective_g4_4L", 512, 2048, r, True, True),
+            AblationArmSpec("hhsa_g4_k1024_c4096", "hhsa", "selective_g4_4L", 1024, 4096, r, True, True),
+            AblationArmSpec("hhsa_g4_k2048_c8192", "hhsa", "selective_g4_4L", 2048, 8192, r, True, True),
+        )
     if arm_set == "128k_followup":
         return (
             AblationArmSpec("dense_bf16", "dense", "dense", None, None, r, True, False),
@@ -1247,7 +1254,11 @@ def main() -> int:
         default=Path("/vol/checkpoints/runs/phase8_mi300x/r2_qwen35_9b_5m_s42/indexer.pt"),
     )
     parser.add_argument("--split", choices=["dev"], default="dev")
-    parser.add_argument("--arm-set", choices=["full", "128k_followup", "distill_screen"], default="full")
+    parser.add_argument(
+        "--arm-set",
+        choices=["full", "128k_followup", "distill_screen", "k_sweep_speed"],
+        default="full",
+    )
     parser.add_argument("--lengths", type=int, nargs="+", default=[32768, 131072])
     parser.add_argument("--optional-64k", action="store_true", default=False)
     parser.add_argument("--optional-64k-max-elapsed-s", type=float, default=500.0)
@@ -1256,6 +1267,7 @@ def main() -> int:
     parser.add_argument("--max-new-tokens", type=int, default=24)
     parser.add_argument("--amr-stride", type=int, default=8)
     parser.add_argument("--skip-retrieval", action="store_true", default=False)
+    parser.add_argument("--skip-128k-retrieval", action="store_true", default=False)
     parser.add_argument("--skip-speed", action="store_true", default=False)
     parser.add_argument("--speed-gen-tokens", type=int, default=64)
     parser.add_argument("--speed-repeats", type=int, default=3)
@@ -1271,6 +1283,12 @@ def main() -> int:
         action="append",
         default=[],
         help="Optional label=path extra Indexer checkpoints to evaluate on L=32768 PG-19 NLL/AMR + retrieval in the same container.",
+    )
+    parser.add_argument(
+        "--unseen-32k-checkpoint",
+        action="append",
+        default=[],
+        help="Optional label=path checkpoints to evaluate on 2 previously unused PG-19 dev books at L=32768 (NLL/AMR only).",
     )
     args = parser.parse_args()
 
@@ -1451,7 +1469,7 @@ def main() -> int:
                 )
 
             ret_records: list[dict[str, dict[str, Any]]] = []
-            if not args.skip_retrieval:
+            if not args.skip_retrieval and not (args.skip_128k_retrieval and seq_len >= 131072):
                 base_seed = 10_000 + seq_len * 17
                 ret_samples = [
                     build_mk_niah_sample(
@@ -1730,6 +1748,98 @@ def main() -> int:
                 if device.type == "cuda":
                     torch.cuda.empty_cache()
                 _log(t0, f"Persisted extra 32K diag {label} in {ex_agg['wall_s']:.1f}s")
+
+        if args.unseen_32k_checkpoint:
+            summary["unseen_32k_checkpoints"] = {}
+            unseen_len = 32768
+            all_long_32k = select_common_long_books(
+                tokenizer,
+                docs,
+                min_required_tokens=unseen_len + args.nll_eval_tokens,
+                n_books=args.n_books + 2,
+            )
+            unseen_books = all_long_32k[args.n_books : args.n_books + 2]
+            summary["unseen_32k_books"] = [
+                {"doc_id": b["doc_id"], "title": b["title"], "token_count": b["token_count"]}
+                for b in unseen_books
+            ]
+            unseen_nll_samples = [
+                QualitySample(
+                    sample_id=f"dev_unseen_pg19_L{unseen_len}_{idx + args.n_books:02d}",
+                    task="paired_nll",
+                    seq_len=unseen_len,
+                    split="dev",
+                    seed=20_000 + unseen_len + idx,
+                    prompt_ids=book["tokens"][:unseen_len],
+                    eval_continuation_ids=book["tokens"][unseen_len : unseen_len + args.nll_eval_tokens],
+                    metadata={
+                        "doc_id": book["doc_id"],
+                        "title": book["title"],
+                        "eval_tokens": args.nll_eval_tokens,
+                        "single_coherent_document": True,
+                        "repetition_used": False,
+                    },
+                )
+                for idx, book in enumerate(unseen_books)
+            ]
+            for spec_str in args.unseen_32k_checkpoint:
+                if "=" not in spec_str:
+                    raise ValueError(f"--unseen-32k-checkpoint must be 'label=path', got {spec_str!r}")
+                label, ckpt_str = spec_str.split("=", 1)
+                label = label.strip()
+                ckpt_path = Path(ckpt_str.strip())
+                if time.perf_counter() - t0 > args.max_wall_s - 15.0:
+                    _log(t0, f"Stopping before unseen 32K checkpoint {label!r} due to max_wall_s guard")
+                    break
+                _log(t0, f"================ UNSEEN 32K BOOKS checkpoint={label} ({ckpt_path.name}) ================")
+                t_ex0 = time.perf_counter()
+                ex_bank, _ex_meta = IndexerBank.load_checkpoint(ckpt_path, map_location=device)
+                ex_bank = ex_bank.to(device=device, dtype=torch.bfloat16).eval()
+                ex_nll_recs: list[dict[str, dict[str, Any]]] = []
+                ex_jsonl = args.out_dir / f"s2_ablation_unseen_32k_{label}_records.jsonl"
+                for samp in unseen_nll_samples:
+                    if time.perf_counter() - t0 > args.max_wall_s:
+                        break
+                    ex_nll_recs.append(
+                        evaluate_sample_across_arms_shared_prefill(
+                            model=model,
+                            tokenizer=tokenizer,
+                            adapter=adapter,
+                            bank=ex_bank,
+                            arms=arms,
+                            cache_argument=host.cache_argument,
+                            full_attn_layers=full_attn_layers,
+                            num_q_heads=num_q_heads,
+                            head_dim=head_dim,
+                            block_size=int(ex_bank.config.block_size),
+                            sample=samp,
+                            max_new_tokens=args.max_new_tokens,
+                            device=device,
+                            records_jsonl=ex_jsonl,
+                            t0=t0,
+                            max_wall_s=args.max_wall_s,
+                            amr_stride=args.amr_stride,
+                        )
+                    )
+                ex_agg = _aggregate_length_results(
+                    seq_len=unseen_len,
+                    arms=arms,
+                    nll_records=ex_nll_recs,
+                    retrieval_records=[],
+                    speed_results={},
+                )
+                ex_agg["checkpoint_label"] = label
+                ex_agg["checkpoint_path"] = str(ckpt_path)
+                ex_agg["wall_s"] = round(time.perf_counter() - t_ex0, 2)
+                (args.out_dir / f"s2_ablation_unseen_32k_{label}.json").write_text(
+                    json.dumps(ex_agg, indent=2), encoding="utf-8"
+                )
+                summary["unseen_32k_checkpoints"][label] = ex_agg
+                del ex_bank
+                gc.collect()
+                if device.type == "cuda":
+                    torch.cuda.empty_cache()
+                _log(t0, f"Persisted unseen 32K diag {label} in {ex_agg['wall_s']:.1f}s")
     finally:
         adapter.uninstall(model)
 
