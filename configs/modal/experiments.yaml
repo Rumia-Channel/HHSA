@@ -1811,3 +1811,19 @@ experiments:
       - hhsa.eval.p8c_whole_model_gpu_verify
       - --out-dir
       - "{out_dir}"
+
+  p8b_16k_32k_ablation:
+    priority: P8B-16k-32k-ablation
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Phase 8B 16K/32K staged ablation on Qwen3.5-9B-Base reusing arm3_stage0: Native Dense (shared), Legacy HHSA (K1024/K2048), Adaptive K/C, INT8 Exact, Super-block (vs Arm 3), D=256 K8V4, Indexer-driven 2D Sparse Prefill, and dynamic Arm 7 (K1024/K2048). Dev selection only."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --max-wall-s
+      - "300"
