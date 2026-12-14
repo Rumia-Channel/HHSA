@@ -446,6 +446,20 @@ class Phase8CHolisticRuntime:
         if k_cache is None or v_cache is None:
             raise ValueError(f"Layer {lid} requires k_cache and v_cache when D=512 KIVI is not active")
 
+        scale = 1.0 / math.sqrt(int(q.shape[-1]))
+        if self.config.use_triton and q.is_cuda:
+            from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
+
+            if triton_available():
+                out = triton_sparse_attention(
+                    q,
+                    k_cache,
+                    v_cache,
+                    slots_1d.view(1, 1, -1).to(torch.long),
+                    scaling=scale,
+                )
+                return out, sel
+
         h_q = int(q.shape[1])
         h_kv = int(k_cache.shape[1])
         n_rep = h_q // h_kv
@@ -457,7 +471,6 @@ class Phase8CHolisticRuntime:
         if n_rep > 1:
             k_sel = k_sel.repeat_interleave(n_rep, dim=1)
             v_sel = v_sel.repeat_interleave(n_rep, dim=1)
-        scale = 1.0 / math.sqrt(int(q.shape[-1]))
         scores = torch.matmul(q.to(torch.float32), k_sel.to(torch.float32).transpose(-1, -2)) * scale
         scores = scores.masked_fill(~valid.view(1, 1, 1, -1), float("-inf"))
         weights = torch.softmax(scores, dim=-1).to(q.dtype)

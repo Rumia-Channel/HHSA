@@ -1797,3 +1797,17 @@ experiments:
       - "{out_dir}"
       - --mode
       - smoke
+
+  p8c_whole_model_gpu_verify:
+    priority: P8C-whole-model-gpu-verify
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 240
+    description: "A100-80GB Phase 8C whole-model & boundary integration verify: Exact Fallback CUDA Graph replay without recapture, real Gemma4ForConditionalGeneration Dense-limit Logit parity + Bidirectional Mask + Native KV Sharing, D512 KIVI splits=32 error separation, and Triton launch spy."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_whole_model_gpu_verify
+      - --out-dir
+      - "{out_dir}"
