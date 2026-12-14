@@ -419,8 +419,8 @@ def test_step3_d512_splitk_online_softmax_workspace_mqa_gqa_int8_int4(h_kv: int,
     assert torch.isfinite(out_short_s16).all()
     assert float((out_short_s16 - out_short_s1).abs().max().item()) < 1e-5
     assert (ws.partial_acc.data_ptr(), ws.partial_m.data_ptr(), ws.partial_l.data_ptr()) == ws_ptrs_before
-    assert resolve_d512_splitk_num_splits(8, 2048) == 16
-    assert resolve_d512_splitk_num_splits(8, 4096) == 16
+    assert resolve_d512_splitk_num_splits(8, 2048) == 32
+    assert resolve_d512_splitk_num_splits(8, 4096) == 32
 
 
 def test_step2_int8_static_prepad_exact_vs_approx_and_forensic_audit() -> None:
@@ -572,3 +572,145 @@ def test_step1_superblock_shared_common_selection_exact_and_approx_zero_sync(
     assert out_approx.sel_block_slots.flatten()[:4].tolist() == [0, 1, 2, 3]
     assert out_exact.token_slots.shape == (1, 1, 64)
     assert out_approx.token_slots.shape == (1, 1, 64)
+
+
+def test_step2_approx_on_device_exact_fallback_and_graph_invariants(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify Exact is default, and Approx Hierarchical triggers branchless on-device Exact Fallback
+    when valid <= C OR surviving post-Top-M candidates < min(valid, C), preserving count, sinks,
+    deduplication, -1 padding, fixed CUDA-Graph shapes, and zero host-device sync."""
+    from hhsa.kernels.triton_fused_selection import (
+        allocate_common_selection_workspace,
+        common_fused_selection_from_packed,
+        pack_scores_and_ids,
+    )
+    from hhsa.kernels.triton_superblock_graph import predicated_superblock_or_fullscan_select
+
+    # 1) Default selection_mode must be "exact" across all public APIs
+    for fn in (
+        common_fused_selection_from_packed,
+        fused_int8_tc_indexer_select,
+        predicated_superblock_or_fullscan_select,
+        SuperBlockStaticGraphRuntime.select_for_leader,
+    ):
+        sig = inspect.signature(fn)
+        assert sig.parameters["selection_mode"].default == "exact", f"{fn.__name__} default must be exact"
+
+    torch.manual_seed(909)
+    max_blocks = 32768
+    k_blks, c_blks, token_budget, block_size = 256, 512, 1024, 4
+    ws = allocate_common_selection_workspace(
+        max_candidates=max_blocks,
+        token_budget=token_budget,
+        tile_size=128,
+        tile_m_local=16,
+    )
+
+    def _forbid_sync(*args, **kwargs):
+        raise AssertionError("Host-device sync (.item/.tolist) forbidden in on-device fallback!")
+
+    # Case A: Under-C boundary (valid_in = 128 < K = 256 < C = 512)
+    scores_a = torch.full((max_blocks,), float("-inf"), dtype=torch.float32)
+    ids_a = torch.full((max_blocks,), -1, dtype=torch.int32)
+    scores_a[:128] = torch.linspace(10.0, 1.0, 128)
+    ids_a[:128] = torch.arange(128, dtype=torch.int32)
+    packed_a = pack_scores_and_ids(scores_a, ids_a, mandatory_sink_blocks=4, out_packed=ws.packed_buf)
+    q_pos_a = torch.tensor([128 * block_size], dtype=torch.int64)
+
+    with monkeypatch.context() as m:
+        m.setattr(torch.Tensor, "item", _forbid_sync)
+        m.setattr(torch.Tensor, "tolist", _forbid_sync)
+        out_a_approx = common_fused_selection_from_packed(
+            packed_a,
+            q_pos_a,
+            k_blks=k_blks,
+            c_blks=c_blks,
+            token_budget=token_budget,
+            block_size=block_size,
+            selection_mode="approx_hierarchical",
+            tile_size=128,
+            tile_m_local=16,
+            mandatory_sink_blocks=4,
+            workspace=ws,
+            use_triton=False,
+        )
+    out_a_exact = common_fused_selection_from_packed(
+        packed_a,
+        q_pos_a,
+        k_blks=k_blks,
+        c_blks=c_blks,
+        token_budget=token_budget,
+        block_size=block_size,
+        selection_mode="exact",
+        mandatory_sink_blocks=4,
+        workspace=ws,
+        use_triton=False,
+    )
+    assert out_a_approx.sel_block_slots.shape == (1, 1, k_blks)
+    assert out_a_approx.pool_block_slots.shape == (1, 1, c_blks)
+    assert out_a_approx.token_slots.shape == (1, 1, token_budget)
+    assert torch.equal(out_a_approx.pool_block_slots, out_a_exact.pool_block_slots)
+    assert torch.equal(out_a_approx.sel_block_slots, out_a_exact.sel_block_slots)
+    assert torch.equal(out_a_approx.token_slots, out_a_exact.token_slots)
+
+    pool_a = out_a_approx.pool_block_slots.flatten().tolist()
+    valid_pool_a = [x for x in pool_a if x >= 0]
+    assert len(valid_pool_a) == 128
+    assert len(set(valid_pool_a)) == 128
+    assert pool_a[:4] == [0, 1, 2, 3]
+    assert all(x == -1 for x in pool_a[128:])
+
+    # Case B: valid_in = 600 > C = 512, but clustered in sparse tiles (e.g. super-block gaps)
+    # Only 5 tiles have valid entries -> post-Top-M yields 5 * 16 = 80 < C=512 -> triggers Exact Fallback
+    scores_b = torch.full((max_blocks,), float("-inf"), dtype=torch.float32)
+    ids_b = torch.full((max_blocks,), -1, dtype=torch.int32)
+    valid_indices = (
+        list(range(0, 128))
+        + list(range(256, 384))
+        + list(range(512, 640))
+        + list(range(1024, 1152))
+        + list(range(2048, 2136))  # 128*4 + 88 = 600 valid blocks across 5 tiles
+    )
+    assert len(valid_indices) == 600
+    for rank, idx in enumerate(valid_indices):
+        scores_b[idx] = float(1000 - rank)
+        ids_b[idx] = idx
+    packed_b = pack_scores_and_ids(scores_b, ids_b, mandatory_sink_blocks=4, out_packed=ws.packed_buf)
+    q_pos_b = torch.tensor([2136 * block_size], dtype=torch.int64)
+
+    with monkeypatch.context() as m:
+        m.setattr(torch.Tensor, "item", _forbid_sync)
+        m.setattr(torch.Tensor, "tolist", _forbid_sync)
+        out_b_approx = common_fused_selection_from_packed(
+            packed_b,
+            q_pos_b,
+            k_blks=k_blks,
+            c_blks=c_blks,
+            token_budget=token_budget,
+            block_size=block_size,
+            selection_mode="approx_hierarchical",
+            tile_size=128,
+            tile_m_local=16,
+            mandatory_sink_blocks=4,
+            workspace=ws,
+            use_triton=False,
+        )
+    out_b_exact = common_fused_selection_from_packed(
+        packed_b,
+        q_pos_b,
+        k_blks=k_blks,
+        c_blks=c_blks,
+        token_budget=token_budget,
+        block_size=block_size,
+        selection_mode="exact",
+        mandatory_sink_blocks=4,
+        workspace=ws,
+        use_triton=False,
+    )
+    assert torch.equal(out_b_approx.pool_block_slots, out_b_exact.pool_block_slots)
+    assert torch.equal(out_b_approx.sel_block_slots, out_b_exact.sel_block_slots)
+    pool_b = out_b_approx.pool_block_slots.flatten().tolist()
+    assert len([x for x in pool_b if x >= 0]) == c_blks
+    assert len(set(pool_b)) == c_blks
+    assert pool_b[:4] == [0, 1, 2, 3]

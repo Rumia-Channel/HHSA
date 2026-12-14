@@ -551,11 +551,11 @@ def resolve_d512_splitk_num_splits(
     h_q: int,
     k_sel: int,
     *,
-    target_ctas: int = 128,
+    target_ctas: int = 256,
     min_tokens_per_split: int = 64,
     max_splits: int = 32,
 ) -> int:
-    """Choose a power-of-two `num_splits` so `(H_q * num_splits)` saturates GPU SMs."""
+    """Choose a power-of-two `num_splits` so `(H_q * num_splits)` saturates A100/A800 SMs (provisional standard: splits=32 for H_q=8, K>=2048)."""
     hq = max(1, int(h_q))
     ks = max(1, int(k_sel))
     desired = max(1, (int(target_ctas) + hq - 1) // hq)

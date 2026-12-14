@@ -1026,16 +1026,17 @@ def common_fused_selection_from_packed(
     """Common CUDA-Graph-safe selection kernel shared by INT8 Indexer & Super-Block Search.
 
     Explicitly separates:
-      - `selection_mode="exact"`: Single-pass global `topk` over `packed_in` -> exact Top-C,
-        Top-K (`pool[:k_blks]`), and fused physical slot expansion.
-      - `selection_mode="approx_hierarchical"`:
+      - `selection_mode="exact"` (DEFAULT / PRODUCTION): Single-pass global `topk` over
+        `packed_in` -> exact Top-C, Top-K (`pool[:k_blks]`), and fused physical slot expansion.
+      - `selection_mode="approx_hierarchical"` (EXPERIMENTAL):
           Stage 1: Tile-Local Top-M (`_triton_tile_local_topm_packed_kernel` on CUDA, exact
                    matching batched tile `topk` on CPU) reducing `N -> num_tiles * tile_m_local`.
           Stage 2: Hierarchical Global Merge `topk(..., k=c_blks)` -> `pool_slots` & `sel_slots`.
           Stage 3: Fused physical slot expansion (`direct_expand_block_slots_to_tokens`).
-        Note: Mathematically exact whenever `tile_m_local >= c_blks`; approximate when
-        `tile_m_local < c_blks` (requires `tile_m_local >= mandatory_sink_blocks` to guarantee
-        sink preservation).
+        Includes a branchless, zero-host-sync **on-device Exact Fallback** whenever either:
+          (a) valid causal candidates <= `c_blks` (`valid_in <= c_blks`), OR
+          (b) valid candidates surviving Tile-Local Top-M < `min(valid_in, c_blks)`.
+        Requires `tile_m_local >= mandatory_sink_blocks` to guarantee sink preservation.
     """
     if selection_mode not in ("exact", "approx_hierarchical"):
         raise ValueError(f"Unknown selection_mode={selection_mode!r}; expected 'exact' or 'approx_hierarchical'")
@@ -1053,7 +1054,12 @@ def common_fused_selection_from_packed(
             "to guarantee sink protection in approx_hierarchical mode"
         )
 
-    merge_source = packed_in
+    exact_source = packed_in
+    if c_b > n:
+        pad = torch.full((c_b - n,), _NEG_INF_PACKED, dtype=torch.int64, device=device)
+        exact_source = torch.cat([packed_in, pad], dim=0)
+
+    used_approx = False
     if selection_mode == "approx_hierarchical" and n > int(tile_size):
         ts = int(tile_size)
         ml = int(tile_m_local)
@@ -1085,14 +1091,20 @@ def common_fused_selection_from_packed(
                     tiled = packed_in.view(num_tiles, ts)
                 top_vals = torch.topk(tiled, k=ml, dim=1, largest=True, sorted=True).values
                 tile_out.copy_(top_vals.reshape(-1))
-            merge_source = tile_out
 
-    m_n = int(merge_source.numel())
-    if c_b > m_n:
-        pad = torch.full((c_b - m_n,), _NEG_INF_PACKED, dtype=torch.int64, device=device)
-        merge_source = torch.cat([merge_source, pad], dim=0)
+            # Branchless, zero-host-sync on-device Exact Fallback (CUDA-Graph safe):
+            # Fallback to exact when valid_in <= c_b OR surviving candidates < min(valid_in, c_b).
+            valid_in = (packed_in >= _MIN_FINITE_PACKED).sum()
+            valid_after_topm = (tile_out >= _MIN_FINITE_PACKED).sum()
+            need_exact = (valid_in <= c_b) | (valid_after_topm < torch.clamp(valid_in, max=c_b))
 
-    top_c_packed = torch.topk(merge_source, k=c_b, dim=0, largest=True, sorted=True).values
+            approx_top_c = torch.topk(tile_out, k=c_b, dim=0, largest=True, sorted=True).values
+            exact_top_c = torch.topk(exact_source, k=c_b, dim=0, largest=True, sorted=True).values
+            top_c_packed = torch.where(need_exact, exact_top_c, approx_top_c)
+            used_approx = True
+
+    if not used_approx:
+        top_c_packed = torch.topk(exact_source, k=c_b, dim=0, largest=True, sorted=True).values
     pool_ids = decode_packed_block_ids(top_c_packed)
     sel_ids = pool_ids[:k_b]
 
