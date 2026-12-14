@@ -485,3 +485,145 @@ class Phase8CHolisticRuntime:
             ptrs["d512_ws_m"] = int(self.d512_splitk_ws.partial_m.data_ptr())
             ptrs["d512_ws_l"] = int(self.d512_splitk_ws.partial_l.data_ptr())
         return ptrs
+
+
+class Phase8CAdapterBackend:
+    """Adapter-compatible AttentionBackendFn bridging `Gemma4Adapter` / `Qwen35Adapter`
+    and `IndexerBank` to `Phase8CHolisticRuntime`."""
+
+    def __init__(
+        self,
+        runtime: Phase8CHolisticRuntime,
+        indexer_bank: Any,
+    ) -> None:
+        self.runtime = runtime
+        self.indexer_bank = indexer_bank
+        self.block_size = int(runtime.config.block_size)
+        self.max_blocks = int(runtime.max_blocks)
+        self.d_idx = int(runtime.topology.d_idx)
+        self.device = runtime.device
+
+        self.k_idx_block_bufs: dict[int, torch.Tensor] = {
+            lid: torch.zeros((self.max_blocks, self.d_idx), dtype=torch.float32, device=self.device)
+            for lid in runtime.topology.full_attention_layers
+        }
+        self._pending_raw: dict[int, torch.Tensor] = {
+            lid: torch.zeros((1, 1, self.block_size, self.d_idx), dtype=torch.float32, device=self.device)
+            for lid in runtime.topology.full_attention_layers
+        }
+        self._pending_pos: dict[int, torch.Tensor] = {
+            lid: torch.zeros((1, self.block_size), dtype=torch.long, device=self.device)
+            for lid in runtime.topology.full_attention_layers
+        }
+        self._pending_count: dict[int, int] = {lid: 0 for lid in runtime.topology.full_attention_layers}
+        self._n_blocks: dict[int, int] = {lid: 0 for lid in runtime.topology.full_attention_layers}
+        self.stats: dict[str, int] = {"prefill_calls": 0, "decode_calls": 0}
+
+    def reset_state(self) -> None:
+        for lid in self.runtime.topology.full_attention_layers:
+            self.k_idx_block_bufs[lid].zero_()
+            self._pending_count[lid] = 0
+            self._n_blocks[lid] = 0
+        self.stats = {"prefill_calls": 0, "decode_calls": 0}
+
+    def _finalize_blocks(self, idx_mod: Any, raw_blocks: torch.Tensor, start_pos: torch.Tensor) -> torch.Tensor:
+        from hhsa.core.indexer import apply_rope_from_positions, rms_normalize_no_weight
+
+        blk = raw_blocks.to(torch.float32)
+        if getattr(idx_mod.config, "pre_pool_k_norm", False):
+            blk = rms_normalize_no_weight(blk, eps=idx_mod.config.rms_norm_eps)
+        pooled = blk.mean(dim=3)
+        normed = idx_mod.k_norm(pooled) if idx_mod.k_norm is not None else pooled
+        roped = apply_rope_from_positions(
+            normed, start_pos, idx_mod.config.rope_theta, rotary_dim=idx_mod.config.rotary_dim
+        )
+        return roped.squeeze(0).squeeze(0).detach()  # [n_new, d_idx]
+
+    @torch.no_grad()
+    def __call__(
+        self,
+        inputs: Any,
+        query_chunk_size: int | None = None,
+        observer: Any = None,
+    ) -> Any:
+        from hhsa.core.contracts import AttentionOutput
+
+        lid = int(inputs.layer_idx)
+        q, k, v = inputs.query, inputs.key, inputs.value
+        tq = int(q.shape[2])
+        if inputs.hidden_states is None:
+            raise ValueError("Phase8CAdapterBackend requires inputs.hidden_states for Indexer projections")
+
+        idx_mod = self.indexer_bank.layers[str(lid)]
+        q_idx = idx_mod.project_q(inputs.hidden_states, inputs.query_positions)  # [1, H_idx, Tq, D_idx]
+        w_raw = idx_mod.project_w(inputs.hidden_states)
+        raw_k = idx_mod.project_k_raw(inputs.hidden_states)  # [1, 1, Tq, D_idx]
+        r = self.block_size
+
+        if tq > 1:
+            self.stats["prefill_calls"] += 1
+            n_blks = min(self.max_blocks, tq // r)
+            used = n_blks * r
+            if n_blks > 0:
+                blk_view = raw_k[:, :, :used, :].view(1, 1, n_blks, r, self.d_idx)
+                bpos = inputs.query_positions[:, 0:used:r]
+                k_blks = self._finalize_blocks(idx_mod, blk_view, bpos)
+                self.k_idx_block_bufs[lid][:n_blks].copy_(k_blks)
+            self._n_blocks[lid] = n_blks
+
+            rem = tq - used
+            if rem > 0:
+                self._pending_raw[lid][:, :, :rem, :].copy_(raw_k[:, :, used:tq, :].to(torch.float32))
+                self._pending_pos[lid][:, :rem].copy_(inputs.query_positions[:, used:tq])
+            self._pending_count[lid] = rem
+
+            out_pf, stats_pf = self.runtime.prefill_layer(
+                lid,
+                q=q,
+                k=k,
+                v=v,
+                k_idx_blocks=self.k_idx_block_bufs[lid][:n_blks],
+                shared_proj_p=(k if lid in self.runtime.d512_caches else None),
+            )
+            return AttentionOutput(
+                output=out_pf.to(q.dtype),
+                selected_positions=None,
+                diagnostics={"phase8c_mode": stats_pf["mode"], "attn_weights": None},
+            )
+
+        self.stats["decode_calls"] += 1
+        pc = self._pending_count[lid]
+        self._pending_raw[lid][:, :, pc : pc + 1, :].copy_(raw_k.to(torch.float32))
+        self._pending_pos[lid][:, pc : pc + 1].copy_(inputs.query_positions)
+        pc += 1
+        if pc == r:
+            nb = self._n_blocks[lid]
+            if nb < self.max_blocks:
+                blk_view = self._pending_raw[lid].view(1, 1, 1, r, self.d_idx)
+                k_blk = self._finalize_blocks(idx_mod, blk_view, self._pending_pos[lid][:, 0:1])
+                self.k_idx_block_bufs[lid][nb : nb + 1].copy_(k_blk)
+                self._n_blocks[lid] = nb + 1
+            pc = 0
+        self._pending_count[lid] = pc
+
+        w_vec = (
+            w_raw[0, :, 0].to(torch.float32)
+            if w_raw is not None
+            else torch.ones((self.runtime.topology.h_idx,), dtype=torch.float32, device=q.device)
+        )
+        q_pos_buf = inputs.query_positions[0, -1:].to(torch.int64)
+        out_dec, sel = self.runtime.decode_layer(
+            lid,
+            q=q,
+            q_idx=q_idx[0, :, 0, :].to(torch.float32),
+            w_idx=w_vec,
+            k_idx_blocks=self.k_idx_block_bufs[lid],
+            q_pos_buf=q_pos_buf,
+            k_cache=k,
+            v_cache=v,
+        )
+        return AttentionOutput(
+            output=out_dec.to(q.dtype),
+            selected_positions=sel.token_slots.view(1, 1, -1).to(torch.long),
+            diagnostics={"phase8c_mode": "decode", "attn_weights": None},
+        )

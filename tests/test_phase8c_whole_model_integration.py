@@ -233,3 +233,110 @@ def test_phase8c_qwen35_d256_int8_indexer_whole_model_contract(
         assert selections[lid].sel_block_slots.flatten()[:4].tolist() == [0, 1, 2, 3]
 
     assert rt.static_data_ptrs() == ptrs_before
+
+
+def test_phase8c_gemma4_real_model_adapter_prefill_and_decode() -> None:
+    """Connect Phase8CHolisticRuntime to Gemma4Adapter on a real tiny Gemma4ForConditionalGeneration."""
+    from transformers import Gemma4Config, Gemma4ForConditionalGeneration, Gemma4TextConfig
+    from transformers.cache_utils import DynamicCache
+
+    from hhsa.adapters.hybrid import Gemma4Adapter
+    from hhsa.core.indexer import IndexerBank, IndexerConfig
+    from hhsa.core.phase8c_runtime import Phase8CAdapterBackend
+    from hhsa.utils.device import set_seed
+
+    set_seed(42)
+    vocab, hidden, num_layers, num_heads, num_kv_heads = 64, 64, 4, 2, 1
+    text_cfg = Gemma4TextConfig(
+        vocab_size=vocab,
+        hidden_size=hidden,
+        intermediate_size=128,
+        num_hidden_layers=num_layers,
+        num_attention_heads=num_heads,
+        num_key_value_heads=num_kv_heads,
+        head_dim=16,
+        global_head_dim=512,
+        num_global_key_value_heads=num_kv_heads,
+        attention_k_eq_v=False,
+        layer_types=["sliding_attention", "full_attention", "full_attention", "full_attention"],
+        num_kv_shared_layers=2,
+        hidden_size_per_layer_input=8,
+        vocab_size_per_layer_input=vocab,
+        max_position_embeddings=1024,
+        final_logit_softcapping=30.0,
+        tie_word_embeddings=True,
+        attn_implementation="sdpa",
+    )
+    cfg_g4 = Gemma4Config(text_config=text_cfg, vision_config=None, audio_config=None, tie_word_embeddings=True)
+    model = Gemma4ForConditionalGeneration(cfg_g4).eval()
+    model.config.text_config._attn_implementation = "sdpa"
+    model.model.language_model.config._attn_implementation = "sdpa"
+    for p in model.parameters():
+        p.requires_grad_(False)
+
+    adapter = Gemma4Adapter()
+    model = adapter.install(model)
+    try:
+        spec = adapter.get_model_spec(model)
+        fa_layers = adapter.full_attention_layers(model)
+        assert fa_layers == (1, 2, 3)
+
+        idx_cfg = IndexerConfig(
+            num_q_heads=4,
+            num_k_heads=1,
+            head_dim=32,
+            block_size=4,
+            rope_theta=float(spec.rope_theta or 1_000_000.0),
+        )
+        bank = IndexerBank.from_model_spec(spec, idx_cfg, sparse_layers=list(fa_layers)).eval()
+        for p in bank.parameters():
+            p.requires_grad_(False)
+        top = Phase8CModelTopology(
+            total_layers=spec.num_layers,
+            full_attention_layers=fa_layers,
+            num_attention_heads=spec.num_q_heads,
+            num_key_value_heads=spec.num_kv_heads,
+            head_dim=spec.head_dim,
+            d_idx=idx_cfg.head_dim,
+            h_idx=idx_cfg.num_q_heads,
+            max_seq_len=256,
+            group_size=3,  # Leader=1, Followers=(2, 3)
+            attention_k_eq_v=False,
+            rerank_followers=(2,),
+        )
+        rt = Phase8CHolisticRuntime(
+            top,
+            Phase8CRuntimeConfig(
+                block_size=4,
+                mandatory_sink_blocks=2,
+                use_superblock=True,
+                use_int8_indexer=True,
+                super_block_config=SuperBlockConfig(super_block_size=4, min_blocks_for_twostage=32),
+                prefill_2d_config=TritonPrefill2DConfig(hybrid_dense_threshold=64),
+                use_triton=False,
+            ),
+            explicit_k_overrides={1: 16, 2: 12, 3: 8},
+            explicit_c_overrides={1: 32},
+        )
+        ptrs_before = rt.static_data_ptrs()
+        backend = Phase8CAdapterBackend(rt, bank)
+        adapter.set_attention_backend(backend)
+
+        prompt_len, decode_steps = 20, 4
+        tokens = torch.randint(0, vocab, (1, prompt_len + decode_steps))
+        cache = DynamicCache(config=model.config.get_text_config())
+
+        with torch.inference_mode():
+            out_pf = model(tokens[:, :prompt_len], cache=cache, use_cache=True, logits_to_keep=1)
+            assert torch.isfinite(out_pf.logits).all()
+            assert backend.stats["prefill_calls"] == len(fa_layers)
+            assert backend.stats["decode_calls"] == 0
+
+            for pos in range(prompt_len, prompt_len + decode_steps):
+                out_dec = model(tokens[:, pos : pos + 1], cache=cache, use_cache=True, logits_to_keep=1)
+                assert torch.isfinite(out_dec.logits).all()
+
+        assert backend.stats["decode_calls"] == len(fa_layers) * decode_steps
+        assert rt.static_data_ptrs() == ptrs_before
+    finally:
+        adapter.uninstall(model)
