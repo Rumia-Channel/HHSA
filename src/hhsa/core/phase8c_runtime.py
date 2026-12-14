@@ -270,6 +270,7 @@ class Phase8CHolisticRuntime:
         shared_proj_p: torch.Tensor | None = None,  # [1, H_kv, L, 512] for Gemma 4 k_eq_v
         bidirectional_spans: list[tuple[int, int]] | None = None,
         tile_mask: torch.Tensor | None = None,
+        scaling: float | None = None,
     ) -> tuple[torch.Tensor, dict[str, Any]]:
         """Prefill one Full-Attention layer: Hybrid 2D Prefill + Indexer/Super-Block/KIVI state."""
         lid = int(layer_idx)
@@ -287,7 +288,13 @@ class Phase8CHolisticRuntime:
             tile_mask, seq_len=seq_len, bidirectional_spans=bidirectional_spans
         )
         attn_out, prefill_stats = hybrid_prefill_2d(
-            q, k, v, schedule, config=cfg.prefill_2d_config, use_triton=cfg.use_triton
+            q,
+            k,
+            v,
+            schedule,
+            config=cfg.prefill_2d_config,
+            scaling=scaling,
+            use_triton=cfg.use_triton,
         )
 
         # 2) Populate Leader Indexer / Super-Block caches
@@ -414,6 +421,7 @@ class Phase8CHolisticRuntime:
         k_cache: torch.Tensor | None = None,  # [1, H_kv, max_seq, D] (for non-KIVI path)
         v_cache: torch.Tensor | None = None,  # [1, H_kv, max_seq, D] (for non-KIVI path)
         k_norm_weight: torch.Tensor | None = None,  # [512] (for D=512 Shared-KV)
+        scaling: float | None = None,
     ) -> tuple[torch.Tensor, FusedSelectionOutput]:
         """Full Decode step for one layer: Selection/Rerank + Sparse Attention (0 host sync)."""
         lid = int(layer_idx)
@@ -446,7 +454,7 @@ class Phase8CHolisticRuntime:
         if k_cache is None or v_cache is None:
             raise ValueError(f"Layer {lid} requires k_cache and v_cache when D=512 KIVI is not active")
 
-        scale = 1.0 / math.sqrt(int(q.shape[-1]))
+        scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(int(q.shape[-1])))
         if self.config.use_triton and q.is_cuda:
             from hhsa.kernels.triton_sparse import triton_available, triton_sparse_attention
 
@@ -597,6 +605,7 @@ class Phase8CAdapterBackend:
                 v=v,
                 k_idx_blocks=self.k_idx_block_bufs[lid][:n_blks],
                 shared_proj_p=(k if lid in self.runtime.d512_caches else None),
+                scaling=float(inputs.scaling),
             )
             return AttentionOutput(
                 output=out_pf.to(q.dtype),
@@ -634,6 +643,7 @@ class Phase8CAdapterBackend:
             q_pos_buf=q_pos_buf,
             k_cache=k,
             v_cache=v,
+            scaling=float(inputs.scaling),
         )
         return AttentionOutput(
             output=out_dec.to(q.dtype),

@@ -194,7 +194,7 @@ if TRITON_AVAILABLE:
                 ).to(tl.float32)
                 k_span = tl.load(span_ids_ptr + offs_n, mask=k_valid, other=0)
 
-                scores = tl.dot(q_tile, tl.trans(k_tile)) * SCALE
+                scores = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * SCALE
 
                 # Gemma 4 Native Mask: causal OR same bidirectional image span
                 causal_ok = offs_n[None, :] <= offs_m[:, None]
@@ -208,7 +208,7 @@ if TRITON_AVAILABLE:
                 p = tl.where(allow, tl.exp(scores - m_new[:, None]), 0.0)
 
                 l_i = l_i * alpha + tl.sum(p, axis=1)
-                acc = acc * alpha[:, None] + tl.dot(p, v_tile)
+                acc = acc * alpha[:, None] + tl.dot(p, v_tile, input_precision="ieee")
                 m_i = m_new
 
         inv_l = tl.where(l_i > 0.0, 1.0 / l_i, 0.0)
@@ -227,6 +227,7 @@ def triton_block_sparse_prefill_2d(
     schedule: BlockSparseSchedule2D,
     *,
     config: TritonPrefill2DConfig | None = None,
+    scaling: float | None = None,
     use_triton: bool = True,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Run CSR-driven 2D Block-Sparse Prefill without ever allocating a dense `[L, L]` matrix."""
@@ -235,7 +236,7 @@ def triton_block_sparse_prefill_2d(
     h_kv = int(k.shape[1])
     assert h_q % h_kv == 0, f"H_q={h_q} must be divisible by H_kv={h_kv}"
     h_q_per_kv = h_q // h_kv
-    scale = 1.0 / math.sqrt(float(d))
+    scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(float(d)))
 
     tiles_computed = schedule.total_active_tiles
     tiles_skipped = schedule.total_possible_tiles - tiles_computed
@@ -350,6 +351,7 @@ def hybrid_prefill_2d(
     schedule: BlockSparseSchedule2D,
     *,
     config: TritonPrefill2DConfig | None = None,
+    scaling: float | None = None,
     use_triton: bool = True,
 ) -> tuple[torch.Tensor, dict[str, Any]]:
     """Hybrid Runtime: Dense SDPA for `L <= threshold`, 2D Block-Sparse for `L > threshold`."""
@@ -358,6 +360,7 @@ def hybrid_prefill_2d(
     if cfg.should_use_dense(seq_len):
         b, h_q, _, d = q.shape
         h_kv = int(k.shape[1])
+        scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(float(d)))
         k_exp = k.repeat_interleave(h_q // h_kv, dim=1).to(torch.float32)
         v_exp = v.repeat_interleave(h_q // h_kv, dim=1).to(torch.float32)
         pos = torch.arange(seq_len, device=q.device)
@@ -365,6 +368,6 @@ def hybrid_prefill_2d(
         allow = (pos.unsqueeze(0) <= pos.unsqueeze(1)) | (
             (span.unsqueeze(1) > 0) & (span.unsqueeze(1) == span.unsqueeze(0))
         )
-        out = F.scaled_dot_product_attention(q.to(torch.float32), k_exp, v_exp, attn_mask=allow)
+        out = F.scaled_dot_product_attention(q.to(torch.float32), k_exp, v_exp, attn_mask=allow, scale=scale)
         return out, {"mode": "dense_sdpa_hybrid", "dense_matrix_allocated": True}
-    return triton_block_sparse_prefill_2d(q, k, v, schedule, config=cfg, use_triton=use_triton)
+    return triton_block_sparse_prefill_2d(q, k, v, schedule, config=cfg, scaling=scaling, use_triton=use_triton)
