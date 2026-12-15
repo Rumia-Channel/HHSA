@@ -1,0 +1,80 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p8c_whole_model_gpu_verify_20261215T220708Z",
+  "experiment_id": "p8c_whole_model_gpu_verify",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-15T22:07:24Z",
+  "finished_utc": "2026-12-15T22:08:14Z",
+  "reproducibility": {
+    "git_commit_sha": "99908633b223ac56561cc72bcac4e0713472de5b",
+    "git_dirty": true,
+    "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "transferred_source_sha256": "244689b70a01ab84033b536c4edd752a22b3418468b5dd9c1b2ec4079bf339d7",
+    "experiment_config_sha256": "147b2c9618e6eca11f3a3690c59cee4ef7c374019f903f20f2a96f10d0d0c7b0",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a100_80gb",
+    "gpu_type": "A100-80GB",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cpu_request_cores": 8.0,
+    "cpu_limit_cores": 8.0,
+    "memory_request_mib": 65536,
+    "memory_limit_mib": 65536,
+    "scaledown_window_s": 2,
+    "timeout_s": 240,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [],
+  "command": [
+    "python",
+    "-m",
+    "hhsa.eval.p8c_whole_model_gpu_verify",
+    "--out-dir",
+    "/vol/runs/phase8_modal/p8c_whole_model_gpu_verify/p8c_whole_model_gpu_verify_20261215T220708Z"
+  ],
+  "timing": {
+    "container_wall_s": 50.063
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.049757,
+    "function_max_cost_at_limit_usd": 0.049757,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "p8c_whole_model_gpu_verify.json",
+    "stdout_stderr.log"
+  ]
+}

@@ -1,0 +1,54 @@
+{
+  "mode": "smoke",
+  "fidelity_2k": {
+    "exact_full": {
+      "max_abs_diff_vs_exact": 0.0,
+      "kl_from_exact": 0.0,
+      "outside_pool_mass_ratio": 0.0,
+      "grad_cosine_vs_exact": 1.0,
+      "peak_logit_elements": 524288
+    },
+    "streaming": {
+      "max_abs_diff_vs_exact": 1.4901161193847656e-08,
+      "kl_from_exact": 1.0908586034474865e-08,
+      "outside_pool_mass_ratio": 0.0,
+      "grad_cosine_vs_exact": 1.0,
+      "peak_logit_elements": 32768
+    },
+    "query_sampled": {
+      "max_abs_diff_vs_exact": 1.4901161193847656e-08,
+      "kl_from_exact": 1.0908586034474865e-08,
+      "outside_pool_mass_ratio": 0.0,
+      "grad_cosine_vs_exact": 1.0,
+      "peak_logit_elements": 32768
+    },
+    "candidate_restricted": {
+      "max_abs_diff_vs_exact": 0.06870606541633606,
+      "kl_from_exact": 9.000724792480469,
+      "outside_pool_mass_ratio": 0.7029842031188309,
+      "grad_cosine_vs_exact": 0.6980882883071899,
+      "peak_logit_elements": 1408
+    },
+    "scaling_256k_projection": {
+      "exact_full": {
+        "peak_logit_mib": 4194304.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 64.0,
+        "flops_ratio_vs_exact": 0.00195
+      },
+      "query_sampled": {
+        "peak_logit_mib": 64.0,
+        "flops_ratio_vs_exact": 0.00098
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 256.0,
+        "flops_ratio_vs_exact": 6.1e-05
+      }
+    }
+  },
+  "streaming_16k_q32_ms": 4.45,
+  "streaming_16k_peak_vram_mib": 120.65,
+  "formal_64k_256k_status": "deferred_by_user_policy"
+}

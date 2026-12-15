@@ -555,3 +555,10 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **コスト**: 64K streaming 23.65ms / query_sampled 16.37ms (1.45x) / exact-128rows 11.39ms / exact-32rows 8.54ms / restricted 36.42ms。128K streaming 47.24ms / query_sampled 32.48ms (1.46x) / exact-128 22.62ms / exact-32 16.94ms / restricted 40.88ms。peak VRAM 5.1〜8.6 GiB (64K/128K、captured Q/K/H込み)。合成256K: streaming 62.5ms / 13.16GiB。
 - **判定**: Gate 8B-Teacher 完了。256K 本蒸留は **2-pass Streaming を主方式、Query Row Sampling を計算量削減の併用候補**として採用。Candidate-restricted は outside-pool ~20% のため独立アブレーション待ち。
 - **コスト累計**: 台帳 83 件、Function推定 **$19.901652**。推定残高（$11.29 基準）**約 $9.05**。
+
+## 2026-12-16 Phase 8C 再検証（契約修正後）
+
+- **whole-model verify**: `p8c_whole_model_gpu_verify_20261215T220708Z`（A100, ok, 50.1s, $0.049757）。`all_passed=true`（Exact fallback bit-for-bit、tiny Gemma4 Dense-limit 8.6e-7 / bidir 1.43e-6 / KV sharing、D512 splits=32 error separation、Graph 10-step replay 0 diff、silent fallback なし）。
+- **Triton/CUDA smoke**: `p8c_triton_gpu_smoke_20261215T220849Z`（A100, ok, 35.4s, $0.035181）。Step4 parity **2e-6**（IEEE FP32 修正後、前回 2.342e-3 から改善）だが速度は 8K **0.693x**（sparse 0.9545ms vs dense 0.6614ms）・16K **1.192x**（1.842 vs 2.1948ms）で、従来の 3.6x/6.3x は非 IEEE 精度依存の見かけ値だったと判明。**2D Sparse Prefill は 8K〜16K で明確な速度優位なし（Gate 8C 未達要因）**。
+- Step2 INT8: score 3.36x (0.0219 vs 0.0736ms)、fused exact 2.19x (0.4914 vs 1.0747ms)。Step1 Super-block は現行条件で fallback flag=1 (2段未発動)、速度差 1.005x。
+- **コスト累計**: 台帳 85 件、Function推定 **$19.986590**。推定残高（$11.29基準）**約 $8.96**。

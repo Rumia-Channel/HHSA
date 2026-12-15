@@ -1,0 +1,17 @@
+[PERSISTED] step1_superblock_graph: {"cuda_graph_captured": true, "triton_vs_ref_topk_overlap": 1.0, "flag_twostage": 0, "conf_twostage": 0.045, "flag_fallback": 1, "conf_fallback": 0.0, "replay_twostage_ms": 0.4672, "replay_fallback_ms": 0.4935, "twostage_speedup_vs_fallback": 1.056}
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/eval/p8c_triton_gpu_verify.py", line 432, in <module>
+    main()
+  File "/app/src/hhsa/eval/p8c_triton_gpu_verify.py", line 425, in main
+    _persist_step(out_dir, "step2_int8_tc_indexer", verify_step2_int8_tc_indexer(device), summary)
+                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/eval/p8c_triton_gpu_verify.py", line 209, in verify_step2_int8_tc_indexer
+    out_ref, _ = fused_int8_tc_indexer_select(
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/kernels/triton_int8_indexer_selection.py", line 263, in fused_int8_tc_indexer_select
+    acc_i32 = torch._int_mm(q_pad, k_pad.t())  # [16, max_blocks] int32 exact on CUDA
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: self.size(0) needs to be greater than 16, but got 16
+[W1213 14:02:19.190541297 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

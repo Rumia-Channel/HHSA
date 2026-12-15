@@ -1,0 +1,75 @@
+{
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "wall_s": 8.195,
+  "all_passed": false,
+  "triton_kernel_launches": {
+    "d512_splitk_reduce": 28,
+    "d512_splitk_stage1": 28,
+    "direct_expand_slots": 43,
+    "int8_tc_score_and_pack": 5,
+    "prefill_2d_triton": 4,
+    "superblock_score_and_pack": 17,
+    "tile_local_topm": 3,
+    "triton_sparse_attn": 12
+  },
+  "check1_exact_fallback_cuda_graph": {
+    "cuda_graph_captured_once_replayed_all": true,
+    "case_a_under_c": {
+      "valid_causal_blocks": 128,
+      "returned_valid_pool_blocks": 128,
+      "unique_valid_pool_blocks": 128,
+      "sinks_preserved": true,
+      "matches_exact_bit_for_bit": true
+    },
+    "case_b_post_topm_shortage": {
+      "valid_causal_blocks": 600,
+      "post_topm_surviving_blocks": 80,
+      "returned_valid_pool_blocks": 512,
+      "unique_valid_pool_blocks": 512,
+      "sinks_preserved": true,
+      "matches_exact_bit_for_bit": true
+    },
+    "case_c_normal_approx": {
+      "valid_causal_blocks": 8192,
+      "returned_valid_pool_blocks": 512,
+      "unique_valid_pool_blocks": 512,
+      "sinks_preserved": true
+    },
+    "passed": true
+  },
+  "check2_real_gemma4_dense_limit_and_bidir": {
+    "dense_limit_prefill_logit_max_diff": 0.31848511,
+    "dense_limit_decode_logit_max_diffs": [
+      0.34351397,
+      0.3811633,
+      0.44635025,
+      0.31195331
+    ],
+    "bidirectional_mask_triton_vs_sdpa_max_diff": 0.00246137,
+    "static_ptrs_invariant": true,
+    "native_kv_sharing_layers_executed": [
+      1,
+      2,
+      3
+    ],
+    "passed": false
+  },
+  "check3_d512_error_separation_and_graph": {
+    "d512_num_splits": 32,
+    "sparsity_only_rel_l2_vs_dense": 0.326847,
+    "quant_errors": {
+      "int8_splits32": {
+        "quant_only_rel_l2_vs_sparse_fp32": 0.004948,
+        "total_rel_l2_vs_dense_fp32": 0.326682
+      },
+      "int4_splits32": {
+        "quant_only_rel_l2_vs_sparse_fp32": 0.091234,
+        "total_rel_l2_vs_dense_fp32": 0.339668
+      }
+    },
+    "cuda_graph_10step_replay_max_diff": 0.0,
+    "static_ptrs_invariant": true,
+    "passed": true
+  }
+}
+[W1214 08:01:20.218573118 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

@@ -177,3 +177,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
   - 所見: 2-pass Streaming は **メモリ削減（logits は chunk 依存）** のための方式であり、Q_sub が小さい場合は Exact on sampled rows の方が高速。**Query Row Sampling は Q=128→32 で wall time 1.45x の短縮**（4x の行数比に対し固定オーバーヘッドが支配的）。256K の完全 Dense は logits **4 TiB** で不可能、streaming/query-sampled は logit peak を 2 MiB（解析値）に抑えられる。
 - **合成 256K sanity（実モデルではない）**: streaming 32 rows 62.5ms / peak VRAM 13.16 GiB、query_sampled 32 rows 64.7ms / 13.17 GiB。`synthetic_random_bf16_tensors_NOT_real_model` と明記。
 - **Gate 8B-Teacher 判定（Lead）**: 数値整合・省メモリ・学習コスト比較の必須項目は完了。**256K 本蒸留の Teacher は 2-pass Streaming を主方式、Query Row Sampling を計算量削減の併用候補として採用**。Candidate-restricted は単独使用せず、outside-pool 20% の補正またはより大きい候補集合・混合方式の独立アブレーションを経てから判断する。
+
+
+### 6.9 2026-12-16 Phase 8C 再検証（契約修正後）
+
+- **Whole-model GPU verify 再実行**: `p8c_whole_model_gpu_verify_20261215T220708Z`（A100 80GB、ok、50.1s、$0.049757、内部 wall 21.1s）。**`all_passed=true`**。
+  - Exact Fallback CUDA Graph: under-C / post-Top-M shortage とも exact bit-for-bit、sink 保全。
+  - tiny Gemma4 (`attention_k_eq_v=False`, native KV sharing layers [1,2,3]): Dense-limit prefill max diff **8.6e-7**、decode 2.59e-6 以下、bidirectional mask Triton vs SDPA **1.43e-6**、static pointers invariant。
+  - D512 splites=32 error separation: sparsity-only rel-L2 0.326847、INT8 quant-only 0.004948 / INT4 0.091234、10-step Graph replay max diff 0.0、Triton launch spy で silent fallback なし。
+- **Triton/CUDA GPU smoke 再実行**: `p8c_triton_gpu_smoke_20261215T220849Z`（A100 80GB、ok、35.4s、$0.035181）。
+  - **Step4 2D Prefill の `52bbe64` IEEE FP32 修正後**: full-tile Gemma4 mask parity **2e-6**（修正前 2.342e-3 から大幅改善、従来の懸念は解消）。
+  - **ただし速度は修正前と大きく変化**: 8K sparse Triton **0.9545ms** vs dense SDPA 0.6614ms（**0.693x = 遅い**）、16K **1.842ms** vs 2.1948ms（**1.192x**）。修正前の 3.6x/6.3x は非 IEEE 精度（TF32等）に依存した見かけの値であり、**FP32 精度保全下では 8K〜16K で Dense SDPA に対する明確な優位なし**。p8b 9B 実モデルでの arm6 不採用（品質・速度とも悪化）と整合。
+  - Step2 INT8 Indexer: score 0.0219ms vs BF16 0.0736ms（**3.36x**）、fused exact 0.4914 vs 1.0747ms（**2.19x**）、approx 0.6958ms（1.55x）。
+  - Step1 Super-block: 現行 smoke 条件では exact/approx とも fallback flag=1（2段未発動）、速度差 1.005x/1.003x。Step5 Teacher smoke は従来通り（streaming/query sampled 一致、candidate restricted outside mass 0.696）。
+- **Phase 8C の現在地**: 数値一致・whole-model 契約・INT8/D512/Split-K は良好。一方 **2D Block-Sparse Prefill は IEEE FP32 下で速度優位が未確立**、Super-block は fallback 条件の再設計が必要、実 Gemma4 12B/26B での E2E は未実施。Gate 8C（256K TTFT 短縮・実モデル E2E）は未達として維持。
