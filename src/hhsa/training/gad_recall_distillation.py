@@ -3029,16 +3029,25 @@ def run_gad_recall_distillation(
                 )
         if not allow_loss_branch:
             stored_cfg = dict((resumed_state or {}).get("config") or {})
+            patched_cfg = dict(stored_cfg)
+            # A completed curriculum run may be continued with a larger max_tokens horizon
+            # (e.g. arm3 step 160 -> Stage 3 64K). Allow monotonic extension only; all other
+            # run-config fields remain under strict equality checks.
+            if "max_tokens" in stored_cfg and "max_tokens" in base_run_config:
+                old_mt = stored_cfg.get("max_tokens")
+                cur_mt = base_run_config.get("max_tokens")
+                if cur_mt is not None and (old_mt is None or int(cur_mt) >= int(old_mt)):
+                    patched_cfg["max_tokens"] = cur_mt
             if "loss_config" in stored_cfg and "loss_config" in base_run_config:
                 stored_loss = stored_cfg.get("loss_config") or {}
                 current_loss = base_run_config.get("loss_config") or {}
                 if _normalize_loss_config_for_resume(stored_loss) == _normalize_loss_config_for_resume(current_loss):
-                    patched_state = dict(resumed_state)
-                    patched_cfg = dict(stored_cfg)
                     patched_cfg["loss_config"] = dict(current_loss)
-                    patched_state["config"] = patched_cfg
-                    resumed_state = patched_state
-                    strict_resume = {**strict_resume, "state": resumed_state}
+            if patched_cfg != stored_cfg:
+                patched_state = dict(resumed_state)
+                patched_state["config"] = patched_cfg
+                resumed_state = patched_state
+                strict_resume = {**strict_resume, "state": resumed_state}
         validate_cfg = (
             {k: v for k, v in base_run_config.items() if k not in ("arm", "loss_config")}
             if allow_loss_branch
