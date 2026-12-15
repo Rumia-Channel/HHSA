@@ -477,14 +477,22 @@ def verify_step3_d512_kivi_shared_kv_matrix(device: torch.device) -> dict[str, A
 
 
 def verify_step4_triton_prefill_2d_vs_dense(
-    device: torch.device, *, dot_precision: str = "ieee"
+    device: torch.device,
+    *,
+    dot_precision: str = "ieee",
+    head_dim: int = 64,
+    q_heads: int = 8,
+    kv_heads: int = 2,
 ) -> dict[str, Any]:
     """Compare CSR 2D Block-Sparse Prefill vs Dense SDPA across L=8192 & L=16384."""
+    if q_heads % kv_heads != 0:
+        raise ValueError(f"q_heads={q_heads} must be divisible by kv_heads={kv_heads}")
+    n_rep = q_heads // kv_heads
     results: list[dict[str, Any]] = []
     # Full-tile parity check at L=1024 with Gemma 4 bidirectional span
-    q1 = torch.randn((1, 8, 1024, 64), device=device, dtype=torch.float32)
-    k1 = torch.randn((1, 2, 1024, 64), device=device, dtype=torch.float32)
-    v1 = torch.randn((1, 2, 1024, 64), device=device, dtype=torch.float32)
+    q1 = torch.randn((1, q_heads, 1024, head_dim), device=device, dtype=torch.float32)
+    k1 = torch.randn((1, kv_heads, 1024, head_dim), device=device, dtype=torch.float32)
+    v1 = torch.randn((1, kv_heads, 1024, head_dim), device=device, dtype=torch.float32)
     cfg1 = TritonPrefill2DConfig(
         q_block_size=32,
         kv_block_size=32,
@@ -500,7 +508,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
     sp1 = full_sched.token_span_ids
     allow1 = (pos1.unsqueeze(0) <= pos1.unsqueeze(1)) | ((sp1.unsqueeze(1) > 0) & (sp1.unsqueeze(1) == sp1.unsqueeze(0)))
     out_sdpa_full = F.scaled_dot_product_attention(
-        q1, k1.repeat_interleave(4, dim=1), v1.repeat_interleave(4, dim=1), attn_mask=allow1
+        q1, k1.repeat_interleave(n_rep, dim=1), v1.repeat_interleave(n_rep, dim=1), attn_mask=allow1
     )
     parity_max_diff = float((out_tri_full - out_sdpa_full).abs().max().item())
 
@@ -511,9 +519,9 @@ def verify_step4_triton_prefill_2d_vs_dense(
             hybrid_dense_threshold=4096,
             dot_precision=dot_precision,
         )
-        q = torch.randn((1, 8, seq_len, 64), device=device, dtype=torch.bfloat16)
-        k = torch.randn((1, 2, seq_len, 64), device=device, dtype=torch.bfloat16)
-        v = torch.randn((1, 2, seq_len, 64), device=device, dtype=torch.bfloat16)
+        q = torch.randn((1, q_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
+        k = torch.randn((1, kv_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
+        v = torch.randn((1, kv_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
         n_tiles = seq_len // 32
         sparse_mask = torch.zeros((n_tiles, n_tiles), dtype=torch.bool, device=device)
         for qi in range(n_tiles):
@@ -526,8 +534,8 @@ def verify_step4_triton_prefill_2d_vs_dense(
         ms_sp = _cuda_time_ms(lambda: triton_block_sparse_prefill_2d(q, k, v, sched, config=cfg, use_triton=True), warmup=3, iters=10)
         peak_sp_mib = torch.cuda.max_memory_allocated(device) / (1024 * 1024)
 
-        k_exp = k.repeat_interleave(4, dim=1)
-        v_exp = v.repeat_interleave(4, dim=1)
+        k_exp = k.repeat_interleave(n_rep, dim=1)
+        v_exp = v.repeat_interleave(n_rep, dim=1)
         torch.cuda.reset_peak_memory_stats(device)
         ms_dense = _cuda_time_ms(
             lambda: F.scaled_dot_product_attention(q, k_exp, v_exp, is_causal=True), warmup=3, iters=10
@@ -548,6 +556,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
         )
     return {
         "dot_precision": dot_precision,
+        "heads": {"q_heads": int(q_heads), "kv_heads": int(kv_heads), "head_dim": int(head_dim)},
         "full_tile_gemma4_mask_parity_max_diff": round(parity_max_diff, 6),
         "benchmarks": results,
     }
@@ -608,6 +617,9 @@ def main() -> None:
         default="ieee",
         help="tl.dot precision for Step4 2D block-sparse prefill (default ieee)",
     )
+    parser.add_argument("--prefill-head-dim", type=int, default=64)
+    parser.add_argument("--prefill-q-heads", type=int, default=8)
+    parser.add_argument("--prefill-kv-heads", type=int, default=2)
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -621,6 +633,11 @@ def main() -> None:
         "mode": args.mode,
         "steps": sorted(selected_steps),
         "prefill_precision": args.prefill_precision,
+        "prefill_shape": {
+            "head_dim": int(args.prefill_head_dim),
+            "q_heads": int(args.prefill_q_heads),
+            "kv_heads": int(args.prefill_kv_heads),
+        },
     }
 
     if args.mode == "formal_teacher_256k":
@@ -637,7 +654,13 @@ def main() -> None:
         _persist_step(
             out_dir,
             "step4_triton_prefill_2d",
-            verify_step4_triton_prefill_2d_vs_dense(device, dot_precision=args.prefill_precision),
+            verify_step4_triton_prefill_2d_vs_dense(
+                device,
+                dot_precision=args.prefill_precision,
+                head_dim=int(args.prefill_head_dim),
+                q_heads=int(args.prefill_q_heads),
+                kv_heads=int(args.prefill_kv_heads),
+            ),
             summary,
         )
     if 5 in selected_steps:

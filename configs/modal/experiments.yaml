@@ -2160,3 +2160,55 @@ experiments:
       - "4"
       - --prefill-precision
       - tf32
+
+  p8c_prefill2d_d256_tf32x3:
+    priority: P8C-prefill2d-d256-tf32x3
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 300
+    description: "Step4 2D block-sparse prefill at real 9B head shape (D=256, Hq=16, Hkv=4): tf32x3 parity and 8K/16K latency vs dense SDPA."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32x3
+      - --prefill-head-dim
+      - "256"
+      - --prefill-q-heads
+      - "16"
+      - --prefill-kv-heads
+      - "4"
+
+  p8c_prefill2d_d256_ieee:
+    priority: P8C-prefill2d-d256-ieee
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 300
+    description: "Step4 2D block-sparse prefill at real 9B head shape (D=256, Hq=16, Hkv=4): IEEE FP32 baseline latency/parity."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - ieee
+      - --prefill-head-dim
+      - "256"
+      - --prefill-q-heads
+      - "16"
+      - --prefill-kv-heads
+      - "4"
