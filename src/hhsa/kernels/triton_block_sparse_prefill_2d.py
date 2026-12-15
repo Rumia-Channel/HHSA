@@ -51,6 +51,17 @@ class TritonPrefill2DConfig:
     q_block_size: int = 32
     kv_block_size: int = 32
     hybrid_dense_threshold: int = 16384
+    # tl.dot precision for the FP32-accumulated kernel path:
+    #   "ieee"   : exact FP32 (matches FP32 SDPA reference at ~1e-6; slowest)
+    #   "tf32x3" : 3-pass TF32 emulation (near-FP32 accuracy, tensor-core speed)
+    #   "tf32"   : single-pass TF32 (fastest, parity ~1e-3 on FP32 inputs; not for strict checks)
+    dot_precision: str = "ieee"
+
+    def __post_init__(self) -> None:
+        if self.dot_precision not in ("ieee", "tf32x3", "tf32"):
+            raise ValueError(
+                f"dot_precision must be 'ieee', 'tf32x3', or 'tf32', got {self.dot_precision!r}"
+            )
 
     def should_use_dense(self, seq_len: int) -> bool:
         return int(seq_len) <= int(self.hybrid_dense_threshold)
@@ -150,6 +161,7 @@ if TRITON_AVAILABLE:
         BLOCK_M: tl.constexpr,
         BLOCK_N: tl.constexpr,
         BLOCK_D: tl.constexpr,
+        PRECISION_MODE: tl.constexpr,
     ):
         """True CSR-driven 2D Block-Sparse FlashAttention Prefill (zero dense [L, L] matrix).
 
@@ -194,7 +206,12 @@ if TRITON_AVAILABLE:
                 ).to(tl.float32)
                 k_span = tl.load(span_ids_ptr + offs_n, mask=k_valid, other=0)
 
-                scores = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * SCALE
+                if PRECISION_MODE == 0:
+                    scores = tl.dot(q_tile, tl.trans(k_tile), input_precision="ieee") * SCALE
+                elif PRECISION_MODE == 1:
+                    scores = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32x3") * SCALE
+                else:
+                    scores = tl.dot(q_tile, tl.trans(k_tile), input_precision="tf32") * SCALE
 
                 # Gemma 4 Native Mask: causal OR same bidirectional image span
                 causal_ok = offs_n[None, :] <= offs_m[:, None]
@@ -208,7 +225,12 @@ if TRITON_AVAILABLE:
                 p = tl.where(allow, tl.exp(scores - m_new[:, None]), 0.0)
 
                 l_i = l_i * alpha + tl.sum(p, axis=1)
-                acc = acc * alpha[:, None] + tl.dot(p, v_tile, input_precision="ieee")
+                if PRECISION_MODE == 0:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_tile, input_precision="ieee")
+                elif PRECISION_MODE == 1:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_tile, input_precision="tf32x3")
+                else:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_tile, input_precision="tf32")
                 m_i = m_new
 
         inv_l = tl.where(l_i > 0.0, 1.0 / l_i, 0.0)
@@ -251,6 +273,7 @@ def triton_block_sparse_prefill_2d(
     }
 
     if use_triton and TRITON_AVAILABLE and q.is_cuda and (d & (d - 1)) == 0:
+        precision_mode = {"ieee": 0, "tf32x3": 1, "tf32": 2}[cfg.dot_precision]
         q_3d = q.reshape(b * h_q, seq_len, d).contiguous()
         k_3d = k.reshape(b * h_kv, seq_len, d).contiguous()
         v_3d = v.reshape(b * h_kv, seq_len, d).contiguous()
@@ -279,6 +302,7 @@ def triton_block_sparse_prefill_2d(
             BLOCK_M=cfg.q_block_size,
             BLOCK_N=cfg.kv_block_size,
             BLOCK_D=d,
+            PRECISION_MODE=precision_mode,
         )
         return out_3d.view(b, h_q, seq_len, d), stats
 

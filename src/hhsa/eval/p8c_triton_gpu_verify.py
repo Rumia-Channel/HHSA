@@ -476,14 +476,21 @@ def verify_step3_d512_kivi_shared_kv_matrix(device: torch.device) -> dict[str, A
     }
 
 
-def verify_step4_triton_prefill_2d_vs_dense(device: torch.device) -> dict[str, Any]:
+def verify_step4_triton_prefill_2d_vs_dense(
+    device: torch.device, *, dot_precision: str = "ieee"
+) -> dict[str, Any]:
     """Compare CSR 2D Block-Sparse Prefill vs Dense SDPA across L=8192 & L=16384."""
     results: list[dict[str, Any]] = []
     # Full-tile parity check at L=1024 with Gemma 4 bidirectional span
     q1 = torch.randn((1, 8, 1024, 64), device=device, dtype=torch.float32)
     k1 = torch.randn((1, 2, 1024, 64), device=device, dtype=torch.float32)
     v1 = torch.randn((1, 2, 1024, 64), device=device, dtype=torch.float32)
-    cfg1 = TritonPrefill2DConfig(q_block_size=32, kv_block_size=32, hybrid_dense_threshold=512)
+    cfg1 = TritonPrefill2DConfig(
+        q_block_size=32,
+        kv_block_size=32,
+        hybrid_dense_threshold=512,
+        dot_precision=dot_precision,
+    )
     n1 = 1024 // 32
     full_sched = build_block_sparse_schedule_2d(
         torch.ones((n1, n1), dtype=torch.bool, device=device), seq_len=1024, bidirectional_spans=[(100, 260)]
@@ -498,7 +505,12 @@ def verify_step4_triton_prefill_2d_vs_dense(device: torch.device) -> dict[str, A
     parity_max_diff = float((out_tri_full - out_sdpa_full).abs().max().item())
 
     for seq_len in (8192, 16384):
-        cfg = TritonPrefill2DConfig(q_block_size=32, kv_block_size=32, hybrid_dense_threshold=4096)
+        cfg = TritonPrefill2DConfig(
+            q_block_size=32,
+            kv_block_size=32,
+            hybrid_dense_threshold=4096,
+            dot_precision=dot_precision,
+        )
         q = torch.randn((1, 8, seq_len, 64), device=device, dtype=torch.bfloat16)
         k = torch.randn((1, 2, seq_len, 64), device=device, dtype=torch.bfloat16)
         v = torch.randn((1, 2, seq_len, 64), device=device, dtype=torch.bfloat16)
@@ -534,7 +546,11 @@ def verify_step4_triton_prefill_2d_vs_dense(device: torch.device) -> dict[str, A
                 "output_finite": bool(torch.isfinite(out_sp).all().item()),
             }
         )
-    return {"full_tile_gemma4_mask_parity_max_diff": round(parity_max_diff, 6), "benchmarks": results}
+    return {
+        "dot_precision": dot_precision,
+        "full_tile_gemma4_mask_parity_max_diff": round(parity_max_diff, 6),
+        "benchmarks": results,
+    }
 
 
 def verify_step5_teacher_modes_smoke(device: torch.device) -> dict[str, Any]:
@@ -586,6 +602,12 @@ def main() -> None:
     parser.add_argument("--out-dir", type=str, default=".")
     parser.add_argument("--mode", choices=("smoke", "formal_teacher_256k"), default="smoke")
     parser.add_argument("--steps", type=str, default="1,2,3,4,5", help="Comma-separated steps to run in smoke mode")
+    parser.add_argument(
+        "--prefill-precision",
+        choices=("ieee", "tf32x3", "tf32"),
+        default="ieee",
+        help="tl.dot precision for Step4 2D block-sparse prefill (default ieee)",
+    )
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -598,6 +620,7 @@ def main() -> None:
         "gpu_name": torch.cuda.get_device_name(device),
         "mode": args.mode,
         "steps": sorted(selected_steps),
+        "prefill_precision": args.prefill_precision,
     }
 
     if args.mode == "formal_teacher_256k":
@@ -611,7 +634,12 @@ def main() -> None:
     if 3 in selected_steps:
         _persist_step(out_dir, "step3_d512_kivi_shared_kv", verify_step3_d512_kivi_shared_kv_matrix(device), summary)
     if 4 in selected_steps:
-        _persist_step(out_dir, "step4_triton_prefill_2d", verify_step4_triton_prefill_2d_vs_dense(device), summary)
+        _persist_step(
+            out_dir,
+            "step4_triton_prefill_2d",
+            verify_step4_triton_prefill_2d_vs_dense(device, dot_precision=args.prefill_precision),
+            summary,
+        )
     if 5 in selected_steps:
         _persist_step(out_dir, "step5_teacher_modes_smoke", verify_step5_teacher_modes_smoke(device), summary)
 

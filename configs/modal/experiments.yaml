@@ -2120,3 +2120,43 @@ experiments:
       - --max-wall-s
       - "1000"
       - --resume
+
+  p8c_prefill2d_tf32x3:
+    priority: P8C-prefill2d-tf32x3
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 240
+    description: "Step4 2D block-sparse prefill precision benchmark: tf32x3 (near-FP32 accuracy, tensor-core speed) parity and 8K/16K latency vs dense SDPA."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32x3
+
+  p8c_prefill2d_tf32:
+    priority: P8C-prefill2d-tf32
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 240
+    description: "Step4 2D block-sparse prefill precision benchmark: tf32 single-pass parity and 8K/16K latency vs dense SDPA."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32
