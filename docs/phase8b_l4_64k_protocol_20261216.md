@@ -29,3 +29,16 @@ K4096/K8192 の両方を同一プロトコルで評価し、stric 基準を満�
 - 想定: 約 800〜1200 秒、Function 推定 約 $0.80〜$1.20（64K prefill が 32K の約4倍）。`--resume` で途中再開可能。
 - 結果は `runs/phase8_modal/p8b_formal_gate_64k/<run_id>/` に保存し、`STATUS.md` と completion plan に追記して commit & push する。
 - 結果が不合格でも閾値は変更せず、64K の K 拡張や 64K 蒸留の必要性を記録する。
+
+## 4. 64K Stage 蒸留 follow-up（2026-12-16 事前登録）
+
+### 背景
+- §3 の 64K Gate 評価（run `p8b_formal_gate_64k_20261215T224744Z`）で、8K 学習済み `arm3_stage0` は K4096 ΔNLL +0.092591、K8192 +0.044324 と不合格。64K 外挿には 64K stage 蒸留が必要と判断した。
+
+### 実施内容（事前登録）
+- `arm3_mix_gad_g4_recall` の Stage 3（64K、24 steps）を、既存 `arm3_32k_screen` の step 160（32K stage 完了）trainer_state から **同一構成・同一データ順・同一 loss（KL + Answer Mass + Decoy Margin）** で継続する。新規アーキテクチャ・loss の変更は行わない。
+- 開始点: `/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/{trainer_state.pt,indexer.pt}`、indexer SHA-256 `2452f34f47a9169c56ec148554f5bacd9959867069fc5e5d81040fff45696a9a` を `--expect-checkpoint-sha256` で検証。
+- データ: config の recall_train_files 全 8 ファイル（8K–64K en/ja）。`match_synthetic_to_stage: true` により 64K stage は 64K recall buckets を使用。general docs は既存 `/vol/data/prep_cache` を再利用。
+- コマンド: `hhsa.training.gad_recall_distillation --config configs/gad_recall_distill_qwen35_9b.yaml --arm arm3_mix_gad_g4_recall --host qwen35-9b --model-root /vol/models --prep-cache-dir /vol/data/prep_cache --recall-train-file ...(8 files)... --resume .../trainer_state.pt --resume-indexer-checkpoint .../indexer.pt --expect-checkpoint-sha256 2452... --run-dir {out_dir} --max-tokens 4194304 --max-opt-steps 184 --save-every-steps 8 --seed 42`。
+- A100 80GB、timeout 1100s。成功後、`stage3_L65536_indexer.pt` を保存し、**同一 64K Gate プロトコル**（9 PG-19 books、K4096/K8192、15 needle trials、strict 基準）で再評価する。
+- 合否: 64K Gate の strict 基準（平均・CI 上限 <= 0.03、retrieval drop <= 2 pp）を満たせば Gate 8B-L4 合格。満たさなければ学習量・loss 設計の追加検討が必要として記録。
