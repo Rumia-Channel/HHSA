@@ -754,6 +754,30 @@ def run_benchmark(
         )
     _save()
 
+    # One-time tiny warmup so the first measured streaming call does not include cuBLAS /
+    # allocator cold-start cost (the previous smoke showed ~364ms first-call overhead).
+    if max_len >= 1024:
+        try:
+            with torch.no_grad():
+                warm_idx = torch.tensor([1023], device=device, dtype=torch.long)
+                _ = compute_streaming_teacher_block_mass(
+                    q_full[:, :1024, :].contiguous(),
+                    k_full[:, :1024, :].contiguous(),
+                    query_indices=warm_idx,
+                    block_size=cfg.block_size,
+                    kv_chunk_tokens=min(int(cfg.kv_chunk), 256),
+                )
+                _ = compute_exact_full_teacher_block_mass(
+                    q_full[:, :1024, :].contiguous(),
+                    k_full[:, :1024, :].contiguous(),
+                    query_indices=warm_idx,
+                    block_size=cfg.block_size,
+                )
+            torch.cuda.synchronize(device)
+            _log(t0, "Teacher-mode warmup completed (1024 tokens, 1 query row)")
+        except Exception as exc:
+            _log(t0, f"Teacher-mode warmup skipped/failed: {type(exc).__name__}: {exc}")
+
     try:
         for length in lengths:
             lkey = str(length)
