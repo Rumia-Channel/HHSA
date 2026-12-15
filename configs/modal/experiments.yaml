@@ -2268,3 +2268,35 @@ experiments:
       - "4"
       - --prefill-d-chunk
       - "64"
+
+  p8c_prefill2d_d256_dchunk64_tf32x3:
+    priority: P8C-prefill2d-d256-dchunk64-tf32x3
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 300
+    description: "Step4 2D prefill D=256/H16/KV4 tile sweep: d_chunk=64, q_block=64, kv_block=64, tf32x3."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32x3
+      - --prefill-head-dim
+      - "256"
+      - --prefill-q-heads
+      - "16"
+      - --prefill-kv-heads
+      - "4"
+      - --prefill-d-chunk
+      - "64"
+      - --prefill-q-block
+      - "64"
+      - --prefill-kv-block
+      - "64"

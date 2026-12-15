@@ -484,6 +484,8 @@ def verify_step4_triton_prefill_2d_vs_dense(
     q_heads: int = 8,
     kv_heads: int = 2,
     d_chunk: int = 0,
+    q_block: int = 32,
+    kv_block: int = 32,
 ) -> dict[str, Any]:
     """Compare CSR 2D Block-Sparse Prefill vs Dense SDPA across L=8192 & L=16384."""
     if q_heads % kv_heads != 0:
@@ -495,15 +497,16 @@ def verify_step4_triton_prefill_2d_vs_dense(
     k1 = torch.randn((1, kv_heads, 1024, head_dim), device=device, dtype=torch.float32)
     v1 = torch.randn((1, kv_heads, 1024, head_dim), device=device, dtype=torch.float32)
     cfg1 = TritonPrefill2DConfig(
-        q_block_size=32,
-        kv_block_size=32,
+        q_block_size=int(q_block),
+        kv_block_size=int(kv_block),
         hybrid_dense_threshold=512,
         dot_precision=dot_precision,
         d_chunk_size=(int(d_chunk) if int(d_chunk) > 0 else None),
     )
-    n1 = 1024 // 32
+    n1_q = 1024 // int(q_block)
+    n1_kv = 1024 // int(kv_block)
     full_sched = build_block_sparse_schedule_2d(
-        torch.ones((n1, n1), dtype=torch.bool, device=device), seq_len=1024, bidirectional_spans=[(100, 260)]
+        torch.ones((n1_q, n1_kv), dtype=torch.bool, device=device), seq_len=1024, bidirectional_spans=[(100, 260)]
     )
     out_tri_full, _ = triton_block_sparse_prefill_2d(q1, k1, v1, full_sched, config=cfg1, use_triton=True)
     pos1 = torch.arange(1024, device=device)
@@ -516,8 +519,8 @@ def verify_step4_triton_prefill_2d_vs_dense(
 
     for seq_len in (8192, 16384):
         cfg = TritonPrefill2DConfig(
-            q_block_size=32,
-            kv_block_size=32,
+            q_block_size=int(q_block),
+            kv_block_size=int(kv_block),
             hybrid_dense_threshold=4096,
             dot_precision=dot_precision,
             d_chunk_size=(int(d_chunk) if int(d_chunk) > 0 else None),
@@ -525,11 +528,13 @@ def verify_step4_triton_prefill_2d_vs_dense(
         q = torch.randn((1, q_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
         k = torch.randn((1, kv_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
         v = torch.randn((1, kv_heads, seq_len, head_dim), device=device, dtype=torch.bfloat16)
-        n_tiles = seq_len // 32
-        sparse_mask = torch.zeros((n_tiles, n_tiles), dtype=torch.bool, device=device)
-        for qi in range(n_tiles):
+        n_qt = seq_len // int(q_block)
+        n_kvt = seq_len // int(kv_block)
+        local_kv_tiles = max(1, (8 * 32) // int(kv_block))
+        sparse_mask = torch.zeros((n_qt, n_kvt), dtype=torch.bool, device=device)
+        for qi in range(n_qt):
             sparse_mask[qi, 0] = True
-            sparse_mask[qi, max(0, qi - 7) : qi + 1] = True
+            sparse_mask[qi, max(0, qi - local_kv_tiles + 1) : qi + 1] = True
         sched = build_block_sparse_schedule_2d(sparse_mask, seq_len=seq_len, bidirectional_spans=[(100, 356)])
 
         torch.cuda.reset_peak_memory_stats(device)
@@ -561,6 +566,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
         "dot_precision": dot_precision,
         "d_chunk_size": int(d_chunk) if int(d_chunk) > 0 else None,
         "heads": {"q_heads": int(q_heads), "kv_heads": int(kv_heads), "head_dim": int(head_dim)},
+        "tile_shape": {"q_block": int(q_block), "kv_block": int(kv_block)},
         "full_tile_gemma4_mask_parity_max_diff": round(parity_max_diff, 6),
         "benchmarks": results,
     }
@@ -625,6 +631,8 @@ def main() -> None:
     parser.add_argument("--prefill-q-heads", type=int, default=8)
     parser.add_argument("--prefill-kv-heads", type=int, default=2)
     parser.add_argument("--prefill-d-chunk", type=int, default=0, help="0 disables D-split kernel")
+    parser.add_argument("--prefill-q-block", type=int, default=32)
+    parser.add_argument("--prefill-kv-block", type=int, default=32)
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -643,6 +651,8 @@ def main() -> None:
             "q_heads": int(args.prefill_q_heads),
             "kv_heads": int(args.prefill_kv_heads),
             "d_chunk": int(args.prefill_d_chunk),
+            "q_block": int(args.prefill_q_block),
+            "kv_block": int(args.prefill_kv_block),
         },
     }
 
@@ -667,6 +677,8 @@ def main() -> None:
                 q_heads=int(args.prefill_q_heads),
                 kv_heads=int(args.prefill_kv_heads),
                 d_chunk=int(args.prefill_d_chunk),
+                q_block=int(args.prefill_q_block),
+                kv_block=int(args.prefill_kv_block),
             ),
             summary,
         )
