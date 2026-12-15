@@ -1,0 +1,24 @@
+version: pg19_long_v1
+source_repo: emozilla/pg19
+created_utc: "2026-12-12T06:56:54Z"
+purpose: "Long-context PG-19 dev/sealed-test evaluation for Phase 8B+ (128K/256K). dev is used for configuration selection; test is sealed and unused as of 2026-12-16."
+license: "PG-19 source texts (public-domain books); see https://huggingface.co/datasets/emozilla/pg19 and upstream Project Gutenberg terms."
+files:
+  dev.jsonl:
+    sha256: 5abd9b580e1a23c0f175956bb8398f337384004d29579a504610f7e2929a216c
+    num_docs: 9
+    source_split: validation
+    doc_id_prefix: pg19_validation_
+    bytes: 7714424
+    usage: dev_only
+  test.jsonl:
+    sha256: 7e578677e7df4ce387ec1752a7f9037841a3065702cc8b855fd98ac771377e51
+    num_docs: 16
+    source_split: test
+    doc_id_prefix: pg19_test_
+    bytes: 19095658
+    usage: sealed_test_unused
+sealed_test_policy: "data/pg19_long_v1/test.jsonl is never read by training or dev selection; use only for a single final confirmation after pre-registration."
+notes:
+  - "dev.jsonl was selected from emozilla/pg19 validation split (9 books) and used for Phase 8B 16K/32K formal gate and 128K dev evaluations."
+  - "test.jsonl is preserved unconsumed as of 2026-12-16; it is distinct from the already-consumed data/eval_corpus_v1/test.jsonl."
