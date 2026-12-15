@@ -2406,3 +2406,42 @@ experiments:
       - "32768"
       - "65536"
       - "131072"
+
+  p8b_arm6_prefill2d_opt_eval:
+    priority: P8B-arm6-prefill2d-opt
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 480
+    description: "Evaluate arm6 2D sparse prefill with optimized kernel config (64x64 tile, d_chunk=64, tf32x3, 32 tiles=2048 tokens/q-tile) against dense at 16K/32K on 4 PG-19 dev books."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "16384"
+      - "32768"
+      - --arms
+      - arm0_native_dense
+      - arm6_sparse_prefill_k1024
+      - --n-books
+      - "4"
+      - --nll-eval-tokens
+      - "32"
+      - --gen-tokens
+      - "8"
+      - --speed-repeats
+      - "1"
+      - --prefill-2d-optimized
+      - --prefill-keep-kv-tiles
+      - "32"
+      - --max-wall-s
+      - "360"

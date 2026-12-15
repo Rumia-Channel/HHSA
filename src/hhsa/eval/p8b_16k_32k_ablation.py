@@ -513,6 +513,8 @@ class Phase8BAblationAttentionBackend:
         h_idx: int = 4,
         mandatory_sink_blocks: int = 1,
         device: torch.device | str = "cpu",
+        prefill_2d_config: TritonPrefill2DConfig | None = None,
+        prefill_keep_kv_tiles: int = 32,
     ) -> None:
         self.arm = arm
         self.indexer_bank = indexer_bank
@@ -524,6 +526,8 @@ class Phase8BAblationAttentionBackend:
         self.h_idx = int(h_idx)
         self.mandatory_sink_blocks = int(mandatory_sink_blocks)
         self.device = torch.device(device)
+        self.prefill_2d_config = prefill_2d_config or TritonPrefill2DConfig()
+        self.prefill_keep_kv_tiles = int(prefill_keep_kv_tiles)
         self.leaders = sorted(set(QWEN35_9B_F2L.values()) | {3})
 
         self.k_idx_bufs: dict[int, torch.Tensor] = {
@@ -660,11 +664,15 @@ class Phase8BAblationAttentionBackend:
             self._refresh_derived_caches(lid, n_blks)
 
             if self.arm.use_sparse_prefill_2d and n_blks > 0:
+                cfg_2d = self.prefill_2d_config
                 tile_mask = build_indexer_driven_tile_mask_2d(
                     q_idx[0],
                     self.k_idx_bufs[lid][:n_blks],
                     w_vec,
                     seq_len=tq,
+                    q_tile_size=int(cfg_2d.q_block_size),
+                    kv_tile_size=int(cfg_2d.kv_block_size),
+                    keep_kv_tiles_per_q_tile=self.prefill_keep_kv_tiles,
                 )
                 schedule: BlockSparseSchedule2D = build_block_sparse_schedule_2d(tile_mask, seq_len=tq)
                 # StaticCache returns full max_cache_len K/V buffers during Prefill; the 2D
@@ -672,7 +680,13 @@ class Phase8BAblationAttentionBackend:
                 k_act_pf = k[:, :, :tq, :].contiguous()
                 v_act_pf = v[:, :, :tq, :].contiguous()
                 out_pf, pf_stats = triton_block_sparse_prefill_2d(
-                    q, k_act_pf, v_act_pf, schedule, scaling=float(inputs.scaling), use_triton=q.is_cuda
+                    q,
+                    k_act_pf,
+                    v_act_pf,
+                    schedule,
+                    config=cfg_2d,
+                    scaling=float(inputs.scaling),
+                    use_triton=q.is_cuda,
                 )
                 self.prefill_sparsity_pcts.append(float(pf_stats["tile_sparsity_pct"]))
                 return AttentionOutput(output=out_pf.to(q.dtype), selected_positions=None, diagnostics=pf_stats)
@@ -1041,6 +1055,12 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
             max_seq_len=cache_len_local,
             mandatory_sink_blocks=1,
             device=device,
+            prefill_2d_config=(
+                TritonPrefill2DConfig.a100_performance()
+                if bool(getattr(args, "prefill_2d_optimized", False)) and arm.use_sparse_prefill_2d
+                else None
+            ),
+            prefill_keep_kv_tiles=int(getattr(args, "prefill_keep_kv_tiles", 32)),
         )
         return backend, lambda: _new_cache(cache_len_local)
 
@@ -1326,6 +1346,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="Cheap GPU smoke: L=16K, Dense + arm1(K1024) + arm3(INT8), 2 books, 8 tokens, 1 repeat, max-wall 240s",
     )
+    parser.add_argument(
+        "--prefill-2d-optimized",
+        action="store_true",
+        help="Use TritonPrefill2DConfig.a100_performance() (64x64 tiles, d_chunk=64, tf32x3) for arm6 sparse prefill",
+    )
+    parser.add_argument("--prefill-keep-kv-tiles", type=int, default=32)
     args = parser.parse_args(argv)
     if args.smoke:
         args.lengths = [16384]
