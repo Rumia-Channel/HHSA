@@ -2335,3 +2335,74 @@ experiments:
       - --prefill-lengths
       - "32768"
       - "65536"
+
+  p8c_prefill2d_d256_128k256k:
+    priority: P8C-prefill2d-d256-128k256k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Step4 2D prefill D=256 scaling at L=128K/256K: d_chunk=64, q/kv block=64, tf32x3 vs dense SDPA (kernel-level, synthetic tensors)."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32x3
+      - --prefill-head-dim
+      - "256"
+      - --prefill-q-heads
+      - "16"
+      - --prefill-kv-heads
+      - "4"
+      - --prefill-d-chunk
+      - "64"
+      - --prefill-q-block
+      - "64"
+      - --prefill-kv-block
+      - "64"
+      - --prefill-lengths
+      - "131072"
+      - "262144"
+
+  p8c_prefill2d_d512_32k128k:
+    priority: P8C-prefill2d-d512-32k128k
+    phase: phase8c
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Step4 2D prefill at Gemma4-12B-like D=512 (Hq=8, Hkv=1): d_chunk=64, q/kv block=64, tf32x3 vs dense SDPA at L=32K/64K/128K."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_triton_gpu_verify
+      - --out-dir
+      - "{out_dir}"
+      - --mode
+      - smoke
+      - --steps
+      - "4"
+      - --prefill-precision
+      - tf32x3
+      - --prefill-head-dim
+      - "512"
+      - --prefill-q-heads
+      - "8"
+      - --prefill-kv-heads
+      - "1"
+      - --prefill-d-chunk
+      - "64"
+      - --prefill-q-block
+      - "64"
+      - --prefill-kv-block
+      - "64"
+      - --prefill-lengths
+      - "32768"
+      - "65536"
+      - "131072"

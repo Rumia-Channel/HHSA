@@ -244,3 +244,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - **parity**: 全条件で full-tile Gemma4 mask parity **1e-6**（FP32 入力）；出力 finite。
 - **考察**: D=256 では 16K までは Dense が速く、**32K を超えると 2D Sparse が優位**（64x64 + D-chunk + tf32x3）。256K では 15x のカーネル単体高速化。Gate 8C の 256K TTFT 短縮に向けたカーネル側の前提は確保。
 - **未達・注意**: (1) 本結果は合成テンソル・カーネル単体の測定であり、実 9B/Gemma4 のモデル全体 TTFT/品質ではない。(2) 現在の `Phase8BAblationAttentionBackend` の arm6 は旧設定（32x32, ieee, d_chunkなし）のままなので、この最適化をモデル経路へ配線して再評価する必要がある。(3) p8b arm6 の 32K 品質劣化 (+0.1976) は q-tile 候補選択の粗さに起因し、カーネル高速化では解決しない。tile 選択の改善（より細かい q-tile / 層別予算 / 候補多様性）が別途必要。
+
+### 6.14 2026-12-16 2D Sparse Prefill D=512（Gemma 4 12B Global 形状）スケーリング
+
+- 実行: `p8c_prefill2d_d512_32k128k_20261215T223705Z`（A100 80GB、ok、88.1s、$0.087573）。形状: Hq=8, Hkv=1, D=512（Gemma 4 12B Global 8層と同型、合成ランダム入力）、d_chunk=64, 64x64 tile, tf32x3。
+
+| seq_len | sparse ms | dense SDPA ms | speedup | sparse peak VRAM MiB | dense peak VRAM MiB |
+|---:|---:|---:|---:|---:|---:|
+| 32,768 | 50.33 | 197.17 | **3.917x** | 1,397.4 | 2,165.4 |
+| 65,536 | 101.46 | 919.69 | **9.065x** | 3,254.3 | 4,278.3 |
+| 131,072 | 204.43 | 4,029.77 | **19.713x** | 6,457.6 | 8,505.6 |
+
+- **parity**: full-tile Gemma4 mask **1e-6**（L=1024, FP32 入力）、出力 finite。
+- **意味**: D=512（Gemma 4 12B/26B の Global head_dim=512）でも、D-chunk + 64x64 + tf32x3 により 32K で 3.9x、128K で 19.7x のカーネル単体高速化と VRAM 削減を確認。D=256 より早くから優位（D が大きいほど Dense のコストが増える）。
+- **注意**: 合成入力・カーネル単体・単一層相当の測定であり、実 Gemma 4 重み、双方向画像マスクを含むモデル全体 E2E、256K 実測、品質は未検証。`TritonPrefill2DConfig.a100_performance()` を Phase 10A の Prefill 経路へ配線する際の有力候補。

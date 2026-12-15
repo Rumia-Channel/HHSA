@@ -1,0 +1,72 @@
+{
+  "gpu_name": "NVIDIA A100 80GB PCIe",
+  "mode": "smoke",
+  "steps": [
+    4
+  ],
+  "prefill_precision": "tf32x3",
+  "prefill_shape": {
+    "head_dim": 512,
+    "q_heads": 8,
+    "kv_heads": 1,
+    "d_chunk": 64,
+    "q_block": 64,
+    "kv_block": 64,
+    "lengths": [
+      32768,
+      65536,
+      131072
+    ]
+  },
+  "step4_triton_prefill_2d": {
+    "dot_precision": "tf32x3",
+    "d_chunk_size": 64,
+    "heads": {
+      "q_heads": 8,
+      "kv_heads": 1,
+      "head_dim": 512
+    },
+    "tile_shape": {
+      "q_block": 64,
+      "kv_block": 64
+    },
+    "lengths": [
+      32768,
+      65536,
+      131072
+    ],
+    "full_tile_gemma4_mask_parity_max_diff": 1e-06,
+    "benchmarks": [
+      {
+        "seq_len": 32768,
+        "tile_sparsity_pct": 99.03,
+        "sparse_triton_ms": 50.3302,
+        "dense_sdpa_ms": 197.1665,
+        "speedup_vs_dense": 3.917,
+        "sparse_peak_vram_mib": 1397.4,
+        "dense_peak_vram_mib": 2165.4,
+        "output_finite": true
+      },
+      {
+        "seq_len": 65536,
+        "tile_sparsity_pct": 99.51,
+        "sparse_triton_ms": 101.4604,
+        "dense_sdpa_ms": 919.6932,
+        "speedup_vs_dense": 9.065,
+        "sparse_peak_vram_mib": 3254.29,
+        "dense_peak_vram_mib": 4278.29,
+        "output_finite": true
+      },
+      {
+        "seq_len": 131072,
+        "tile_sparsity_pct": 99.76,
+        "sparse_triton_ms": 204.4261,
+        "dense_sdpa_ms": 4029.7718,
+        "speedup_vs_dense": 19.713,
+        "sparse_peak_vram_mib": 6457.56,
+        "dense_peak_vram_mib": 8505.56,
+        "output_finite": true
+      }
+    ]
+  }
+}
