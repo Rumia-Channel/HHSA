@@ -1,0 +1,46 @@
+{
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "mode": "smoke",
+  "steps": [
+    4
+  ],
+  "prefill_precision": "tf32x3",
+  "prefill_shape": {
+    "head_dim": 256,
+    "q_heads": 16,
+    "kv_heads": 4,
+    "d_chunk": 64
+  },
+  "step4_triton_prefill_2d": {
+    "dot_precision": "tf32x3",
+    "d_chunk_size": 64,
+    "heads": {
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 256
+    },
+    "full_tile_gemma4_mask_parity_max_diff": 2e-06,
+    "benchmarks": [
+      {
+        "seq_len": 8192,
+        "tile_sparsity_pct": 96.54,
+        "sparse_triton_ms": 9.746,
+        "dense_sdpa_ms": 3.0522,
+        "speedup_vs_dense": 0.313,
+        "sparse_peak_vram_mib": 409.12,
+        "dense_peak_vram_mib": 473.62,
+        "output_finite": true
+      },
+      {
+        "seq_len": 16384,
+        "tile_sparsity_pct": 98.26,
+        "sparse_triton_ms": 16.9422,
+        "dense_sdpa_ms": 11.5233,
+        "speedup_vs_dense": 0.68,
+        "sparse_peak_vram_mib": 889.35,
+        "dense_peak_vram_mib": 890.35,
+        "output_finite": true
+      }
+    ]
+  }
+}

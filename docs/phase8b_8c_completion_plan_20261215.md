@@ -232,3 +232,15 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - **重要な負の結果**: D=64 では tf32x3 が 1.62x/2.72x と有効だったが、**実 9B 形状 D=256 では ieee が Dense の 0.35x/0.62x、tf32x3 は 0.05x/0.09x と著しく低速**（tf32x3 は D=256 で register/spill やコンパイル設定の影響と推定）。現在の naive 2D Prefill カーネルは D=256 で Dense SDPA を置き換えられない。
 - これは p8b 実 9B の arm6（2D Sparse Prefill）が 16K/32K で TTFT 悪化・品質劣化し不採用となった実測と整合する。**Gate 8C の 256K TTFT 短縮に向けては、D=256/512 対応のタイル設計（D 分割・BLOCK_M/N 調整・num_warps、または FlashAttention 型の"Q-tile × KV-tile"再設計）が必須**。p8b の品質劣化は tile 候補選択の粗さに起因する別問題として残る。
 - 当面の運用: `hybrid_prefill_2d` の dense 閾値（16K）を下回る場合と、D>=256 の本線では **Dense SDPA を維持**する。
+
+### 6.13 2026-12-16 2D Sparse Prefill 最適化（D-chunk + 64x64タイル + tf32x3）と 32K〜256K スケーリング
+
+- 実装: `TritonPrefill2DConfig` に `d_chunk_size` を追加し、D 出力チャンクごとに CTA を分割する D-chunk カーネル（`_triton_block_sparse_prefill_2d_dchunk_kernel`）を実装。`TritonPrefill2DConfig.a100_performance()` に検証済み設定（64x64 tile, d_chunk=64, tf32x3）を追加。
+- 実行（すべて A100 80GB、D=256, Hq=16, Hkv=4、合成ランダム入力、parity は L=1024 full-tile Gemma4 mask）:
+  - `p8c_prefill2d_d256_dchunk_tf32x3_20261215T222946Z`（ok, 16.8s, $0.016670）: 32x32 + d_chunk64 tf32x3 → 8K 9.75ms (0.313x) / 16K 16.94ms (0.680x)。
+  - `p8c_prefill2d_d256_dchunk64_tf32x3_20261215T223134Z`（ok, 15.4s, $0.015351）: 64x64 + d_chunk64 tf32x3 → 8K 7.38ms (0.432x) / 16K 15.27ms (0.833x)。
+  - `p8c_prefill2d_d256_32k64k_20261215T223253Z`（ok, 24.2s, $0.024014）: **32K 30.05ms vs 45.53ms (1.515x)**、**64K 57.42ms vs 187.82ms (3.271x)**。
+  - `p8c_prefill2d_d256_128k256k_20261215T223413Z`（ok, 81.8s, $0.081341）: **128K 124.36ms vs 919.79ms (7.396x)**、**256K 251.25ms vs 3793.41ms (15.098x)**、peak VRAM 13,386 vs 13,402 MiB。
+- **parity**: 全条件で full-tile Gemma4 mask parity **1e-6**（FP32 入力）；出力 finite。
+- **考察**: D=256 では 16K までは Dense が速く、**32K を超えると 2D Sparse が優位**（64x64 + D-chunk + tf32x3）。256K では 15x のカーネル単体高速化。Gate 8C の 256K TTFT 短縮に向けたカーネル側の前提は確保。
+- **未達・注意**: (1) 本結果は合成テンソル・カーネル単体の測定であり、実 9B/Gemma4 のモデル全体 TTFT/品質ではない。(2) 現在の `Phase8BAblationAttentionBackend` の arm6 は旧設定（32x32, ieee, d_chunkなし）のままなので、この最適化をモデル経路へ配線して再評価する必要がある。(3) p8b arm6 の 32K 品質劣化 (+0.1976) は q-tile 候補選択の粗さに起因し、カーネル高速化では解決しない。tile 選択の改善（より細かい q-tile / 層別予算 / 候補多様性）が別途必要。

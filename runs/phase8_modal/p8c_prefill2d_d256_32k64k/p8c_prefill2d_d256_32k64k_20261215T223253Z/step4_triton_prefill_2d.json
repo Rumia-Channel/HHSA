@@ -1,0 +1,40 @@
+{
+  "dot_precision": "tf32x3",
+  "d_chunk_size": 64,
+  "heads": {
+    "q_heads": 16,
+    "kv_heads": 4,
+    "head_dim": 256
+  },
+  "tile_shape": {
+    "q_block": 64,
+    "kv_block": 64
+  },
+  "lengths": [
+    32768,
+    65536
+  ],
+  "full_tile_gemma4_mask_parity_max_diff": 1e-06,
+  "benchmarks": [
+    {
+      "seq_len": 32768,
+      "tile_sparsity_pct": 99.03,
+      "sparse_triton_ms": 30.0501,
+      "dense_sdpa_ms": 45.5349,
+      "speedup_vs_dense": 1.515,
+      "sparse_peak_vram_mib": 1465.4,
+      "dense_peak_vram_mib": 1723.4,
+      "output_finite": true
+    },
+    {
+      "seq_len": 65536,
+      "tile_sparsity_pct": 99.51,
+      "sparse_triton_ms": 57.4242,
+      "dense_sdpa_ms": 187.816,
+      "speedup_vs_dense": 3.271,
+      "sparse_peak_vram_mib": 3386.29,
+      "dense_peak_vram_mib": 3390.29,
+      "output_finite": true
+    }
+  ]
+}

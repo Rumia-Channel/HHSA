@@ -586,3 +586,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **D=256, Hq=16, Hkv=4**: ieee は 8K 10.51ms vs dense 3.72ms（**0.354x**）、16K 19.00ms vs 11.81ms（**0.622x**）。tf32x3 は 8K 60.16ms（**0.051x**）、16K 120.74ms（**0.094x**）と著しく低速。parity は ieee 2e-6 / tf32x3 4e-6。
 - D=64 で有効だった tf32x3 は D=256 では逆効果。**現行 2D Sparse Prefill カーネルは D=256 で Dense SDPA を置換できない**（p8b arm6 不採用と整合）。D 分割/BLOCK 調整/カーネル再設計が Gate 8C の前提。当面の本線は Dense SDPA 維持。
 - **コスト累計**: 台帳 90 件、Function推定 **$20.445441**。推定残高（$11.29基準）**約 $8.50**。
+
+## 2026-12-16 2D Sparse Prefill 最適化（D-chunk + 64x64 + tf32x3）と 256K スケーリング
+
+- `TritonPrefill2DConfig.d_chunk_size` と D-chunk カーネルを実装、`a100_performance()` に検証済み設定を追加。
+- D=256 Hq=16 Hkv=4 合成入力・parity 1e-6: 8K 0.432x / 16K 0.833x / **32K 1.515x (30.05 vs 45.53ms)** / **64K 3.271x (57.42 vs 187.82ms)** / **128K 7.396x (124.36 vs 919.79ms)** / **256K 15.098x (251.25 vs 3793.41ms)**。
+- 32K 超で Dense 優位が逆転し、256K カーネル単体で 15x。Gate 8C の 256K TTFT に向けたカーネル前提を確保。
+- 注意: 合成テンソル・カーネル単体の結果。実モデル E2E 未検証、p8b arm6 は旧設定かつ品質劣化 (+0.1976) が別途残る。
+- **コスト累計**: 台帳 94 件、Function推定 **$20.582817**。推定残高（$11.29基準）**約 $8.34**。

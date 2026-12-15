@@ -1,0 +1,102 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p8c_prefill2d_d256_32k64k_20261215T223253Z",
+  "experiment_id": "p8c_prefill2d_d256_32k64k",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-15T22:33:08Z",
+  "finished_utc": "2026-12-15T22:33:32Z",
+  "reproducibility": {
+    "git_commit_sha": "067384d4ec6d1e30ed4ce446c5108c46a7daa0c2",
+    "git_dirty": true,
+    "git_diff_sha256": "ca8e69353d6d826251657d850338fa38702e7ce838ef9f3523ba1bff9f7f8a64",
+    "transferred_source_sha256": "335da5a4f93463d1e255d4b784594b6b754a231a3add41ebdb92ca395af298ec",
+    "experiment_config_sha256": "de001aca4ccd6695c587b90e9f6b169b389e7a1e5011a778e3fb6f432ba417b2",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a100_80gb",
+    "gpu_type": "A100-80GB",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cpu_request_cores": 8.0,
+    "cpu_limit_cores": 8.0,
+    "memory_request_mib": 65536,
+    "memory_limit_mib": 65536,
+    "scaledown_window_s": 2,
+    "timeout_s": 300,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [],
+  "command": [
+    "python",
+    "-m",
+    "hhsa.eval.p8c_triton_gpu_verify",
+    "--out-dir",
+    "/vol/runs/phase8_modal/p8c_prefill2d_d256_32k64k/p8c_prefill2d_d256_32k64k_20261215T223253Z",
+    "--mode",
+    "smoke",
+    "--steps",
+    "4",
+    "--prefill-precision",
+    "tf32x3",
+    "--prefill-head-dim",
+    "256",
+    "--prefill-q-heads",
+    "16",
+    "--prefill-kv-heads",
+    "4",
+    "--prefill-d-chunk",
+    "64",
+    "--prefill-q-block",
+    "64",
+    "--prefill-kv-block",
+    "64",
+    "--prefill-lengths",
+    "32768",
+    "65536"
+  ],
+  "timing": {
+    "container_wall_s": 24.162
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.024014,
+    "function_max_cost_at_limit_usd": 0.024014,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "p8c_triton_gpu_verify_summary.json",
+    "stdout_stderr.log",
+    "step4_triton_prefill_2d.json"
+  ]
+}

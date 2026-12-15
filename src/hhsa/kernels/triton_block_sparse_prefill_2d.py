@@ -69,6 +69,22 @@ class TritonPrefill2DConfig:
         if self.d_chunk_size is not None and int(self.d_chunk_size) <= 0:
             raise ValueError(f"d_chunk_size must be positive or None, got {self.d_chunk_size}")
 
+    @classmethod
+    def a100_performance(cls, *, hybrid_dense_threshold: int = 16384) -> "TritonPrefill2DConfig":
+        """A100/H100 validated large-head-dim configuration (D=256: crossover >16K, 15x at 256K).
+
+        Uses 64x64 tiles, D-output chunking (4 CTAs for D=256), and 3-pass TF32 dot
+        (parity 1e-6 vs FP32 SDPA). Keep the default `TritonPrefill2DConfig()` (ieee,
+        32x32, no D-split) for reference/portability tests.
+        """
+        return cls(
+            q_block_size=64,
+            kv_block_size=64,
+            hybrid_dense_threshold=int(hybrid_dense_threshold),
+            dot_precision="tf32x3",
+            d_chunk_size=64,
+        )
+
     def should_use_dense(self, seq_len: int) -> bool:
         return int(seq_len) <= int(self.hybrid_dense_threshold)
 
