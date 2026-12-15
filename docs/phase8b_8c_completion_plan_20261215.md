@@ -219,3 +219,16 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 
 - **結論**: `tf32x3` は FP32 級の parity（1e-6）を維持しつつ **8K 1.62x / 16K 2.72x** の速度改善と VRAM 削減を達成（A100）。`tf32` 単発は最速だが parity 2.4e-3 と大きいため、FP32 参照が要求される検証には不適。デフォルトは移植性のため `ieee` のまま、A100/H100 の高速運用には `tf32x3` を推奨設定とする。D=64 合成ベンチの結果であり、D=256 実 9B 形状での確認と Gate 8C の 256K TTFT 実測は別途必要。
 - 追記: p8b の 2D Prefill arm6 は IEEE 設定のまま 32K 品質 +0.1976 と不採用。tf32x3 は速度を改善するが、選択品質の劣化（q-tile 単位の粗い候補選択）は別問題として残る。
+
+### 6.12 2026-12-16 2D Sparse Prefill の実 9B 形状（D=256, Hq=16, Hkv=4）検証
+
+- 実行: `p8c_prefill2d_d256_tf32x3_20261215T222517Z`（ok, 26.8s, $0.026601）、`p8c_prefill2d_d256_ieee_20261215T222621Z`（ok, 31.9s, $0.031708）。
+
+| precision | parity (D=256) | 8K sparse vs dense | 16K sparse vs dense | peak VRAM (8K/16K) |
+|---|---:|---|---|---|
+| `ieee` | 2e-6 | 10.51ms vs 3.72ms (**0.354x**) | 19.00ms vs 11.81ms (**0.622x**) | 409.1 / 889.4 MiB (dense 473.6 / 890.4) |
+| `tf32x3` | 4e-6 | 60.16ms vs 3.06ms (**0.051x**) | 120.74ms vs 11.40ms (**0.094x**) | 409.1 / 889.4 MiB |
+
+- **重要な負の結果**: D=64 では tf32x3 が 1.62x/2.72x と有効だったが、**実 9B 形状 D=256 では ieee が Dense の 0.35x/0.62x、tf32x3 は 0.05x/0.09x と著しく低速**（tf32x3 は D=256 で register/spill やコンパイル設定の影響と推定）。現在の naive 2D Prefill カーネルは D=256 で Dense SDPA を置き換えられない。
+- これは p8b 実 9B の arm6（2D Sparse Prefill）が 16K/32K で TTFT 悪化・品質劣化し不採用となった実測と整合する。**Gate 8C の 256K TTFT 短縮に向けては、D=256/512 対応のタイル設計（D 分割・BLOCK_M/N 調整・num_warps、または FlashAttention 型の"Q-tile × KV-tile"再設計）が必須**。p8b の品質劣化は tile 候補選択の粗さに起因する別問題として残る。
+- 当面の運用: `hybrid_prefill_2d` の dense 閾値（16K）を下回る場合と、D>=256 の本線では **Dense SDPA を維持**する。

@@ -579,3 +579,10 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - tf32: parity 2.442e-3、8K 0.1807ms（3.724x）、16K 0.3492ms（6.297x）。ieee: parity 2e-6、8K 0.9545ms（0.693x）、16K 1.842ms（1.192x）。
 - デフォルトは移植性のため ieee のまま、tf32x3 を A100/H100 推奨設定として記録。D=64 合成ベンチであり D=256 実形状・256K TTFT は未検証。
 - **コスト累計**: 台帳 88 件、Function推定 **$20.387132**。推定残高（$11.29基準）**約 $8.56**。
+
+## 2026-12-16 2D Sparse Prefill 実9B形状（D=256）検証（負の結果）
+
+- `p8c_prefill2d_d256_tf32x3_20261215T222517Z`（ok, 26.8s, $0.026601）、`p8c_prefill2d_d256_ieee_20261215T222621Z`（ok, 31.9s, $0.031708）。
+- **D=256, Hq=16, Hkv=4**: ieee は 8K 10.51ms vs dense 3.72ms（**0.354x**）、16K 19.00ms vs 11.81ms（**0.622x**）。tf32x3 は 8K 60.16ms（**0.051x**）、16K 120.74ms（**0.094x**）と著しく低速。parity は ieee 2e-6 / tf32x3 4e-6。
+- D=64 で有効だった tf32x3 は D=256 では逆効果。**現行 2D Sparse Prefill カーネルは D=256 で Dense SDPA を置換できない**（p8b arm6 不採用と整合）。D 分割/BLOCK 調整/カーネル再設計が Gate 8C の前提。当面の本線は Dense SDPA 維持。
+- **コスト累計**: 台帳 90 件、Function推定 **$20.445441**。推定残高（$11.29基準）**約 $8.50**。
