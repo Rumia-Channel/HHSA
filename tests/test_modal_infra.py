@@ -55,11 +55,14 @@ def test_json_schemas_checkpoint_ledger_and_manifest_template():
     ledger = json.loads(
         (REPO_ROOT / "runs" / "phase8_modal" / "checkpoint_ledger.json").read_text(encoding="utf-8")
     )
-    assert ledger["total_pt_files_on_disk"] == 55
-    assert len(ledger["entries"]) == 51
+    assert ledger["total_pt_files_on_disk"] == 70
+    assert len(ledger["entries"]) == 59
     for entry in ledger["entries"]:
         assert len(entry["checkpoint_sha256"]) == 64
-        assert entry["load_compatibility"] == "unverified_pending_cuda_probe"
+        assert entry["load_compatibility"] in {
+            "unverified_pending_cuda_probe",
+            "verified_loaded_by_p8b_20261215",
+        }
 
     tpl = json.loads(
         (REPO_ROOT / "runs" / "phase8_modal" / "manifest_template.json").read_text(encoding="utf-8")
