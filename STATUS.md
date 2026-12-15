@@ -608,3 +608,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 16K: arm6 ΔNLL **+0.038095**（旧 +0.0498）、TTFT 2144 vs Dense 1381ms。32K: **+0.076376**（旧 +0.1976）、TTFT 4332 vs Dense 2938ms。Needle 1.0。
 - 品質は改善したが 0.03 基準未達・TTFT も Dense より遅い。tile 共有の粗さと active tile 比率（12.5%）が支配的。**16K/32K は Dense SDPA 維持**、64K 以上の crossover と tile 選択アルゴリズム改善が次段。
 - **コスト累計**: 台帳 96 件、Function推定 **$20.918264**。推定残高（$11.29基準）**約 $8.00**。
+
+## 2026-12-16 Gate 8B-L4 (64K) 正式評価（不合格）
+
+- 事前登録 `docs/phase8b_l4_64k_protocol_20261216.md`、run `p8b_formal_gate_64k_20261215T224744Z`（A100, ok, 778.3s, $0.773582）。
+- **64K K4096: ΔNLL +0.092591、boot CI [-0.009537,0.253101]**、**K8192: +0.044324、CI [-0.027418,0.147406]**（Dense NLL 2.087564）。Needle 両arm 15/15 (drop 0)。**平均・CIとも strict 不合格**。
+- graph speed: Dense 7329.5ms prefill / 19.67ms/tok、K8192 7333.8ms / 27.78ms/tok。
+- 8K学習済み arm3_stage0 の 64K 外挿は不十分。**64K stage 蒸留（arm3_stage2 L32768 から 64K 24 steps）または局所最適化なしに 256K 本蒸留へ進まない**。
+- **コスト累計**: 台帳 97 件、Function推定 **$21.691846**。推定残高（$11.29基準）**約 $7.26**。

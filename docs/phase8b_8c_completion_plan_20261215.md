@@ -274,3 +274,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - 比較: 旧 arm6（32x32, keep32=1024 tokens, ieee）は 16K +0.0498 / 32K +0.1976。最適化構成で品質は改善（+0.0381 / +0.0764）したが **依然 0.03 基準を超過**。TTFT も Dense より遅い（16K +763ms、32K +1394ms）。
 - **原因**: p8b の tile mask は q-tile 64〜128 rows が 32 KV tiles（2048 tokens）を共有する粗い選択であり、active tile 比率が 12.5%（16K）と高く、カーネル自体は速くても mask 構築・active tile 数・選択品質のトレードオフで Dense に勝てない。Step4 の 1% 超疎 mask での 15x/19.7x はカーネル性能の上限を示すが、モデル品質を保つ tile 選択（K≈1024-2048 tokens）では 2D 共有の粗さが効く。
 - **結論**: 16K/32K では 2D Sparse Prefill を採用しない（Dense SDPA 維持）。64K 以上での crossover 検証、および q-tile 共有を細粒度化/層別化する選択アルゴリズムの研究が次段の課題。
+
+### 6.16 2026-12-16 Gate 8B-L4 (64K) 正式 dev 評価（不合格）
+
+- 事前登録: [phase8b_l4_64k_protocol_20261216.md](phase8b_l4_64k_protocol_20261216.md)（commit `adcea23`）。9 PG-19 dev books、15 custom needle trials、strict 基準（平均・CI上限 <=0.03）、arm3_stage0。
+- run: `p8b_formal_gate_64k_20261215T224744Z`（A100 80GB、ok、778.3s、Function推定 **$0.773582**）。
+
+| 長さ | arm | Dense NLL | HHSA NLL | ΔNLL mean | bootstrap 95% CI | Needle (Dense/HHSA) | 判定 |
+|---|---|---:|---:|---:|---|---|---|
+| 64K | K4096/C16384 | 2.087564 | 2.180155 | **+0.092591** | [-0.009537, 0.253101] | 15/15 / 15/15 | **FAIL**（mean>0.03, CI上限>0.03） |
+| 64K | K8192/C32768 | 2.087564 | 2.131888 | **+0.044324** | [-0.027418, 0.147406] | 15/15 / 15/15 | **FAIL**（mean>0.03, CI上限>0.03） |
+
+- 速度（graph）: Dense prefill 7329.5ms / TPOT 19.67ms/tok / peak 27,837 MiB、K4096 7307.6ms / 21.83ms / 27,872 MiB、K8192 7333.8ms / 27.78ms / 27,890 MiB（KV live 2099 MiB）。
+- **解釈**: 8K 学習済み `arm3_stage0` のゼロショット 64K 外挿は、K8192 でも平均 ΔNLL +0.0443 と 0.03 基準を超え、書籍間分散も大きい（CI 幅 0.17）。16K/32K で観測された以上に 32K→64K の外挿ギャップが顕在化しており、**64K ステージの蒸留（または L11/L23 re-rank 等の局所最適化）なしに 256K 本蒸留へ進めない**ことを示す。
+- **次**: 64K stage 蒸留（既存 curriculum の Stage 3/4 相当、`arm3_stage2_L32768` から 64K 24 steps）を実行し、同一 64K protocol で再評価する。
