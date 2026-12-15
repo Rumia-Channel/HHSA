@@ -56,12 +56,18 @@ class TritonPrefill2DConfig:
     #   "tf32x3" : 3-pass TF32 emulation (near-FP32 accuracy, tensor-core speed)
     #   "tf32"   : single-pass TF32 (fastest, parity ~1e-3 on FP32 inputs; not for strict checks)
     dot_precision: str = "ieee"
+    # Optional D-split for large head_dim (e.g. 256/512): when set, each CTA computes
+    # one output head-dim chunk and recomputes full-D scores, keeping register pressure
+    # low (the single-CTA D=256 path spills badly on A100). None keeps the original kernel.
+    d_chunk_size: int | None = None
 
     def __post_init__(self) -> None:
         if self.dot_precision not in ("ieee", "tf32x3", "tf32"):
             raise ValueError(
                 f"dot_precision must be 'ieee', 'tf32x3', or 'tf32', got {self.dot_precision!r}"
             )
+        if self.d_chunk_size is not None and int(self.d_chunk_size) <= 0:
+            raise ValueError(f"d_chunk_size must be positive or None, got {self.d_chunk_size}")
 
     def should_use_dense(self, seq_len: int) -> bool:
         return int(seq_len) <= int(self.hybrid_dense_threshold)
@@ -136,6 +142,97 @@ def build_block_sparse_schedule_2d(
 
 
 if TRITON_AVAILABLE:
+
+    @triton.jit
+    def _triton_block_sparse_prefill_2d_dchunk_kernel(
+        q_ptr, k_ptr, v_ptr, out_ptr,
+        kv_tile_indices_ptr, kv_tile_counts_ptr, span_ids_ptr,
+        stride_qh: tl.constexpr, stride_ql: tl.constexpr,
+        stride_kh: tl.constexpr, stride_kl: tl.constexpr,
+        stride_vh: tl.constexpr, stride_vl: tl.constexpr,
+        stride_oh: tl.constexpr, stride_ol: tl.constexpr,
+        stride_idx_q: tl.constexpr,
+        SEQ_LEN: tl.constexpr, H_Q_PER_KV: tl.constexpr, SCALE: tl.constexpr,
+        D_TOTAL: tl.constexpr, BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr,
+        BLOCK_D_OUT: tl.constexpr, BLOCK_D_STEP: tl.constexpr, PRECISION_MODE: tl.constexpr,
+    ):
+        """D-split 2D block-sparse prefill: one CTA per (q_tile, q_head, output D chunk).
+
+        Recomputes full-D scores per output-D chunk (4x score work for D=256, chunk=64) to
+        keep per-CTA registers bounded; selected KV tiles only, exact native mask.
+        """
+        q_tile_id = tl.program_id(0)
+        bh_q = tl.program_id(1)
+        d_chunk_id = tl.program_id(2)
+        bh_kv = bh_q // H_Q_PER_KV
+
+        offs_m = q_tile_id * BLOCK_M + tl.arange(0, BLOCK_M)
+        offs_d_out = d_chunk_id * BLOCK_D_OUT + tl.arange(0, BLOCK_D_OUT)
+        q_valid = offs_m < SEQ_LEN
+        d_out_valid = offs_d_out < D_TOTAL
+        q_span = tl.load(span_ids_ptr + offs_m, mask=q_valid, other=0)
+
+        m_i = tl.full((BLOCK_M,), -float("inf"), dtype=tl.float32)
+        l_i = tl.zeros((BLOCK_M,), dtype=tl.float32)
+        acc = tl.zeros((BLOCK_M, BLOCK_D_OUT), dtype=tl.float32)
+        n_active = tl.load(kv_tile_counts_ptr + q_tile_id)
+
+        for idx in range(0, n_active):
+            kv_tile_id = tl.load(kv_tile_indices_ptr + q_tile_id * stride_idx_q + idx)
+            if kv_tile_id >= 0:
+                offs_n = kv_tile_id * BLOCK_N + tl.arange(0, BLOCK_N)
+                k_valid = offs_n < SEQ_LEN
+                k_span = tl.load(span_ids_ptr + offs_n, mask=k_valid, other=0)
+
+                scores = tl.zeros((BLOCK_M, BLOCK_N), dtype=tl.float32)
+                for d0 in range(0, D_TOTAL, BLOCK_D_STEP):
+                    offs_d = d0 + tl.arange(0, BLOCK_D_STEP)
+                    d_valid = offs_d < D_TOTAL
+                    q_chunk = tl.load(
+                        q_ptr + bh_q * stride_qh + offs_m[:, None] * stride_ql + offs_d[None, :],
+                        mask=q_valid[:, None] & d_valid[None, :], other=0.0,
+                    ).to(tl.float32)
+                    k_chunk = tl.load(
+                        k_ptr + bh_kv * stride_kh + offs_n[:, None] * stride_kl + offs_d[None, :],
+                        mask=k_valid[:, None] & d_valid[None, :], other=0.0,
+                    ).to(tl.float32)
+                    if PRECISION_MODE == 0:
+                        scores += tl.dot(q_chunk, tl.trans(k_chunk), input_precision="ieee")
+                    elif PRECISION_MODE == 1:
+                        scores += tl.dot(q_chunk, tl.trans(k_chunk), input_precision="tf32x3")
+                    else:
+                        scores += tl.dot(q_chunk, tl.trans(k_chunk), input_precision="tf32")
+
+                scores = scores * SCALE
+                causal_ok = offs_n[None, :] <= offs_m[:, None]
+                bidir_ok = (q_span[:, None] > 0) & (q_span[:, None] == k_span[None, :])
+                allow = (causal_ok | bidir_ok) & q_valid[:, None] & k_valid[None, :]
+                scores = tl.where(allow, scores, -float("inf"))
+                row_max = tl.max(scores, axis=1)
+                m_new = tl.maximum(m_i, row_max)
+                alpha = tl.where(m_new > -float("inf"), tl.exp(m_i - m_new), 0.0)
+                p = tl.where(allow, tl.exp(scores - m_new[:, None]), 0.0)
+                l_i = l_i * alpha + tl.sum(p, axis=1)
+
+                v_chunk = tl.load(
+                    v_ptr + bh_kv * stride_vh + offs_n[:, None] * stride_vl + offs_d_out[None, :],
+                    mask=k_valid[:, None] & d_out_valid[None, :], other=0.0,
+                ).to(tl.float32)
+                if PRECISION_MODE == 0:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_chunk, input_precision="ieee")
+                elif PRECISION_MODE == 1:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_chunk, input_precision="tf32x3")
+                else:
+                    acc = acc * alpha[:, None] + tl.dot(p, v_chunk, input_precision="tf32")
+                m_i = m_new
+
+        inv_l = tl.where(l_i > 0.0, 1.0 / l_i, 0.0)
+        out_tile = acc * inv_l[:, None]
+        tl.store(
+            out_ptr + bh_q * stride_oh + offs_m[:, None] * stride_ol + offs_d_out[None, :],
+            out_tile,
+            mask=q_valid[:, None] & d_out_valid[None, :],
+        )
 
     @triton.jit
     def _triton_block_sparse_prefill_2d_kernel(
@@ -278,6 +375,24 @@ def triton_block_sparse_prefill_2d(
         k_3d = k.reshape(b * h_kv, seq_len, d).contiguous()
         v_3d = v.reshape(b * h_kv, seq_len, d).contiguous()
         out_3d = torch.empty((b * h_q, seq_len, d), dtype=torch.float32, device=q.device)
+        if cfg.d_chunk_size is not None and d > int(cfg.d_chunk_size):
+            chunk = int(cfg.d_chunk_size)
+            grid = (schedule.n_q_tiles, b * h_q, (d + chunk - 1) // chunk)
+            _triton_block_sparse_prefill_2d_dchunk_kernel[grid](
+                q_3d, k_3d, v_3d, out_3d,
+                schedule.kv_tile_indices.contiguous(),
+                schedule.kv_tile_counts.contiguous(),
+                schedule.token_span_ids.contiguous(),
+                stride_qh=q_3d.stride(0), stride_ql=q_3d.stride(1),
+                stride_kh=k_3d.stride(0), stride_kl=k_3d.stride(1),
+                stride_vh=v_3d.stride(0), stride_vl=v_3d.stride(1),
+                stride_oh=out_3d.stride(0), stride_ol=out_3d.stride(1),
+                stride_idx_q=schedule.kv_tile_indices.stride(0),
+                SEQ_LEN=seq_len, H_Q_PER_KV=h_q_per_kv, SCALE=scale,
+                D_TOTAL=d, BLOCK_M=cfg.q_block_size, BLOCK_N=cfg.kv_block_size,
+                BLOCK_D_OUT=chunk, BLOCK_D_STEP=chunk, PRECISION_MODE=precision_mode,
+            )
+            return out_3d.view(b, h_q, seq_len, d), stats
         grid = (schedule.n_q_tiles, b * h_q)
         _triton_block_sparse_prefill_2d_kernel[grid](
             q_3d,
