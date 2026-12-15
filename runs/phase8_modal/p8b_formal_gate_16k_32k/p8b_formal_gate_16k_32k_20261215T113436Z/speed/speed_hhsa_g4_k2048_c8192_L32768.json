@@ -1,0 +1,83 @@
+{
+  "measurement_mode": "full_model_cuda_graph",
+  "graph_requested": true,
+  "graph_captured": true,
+  "graph_audits": [
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 0,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 0,
+      "capture_error": null
+    }
+  ],
+  "capture_time_excluded_from_tpot": true,
+  "prefill_prompt_tokens": 32768,
+  "gen_tokens": 24,
+  "repeats": 2,
+  "prefill_ms": {
+    "count": 2,
+    "median": 2914.1073,
+    "p95": 2965.7845,
+    "mean": 2914.1073,
+    "variance": 6593.916884,
+    "std": 81.2029,
+    "min": 2856.6882,
+    "max": 2971.5265,
+    "values": [
+      2971.5265,
+      2856.6882
+    ]
+  },
+  "tpot_ms": {
+    "count": 2,
+    "median": 18.3496,
+    "p95": 18.374,
+    "mean": 18.3496,
+    "variance": 0.001463,
+    "std": 0.0383,
+    "min": 18.3226,
+    "max": 18.3767,
+    "values": [
+      18.3767,
+      18.3226
+    ]
+  },
+  "capture_ms": {
+    "count": 2,
+    "median": 590.1653,
+    "p95": 601.4948,
+    "mean": 590.1653,
+    "variance": 316.934773,
+    "std": 17.8027,
+    "min": 577.5769,
+    "max": 602.7537,
+    "values": [
+      577.5769,
+      602.7537
+    ]
+  },
+  "peak_vram_mib": 23025.41,
+  "peak_vram_reserved_mib": 23744.0,
+  "kv_cache_mib": 1075.0,
+  "indexer_cache_mib": 8.017,
+  "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+  "record_type": "speed",
+  "schema_version": "1.0",
+  "fingerprint": "8165a8015082c48faa5ff5df6a9d894d048d5a5c6eec9a14c17ddf0bb942efc2",
+  "arm_id": "hhsa_g4_k2048_c8192",
+  "kind": "hhsa",
+  "length": 32768,
+  "seq_len": 32768,
+  "prompt_source_doc_id": "pg19_validation_000_978a0e3fb3",
+  "prompt_source_title": "The Making of Arguments by J. H. Gardiner",
+  "timestamp_utc": "2026-12-15T11:46:22Z",
+  "estimated_cost_usd": null
+}

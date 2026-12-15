@@ -1,0 +1,126 @@
+{
+  "schema_version": "1.0",
+  "purpose": "phase8b_16k_32k_dev_ablation_selection",
+  "dev_selection_only": true,
+  "formal_gate_passed": false,
+  "sealed_test_untouched": true,
+  "additional_distillation_applied": false,
+  "checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+  "excluded_host_inapplicable_features": [
+    "d512_shared_kv",
+    "d512_splitk",
+    "gemma4_bidirectional_spans",
+    "gemma4_native_kv_sharing",
+    "gemma4_proportional_rope_d512"
+  ],
+  "arm7_selection_rationale": {
+    "skipped": "missing required base arm results for Arm7 selection",
+    "missing": [
+      "arm2_adaptive_kc_k1024@L16384",
+      "arm4_superblock_k1024@L16384",
+      "arm5_kivi_k8v4_k1024@L16384",
+      "arm6_sparse_prefill_k1024@L16384",
+      "arm1_hhsa_bf16_k2048@L16384"
+    ]
+  },
+  "results_by_arm": {
+    "arm0_native_dense": {
+      "16384": {
+        "arm_id": "arm0_native_dense",
+        "label": "Native Dense (BF16)",
+        "seq_len": 16384,
+        "k_tokens": 0,
+        "c_tokens": 0,
+        "mean_nll": 1.772416,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 0.927324,
+          "pg19_validation_001_bfb98bc955": 2.617509
+        },
+        "delta_nll_vs_dense": 0.0,
+        "needle_acc": 1.0,
+        "ttft_ms": 1301.538,
+        "tpot_ms": 27.5531,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 8,
+        "peak_vram_mib": 20494.6,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 7.18
+      }
+    },
+    "arm1_hhsa_bf16_k1024": {
+      "16384": {
+        "arm_id": "arm1_hhsa_bf16_k1024",
+        "label": "Legacy HHSA BF16 (K1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.758333,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 0.909652,
+          "pg19_validation_001_bfb98bc955": 2.607014
+        },
+        "delta_nll_vs_dense": -0.014083,
+        "needle_acc": 1.0,
+        "ttft_ms": 1449.251,
+        "tpot_ms": 37.0101,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 8,
+        "peak_vram_mib": 20511.46,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 10.49
+      }
+    },
+    "arm3_int8_exact_k1024": {
+      "16384": {
+        "arm_id": "arm3_int8_exact_k1024",
+        "label": "+ INT8 Indexer Exact (K1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.757643,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 0.908094,
+          "pg19_validation_001_bfb98bc955": 2.607192
+        },
+        "delta_nll_vs_dense": -0.014774,
+        "needle_acc": 1.0,
+        "ttft_ms": 1472.2,
+        "tpot_ms": 35.7662,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 8,
+        "peak_vram_mib": 20513.71,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 8.69
+      }
+    }
+  },
+  "isolated_contributions_by_length": {
+    "16384": {
+      "sparsity_k1024_vs_dense": {
+        "diff_delta_nll_vs_dense": -0.014083,
+        "diff_needle_acc": 0.0,
+        "diff_ttft_ms": 147.713,
+        "diff_tpot_ms": 9.457,
+        "diff_peak_vram_mib": 16.86,
+        "diff_kv_cache_live_mib": 0.0
+      },
+      "int8_exact_vs_legacy": {
+        "diff_delta_nll_vs_dense": -0.000691,
+        "diff_needle_acc": 0.0,
+        "diff_ttft_ms": 22.949,
+        "diff_tpot_ms": -1.2439,
+        "diff_peak_vram_mib": 2.25,
+        "diff_kv_cache_live_mib": 0.0
+      }
+    }
+  }
+}

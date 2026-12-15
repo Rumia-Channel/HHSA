@@ -1827,3 +1827,255 @@ experiments:
       - "{out_dir}"
       - --max-wall-s
       - "300"
+
+  p8b_16k_32k_ablation_smoke:
+    priority: P8B-16k-32k-smoke
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 420
+    description: "Cheap A100 smoke for the repaired Phase 8B 16K/32K ablation runner: Dense + arm1 BF16 K1024 + arm3 INT8 exact at L=16K, 2 books, 8 tokens, 1 speed repeat."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --smoke
+      - --max-wall-s
+      - "300"
+
+  p8b_16k_32k_ablation_full:
+    priority: P8B-16k-32k-full
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 1000
+    description: "Formal dev selection ablation (16K/32K) on Qwen3.5-9B-Base arm3_stage0: arm0-6 + arm1 K2048 + dynamic Arm7, 4 PG-19 dev books, eager-decode timing labeled explicitly, resumable."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "16384"
+      - "32768"
+      - --n-books
+      - "4"
+      - --nll-eval-tokens
+      - "32"
+      - --gen-tokens
+      - "16"
+      - --speed-repeats
+      - "2"
+      - --max-wall-s
+      - "900"
+      - --resume
+
+  p8b_formal_gate_16k_32k:
+    priority: P8B-formal-gate-16k-32k
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 1400
+    description: "Gate 8B-L2/L3 formal dev evaluation on PG-19 9 books at 16K/32K: Dense native vs Selective g4 BF16 K2048/C8192 and K4096/C16384, book-level paired bootstrap CI, 15 custom needle trials per length, graph/eager speed & VRAM, resumable."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_formal_gate
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "16384"
+      - "32768"
+      - --budget-specs
+      - "2048:8192"
+      - "4096:16384"
+      - --n-books
+      - "9"
+      - --nll-eval-tokens
+      - "32"
+      - --retrieval-trials
+      - "15"
+      - --max-new-tokens
+      - "24"
+      - --bootstrap-resamples
+      - "10000"
+      - --speed-gen-tokens
+      - "24"
+      - --speed-repeats
+      - "2"
+      - --max-wall-s
+      - "1300"
+      - --resume
+
+  p8c_teacher_modes_bench_smoke:
+    priority: P8C-teacher-smoke
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 420
+    description: "Cheap A100 smoke for Gate 8B-Teacher benchmark: captures real layer-3 Q/K on Qwen3.5-9B at 8K and runs streaming/query-sampled/restricted modes with tiny row counts."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_teacher_modes_bench
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-file
+      - /vol/data/train_corpus_v2/train.jsonl
+      - --indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --smoke
+      - --max-wall-s
+      - "300"
+
+  p8c_teacher_modes_bench:
+    priority: P8C-teacher-formal
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 900
+    description: "Gate 8B-Teacher formal dev benchmark on Qwen3.5-9B at 64K/128K: real captured layer Q/K, streaming vs query-sampled vs Indexer-TopC candidate-restricted teacher, fidelity/memory/time + analytical 256K projection + labeled synthetic 256K sanity."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8c_teacher_modes_bench
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-file
+      - /vol/data/train_corpus_v2/train.jsonl
+      - --indexer-checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "65536"
+      - "131072"
+      - --query-rows
+      - "32"
+      - --streaming-rows
+      - "128"
+      - --kv-chunk
+      - "4096"
+      - --candidate-pool-blocks
+      - "2048"
+      - --repeats
+      - "1"
+      - --include-synthetic-256k
+      - --max-wall-s
+      - "780"
+      - --resume
+
+  p8b_8c_unit_tests:
+    priority: P8B-8C-unit-tests
+    phase: phase8b
+    profile: a10
+    timeout_s: 600
+    description: "A10 CPU/GPU contract tests for the new/fixed Phase 8B/8C code: 16K/32K ablation runner, formal Gate evaluator, Teacher benchmark, Phase 8C adapter contract, whole-model integration, Gemma4 adapter, and Triton/CUDA Phase 8C stack."
+    required_checkpoints: []
+    command:
+      - pytest
+      - -q
+      - -rs
+      - tests/test_p8b_16k_32k_ablation.py
+      - tests/test_p8b_formal_gate.py
+      - tests/test_p8c_teacher_modes_bench.py
+      - tests/test_phase8c_adapter_contract.py
+      - tests/test_phase8c_whole_model_integration.py
+      - tests/test_gemma4_adapter.py
+      - tests/test_phase8c_triton_cuda_stack.py
+
+  p8b_16k_32k_ablation_coverage_smoke:
+    priority: P8B-16k-32k-coverage-smoke
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 420
+    description: "Coverage smoke for all remaining Phase 8B ablation arms (adaptive, superblock, K8V4, 2D sparse prefill, K2048) at L=16K with 1 book and tiny token counts."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "16384"
+      - --arms
+      - arm2_adaptive_kc_k1024
+      - arm4_superblock_k1024
+      - arm5_kivi_k8v4_k1024
+      - arm6_sparse_prefill_k1024
+      - arm1_hhsa_bf16_k2048
+      - --n-books
+      - "1"
+      - --nll-eval-tokens
+      - "4"
+      - --gen-tokens
+      - "4"
+      - --speed-repeats
+      - "1"
+      - --max-wall-s
+      - "300"
+
+  p8b_16k_32k_ablation_coverage2:
+    priority: P8B-16k-32k-coverage2
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 360
+    description: "Coverage smoke #2: repaired 2D sparse prefill arm and K2048 legacy arm at L=16K."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_16k_32k_ablation
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "16384"
+      - --arms
+      - arm6_sparse_prefill_k1024
+      - arm1_hhsa_bf16_k2048
+      - --n-books
+      - "1"
+      - --nll-eval-tokens
+      - "4"
+      - --gen-tokens
+      - "4"
+      - --speed-repeats
+      - "1"
+      - --max-wall-s
+      - "240"

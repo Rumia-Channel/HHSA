@@ -1,7 +1,7 @@
 # HHSA Research Status
 
 ## Current phase
-**Phase 8A（基盤整備・プロファイリング開始待機 / Phase 8〜11 マスター計画 v2.2 確定, 2026-12-10）** — Phase 0〜7 は凍結 `data/eval_corpus_v1/test.jsonl`（SHA-256 `f042cae3...0bb3b`）による単回最終評価（`[T1]–[T4]`）をもって 2026-12-06 に完結済み。2026-12-08 に Phase 8 初期 MI300X 実行アーティファクト（`Qwen3.5-9B` 5M 蒸留ログ・20 文書 `dev` 評価 JSON・リモート回収台帳、`2fb9fd9`）を保全した上で、**2026-12-10 に研究の最終目的・不変条件・Phase 8A〜11 マスター研究計画書（[docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md) v2.2 および [AGENTS.md](AGENTS.md) v2.2）を一次実装照合の上で確定**した。
+**Phase 8B/8C 進行中（2026-12-15、Modal残高 $11.29 セッション完走・中断）** — Phase 0〜7 は完了・封印済み。Phase 8A 基盤（9B E2E、15項目プロファイラ、KIVI+Graph、新データ分割、回収監査）は 2026-12-11〜12 に整備済み。2026-12-15 に **16K/32K staged ablation（全arm+動的Arm7、4 books）完走**、**Gate 8B-L2 (16K) 合格**（K2048/K4096 とも strict 基準合格）、**Gate 8B-L3 (32K) は平均 ΔNLL <= 0.03 だが事前登録 strict CI 上限基準で不合格**（K4096 の bootstrap 95% CI 上限 0.030831 > 0.03）、**Teacher 3方式比較の実装・Q/K capture smoke 成功（64K/128K 本実行は次セッション）**、**Phase 8C の `attention_k_eq_v=true` 共有射影 二重Norm/RoPE バグ修正**を実施した。詳細は [docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6 および本書末尾の 2026-12-15 セクション。Modal Function 推定累計 **$19.593**（80件、うち本セッション +$1.933）、推定残高 約 **$9.36**。
 
 - **改訂後の最終成果物（256K・実低ビット推論・非破壊 Backbone 凍結）**:
   - **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...` 基盤、256K コンテキスト、Global 8 層 `H_kv=1, D=512`［256K 標準 BF16 二重保持 Global KV = `4.00 GiB`］、Unified マルチモーダル［テキスト・画像・動画・音声・日本語含む多言語］非劣性維持、実低ビット Backbone＋INT8 Indexer［PTQ/必要時 Indexer-only QAT］＋圧縮 Main KV［二重保持 KIVI 対照 vs 新規 `Shared-Projection KV Cache`］＋最適化 Sparse Prefill/Decode＋非同期並列実行）。
@@ -434,20 +434,19 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
-1. **Phase 8A 清算対象の未統合事項（最優先・既存基盤の完成）**
-   - `e2e_benchmark.py` が `Qwen3_5Config`（ネスト構造 `text_config.vocab_size`）で `AttributeError` となる互換性不具合（[e2e_bench_qwen35_9b_hybrid_bf16_s42.json](runs/phase8_mi300x/e2e_bench_qwen35_9b_hybrid_bf16_s42.json)）。
-   - `runs/phase8_mi300x/p8ab_rocm_pytest.json` に記録されたリモート試作実装（`static_decode_graph.py`, `gad_recall_distillation.py` 等）および `r2_qwen35_9b_5m_s42` 等の学習済み `.pt` / `trainer_state.pt` バイナリがローカル `src/`・ストレージ上で未監査・未統合。
-   - `data/eval_corpus_v1/test.jsonl` は Phase 7 最終評価（`[T1]–[T4]`）で単回使用済みのため、Phase 8〜11（256K・マルチモーダル対応）向けに汚染のない新規 `train / dev / sealed_test` 分割の構築が必要。
-   - `a4_qwen35_9b.log` で確認された `flash-linear-attention` / `causal-conv1d` 未導入による PyTorch 参照フォールバックの解消と、15 項目分離プロファイリング基盤の整備が必要。
-2. **Phase 8B–10 に向けた主要技術課題（[docs/hhsa_phase8_11_roadmap.md](docs/hhsa_phase8_11_roadmap.md)）**
-   - 16K 以降の Sparse Prefill 品質課題（`W2.3` で `g=4` Sparse Prefill 単体 `7/15` vs Hybrid `14/15`）および 256K での Dense Prefill ボトルネック解消（Phase 8B GAD+Recall 段階蒸留・Online LSE Streaming Teacher・Phase 8C 2D Block-Sparse Prefill）。
-   - Gemma 4 固有要件：`E2B` での QAT 3 形態（通常 BF16 / `qat-q4_0-unquantized` / 実 `Q4_0` 等）×Dense/HHSA・Indexer 実量子化移植/再蒸留・INT8 Indexer PTQ/QAT＋KIVI・Text/Image/Audio・128K 先行統合検証に加え、E2B 非搭載の `global_head_dim=512`（12B `H_kv=1` / 26B `H_kv=2`）、`attention_k_eq_v=true`（K/V 射影共有：二重保持 KIVI 対照および新規 `Shared-Projection KV Cache` 融合再構成）、12B Unified 画像内双方向 Attention Mask とモダリティ境界不跨ぎ Micro-block 保全、26B A4B Global 5 層構造での層別 Adaptive `K/C` と 256K 実低ビット QAT 推論統合。
+1. **Teacher 3方式比較（Gate 8B-Teacher）の64K/128K本実行が未完了**: 実装 `src/hhsa/eval/p8c_teacher_modes_bench.py` とテストは A10 で合格、Q/K capture smoke も成功したが、mode実行部の batch 次元 shape バグ（修正済み・未再実行）で止まった。次セッションで smoke 再実行→64K/128K本実行が必要。
+2. **Gate 8B-L3 (32K) が事前登録 strict CI 基準で不合格**: 9 books の paired ΔNLL 平均は K2048 +0.015813 / K4096 +0.014696（AGENTS §13 の平均 <= 0.03 は満たす）だが、bootstrap 95% CI 上限が K2048 0.036020 / K4096 0.030831 と 0.03 超過。事前登録基準を事後変更しない。追加の事前登録 dev 評価（追加予算・別未使用 dev 分割・トークン数増）を実験前に文書化して行うか、strict 不合格として確定するかを次セッションで判断。
+3. **Phase 8C 実モデル統合の未検証**: `attention_k_eq_v=true` の `shared_proj_p` 二重 Norm/RoPE バグは修正し契約テスト 8 件も合格したが、修正後の `p8c_whole_model_gpu_verify` 再実行・実重み/GPU 検証は未実施。D512 Adapter decode は `KiviSharedProjectionKVCache` の append API 不在のため fail-safe (`NotImplementedError`)。2D Sparse Prefill は 16K/32K で品質・速度とも不採用（将来改善候補として保全）。
+4. **未コミットの事前データ・旧成果物**: `data/pg19_long_v1/`、`data/train_corpus_v2/train.jsonl`、`data/recall_grid_v2/*`、`results/modal/s3_eval_l7_clamp_128k/`、旧 `runs/phase8_modal/` 未追跡分が残存。容量・ライセンス・gitignore 方針を確認して整理が必要。
+5. **Phase 8A 残項目**: LFM3 Layer18/Gate-aware Oracle、Partial RoPE 監査、Blackwell 検証、checkpoint ledger 更新（現物 70 本 vs 台帳 55 本）。
+6. **予算**: 2026-12-15 ユーザー報告残高 `$11.29`、本セッション推定支出 `$1.933`（8 run、Function推定）、推定残高 `~$9.36`。実ダッシュボード残高は未確認のため、次回有料実行前に突合する。
+7. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み（E2B/12B/26B）は未配置。
 
 ## Next smallest task
-1. **Phase 8A Step 1（ローカルコード監査・互換性修正・単体テスト）**:
-   - `src/hhsa/eval/e2e_benchmark.py`（および関連ユーティリティ）の `vocab_size` 解決を `getattr(cfg, "vocab_size", None) or getattr(getattr(cfg, "text_config", None), "vocab_size", None)` 等でネスト `Config` 互換化し、単体テストを追加する。
-   - ローカルおよび回収アーカイブ内の未コミット Phase 8 試作（StaticCache/Graph、GAD+Recall 蒸留）と学習済み `.pt` チェックポイントの実在・SHA-256 を監査し、15 項目分離プロファイラ拡張（`profile_stages.py`）へ進む。
-
+1. **Teacher benchmark 再開**: `p8c_teacher_modes_bench_smoke` を再実行して shape 修正を確認 → `p8c_teacher_modes_bench`（64K/128K、A100、timeout 900s）を実行し、Streaming / Query-sampled / Candidate-restricted の方式決定を Gate 8B-Teacher として記録。
+2. **Gate 8B-L3 の扱い決定**: 追加 dev 評価を行う場合は実験前にプロトコルを文書化（事前登録）。終了する場合は strict 不合格記録として確定。
+3. **Phase 8C 再検証**: `p8c_whole_model_gpu_verify` 再実行、`attention_k_eq_v=true` 経路の GPU 契約テスト追加、D512 Adapter decode 実装可否の判断。
+4. **成果物整理**: 未追跡データ・旧 run・checkpoint ledger・README の同期。
 
 ## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
 
@@ -519,3 +518,22 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **累計 Modal 課金台帳（`runs/phase8_modal/cost_ledger.jsonl` 全 15 実行）**: 関数推定累計 **`$3.4238 USD`**（暫定上限 `$12.00` / 無料クレジット `$30.00`・実費 `$0.00`）。
 - **次の最小タスク**: Stage B ベースライン＋Stage C プロファイルに基づき、HHSA の Top-K/Top-C 選択・Python 制御削減および StaticCache/CUDA Graph 統合（Option B 最適化）へ進むか、別タスク（A-1 LFM3 診断や 64K 延長・品質検証等）へ進むかを決定する。
 
+
+## 2026-12-15 Phase 8B/8C 16K/32K アブレーション・Gate 8B-L2/L3・Teacher基盤・Phase 8C契約修正（Modal残高 $11.29 セッション）
+
+- **予算**: ユーザー報告残高 $11.29（2026-12-15 19:22 JST）。予算ガードを残高スナップショット方式へ改訂（`configs/modal/gpu_profiles.yaml` の `remaining_balance_usd=11.29`, `minimum_reserve_usd=1.50`, スナップショット台帳72件; `scripts/modal/app.py` の `validate_launch_plan` がスナップショット後の `function_estimated_cost_usd` と候補runの `function_max_cost_at_limit_usd` を検証）。`tests/test_modal_infra.py` 更新・9 passed。
+- **実行した run（すべてローカルへ成果物回収済み、`runs/phase8_modal/`）**:
+  - `p8b_8c_unit_tests_20261215T110933Z`（A10, failed, $0.007933）: 追加テストの `import pytest` 欠落のみ → 修正。
+  - `p8b_8c_unit_tests_20261215T111048Z`（A10, **ok, 55 passed in 9.46s**, $0.007864）: 新規 Phase 8B/8C テスト（ablation runner, formal gate, teacher bench, Phase 8C adapter contract, whole-model integration, Gemma4 adapter, Triton/CUDA stack）合格。
+  - `p8b_16k_32k_ablation_smoke_20261215T111146Z`（A100, ok, 104.3s, $0.103614）: Dense + arm1 + arm3、L=16K。Needle 全 1.0。
+  - `p8b_16k_32k_ablation_coverage_smoke_20261215T111443Z`（A100, failed, 127.0s, $0.126212）: arm2/4/5 成功、arm6 2D Prefill が StaticCache の full K/V 長で失敗。
+  - `p8b_16k_32k_ablation_coverage2_20261215T111808Z`（A100, ok, 119.3s, $0.118590）: `k/v[:, :, :tq, :].contiguous()` 修正後の arm6 と arm1_k2048 成功。
+  - `p8b_16k_32k_ablation_full_20261215T112106Z`（A100, **ok, 662.8s, $0.658761**）: 4 PG-19 dev books、全arm + 動的Arm7。**Arm7 = Adaptive K/C + INT8 Exact + K8V4**（superblock / 2D sparse prefill は不採用）。16K ΔNLL: arm7_k2048 **+0.006207** / arm7_k1024 +0.013295 / arm1_k1024 +0.012402 / arm6 +0.049777。32K ΔNLL: arm7_k2048 **+0.032086** / arm7_k1024 +0.052205 / arm1_k1024 +0.057179 / arm6 +0.197552。K8V4 で KV live 563→264.44 MiB (16K)、1075→472.44 MiB (32K)、TTFT も約0.8s短縮。2D Sparse Prefill は 32K で品質・速度とも大幅悪化。eager timing のため TPOT は graph より大きい（参考 graph TPOT: 16K 18.2ms, 32K 18.3ms）。
+  - `p8b_formal_gate_16k_32k_20261215T113436Z`（A100, **ok, 836.9s, $0.831798**）: PG-19 dev **9 books**、K2048/C8192 と K4096/C16384、custom needle **15 trials/長**、graph speed。
+    - **16K**: K2048 ΔNLL **+0.014862** (bootstrap CI [-0.000382, 0.028040])、K4096 **+0.004481** (CI [-0.002601, 0.011634])、Needle 15/15 両arm、→ **Gate 8B-L2 合格**。
+    - **32K**: K2048 **+0.015813** (CI [-0.005311, 0.036020])、K4096 **+0.014696** (CI [-0.001005, 0.030831])、Needle 15/15 両arm。平均は 0.03 以下だが **strict CI 上限基準で不合格**（K4096 は 0.030831 と僅差超過）。`formal_gate_passed=false` / `gate_outcome=failed`。閾値は事後変更しない。AGENTS §13 の平均基準（CI併記）は満たす。
+    - graph speed: 16K Dense 1353.8ms/15.67ms/tok vs K2048 1397.6/18.18, K4096 1369.2/21.02; 32K Dense 2905.4/16.88 vs K2048 2914.1/18.35, K4096 2911.2/21.17。
+  - `p8c_teacher_modes_bench_smoke_20261215T114943Z`（A100, failed, 79.1s, $0.078593）: 実モデル Q/K capture は成功（layer 3, 8K, Q=(1,16,8192,256), K=(1,4,8192,256), H=(1,8192,4096), 48.5s）。mode実行で batch 次元の unpack ミス → `squeeze(0)` 修正済み（未再実行）。64K/128K 本実行は次セッション。
+- **Phase 8C 契約修正**: transformers v5.24.0 の `Gemma4TextAttention.forward` で `attention_k_eq_v=true` が `p=k_proj(hidden)` に対し `key=RoPE(k_norm(p))`, `value=v_norm(p)` を AttentionInterface に渡すことを確認。旧 `Phase8CAdapterBackend` は post-RoPE の `key` を `shared_proj_p` として渡し二重適用になっていたため、`AttentionInputs.shared_proj_p` optional 追加・`_HybridAdapter` の opt-in 取得・`Phase8CAdapterBackend` の raw p 必須化、KIVI/複数 Prefill fail-safe guard、D512 Adapter decode の `NotImplementedError` を実装。新規 `tests/test_phase8c_adapter_contract.py` 8件は A10 で合格。
+- **コスト**: 本セッション新規 8 run 合計 **$1.933365**（Function推定）。台帳 80 件累計 **$19.593164**（Volume台帳 **$19.693401**）。推定残高 **約 $9.36**（実ダッシュボード残高は未確認）。
+- **仕様変更・採用**: 上記の通り。詳細・表・次セッション手順は [docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6 を正本とする。本セッションはユーザー指示によりここで中断（commit & push 済み、以降の有料実行は未実施）。

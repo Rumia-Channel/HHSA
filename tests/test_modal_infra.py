@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
@@ -31,7 +32,10 @@ def test_yaml_configs_and_resource_limits():
 
     assert gpu_cfg["budget"]["monthly_credit_cap_usd"] == 30.0
     assert gpu_cfg["budget"]["target_out_of_pocket_usd"] == 0.0
-    assert gpu_cfg["budget"]["first_wave_provisional_cap_usd"] == 3.0
+    assert gpu_cfg["budget"]["hard_stop_usd"] == 29.0
+    assert gpu_cfg["budget"]["remaining_balance_usd"] == 11.29
+    assert gpu_cfg["budget"]["minimum_reserve_usd"] == 1.50
+    assert gpu_cfg["budget"]["remaining_balance_snapshot_ledger_entries"] == 72
 
     for name, prof in gpu_cfg["profiles"].items():
         assert prof["retries"] == 0, name
@@ -86,21 +90,38 @@ def test_json_schemas_checkpoint_ledger_and_manifest_template():
         assert key in tpl["cost_accounting"]
 
 
-def test_provisional_3usd_cap_and_hard_stop_rejection(tmp_path: Path):
-    # Provisional $3.00 cap must actively reject when cumulative ($2.50) + s3 ($0.60) > $3.00
+def test_remaining_balance_guard_and_hard_stop_rejection(tmp_path: Path):
+    # Remaining-balance guard: snapshot remaining $3.00, $2.50 already spent since the
+    # snapshot, candidate max ~$0.60, reserve $0.50 -> after-max below reserve => reject.
     ledger_path = tmp_path / "cost_ledger.jsonl"
     ledger_path.write_text(
-        json.dumps({"function_max_cost_at_limit_usd": 2.50}) + "\n",
+        json.dumps({"function_estimated_cost_usd": 2.50, "function_max_cost_at_limit_usd": 2.50})
+        + "\n",
         encoding="utf-8",
     )
     assert modal_app.read_cumulative_cost_usd(ledger_path) == pytest.approx(2.50)
+    assert modal_app.read_spend_since_snapshot_usd(ledger_path, 0) == pytest.approx(2.50)
+
+    base_cfg = modal_app.load_yaml(modal_app.GPU_PROFILES_PATH)
+    tight_cfg = {
+        **base_cfg,
+        "budget": {
+            **base_cfg["budget"],
+            "remaining_balance_usd": 3.00,
+            "minimum_reserve_usd": 0.50,
+            "remaining_balance_snapshot_ledger_entries": 0,
+        },
+    }
+    tight_path = tmp_path / "gpu_profiles_tight.yaml"
+    tight_path.write_text(yaml.safe_dump(tight_cfg), encoding="utf-8")
     with pytest.raises(RuntimeError, match="BUDGET_REJECTED"):
         modal_app.validate_launch_plan(
             experiment="s3_cuda_regression",
             cost_ledger_path=ledger_path,
+            gpu_profiles_path=tight_path,
         )
 
-    # Explicit override above $3.00 still enforces monthly hard_stop ($29.00)
+    # Explicit override still enforces monthly hard_stop ($29.00)
     high_ledger = tmp_path / "high.jsonl"
     high_ledger.write_text(
         json.dumps({"function_max_cost_at_limit_usd": 28.50}) + "\n",
@@ -113,13 +134,17 @@ def test_provisional_3usd_cap_and_hard_stop_rejection(tmp_path: Path):
             budget_cap_override=29.00,
         )
 
-    # Fresh ledger -> passes and reflects active_cap_usd == 3.00
+    # Fresh ledger -> passes and reports the remaining balance snapshot
     fresh_ledger = tmp_path / "empty.jsonl"
     plan = modal_app.validate_launch_plan(
         experiment="s3_cuda_regression",
         cost_ledger_path=fresh_ledger,
     )
-    assert plan["active_cap_usd"] == pytest.approx(3.00)
+    assert plan["active_cap_usd"] == pytest.approx(29.00)
+    assert plan["remaining_balance_snapshot_usd"] == pytest.approx(11.29)
+    assert plan["spent_since_snapshot_usd"] == pytest.approx(0.0)
+    assert plan["remaining_before_run_usd"] == pytest.approx(11.29)
+    assert plan["remaining_after_max_run_usd"] >= 1.50
     assert plan["cpu_tuple"] == (4.0, 4.0)
     assert plan["memory_mib_tuple"] == (32768, 32768)
     assert plan["scaledown_window_s"] == 2
@@ -250,7 +275,9 @@ def test_cli_dry_run_and_checkpoint_sha256_and_fetch_dry_run():
     payload = json.loads(res.stdout)
     assert payload["experiment"] == "prep_models_and_corpus"
     assert payload["dry_run"] is True
-    assert payload["active_cap_usd"] == pytest.approx(3.00)
+    assert payload["active_cap_usd"] == pytest.approx(29.00)
+    assert payload["remaining_balance_snapshot_usd"] == pytest.approx(11.29)
+    assert payload["remaining_after_max_run_usd"] >= 1.50
 
     res_stage = subprocess.run(
         [sys.executable, "-m", "scripts.modal.stage_checkpoints", "--experiment", "s3_cuda_regression", "--dry-run"],

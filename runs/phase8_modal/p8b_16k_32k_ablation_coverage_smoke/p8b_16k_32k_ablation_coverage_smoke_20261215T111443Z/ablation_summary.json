@@ -1,0 +1,95 @@
+{
+  "schema_version": "1.0",
+  "purpose": "phase8b_16k_32k_dev_ablation_selection",
+  "dev_selection_only": true,
+  "formal_gate_passed": false,
+  "sealed_test_untouched": true,
+  "additional_distillation_applied": false,
+  "checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+  "excluded_host_inapplicable_features": [
+    "d512_shared_kv",
+    "d512_splitk",
+    "gemma4_bidirectional_spans",
+    "gemma4_native_kv_sharing",
+    "gemma4_proportional_rope_d512"
+  ],
+  "arm7_selection_rationale": null,
+  "results_by_arm": {
+    "arm2_adaptive_kc_k1024": {
+      "16384": {
+        "arm_id": "arm2_adaptive_kc_k1024",
+        "label": "+ Adaptive K/C (K_avg=1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.086246,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 1.086246
+        },
+        "delta_nll_vs_dense": null,
+        "needle_acc": 1.0,
+        "ttft_ms": 1647.12,
+        "tpot_ms": 55.7649,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 4,
+        "peak_vram_mib": 20511.47,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 9.72
+      }
+    },
+    "arm4_superblock_k1024": {
+      "16384": {
+        "arm_id": "arm4_superblock_k1024",
+        "label": "+ Super-block Search on INT8 Exact (K1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.088902,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 1.088902
+        },
+        "delta_nll_vs_dense": null,
+        "needle_acc": 1.0,
+        "ttft_ms": 1637.8,
+        "tpot_ms": 61.4468,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 4,
+        "peak_vram_mib": 20514.5,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 7.69
+      }
+    },
+    "arm5_kivi_k8v4_k1024": {
+      "16384": {
+        "arm_id": "arm5_kivi_k8v4_k1024",
+        "label": "+ KV Quantization D=256 K8V4 (K1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.076698,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 1.076698
+        },
+        "delta_nll_vs_dense": null,
+        "needle_acc": 1.0,
+        "ttft_ms": 1497.594,
+        "tpot_ms": 60.4373,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 4,
+        "peak_vram_mib": 20240.38,
+        "kv_cache_live_mib": 264.44,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 10.25
+      }
+    }
+  },
+  "isolated_contributions_by_length": {}
+}

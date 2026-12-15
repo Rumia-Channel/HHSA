@@ -1,0 +1,23 @@
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   4%|▍         | 32/760 [00:00<00:02, 314.17it/s]Loading weights:   9%|▉         | 67/760 [00:00<00:02, 328.19it/s]Loading weights:  14%|█▍        | 107/760 [00:00<00:01, 334.43it/s]Loading weights:  19%|█▉        | 146/760 [00:00<00:01, 355.17it/s]Loading weights:  24%|██▍       | 182/760 [00:00<00:01, 320.46it/s]Loading weights:  28%|██▊       | 215/760 [00:00<00:02, 249.38it/s]Loading weights:  32%|███▏      | 243/760 [00:00<00:02, 216.56it/s]Loading weights:  36%|███▋      | 276/760 [00:01<00:02, 241.96it/s]Loading weights:  40%|███▉      | 303/760 [00:01<00:01, 238.27it/s]Loading weights:  43%|████▎     | 329/760 [00:01<00:02, 208.45it/s]Loading weights:  50%|█████     | 380/760 [00:01<00:01, 279.62it/s]Loading weights:  60%|█████▉    | 455/760 [00:01<00:00, 393.44it/s]Loading weights: 100%|██████████| 760/760 [00:01<00:00, 482.46it/s]
+[teacher-bench +  12.3s] Loading tokens from /vol/data/train_corpus_v2/train.jsonl (max_len=8192)
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (1540899 > 262144). Running this sequence through the model will result in indexing errors
+[teacher-bench +  16.1s] Tokens ready: 8192 from ['train_pg19_00001_44646625a4a8']
+[teacher-bench +  16.1s] Capturing Q/K/hidden from layer 3 via 68c46c4b3498877f3ef123c856ecfde50c39f404 forward
+[teacher-bench +  64.6s] Captured Q=(1, 16, 8192, 256) K=(1, 4, 8192, 256) H=(1, 8192, 4096) in 48.5s
+[teacher-bench +  65.3s] Running length 8192
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/eval/p8c_teacher_modes_bench.py", line 853, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "/app/src/hhsa/eval/p8c_teacher_modes_bench.py", line 840, in main
+    run_benchmark(
+  File "/app/src/hhsa/eval/p8c_teacher_modes_bench.py", line 765, in run_benchmark
+    payload["lengths"][lkey] = run_length_benchmark(
+                               ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/src/hhsa/eval/p8c_teacher_modes_bench.py", line 410, in run_length_benchmark
+    h_q, _, d = q.shape
+    ^^^^^^^^^
+ValueError: too many values to unpack (expected 3)
+[W1215 11:51:09.075208562 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

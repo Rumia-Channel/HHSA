@@ -1,0 +1,84 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p8b_8c_unit_tests_20261215T110933Z",
+  "experiment_id": "p8b_8c_unit_tests",
+  "status": "failed",
+  "exit_code": 1,
+  "error": null,
+  "started_utc": "2026-12-15T11:09:39Z",
+  "finished_utc": "2026-12-15T11:09:59Z",
+  "reproducibility": {
+    "git_commit_sha": "1f6019d44213582647bc93a876ad83eaa6dab264",
+    "git_dirty": true,
+    "git_diff_sha256": "dfbdb284776e25773c38ea26c57ae12d1723df5fff508544afd81d736d01a0a4",
+    "transferred_source_sha256": "25af4cbbc5693f02faeea3d5fea973104a4c5b612ada31f33ef2458f2f704f4b",
+    "experiment_config_sha256": "6fd6b5ccdaefd5c29833e8164bbf397ae317e5ddcd9b873884cb913916505cfa",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a10",
+    "gpu_type": "A10",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cpu_request_cores": 4.0,
+    "cpu_limit_cores": 4.0,
+    "memory_request_mib": 32768,
+    "memory_limit_mib": 32768,
+    "scaledown_window_s": 2,
+    "timeout_s": 600,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [],
+  "command": [
+    "pytest",
+    "-q",
+    "-rs",
+    "tests/test_p8b_16k_32k_ablation.py",
+    "tests/test_p8b_formal_gate.py",
+    "tests/test_p8c_teacher_modes_bench.py",
+    "tests/test_phase8c_adapter_contract.py",
+    "tests/test_phase8c_whole_model_integration.py",
+    "tests/test_gemma4_adapter.py",
+    "tests/test_phase8c_triton_cuda_stack.py"
+  ],
+  "timing": {
+    "container_wall_s": 19.911
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.007933,
+    "function_max_cost_at_limit_usd": 0.007933,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "stdout_stderr.log"
+  ]
+}

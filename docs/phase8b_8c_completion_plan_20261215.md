@@ -1,0 +1,148 @@
+# Phase 8B/8C 現行設計 完成セッション計画（2026-12-15）
+
+- 作成日: 2026-12-15
+- 対象HEAD: `1f6019d`
+- Modal 残高: **$11.29 USD**（ユーザー報告、2026-12-15 19:22 JST / 10:22:49 UTC）
+- 実効予算ガード: `configs/modal/gpu_profiles.yaml` の `remaining_balance_usd=11.29`, `minimum_reserve_usd=1.50`。新規runは `(残高 - スナップショット後支出 - 候補run最大コスト) >= 1.50` を満たす場合のみ起動可能。
+
+## 1. 目的とスコープ
+
+Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済みだが、正式 Gate と実モデル統合が未完」の状態にある。本セッションでは **残高 $11.29 の範囲内で現行 Phase 8B/8C 設計を完成可能なところまで持っていく** ことを目的とし、以下を必須成果物とする。
+
+1. `p8b_16k_32k_ablation`（arm0〜arm7: Dense / BF16 HHSA / Adaptive K/C / INT8 Indexer / Super-block / D=256 K8V4 / 2D Sparse Prefill）の実モデル GPU 完走と dev 構成選定。
+2. **Gate 8B-L2/L3**: 16K / 32K での Dense 対照 paired ΔNLL（書籍単位 bootstrap 95% CI・PPL）と複数回 Needle 検索非劣性の正式 dev 評価。
+3. **Gate 8B-Teacher**: Streaming Dense / Query Row Sampling / Candidate-restricted の 3 方式について、64K / 128K 実モデル（Qwen3.5-9B）での忠実度・ピークメモリ・学習コスト比較。
+4. **Phase 8C 実モデル統合検証**: 上記アブレーションによる実 9B での INT8/2D Prefill/K8V4/Adaptive の品質・TTFT/TPOT・VRAM 実測、および `p8c_whole_model_gpu_verify` 再検証と契約テスト。
+5. 再現性・台帳: `STATUS.md` / `docs` / `cost_ledger` / `checkpoint_ledger` / manifest の更新、未追跡成果物の整理、次セッション手順の明記。
+
+### 明示的な非目標（今回の $11.29 では実施しない）
+
+- 64K 以降の本蒸留（64K stage の学習、256K 本蒸留）
+- Gemma 4 12B / 26B 実重みのダウンロード・統合・マルチモーダル評価（Phase 10A〜10C）
+- Phase 8D の非同期 Lookahead 並列実行、Phase 8E の LFM2.5 MoE 実証
+- Phase 9 / 11 の 256K 統合・Context Extrapolation
+
+## 2. 事前登録した仮説と合否基準
+
+### H8B-L2/L3（16K/32K 品質）
+- **H**: `arm3_stage0`（8K末）を起点とする選択的 g4 HHSA は、16K/32K の PG-19 dev で Dense 比 ΔNLL 平均 <= 0.03 nats/token（書籍単位 paired bootstrap 95% CI 上限 <= 0.03）かつ Needle 検索の絶対低下 <= 2.0 pp を満たす。K2048/C8192 または Ablation で選ばれた最良構成を対象とする。
+- **判定**: 両方を満たせば Gate 8B-L2（16K） / L3（32K）合格とする。満たさなければ不合格として数値を記録し、K 拡張（K4096）や追加蒸留なしで改善可能かは追加診断として区別する。**閾値は事後変更しない。**
+
+### H8B-Teacher
+- **H**: 2-pass Streaming LSE Teacher は、サンプルした query 行上で Exact Full Teacher と数値一致（max_abs_diff <= 1e-5）し、64K/128K でも O(L) メモリで計算可能。Query Row Sampling は忠実度を維持しつつ計算量を Q_sub/L に削減できる。Candidate-restricted は outside-pool mass と grad cosine を明示的に測定し、bias が小さければ採択、大きければ不採用として記録する。
+- **判定**: 64K/128K の実測（時間・Peak VRAM・忠実度）を保存し、256K 本蒸留に採用する Teacher 方式と根拠を決定すること。
+
+### H8C（実モデル統合）
+- **H**: 実 Qwen3.5-9B 上で INT8 Indexer / Adaptive K/C / Super-block / K8V4 / 2D Sparse Prefill を統合したアブレーションが、品質劣化を閾値内に抑えつつ TTFT または Peak VRAM を改善する。少なくとも dense 対照と同じ protocol で比較可能な実測値を得る。`p8c_whole_model_gpu_verify` は変更後も `all_passed: true` を維持する。
+- **判定**: 個別技術の採否は `Arm7SelectionCriteria`（既存閾値）に従い、逸脱は記録。Gate 8C の完全達成（256K TTFT短縮・実 Gemma4 12B/26B E2E）は今回の予算では未達として明記する。
+
+## 3. 予算計画（A100-80GB 約 $0.000994/s = $0.0596/min）
+
+| 用途 | 予定 timeout | 最大コスト | 備考 |
+|---|---:|---:|---|
+| 新規/修正コードの単体テスト（A10） | 600s | ~$0.24 | 新規テスト + 既存契約テスト |
+| p8b ablation smoke（16K 数 arm） | 360s | ~$0.36 | 実バグ早期検出 |
+| p8b ablation full（16K/32K, arm0〜7） | 900s | ~$0.89 | 必要なら resume で分割 |
+| formal gate 16K/32K（9 books + 15 trials） | 1200s | ~$1.19 | 超過時は resume |
+| Teacher 3-mode benchmark（64K/128K） | 900s | ~$0.89 | 必要なら resume |
+| Phase 8C whole-model verify 再実行 | 240s | ~$0.24 | 変更後確認 |
+| 予備（再実行・修正検証） | - | ~$2.00 | |
+| **合計目安** | | **~$5.8** | 残高 $11.29、最低予備 $1.50 を維持 |
+
+各 run 後は `runs/phase8_modal/cost_ledger.jsonl` と `cost_ledger_volume.jsonl` の実績を確認し、残高ガードの再計算値を記録する。
+
+## 4. 実施順序
+
+1. 予算ガード改訂（`scripts/modal/app.py`, `configs/modal/gpu_profiles.yaml`, `tests/test_modal_infra.py`）— 完了。
+2. 並列実装: p8b runner 修正 / formal gate evaluator / Teacher benchmark / Phase 8C runtime 契約監査。
+3. Modal 上で新規コードのテスト（A10）→ p8b smoke → p8b full → 結果確認。
+4. p8b の Arm7 選定に基づき formal gate を 16K/32K で実行 → Gate 8B-L2/L3 判定。
+5. Teacher 3-mode benchmark を 64K/128K で実行 → 方式選定。
+6. Phase 8C runtime 修正後の `p8c_whole_model_gpu_verify` 再実行。
+7. 成果物回収・SHA 記録・`STATUS.md` / `docs/long_context_curriculum_gad_9b_plan.md` / `docs/phase8b_8c_execution_plan.md` 更新・台帳同期・コミット。
+
+## 5. 記録規律
+
+- 実測値・理論値・仮説・未確認を区別する。
+- sealed test（`data/pg19_long_v1/test.jsonl`, `data/eval_corpus_v1/test.jsonl`, recall `F1/F2`）は使用しない。
+- 失敗 run も削除せず、コスト台帳・manifest を保全する。
+- 新規の untracked 成果物は容量・ライセンス・再現性を確認して必要なものをコミットする。
+
+
+## 6. 2026-12-15 実行結果と現在地
+
+### 6.1 実行一覧（A100 80GB / A10、すべて Modal 実行・ローカル回収済み）
+
+| run_id | experiment | status | wall | 推定コスト | 備考 |
+|---|---|---:|---:|---:|---|
+| `p8b_8c_unit_tests_20261215T110933Z` | 新規/修正テスト（A10） | failed | 19.9s | $0.007933 | 追加テストの `import pytest` 欠落のみ。修正後再実行 |
+| `p8b_8c_unit_tests_20261215T111048Z` | 新規/修正テスト（A10） | **ok** | 19.7s | $0.007864 | **55 passed in 9.46s**（新規 Phase 8B/8C テスト含む） |
+| `p8b_16k_32k_ablation_smoke_20261215T111146Z` | 16K ablation smoke | **ok** | 104.3s | $0.103614 | Dense + arm1 + arm3、L=16K |
+| `p8b_16k_32k_ablation_coverage_smoke_20261215T111443Z` | 残arm coverage smoke | failed | 127.0s | $0.126212 | arm2/4/5成功、arm6（2D Prefill）で StaticCache の full K/V 長さ不一致 |
+| `p8b_16k_32k_ablation_coverage2_20261215T111808Z` | 修正後 coverage smoke | **ok** | 119.3s | $0.118590 | arm6（`k/v[:, :, :tq, :].contiguous()` 修正後）と arm1_k2048 成功 |
+| `p8b_16k_32k_ablation_full_20261215T112106Z` | 16K/32K full ablation | **ok** | 662.8s | $0.658761 | 4 books、全arm + 動的Arm7。詳細は 6.2 |
+| `p8b_formal_gate_16k_32k_20261215T113436Z` | Gate 8B-L2/L3 formal dev | **ok** | 836.9s | $0.831798 | 9 books、K2048/K4096、15 needle trials/長、graph速度。詳細は 6.3 |
+| `p8c_teacher_modes_bench_smoke_20261215T114943Z` | Teacher bench smoke | failed | 79.1s | $0.078593 | Q/K capture は成功（48.5s）。その後 shape unpack バグ。修正済み・再実行待ち |
+
+- **2026-12-15 セッション新規支出（Function推定）**: **$1.933365**（8 run、うち失敗3件）。
+- 台帳全体（80件）: Function推定累計 **$19.593164**（Volume台帳 **$19.693401**）。ユーザー報告残高 **$11.29** からの推定残額は **約 $9.36**（実ダッシュボード残高は未確認）。
+
+### 6.2 Phase 8B 16K/32K staged ablation（`p8b_16k_32k_ablation_full`）
+
+- 条件: Qwen3.5-9B-Base、`arm3_stage0_L8192`、Selective g4 (`11:7,19:15,23:15,31:27`、L11/L23 re-rank)、4 PG-19 dev books、`nll_eval_tokens=32`、`gen_tokens=16`、`speed_repeats=2`、**eager decode wall-clock timing**（custom backend は Python 状態を持つため CUDA Graph 不使用と明記）。
+- **Arm7 の動的選定結果**: `adaptive_kc=adopted`, `int8_exact=adopted`, `kivi_k8v4=adopted`, `superblock_search=rejected`, `sparse_prefill_2d=rejected`。
+  - → 選定構成 `arm7_best_k1024` / `arm7_best_k2048` = **Adaptive K/C + INT8 Indexer Exact + D=256 K8V4**。
+- **結果（ΔNLL vs Dense、Needle は全arm 1.0）**:
+
+| arm | L16K ΔNLL | L32K ΔNLL | L16K TTFT/TPOT (ms) | L32K TTFT/TPOT (ms) | KV live (MiB) L16K/L32K |
+|---|---:|---:|---|---|---|
+| arm0 Dense | +0 | +0 | 1354.1 / 39.60 | 2946.6 / 39.47 | 563 / 1075 |
+| arm1 HHSA BF16 K1024 | +0.012402 | +0.057179 | 1515.9 / 52.09 | 3739.1 / 48.02 | 563 / 1075 |
+| arm2 Adaptive K/C | +0.018827 | +0.035125 | 1524.6 / 49.16 | 3750.9 / 48.07 | 563 / 1075 |
+| arm3 INT8 Exact | +0.016436 | +0.055370 | 1525.4 / 48.94 | 3725.8 / 49.67 | 563 / 1075 |
+| arm4 Super-block | +0.012730 | +0.070097 | 1529.9 / 52.44 | 3715.8 / 52.51 | 563 / 1075 |
+| arm5 K8V4 | +0.013295 | +0.052205 | 1391.7 / 50.25 | 2933.7 / 50.69 | 264.44 / 472.44 |
+| arm6 2D Sparse Prefill | +0.049777 | +0.197552 | 2033.9 / 48.01 | 4097.9 / 48.56 | 563 / 1075 |
+| arm1 K2048 | +0.012202 | +0.033381 | 1533.1 / 48.40 | 3735.1 / 48.00 | 563 / 1075 |
+| arm7 K1024 (Adaptive+INT8+K8V4) | +0.013295 | +0.052205 | 1386.0 / 49.55 | 2950.2 / 50.21 | 264.44 / 472.44 |
+| **arm7 K2048 (Adaptive+INT8+K8V4)** | **+0.006207** | **+0.032086** | 1370.5 / 49.89 | 2946.6 / 50.89 | 264.44 / 472.44 |
+
+- 解釈:
+  - 4 books では 16K は全採用候補（arm6除く）が ΔNLL <= 0.03。32K は BF16 単体の arm1 K1024 が +0.0572 と厳しいが、Adaptive/INT8/K8V4 と K2048 の組合せで +0.0321 まで低下し、**K8V4 は NLL を微改善しつつ TTFT を約 0.8s 短縮・KV を約 56% 削減**（16K: 563→264.4 MiB、32K: 1075→472.4 MiB）。
+  - **Super-block は不採用**: 16K では INT8 比 NLL -0.0037 だが TPOT +3.5ms、32K では NLL +0.0147・TPOT +2.84ms。
+  - **2D Sparse Prefill は不採用**: 32K で ΔNLL +0.1976、TTFT も Dense より +1.15s 悪化（16K/32K の 9B D=256 では tile 近似の品質・速度とも不利）。将来の実装改善候補として失敗記録を保全。
+  - eager timing のため TPOT は Graph 計測より大きい（参考: formal gate の graph TPOT は K2048 で 18.2ms@16K / 18.3ms@32K）。
+
+### 6.3 Gate 8B-L2/L3 formal dev evaluation（`p8b_formal_gate_16k_32k`）
+
+- 条件: PG-19 dev **9 books**、`nll_eval_tokens=32`、custom RULER-style needle/passkey **15 trials/長**（5 depths × 3 repeats、公式 RULER ではない）、Dense Native BF16 vs Selective g4 BF16（K2048/C8192、K4096/C16384）、graph decode/VRAM 計測。事前登録基準: 書籍単位 paired ΔNLL **平均 <= 0.03** かつ **bootstrap 95% CI 上限 <= 0.03**、検索絶対低下 <= 2.0 pp、sealed test 不使用。
+
+| 長さ | arm | Dense NLL | HHSA NLL | ΔNLL mean | bootstrap 95% CI | t 95% CI | Needle (Dense/HHSA) | 判定 |
+|---|---|---:|---:|---:|---|---|---|---|
+| 16K | K2048/C8192 | 2.214898 | 2.229760 | +0.014862 | [-0.000382, 0.028040] | [-0.003156, 0.032880] | 15/15 / 15/15 | **PASS** |
+| 16K | K4096/C16384 | 2.214898 | 2.219379 | +0.004481 | [-0.002601, 0.011634] | [-0.004472, 0.013433] | 15/15 / 15/15 | **PASS** |
+| 32K | K2048/C8192 | 1.961653 | 1.977466 | +0.015813 | [-0.005311, 0.036020] | [-0.010349, 0.041976] | 15/15 / 15/15 | **FAIL（CI上限>0.03）** |
+| 32K | K4096/C16384 | 1.961653 | 1.976349 | +0.014696 | [-0.001005, 0.030831] | [-0.005430, 0.034822] | 15/15 / 15/15 | **FAIL（CI上限 0.030831 > 0.03）** |
+
+- **総合判定（JSON の `formal_gate_passed`）**: **False**（`gate_outcome=failed`）。**Gate 8B-L2 (16K) は合格**、**Gate 8B-L3 (32K) は事前登録した strict CI 上限基準で不合格**。ただし 32K の点推定 ΔNLL は K2048 +0.0158 / K4096 +0.0147 と **AGENTS.md §13 の平均基準（<= 0.03、CI併記）は満たす**。CI 上限が 0.0308 と僅差で超過した原因は 9 書籍の書籍間分散（std 0.0262、per-book Δ は -0.0227〜+0.0478）。**閾値は事後変更しない**。次セッションで追加の事前登録 dev 評価（例: より多くの書籍・トークン数、別予算）を行うか、不合格記録として確定するかを判断する。
+- **graph 速度・VRAM（代表条件）**: 16K Dense 1353.8ms/15.67ms/tok/20500.8MiB、K2048 1397.6/18.18/20523.1、K4096 1369.2/21.02/20541.4。32K Dense 2905.4ms/16.88ms/tok/23000.0MiB、K2048 2914.1/18.35/23025.4、K4096 2911.2/21.17/23043.7。HF→HHSA の速度優位はこの BF16 BF16-KV・32K 以下条件では未確認（KIVI 併用時の速度・VRAM は 6.2 参照）。
+
+### 6.4 Teacher 3-mode benchmark（実装・smoke 結果）
+
+- `src/hhsa/eval/p8c_teacher_modes_bench.py` を実装（streaming exact / query_sampled / Indexer Top-C candidate-restricted、忠実度・KL・outside-pool mass・grad cosine・時間・Peak VRAM、64K/128K 実モデル Q/K capture、256K 解析+合成 sanity）。テスト `tests/test_p8c_teacher_modes_bench.py` は A10 単体テストで合格（CUDA smoke 含む）。
+- smoke run（`p8c_teacher_modes_bench_smoke_20261215T114943Z`）: **Q/K capture は成功**（layer 3、8K tokens、Q=(1,16,8192,256), K=(1,4,8192,256), H=(1,8192,4096)、48.5s）。その後 mode 実行部で `q.shape` の leading batch 次元 unpack ミスにより失敗。**batch 次元 `squeeze(0)` を修正済み**（未再実行）。
+- **Gate 8B-Teacher の正式 64K/128K 比較は未完了**。次セッションで smoke 再実行 → 64K/128K 本実行を行う。
+
+### 6.5 Phase 8C 契約修正・検証
+
+- **二重 Norm/RoPE バグを一次資料で確認**: transformers v5.24.0 `Gemma4TextAttention.forward`（`attention_k_eq_v=true` は `v_proj=None`・`value_states=key_states=k_proj(hidden)` の後、`key=RoPE(k_norm(p))`, `value=v_norm(p)` を AttentionInterface に渡す）に対し、旧 `Phase8CAdapterBackend` は post-RoPE の `key` を共有射影 `p` として渡していた。check2 は `attention_k_eq_v=False`、check3 は直接注入のため未検出だった。
+- **修正**: `AttentionInputs.shared_proj_p`（後方互換 optional、raw `k_proj(hidden)`）、`_HybridAdapter` の `requires_shared_proj_p` opt-in 経路、`Phase8CAdapterBackend` の D512 prefill で raw p 必須化、KIVI 入力・複数 Prefill の fail-safe guard、D512 Adapter decode の `NotImplementedError`（KiviSharedProjectionKVCache の append API 未実装のため）。新規契約テスト 8 件は A10 単体テストで合格。
+- **未実施**: 修正後の `p8c_whole_model_gpu_verify` 再実行、`attention_k_eq_v=True` の実重み/GPU whole-model 検証、D512 Adapter decode の本実装。
+
+### 6.6 次セッションの最小タスク
+
+1. Teacher benchmark: smoke 再実行（shape 修正確認）→ 64K/128K 本実行（`p8c_teacher_modes_bench`、timeout 900s）。256K は解析推定+合成 sanity。
+2. Gate 8B-L3 の扱いを決定: 事前登録 strict CI 基準では不合格として記録するか、**事前に** 追加 dev 評価プロトコル（追加予算 K8192、別の未使用 dev 分割、トークン数増）を登録して再検証するか。閾値変更・sealed test 使用は禁止。
+3. `p8c_whole_model_gpu_verify` 再実行と、Phase 8C全体ランタイム（`Phase8CAdapterBackend` 経由の D512 decode 含む）の実モデル E2E 検証。
+4. 未コミットの事前データ・旧run成果物の整理（`data/pg19_long_v1`, `data/train_corpus_v2`, `data/recall_grid_v2`, `results/` 等）。
+5. STATUS 更新・台帳同期は本セッションで実施済み。

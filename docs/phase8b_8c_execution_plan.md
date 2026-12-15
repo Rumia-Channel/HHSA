@@ -40,3 +40,13 @@
 | **Step 3** | Phase 8C INT8 Indexer（PTQ / STE QAT / INT32 累積） | `src/hhsa/core/int8_indexer.py` | `tests/test_phase8c_int8_d512_prefill2d.py` |
 | **Step 4** | Phase 8C `D=512` Sparse Decode & Gemma 4 `Shared-Projection KV` | `src/hhsa/kernels/d512_sparse_and_shared_kv.py` | `tests/test_phase8c_int8_d512_prefill2d.py` |
 | **Step 5** | Phase 8C 2D Block-Sparse Prefill（双方向画像マスク＋Hybrid 切替） | `src/hhsa/kernels/block_sparse_prefill_2d.py` | `tests/test_phase8c_int8_d512_prefill2d.py` |
+
+
+## 5. 2026-12-15 更新（Modal残高 $11.29 セッション）
+
+- **Gate 8B-L2 (16K)**: **合格**（K2048/C8192 ΔNLL +0.014862, bootstrap 95% CI [-0.000382, 0.028040]; K4096/C16384 +0.004481, CI [-0.002601, 0.011634]; 9 dev books、Needle 15/15 両arm、retrieval drop 0 pp）。
+- **Gate 8B-L3 (32K)**: **事前登録 strict CI 基準では不合格**（K2048 +0.015813, CI [-0.005311, 0.036020]; K4096 +0.014696, CI [-0.001005, 0.030831]。平均は 0.03 以下だが CI 上限が 0.03 超過）。AGENTS §13 の平均閾値は満たす。詳細: [phase8b_8c_completion_plan_20261215.md](phase8b_8c_completion_plan_20261215.md) §6.3。
+- **16K/32K staged ablation**: 全arm + 動的Arm7 完走（4 books, eager timing）。Arm7 = Adaptive K/C + INT8 Exact + K8V4。Super-block / 2D Sparse Prefill は不採用。2D Sparse Prefill は 32K ΔNLL +0.1976 と大幅劣化。詳細: 同 §6.2。
+- **Teacher 3方式比較**: 実装・CPU/CUDAテスト完了、Q/K capture smoke 成功。mode実行部の shape バグ修正済み・64K/128K 本実行は次セッション。詳細: 同 §6.4。
+- **Phase 8C 契約**: `attention_k_eq_v=true` の `shared_proj_p` 二重 Norm/RoPE バグを修正、KIVI/複数Prefill/D512 Adapter decode を fail-safe 化。契約テスト8件合格。詳細: 同 §6.5。
+- 既存の「Gate 8B-L2/L3（未達・未検証）」の記述は本更新で置き換える（L2合格、L3は上記の通り）。

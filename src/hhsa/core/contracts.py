@@ -49,6 +49,13 @@ class AttentionInputs:
             adapter that proved the mask is an all-True broadcast view, so a backend may use
             it to skip materializing `[B, Tq, Tk]` logical/causal masks without changing
             results.
+        shared_proj_p: optional raw shared K/V projection `p = k_proj(hidden_states)` of
+            shape `[B, Hkv, Tq, D]` taken **before** `k_norm`/`v_norm`/RoPE on Gemma 4
+            `attention_k_eq_v=True` full-attention layers. Adapters emit it only when the
+            active backend opts in (`requires_shared_proj_p = True`); `key`/`value` remain
+            the final post-norm/post-RoPE tensors. Backends that cache or reconstruct the
+            shared projection (e.g. Shared-Projection KV) must consume `shared_proj_p`
+            instead of reusing `key` as `p`, otherwise norm/RoPE would be applied twice.
     """
 
     query: torch.Tensor
@@ -70,6 +77,7 @@ class AttentionInputs:
     all_valid_mask: bool = False
     kivi_cache: Any | None = None
     total_kv_len: int | None = None
+    shared_proj_p: torch.Tensor | None = None
 
 
 @dataclass
@@ -148,3 +156,14 @@ def validate_attention_inputs(inputs: AttentionInputs) -> None:
         )
     if inputs.valid_mask.dtype != torch.bool:
         raise TypeError(f"valid_mask must have dtype torch.bool, got {inputs.valid_mask.dtype}")
+
+    if inputs.shared_proj_p is not None:
+        proj = inputs.shared_proj_p
+        if proj.ndim != 4:
+            raise ValueError(
+                f"Expected 4D shared_proj_p [B, Hkv, Tq, D], got shape {tuple(proj.shape)}"
+            )
+        if tuple(int(x) for x in proj.shape) != (b, hkv, tq, d):
+            raise ValueError(
+                f"shared_proj_p shape {tuple(proj.shape)} != expected {(b, hkv, tq, d)}"
+            )

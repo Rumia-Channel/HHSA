@@ -37,6 +37,39 @@ def _pass_native_inputs(_module: nn.Module, args: tuple, kwargs: dict) -> tuple[
     return args, kwargs
 
 
+def _shared_proj_from_hidden(
+    module: nn.Module, hidden: torch.Tensor, tq: int
+) -> torch.Tensor | None:
+    """Return Gemma 4's raw shared K/V projection `p = k_proj(hidden)` before norm/RoPE.
+
+    On `attention_k_eq_v=True` full-attention layers the native forward drops `v_proj`,
+    sets `value_states = key_states = k_proj(hidden_states)`, then applies `k_norm` +
+    Proportional RoPE to the key path and `v_norm` to the value path before handing the
+    final post-norm/post-RoPE tensors to the attention interface. Shared-Projection KV
+    caching needs the pre-norm/pre-RoPE projection `p` instead. `hidden` is the exact
+    `self_attn` input captured by `_pass_native_inputs`, so recomputing `k_proj(hidden)`
+    reproduces `p` without patching native module state.
+    """
+    if not bool(getattr(module, "use_alternative_attention", False)):
+        return None
+    if bool(getattr(module, "is_kv_shared_layer", False)):
+        # KV-shared layers reuse another layer's K/V and own no k_proj/k_norm/v_norm.
+        return None
+    k_proj = getattr(module, "k_proj", None)
+    if k_proj is None:
+        return None
+    if int(hidden.shape[1]) != int(tq):
+        raise ValueError(
+            "shared_proj_p requires hidden sequence length "
+            f"({int(hidden.shape[1])}) to equal query length ({int(tq)})"
+        )
+    head_dim = int(getattr(module, "head_dim", 0))
+    if head_dim <= 0:
+        return None
+    proj = k_proj(hidden).view(hidden.shape[0], int(tq), -1, head_dim)
+    return proj.transpose(1, 2).contiguous()
+
+
 def _attention_forward(
     module: nn.Module,
     query: torch.Tensor,
@@ -85,6 +118,9 @@ def _attention_forward(
         query_positions = cache_position.to(device=key.device, dtype=torch.long).view(1, -1).expand(batch, -1)
     else:
         query_positions = key_positions[:, -tq:]
+    shared_proj_p: torch.Tensor | None = None
+    if bool(getattr(adapter.attention_backend, "requires_shared_proj_p", False)):
+        shared_proj_p = _shared_proj_from_hidden(module, hidden, tq)
     inputs = AttentionInputs(
         query=query,
         key=key,
@@ -104,6 +140,7 @@ def _attention_forward(
         all_valid_mask=attention_mask is None or adapter._unpadded_depth.get() > 0,
         kivi_cache=kivi_obj,
         total_kv_len=(tk if kivi_obj is not None else None),
+        shared_proj_p=shared_proj_p,
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+
+import pytest
 from types import SimpleNamespace
 
 import torch
@@ -177,3 +179,31 @@ def test_backend_cpu_smoke_all_non_kivi_modes() -> None:
                 )
             )
             assert out_dec.output.shape == (1, 8, 1, 32)
+
+
+def test_select_ablation_books_and_fixed_host_config() -> None:
+    from hhsa.eval.p8b_16k_32k_ablation import _select_ablation_books
+
+    class _FakeTok:
+        def encode(self, text: str, add_special_tokens: bool = False):
+            return [1] * len(text)
+
+    docs = [
+        {"doc_id": "short", "text": "x" * 10},
+        {"doc_id": "long_a", "text": "y" * 200},
+        {"doc_id": "long_b", "text": "z" * 250},
+    ]
+    books = _select_ablation_books(_FakeTok(), docs, min_tokens=100, n_books=2)
+    assert [b["doc_id"] for b in books] == ["long_a", "long_b"]
+    assert [b["token_count"] for b in books] == [200, 250]
+    with pytest.raises(RuntimeError):
+        _select_ablation_books(_FakeTok(), docs, min_tokens=1000, n_books=1)
+
+
+def test_backend_defaults_match_canonical_eval() -> None:
+    import inspect
+
+    from hhsa.eval.p8b_16k_32k_ablation import Phase8BAblationAttentionBackend
+
+    sig = inspect.signature(Phase8BAblationAttentionBackend.__init__)
+    assert sig.parameters["mandatory_sink_blocks"].default == 1

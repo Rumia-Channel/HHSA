@@ -267,7 +267,7 @@ class Phase8CHolisticRuntime:
         k: torch.Tensor,  # [1, H_kv, L, D]
         v: torch.Tensor,  # [1, H_kv, L, D]
         k_idx_blocks: torch.Tensor,  # [n_blocks, D_idx]
-        shared_proj_p: torch.Tensor | None = None,  # [1, H_kv, L, 512] for Gemma 4 k_eq_v
+        shared_proj_p: torch.Tensor | None = None,  # [1, H_kv, L, D] raw k_proj(hidden) BEFORE k_norm/v_norm/RoPE (Gemma 4 k_eq_v)
         bidirectional_spans: list[tuple[int, int]] | None = None,
         tile_mask: torch.Tensor | None = None,
         scaling: float | None = None,
@@ -307,7 +307,17 @@ class Phase8CHolisticRuntime:
         # 3) Populate D=512 KIVI Shared-Projection KV Cache if enabled
         if lid in self.d512_caches:
             if shared_proj_p is None:
-                raise ValueError(f"Layer {lid} requires shared_proj_p for D=512 KIVI Shared-KV prefill")
+                raise ValueError(
+                    f"Layer {lid} requires raw shared_proj_p (k_proj output before "
+                    "k_norm/v_norm/RoPE) for D=512 KIVI Shared-KV prefill; post-norm/post-RoPE "
+                    "key is not a valid substitute"
+                )
+            expected_p_shape = (int(k.shape[0]), int(k.shape[1]), seq_len, int(k.shape[-1]))
+            if tuple(int(x) for x in shared_proj_p.shape) != expected_p_shape:
+                raise ValueError(
+                    f"Layer {lid}: shared_proj_p shape {tuple(shared_proj_p.shape)} != "
+                    f"expected {expected_p_shape}"
+                )
             self.d512_caches[lid].prefill_from_shared_proj(shared_proj_p)
 
         return attn_out, prefill_stats
@@ -512,6 +522,10 @@ class Phase8CAdapterBackend:
     """Adapter-compatible AttentionBackendFn bridging `Gemma4Adapter` / `Qwen35Adapter`
     and `IndexerBank` to `Phase8CHolisticRuntime`."""
 
+    # Opt-in flag read by the hybrid adapter: emit the raw shared K/V projection
+    # `p = k_proj(hidden)` (before k_norm/v_norm/RoPE) as `AttentionInputs.shared_proj_p`.
+    requires_shared_proj_p: bool = True
+
     def __init__(
         self,
         runtime: Phase8CHolisticRuntime,
@@ -538,6 +552,9 @@ class Phase8CAdapterBackend:
         }
         self._pending_count: dict[int, int] = {lid: 0 for lid in runtime.topology.full_attention_layers}
         self._n_blocks: dict[int, int] = {lid: 0 for lid in runtime.topology.full_attention_layers}
+        self._prefill_started: dict[int, bool] = {
+            lid: False for lid in runtime.topology.full_attention_layers
+        }
         self.stats: dict[str, int] = {"prefill_calls": 0, "decode_calls": 0}
 
     def reset_state(self) -> None:
@@ -545,6 +562,7 @@ class Phase8CAdapterBackend:
             self.k_idx_block_bufs[lid].zero_()
             self._pending_count[lid] = 0
             self._n_blocks[lid] = 0
+            self._prefill_started[lid] = False
         self.stats = {"prefill_calls": 0, "decode_calls": 0}
 
     def _finalize_blocks(self, idx_mod: Any, raw_blocks: torch.Tensor, start_pos: torch.Tensor) -> torch.Tensor:
@@ -570,6 +588,13 @@ class Phase8CAdapterBackend:
         from hhsa.core.contracts import AttentionOutput
 
         lid = int(inputs.layer_idx)
+        if getattr(inputs, "kivi_cache", None) is not None:
+            raise NotImplementedError(
+                "Phase8CAdapterBackend does not support KIVI-backed caches "
+                "(AttentionInputs.kivi_cache): decode consumes only full-history key/value "
+                "tensors, so an incoming slice would silently miss cached history. Use a "
+                "full-history cache or wire the KIVI reference path explicitly."
+            )
         q, k, v = inputs.query, inputs.key, inputs.value
         tq = int(q.shape[2])
         if inputs.hidden_states is None:
@@ -582,8 +607,39 @@ class Phase8CAdapterBackend:
         r = self.block_size
 
         if tq > 1:
+            if self._prefill_started[lid] or self._n_blocks[lid] > 0 or self._pending_count[lid] > 0:
+                raise NotImplementedError(
+                    f"Layer {lid}: chunked/multiple prefill is not supported by "
+                    "Phase8CAdapterBackend "
+                    f"(existing blocks={self._n_blocks[lid]}, pending={self._pending_count[lid]}). "
+                    "The Indexer block cache and pending-token buffers are single-request static; "
+                    "prefill one contiguous chunk per request and call reset_state() between "
+                    "requests."
+                )
+            n_blks_total = tq // r
+            if n_blks_total > self.max_blocks:
+                raise ValueError(
+                    f"Layer {lid}: prefill length {tq} needs {n_blks_total} blocks, exceeding "
+                    f"max_blocks={self.max_blocks} (max_seq_len={self.max_blocks * r})"
+                )
+            shared_proj_p: torch.Tensor | None = None
+            if lid in self.runtime.d512_caches:
+                shared_proj_p = getattr(inputs, "shared_proj_p", None)
+                if shared_proj_p is None:
+                    raise ValueError(
+                        f"Layer {lid}: D=512 KIVI Shared-Projection KV requires "
+                        "AttentionInputs.shared_proj_p (raw k_proj output before "
+                        "k_norm/v_norm/RoPE). Post-norm/post-RoPE key must not be reused as "
+                        "the shared projection p."
+                    )
+                expected_p_shape = (int(k.shape[0]), int(k.shape[1]), tq, int(k.shape[-1]))
+                if tuple(int(x) for x in shared_proj_p.shape) != expected_p_shape:
+                    raise ValueError(
+                        f"Layer {lid}: shared_proj_p shape {tuple(shared_proj_p.shape)} != "
+                        f"expected {expected_p_shape}"
+                    )
             self.stats["prefill_calls"] += 1
-            n_blks = min(self.max_blocks, tq // r)
+            n_blks = n_blks_total
             used = n_blks * r
             if n_blks > 0:
                 blk_view = raw_k[:, :, :used, :].view(1, 1, n_blks, r, self.d_idx)
@@ -598,13 +654,14 @@ class Phase8CAdapterBackend:
                 self._pending_pos[lid][:, :rem].copy_(inputs.query_positions[:, used:tq])
             self._pending_count[lid] = rem
 
+            self._prefill_started[lid] = True
             out_pf, stats_pf = self.runtime.prefill_layer(
                 lid,
                 q=q,
                 k=k,
                 v=v,
                 k_idx_blocks=self.k_idx_block_bufs[lid][:n_blks],
-                shared_proj_p=(k if lid in self.runtime.d512_caches else None),
+                shared_proj_p=shared_proj_p,
                 scaling=float(inputs.scaling),
             )
             return AttentionOutput(
@@ -613,6 +670,15 @@ class Phase8CAdapterBackend:
                 diagnostics={"phase8c_mode": stats_pf["mode"], "attn_weights": None},
             )
 
+        if lid in self.runtime.d512_caches:
+            raise NotImplementedError(
+                f"Layer {lid}: Phase8CAdapterBackend decode with D=512 Shared-Projection KV is "
+                "not supported yet. KiviSharedProjectionKVCache has no incremental token-append "
+                "path and the backend does not receive the layer's k_norm weights, so decode "
+                "would silently omit the current token. Use prefill-only, or drive "
+                "Phase8CHolisticRuntime.decode_layer directly with a prefilled cache and "
+                "k_norm_weight."
+            )
         self.stats["decode_calls"] += 1
         pc = self._pending_count[lid]
         self._pending_raw[lid][:, :, pc : pc + 1, :].copy_(raw_k.to(torch.float32))

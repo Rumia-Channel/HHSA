@@ -5,7 +5,8 @@ Enforces:
 - Explicit cpu=(request, limit) [physical cores] and memory=(request_mib, limit_mib) [MiB]
 - retries=0, max_containers=1, min_containers=0, scaledown_window=2
 - Inter-experiment local mutual exclusion lock (.active_lock) with post-lock TOCTOU budget check
-- Active enforcement of first_wave_provisional_cap_usd ($3.00) and monthly hard_stop_usd ($29.00)
+- Active enforcement of monthly hard_stop_usd and the dashboard remaining-balance snapshot
+  (remaining_balance_usd minus spend since snapshot, reserving minimum_reserve_usd)
 - Explicit volume.reload() before reads and try/finally volume.commit() after writes
 - Local <-> Volume cost ledger synchronization on success, failure, and interruption
 - Full reproducibility metadata (Git SHA, dirty flag, git diff SHA-256, transferred source SHA-256,
@@ -109,6 +110,40 @@ def read_cumulative_cost_usd(ledger_path: Path) -> float:
                     "function_max_cost_at_limit_usd",
                     row.get("function_estimated_cost_usd", row.get("estimated_cost_usd", 0.0)),
                 )
+            total += float(val or 0.0)
+        except (ValueError, TypeError):
+            continue
+    return round(total, 6)
+
+
+def read_ledger_entries(ledger_path: Path) -> list[dict[str, Any]]:
+    """Read all parseable JSONL rows from a cost ledger in append order."""
+    if not ledger_path.exists():
+        return []
+    entries: list[dict[str, Any]] = []
+    for line in ledger_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            entries.append(row)
+    return entries
+
+
+def read_spend_since_snapshot_usd(ledger_path: Path, snapshot_entries: int) -> float:
+    """Sum estimated function cost for ledger rows appended after the balance snapshot."""
+    entries = read_ledger_entries(ledger_path)
+    start = max(0, int(snapshot_entries))
+    total = 0.0
+    for row in entries[start:]:
+        val = row.get("function_estimated_cost_usd")
+        if val is None:
+            val = row.get("function_max_cost_at_limit_usd", row.get("estimated_cost_usd", 0.0))
+        try:
             total += float(val or 0.0)
         except (ValueError, TypeError):
             continue
@@ -251,19 +286,42 @@ def validate_launch_plan(
 
     budget_cfg = gpu_cfg["budget"]
     hard_stop = float(budget_cfg["hard_stop_usd"])
+    monthly_cap = float(budget_cfg.get("monthly_credit_cap_usd", hard_stop))
     provisional_cap = budget_cfg.get("first_wave_provisional_cap_usd")
     if budget_cap_override is not None:
         effective_cap = float(budget_cap_override)
     elif provisional_cap is not None:
-        effective_cap = min(hard_stop, float(provisional_cap))
+        effective_cap = min(monthly_cap, hard_stop, float(provisional_cap))
     else:
-        effective_cap = hard_stop
+        effective_cap = min(monthly_cap, hard_stop)
 
     if cum_usd + max_lim_usd > effective_cap:
         raise RuntimeError(
             f"BUDGET_REJECTED: cumulative (${cum_usd:.2f}) + max_at_limit (${max_lim_usd:.2f}) "
             f"exceeds active_cap (${effective_cap:.2f}; hard_stop=${hard_stop:.2f})."
         )
+
+    remaining_balance = budget_cfg.get("remaining_balance_usd")
+    minimum_reserve = float(budget_cfg.get("minimum_reserve_usd", 0.0))
+    snapshot_entries = int(budget_cfg.get("remaining_balance_snapshot_ledger_entries", 0))
+    spent_since_snapshot = (
+        read_spend_since_snapshot_usd(cost_ledger_path, snapshot_entries)
+        if remaining_balance is not None
+        else 0.0
+    )
+    remaining_before_run = None
+    remaining_after_max_run = None
+    if remaining_balance is not None:
+        remaining_before_run = round(float(remaining_balance) - spent_since_snapshot, 6)
+        remaining_after_max_run = round(remaining_before_run - max_lim_usd, 6)
+        if remaining_after_max_run < minimum_reserve:
+            raise RuntimeError(
+                f"BUDGET_REJECTED: remaining balance after max cost (${remaining_after_max_run:.2f}) "
+                f"would fall below minimum reserve (${minimum_reserve:.2f}); "
+                f"snapshot=${float(remaining_balance):.2f}, "
+                f"spent_since_snapshot=${spent_since_snapshot:.2f}, "
+                f"candidate_max=${max_lim_usd:.2f}."
+            )
 
     return {
         "experiment": experiment,
@@ -278,6 +336,13 @@ def validate_launch_plan(
         "max_function_cost_at_limit_usd": max_lim_usd,
         "hard_stop_usd": hard_stop,
         "active_cap_usd": effective_cap,
+        "remaining_balance_snapshot_usd": (
+            float(remaining_balance) if remaining_balance is not None else None
+        ),
+        "spent_since_snapshot_usd": spent_since_snapshot,
+        "remaining_before_run_usd": remaining_before_run,
+        "remaining_after_max_run_usd": remaining_after_max_run,
+        "minimum_reserve_usd": minimum_reserve,
         "cpu_tuple": (
             float(prof_cfg["cpu_cores"]),
             float(prof_cfg.get("cpu_limit", prof_cfg["cpu_cores"])),
@@ -822,7 +887,8 @@ try:
             f"cpu={preview_plan['cpu_tuple']} mem_mib={preview_plan['memory_mib_tuple']} "
             f"scaledown={preview_plan['scaledown_window_s']}s timeout={preview_plan['eff_timeout_s']}s "
             f"max_cost_at_limit=${preview_plan['max_function_cost_at_limit_usd']:.2f} "
-            f"cumulative=${preview_plan['cumulative_usd']:.2f} active_cap=${preview_plan['active_cap_usd']:.2f}"
+            f"cumulative=${preview_plan['cumulative_usd']:.2f} active_cap=${preview_plan['active_cap_usd']:.2f} "
+            f"remaining_after_max=${preview_plan['remaining_after_max_run_usd']}"
         )
         if dry_run:
             print("[Modal Guard] --dry-run enabled; no remote container launched.")
@@ -908,6 +974,11 @@ def _local_cli(argv: list[str] | None = None) -> int:
                 "eff_timeout_s": plan["eff_timeout_s"],
                 "max_function_cost_at_limit_usd": plan["max_function_cost_at_limit_usd"],
                 "active_cap_usd": plan["active_cap_usd"],
+                "remaining_balance_snapshot_usd": plan["remaining_balance_snapshot_usd"],
+                "spent_since_snapshot_usd": plan["spent_since_snapshot_usd"],
+                "remaining_before_run_usd": plan["remaining_before_run_usd"],
+                "remaining_after_max_run_usd": plan["remaining_after_max_run_usd"],
+                "minimum_reserve_usd": plan["minimum_reserve_usd"],
                 "dry_run": bool(args.dry_run),
             },
             indent=2,

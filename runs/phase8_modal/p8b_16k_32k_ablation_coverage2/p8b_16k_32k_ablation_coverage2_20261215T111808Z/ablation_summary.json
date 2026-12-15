@@ -1,0 +1,79 @@
+{
+  "schema_version": "1.0",
+  "purpose": "phase8b_16k_32k_dev_ablation_selection",
+  "dev_selection_only": true,
+  "formal_gate_passed": false,
+  "sealed_test_untouched": true,
+  "additional_distillation_applied": false,
+  "checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+  "excluded_host_inapplicable_features": [
+    "d512_shared_kv",
+    "d512_splitk",
+    "gemma4_bidirectional_spans",
+    "gemma4_native_kv_sharing",
+    "gemma4_proportional_rope_d512"
+  ],
+  "arm7_selection_rationale": {
+    "skipped": "missing required base arm results for Arm7 selection",
+    "missing": [
+      "arm1_hhsa_bf16_k1024@L16384",
+      "arm2_adaptive_kc_k1024@L16384",
+      "arm3_int8_exact_k1024@L16384",
+      "arm4_superblock_k1024@L16384",
+      "arm5_kivi_k8v4_k1024@L16384"
+    ]
+  },
+  "results_by_arm": {
+    "arm6_sparse_prefill_k1024": {
+      "16384": {
+        "arm_id": "arm6_sparse_prefill_k1024",
+        "label": "+ Indexer-Driven 2D Sparse Prefill (K1024/C4096)",
+        "seq_len": 16384,
+        "k_tokens": 1024,
+        "c_tokens": 4096,
+        "mean_nll": 1.03226,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 1.03226
+        },
+        "delta_nll_vs_dense": null,
+        "needle_acc": 1.0,
+        "ttft_ms": 2138.215,
+        "tpot_ms": 55.1625,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 4,
+        "peak_vram_mib": 20511.46,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 93.94,
+        "wall_s": 13.8
+      }
+    },
+    "arm1_hhsa_bf16_k2048": {
+      "16384": {
+        "arm_id": "arm1_hhsa_bf16_k2048",
+        "label": "Legacy HHSA BF16 (K2048/C8192)",
+        "seq_len": 16384,
+        "k_tokens": 2048,
+        "c_tokens": 8192,
+        "mean_nll": 1.090146,
+        "per_book_nll": {
+          "pg19_validation_000_978a0e3fb3": 1.090146
+        },
+        "delta_nll_vs_dense": null,
+        "needle_acc": 1.0,
+        "ttft_ms": 1649.365,
+        "tpot_ms": 54.1565,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": false,
+        "speed_repeats": 1,
+        "gen_tokens": 4,
+        "peak_vram_mib": 20511.51,
+        "kv_cache_live_mib": 563.0,
+        "prefill_tile_sparsity_pct": 0.0,
+        "wall_s": 6.95
+      }
+    }
+  },
+  "isolated_contributions_by_length": {}
+}

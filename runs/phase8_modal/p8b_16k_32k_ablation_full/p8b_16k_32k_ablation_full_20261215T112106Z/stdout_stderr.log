@@ -1,0 +1,145 @@
+[p8b-ablation +   0.0s] Loaded 0 completed (arm, seq_len) records from /vol/runs/phase8_modal/p8b_16k_32k_ablation_full/p8b_16k_32k_ablation_full_20261215T112106Z
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   1%|▏         | 11/760 [00:00<00:11, 67.76it/s]Loading weights:   4%|▎         | 27/760 [00:00<00:07, 101.41it/s]Loading weights:   6%|▌         | 46/760 [00:00<00:05, 128.46it/s]Loading weights:  15%|█▌        | 115/760 [00:00<00:02, 309.21it/s]Loading weights:  19%|█▉        | 148/760 [00:00<00:02, 249.02it/s]Loading weights:  24%|██▍       | 183/760 [00:00<00:02, 252.65it/s]Loading weights:  28%|██▊       | 211/760 [00:01<00:02, 206.32it/s]Loading weights:  32%|███▏      | 241/760 [00:01<00:02, 222.81it/s]Loading weights:  36%|███▌      | 275/760 [00:01<00:01, 250.95it/s]Loading weights:  40%|███▉      | 303/760 [00:01<00:02, 195.95it/s]Loading weights:  43%|████▎     | 326/760 [00:01<00:02, 194.95it/s]Loading weights:  46%|████▌     | 348/760 [00:01<00:02, 185.32it/s]Loading weights:  48%|████▊     | 368/760 [00:01<00:02, 180.59it/s]Loading weights:  53%|█████▎    | 402/760 [00:01<00:01, 203.74it/s]Loading weights:  61%|██████    | 460/760 [00:02<00:01, 294.93it/s]Loading weights:  68%|██████▊   | 515/760 [00:02<00:00, 345.50it/s]Loading weights:  76%|███████▋  | 581/760 [00:02<00:00, 421.49it/s]Loading weights: 100%|██████████| 760/760 [00:02<00:00, 322.58it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (447133 > 262144). Running this sequence through the model will result in indexing errors
+[p8b-ablation +  18.1s] Loaded model 68c46c4b3498877f3ef123c856ecfde50c39f404 (16q/4kv/d256), 4 books, lengths=[16384, 32768], cache_len=32816
+[p8b-ablation +  73.5s] START arm=arm0_native_dense L=16384
+[p8b-ablation +  76.4s]   NLL arm0_native_dense L=16384 book=pg19_validation_000_978a nll=1.898349
+[p8b-ablation +  79.3s]   NLL arm0_native_dense L=16384 book=pg19_validation_001_bfb9 nll=2.756592
+[p8b-ablation +  82.2s]   NLL arm0_native_dense L=16384 book=pg19_validation_002_0392 nll=1.518810
+[p8b-ablation +  85.0s]   NLL arm0_native_dense L=16384 book=pg19_validation_003_daea nll=2.141492
+[p8b-ablation +  87.3s]   NEEDLE arm0_native_dense L=16384 ok=True
+[p8b-ablation +  92.0s] DONE arm=arm0_native_dense L=16384 nll=2.07881 dense_delta=0.0 ttft=1354.101ms tpot=39.5989ms vram=20495.07MiB
+[p8b-ablation +  92.0s] START arm=arm1_hhsa_bf16_k1024 L=16384
+[p8b-ablation +  97.9s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_000_978a nll=1.950988
+[p8b-ablation + 101.2s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.731371
+[p8b-ablation + 104.6s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_002_0392 nll=1.579220
+[p8b-ablation + 107.9s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_003_daea nll=2.103271
+[p8b-ablation + 110.4s]   NEEDLE arm1_hhsa_bf16_k1024 L=16384 ok=True
+[p8b-ablation + 116.0s] DONE arm=arm1_hhsa_bf16_k1024 L=16384 nll=2.09121 dense_delta=0.012402 ttft=1515.89ms tpot=52.0927ms vram=20511.94MiB
+[p8b-ablation + 116.0s] START arm=arm2_adaptive_kc_k1024 L=16384
+[p8b-ablation + 119.2s]   NLL arm2_adaptive_kc_k1024 L=16384 book=pg19_validation_000_978a nll=1.946647
+[p8b-ablation + 122.5s]   NLL arm2_adaptive_kc_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.740460
+[p8b-ablation + 125.8s]   NLL arm2_adaptive_kc_k1024 L=16384 book=pg19_validation_002_0392 nll=1.583519
+[p8b-ablation + 129.2s]   NLL arm2_adaptive_kc_k1024 L=16384 book=pg19_validation_003_daea nll=2.119926
+[p8b-ablation + 131.7s]   NEEDLE arm2_adaptive_kc_k1024 L=16384 ok=True
+[p8b-ablation + 137.1s] DONE arm=arm2_adaptive_kc_k1024 L=16384 nll=2.09764 dense_delta=0.018827 ttft=1524.585ms tpot=49.1565ms vram=20511.94MiB
+[p8b-ablation + 137.1s] START arm=arm3_int8_exact_k1024 L=16384
+[p8b-ablation + 141.1s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_000_978a nll=1.940374
+[p8b-ablation + 144.5s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.741491
+[p8b-ablation + 147.8s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_002_0392 nll=1.584390
+[p8b-ablation + 151.1s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_003_daea nll=2.114732
+[p8b-ablation + 153.7s]   NEEDLE arm3_int8_exact_k1024 L=16384 ok=True
+[p8b-ablation + 159.0s] DONE arm=arm3_int8_exact_k1024 L=16384 nll=2.09525 dense_delta=0.016436 ttft=1525.424ms tpot=48.9442ms vram=20514.18MiB
+[p8b-ablation + 159.0s] START arm=arm4_superblock_k1024 L=16384
+[p8b-ablation + 163.1s]   NLL arm4_superblock_k1024 L=16384 book=pg19_validation_000_978a nll=1.949924
+[p8b-ablation + 166.5s]   NLL arm4_superblock_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.726362
+[p8b-ablation + 170.0s]   NLL arm4_superblock_k1024 L=16384 book=pg19_validation_002_0392 nll=1.573268
+[p8b-ablation + 173.4s]   NLL arm4_superblock_k1024 L=16384 book=pg19_validation_003_daea nll=2.116608
+[p8b-ablation + 176.0s]   NEEDLE arm4_superblock_k1024 L=16384 ok=True
+[p8b-ablation + 181.5s] DONE arm=arm4_superblock_k1024 L=16384 nll=2.09154 dense_delta=0.01273 ttft=1529.913ms tpot=52.4433ms vram=20514.97MiB
+[p8b-ablation + 181.5s] START arm=arm5_kivi_k8v4_k1024 L=16384
+[p8b-ablation + 187.9s]   NLL arm5_kivi_k8v4_k1024 L=16384 book=pg19_validation_000_978a nll=1.942799
+[p8b-ablation + 191.1s]   NLL arm5_kivi_k8v4_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.733412
+[p8b-ablation + 194.3s]   NLL arm5_kivi_k8v4_k1024 L=16384 book=pg19_validation_002_0392 nll=1.583120
+[p8b-ablation + 197.5s]   NLL arm5_kivi_k8v4_k1024 L=16384 book=pg19_validation_003_daea nll=2.109093
+[p8b-ablation + 199.9s]   NEEDLE arm5_kivi_k8v4_k1024 L=16384 ok=True
+[p8b-ablation + 205.0s] DONE arm=arm5_kivi_k8v4_k1024 L=16384 nll=2.09211 dense_delta=0.013295 ttft=1391.669ms tpot=50.2463ms vram=20240.86MiB
+[p8b-ablation + 205.0s] START arm=arm6_sparse_prefill_k1024 L=16384
+[p8b-ablation + 211.1s]   NLL arm6_sparse_prefill_k1024 L=16384 book=pg19_validation_000_978a nll=1.956498
+[p8b-ablation + 214.9s]   NLL arm6_sparse_prefill_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.815601
+[p8b-ablation + 218.7s]   NLL arm6_sparse_prefill_k1024 L=16384 book=pg19_validation_002_0392 nll=1.631527
+[p8b-ablation + 222.5s]   NLL arm6_sparse_prefill_k1024 L=16384 book=pg19_validation_003_daea nll=2.110727
+[p8b-ablation + 225.5s]   NEEDLE arm6_sparse_prefill_k1024 L=16384 ok=True
+[p8b-ablation + 231.8s] DONE arm=arm6_sparse_prefill_k1024 L=16384 nll=2.12859 dense_delta=0.049777 ttft=2033.889ms tpot=48.008ms vram=20511.94MiB
+[p8b-ablation + 231.8s] START arm=arm1_hhsa_bf16_k2048 L=16384
+[p8b-ablation + 235.0s]   NLL arm1_hhsa_bf16_k2048 L=16384 book=pg19_validation_000_978a nll=1.926115
+[p8b-ablation + 238.3s]   NLL arm1_hhsa_bf16_k2048 L=16384 book=pg19_validation_001_bfb9 nll=2.741383
+[p8b-ablation + 241.6s]   NLL arm1_hhsa_bf16_k2048 L=16384 book=pg19_validation_002_0392 nll=1.565563
+[p8b-ablation + 244.8s]   NLL arm1_hhsa_bf16_k2048 L=16384 book=pg19_validation_003_daea nll=2.130989
+[p8b-ablation + 247.3s]   NEEDLE arm1_hhsa_bf16_k2048 L=16384 ok=True
+[p8b-ablation + 252.7s] DONE arm=arm1_hhsa_bf16_k2048 L=16384 nll=2.09101 dense_delta=0.012202 ttft=1533.121ms tpot=48.3996ms vram=20511.98MiB
+[p8b-ablation + 252.7s] START arm=arm0_native_dense L=32768
+[p8b-ablation + 257.1s]   NLL arm0_native_dense L=32768 book=pg19_validation_000_978a nll=1.946206
+[p8b-ablation + 261.5s]   NLL arm0_native_dense L=32768 book=pg19_validation_001_bfb9 nll=1.659526
+[p8b-ablation + 266.0s]   NLL arm0_native_dense L=32768 book=pg19_validation_002_0392 nll=1.984671
+[p8b-ablation + 270.4s]   NLL arm0_native_dense L=32768 book=pg19_validation_003_daea nll=1.991325
+[p8b-ablation + 274.2s]   NEEDLE arm0_native_dense L=32768 ok=True
+[p8b-ablation + 282.1s] DONE arm=arm0_native_dense L=32768 nll=1.89543 dense_delta=0.0 ttft=2946.605ms tpot=39.4723ms vram=22941.45MiB
+[p8b-ablation + 282.1s] START arm=arm1_hhsa_bf16_k1024 L=32768
+[p8b-ablation + 287.5s]   NLL arm1_hhsa_bf16_k1024 L=32768 book=pg19_validation_000_978a nll=2.009474
+[p8b-ablation + 293.0s]   NLL arm1_hhsa_bf16_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.735294
+[p8b-ablation + 298.5s]   NLL arm1_hhsa_bf16_k1024 L=32768 book=pg19_validation_002_0392 nll=2.061642
+[p8b-ablation + 304.0s]   NLL arm1_hhsa_bf16_k1024 L=32768 book=pg19_validation_003_daea nll=2.004032
+[p8b-ablation + 308.8s]   NEEDLE arm1_hhsa_bf16_k1024 L=32768 ok=True
+[p8b-ablation + 318.6s] DONE arm=arm1_hhsa_bf16_k1024 L=32768 nll=1.95261 dense_delta=0.057179 ttft=3739.138ms tpot=48.0247ms vram=22973.31MiB
+[p8b-ablation + 318.6s] START arm=arm2_adaptive_kc_k1024 L=32768
+[p8b-ablation + 324.0s]   NLL arm2_adaptive_kc_k1024 L=32768 book=pg19_validation_000_978a nll=1.992299
+[p8b-ablation + 329.6s]   NLL arm2_adaptive_kc_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.719444
+[p8b-ablation + 335.1s]   NLL arm2_adaptive_kc_k1024 L=32768 book=pg19_validation_002_0392 nll=2.035371
+[p8b-ablation + 340.6s]   NLL arm2_adaptive_kc_k1024 L=32768 book=pg19_validation_003_daea nll=1.975114
+[p8b-ablation + 345.3s]   NEEDLE arm2_adaptive_kc_k1024 L=32768 ok=True
+[p8b-ablation + 355.1s] DONE arm=arm2_adaptive_kc_k1024 L=32768 nll=1.93056 dense_delta=0.035125 ttft=3750.85ms tpot=48.0693ms vram=22973.31MiB
+[p8b-ablation + 355.1s] START arm=arm3_int8_exact_k1024 L=32768
+[p8b-ablation + 360.8s]   NLL arm3_int8_exact_k1024 L=32768 book=pg19_validation_000_978a nll=1.997824
+[p8b-ablation + 366.3s]   NLL arm3_int8_exact_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.741142
+[p8b-ablation + 371.9s]   NLL arm3_int8_exact_k1024 L=32768 book=pg19_validation_002_0392 nll=2.058544
+[p8b-ablation + 377.4s]   NLL arm3_int8_exact_k1024 L=32768 book=pg19_validation_003_daea nll=2.005699
+[p8b-ablation + 382.2s]   NEEDLE arm3_int8_exact_k1024 L=32768 ok=True
+[p8b-ablation + 392.2s] DONE arm=arm3_int8_exact_k1024 L=32768 nll=1.95080 dense_delta=0.05537 ttft=3725.827ms tpot=49.6678ms vram=22977.76MiB
+[p8b-ablation + 392.2s] START arm=arm4_superblock_k1024 L=32768
+[p8b-ablation + 398.1s]   NLL arm4_superblock_k1024 L=32768 book=pg19_validation_000_978a nll=2.026122
+[p8b-ablation + 403.7s]   NLL arm4_superblock_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.734628
+[p8b-ablation + 409.3s]   NLL arm4_superblock_k1024 L=32768 book=pg19_validation_002_0392 nll=2.101712
+[p8b-ablation + 414.9s]   NLL arm4_superblock_k1024 L=32768 book=pg19_validation_003_daea nll=1.999652
+[p8b-ablation + 419.8s]   NEEDLE arm4_superblock_k1024 L=32768 ok=True
+[p8b-ablation + 429.6s] DONE arm=arm4_superblock_k1024 L=32768 nll=1.96553 dense_delta=0.070097 ttft=3715.79ms tpot=52.5087ms vram=22979.32MiB
+[p8b-ablation + 429.6s] START arm=arm5_kivi_k8v4_k1024 L=32768
+[p8b-ablation + 434.4s]   NLL arm5_kivi_k8v4_k1024 L=32768 book=pg19_validation_000_978a nll=1.997255
+[p8b-ablation + 439.2s]   NLL arm5_kivi_k8v4_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.701043
+[p8b-ablation + 444.0s]   NLL arm5_kivi_k8v4_k1024 L=32768 book=pg19_validation_002_0392 nll=2.079496
+[p8b-ablation + 448.8s]   NLL arm5_kivi_k8v4_k1024 L=32768 book=pg19_validation_003_daea nll=2.012753
+[p8b-ablation + 452.8s]   NEEDLE arm5_kivi_k8v4_k1024 L=32768 ok=True
+[p8b-ablation + 461.3s] DONE arm=arm5_kivi_k8v4_k1024 L=32768 nll=1.94764 dense_delta=0.052205 ttft=2933.665ms tpot=50.6866ms vram=22426.42MiB
+[p8b-ablation + 461.3s] START arm=arm6_sparse_prefill_k1024 L=32768
+[p8b-ablation + 469.1s]   NLL arm6_sparse_prefill_k1024 L=32768 book=pg19_validation_000_978a nll=2.119845
+[p8b-ablation + 475.0s]   NLL arm6_sparse_prefill_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.926105
+[p8b-ablation + 480.8s]   NLL arm6_sparse_prefill_k1024 L=32768 book=pg19_validation_002_0392 nll=2.084827
+[p8b-ablation + 486.7s]   NLL arm6_sparse_prefill_k1024 L=32768 book=pg19_validation_003_daea nll=2.241160
+[p8b-ablation + 491.8s]   NEEDLE arm6_sparse_prefill_k1024 L=32768 ok=True
+[p8b-ablation + 502.3s] DONE arm=arm6_sparse_prefill_k1024 L=32768 nll=2.09298 dense_delta=0.197552 ttft=4097.858ms tpot=48.5605ms vram=22973.31MiB
+[p8b-ablation + 502.3s] START arm=arm1_hhsa_bf16_k2048 L=32768
+[p8b-ablation + 507.8s]   NLL arm1_hhsa_bf16_k2048 L=32768 book=pg19_validation_000_978a nll=1.994130
+[p8b-ablation + 513.3s]   NLL arm1_hhsa_bf16_k2048 L=32768 book=pg19_validation_001_bfb9 nll=1.719183
+[p8b-ablation + 518.8s]   NLL arm1_hhsa_bf16_k2048 L=32768 book=pg19_validation_002_0392 nll=2.024411
+[p8b-ablation + 524.4s]   NLL arm1_hhsa_bf16_k2048 L=32768 book=pg19_validation_003_daea nll=1.977528
+[p8b-ablation + 529.1s]   NEEDLE arm1_hhsa_bf16_k2048 L=32768 ok=True
+[p8b-ablation + 538.9s] DONE arm=arm1_hhsa_bf16_k2048 L=32768 nll=1.92881 dense_delta=0.033381 ttft=3735.053ms tpot=47.9984ms vram=22973.36MiB
+[p8b-ablation + 538.9s] START arm=arm7_best_k1024 L=16384
+[p8b-ablation + 542.1s]   NLL arm7_best_k1024 L=16384 book=pg19_validation_000_978a nll=1.942799
+[p8b-ablation + 545.2s]   NLL arm7_best_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.733412
+[p8b-ablation + 548.5s]   NLL arm7_best_k1024 L=16384 book=pg19_validation_002_0392 nll=1.583120
+[p8b-ablation + 551.7s]   NLL arm7_best_k1024 L=16384 book=pg19_validation_003_daea nll=2.109093
+[p8b-ablation + 554.1s]   NEEDLE arm7_best_k1024 L=16384 ok=True
+[p8b-ablation + 559.1s] DONE arm=arm7_best_k1024 L=16384 nll=2.09211 dense_delta=0.013295 ttft=1386.017ms tpot=49.5509ms vram=20240.86MiB
+[p8b-ablation + 559.1s] START arm=arm7_best_k2048 L=16384
+[p8b-ablation + 562.3s]   NLL arm7_best_k2048 L=16384 book=pg19_validation_000_978a nll=1.928082
+[p8b-ablation + 565.5s]   NLL arm7_best_k2048 L=16384 book=pg19_validation_001_bfb9 nll=2.728057
+[p8b-ablation + 568.6s]   NLL arm7_best_k2048 L=16384 book=pg19_validation_002_0392 nll=1.558086
+[p8b-ablation + 571.9s]   NLL arm7_best_k2048 L=16384 book=pg19_validation_003_daea nll=2.125844
+[p8b-ablation + 574.3s]   NEEDLE arm7_best_k2048 L=16384 ok=True
+[p8b-ablation + 579.4s] DONE arm=arm7_best_k2048 L=16384 nll=2.08502 dense_delta=0.006207 ttft=1370.485ms tpot=49.8943ms vram=20240.91MiB
+[p8b-ablation + 579.4s] START arm=arm7_best_k1024 L=32768
+[p8b-ablation + 584.1s]   NLL arm7_best_k1024 L=32768 book=pg19_validation_000_978a nll=1.997255
+[p8b-ablation + 588.8s]   NLL arm7_best_k1024 L=32768 book=pg19_validation_001_bfb9 nll=1.701043
+[p8b-ablation + 593.6s]   NLL arm7_best_k1024 L=32768 book=pg19_validation_002_0392 nll=2.079496
+[p8b-ablation + 598.4s]   NLL arm7_best_k1024 L=32768 book=pg19_validation_003_daea nll=2.012753
+[p8b-ablation + 602.6s]   NEEDLE arm7_best_k1024 L=32768 ok=True
+[p8b-ablation + 610.9s] DONE arm=arm7_best_k1024 L=32768 nll=1.94764 dense_delta=0.052205 ttft=2950.221ms tpot=50.2118ms vram=22426.42MiB
+[p8b-ablation + 610.9s] START arm=arm7_best_k2048 L=32768
+[p8b-ablation + 615.6s]   NLL arm7_best_k2048 L=32768 book=pg19_validation_000_978a nll=1.984764
+[p8b-ablation + 620.4s]   NLL arm7_best_k2048 L=32768 book=pg19_validation_001_bfb9 nll=1.706443
+[p8b-ablation + 625.2s]   NLL arm7_best_k2048 L=32768 book=pg19_validation_002_0392 nll=2.029444
+[p8b-ablation + 630.0s]   NLL arm7_best_k2048 L=32768 book=pg19_validation_003_daea nll=1.989419
+[p8b-ablation + 634.0s]   NEEDLE arm7_best_k2048 L=32768 ok=True
+[p8b-ablation + 642.3s] DONE arm=arm7_best_k2048 L=32768 nll=1.92752 dense_delta=0.032086 ttft=2946.636ms tpot=50.8874ms vram=22426.47MiB
+[W1215 11:32:16.066734975 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

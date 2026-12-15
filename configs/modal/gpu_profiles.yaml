@@ -9,9 +9,16 @@
 budget:
   monthly_credit_cap_usd: 30.00
   target_out_of_pocket_usd: 0.00
-  first_wave_provisional_cap_usd: 18.85
   warn_threshold_usd: 22.00
   hard_stop_usd: 29.00
+  # Remaining dashboard balance snapshot (user-reported 2026-12-15 19:22 JST).
+  # New launches must keep (remaining_balance - spend_since_snapshot - candidate_max)
+  # at or above minimum_reserve_usd. spend_since_snapshot sums
+  # function_estimated_cost_usd for ledger rows appended after the snapshot index.
+  remaining_balance_usd: 11.29
+  remaining_balance_snapshot_utc: "2026-12-15T10:22:49Z"
+  remaining_balance_snapshot_ledger_entries: 72
+  minimum_reserve_usd: 1.50
 
 compute_rates:
   cpu_usd_per_core_sec: 0.0000131      # $0.04716 / physical core / hr

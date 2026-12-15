@@ -511,7 +511,7 @@ class Phase8BAblationAttentionBackend:
         block_size: int = 4,
         d_idx: int = 128,
         h_idx: int = 4,
-        mandatory_sink_blocks: int = 4,
+        mandatory_sink_blocks: int = 1,
         device: torch.device | str = "cpu",
     ) -> None:
         self.arm = arm
@@ -592,6 +592,20 @@ class Phase8BAblationAttentionBackend:
             self._pending_cnt[lid] = 0
         self.prefill_sparsity_pcts.clear()
 
+    def _refresh_derived_caches(self, lid: int, n_blocks: int) -> None:
+        """Synchronize INT8 / Super-block derived caches after block keys were appended."""
+        if n_blocks <= 0:
+            return
+        if lid in self.int8_caches:
+            # StaticPrePaddedInt8KeyCache has no incremental append API; re-quantizing the
+            # completed prefix is cheap at <=32K (<=8192 x 128) and guarantees decode sees
+            # every newly completed block instead of a stale prefill-only cache.
+            self.int8_caches[lid].prefill_from_float(self.k_idx_bufs[lid][:n_blocks])
+        if self.superblock_runtime is not None and lid in self.leaders:
+            self.superblock_runtime.prefill_superblocks(
+                lid, self.k_idx_bufs[lid][:n_blocks], n_blocks=n_blocks
+            )
+
     def _finalize_blocks(self, idx_mod: Any, raw_blocks: torch.Tensor, start_pos: torch.Tensor) -> torch.Tensor:
         from hhsa.core.indexer import apply_rope_from_positions, rms_normalize_no_weight
 
@@ -643,10 +657,7 @@ class Phase8BAblationAttentionBackend:
                 self._pending_pos[lid][:, :rem].copy_(inputs.query_positions[:, used:tq])
             self._pending_cnt[lid] = rem
 
-            if lid in self.int8_caches and n_blks > 0:
-                self.int8_caches[lid].prefill_from_float(self.k_idx_bufs[lid][:n_blks])
-            if self.superblock_runtime is not None and lid in self.leaders and n_blks > 0:
-                self.superblock_runtime.prefill_superblocks(lid, self.k_idx_bufs[lid][:n_blks], n_blocks=n_blks)
+            self._refresh_derived_caches(lid, n_blks)
 
             if self.arm.use_sparse_prefill_2d and n_blks > 0:
                 tile_mask = build_indexer_driven_tile_mask_2d(
@@ -656,8 +667,12 @@ class Phase8BAblationAttentionBackend:
                     seq_len=tq,
                 )
                 schedule: BlockSparseSchedule2D = build_block_sparse_schedule_2d(tile_mask, seq_len=tq)
+                # StaticCache returns full max_cache_len K/V buffers during Prefill; the 2D
+                # kernel requires exactly [B, H_kv, seq_len, D] active tokens.
+                k_act_pf = k[:, :, :tq, :].contiguous()
+                v_act_pf = v[:, :, :tq, :].contiguous()
                 out_pf, pf_stats = triton_block_sparse_prefill_2d(
-                    q, k, v, schedule, scaling=float(inputs.scaling), use_triton=q.is_cuda
+                    q, k_act_pf, v_act_pf, schedule, scaling=float(inputs.scaling), use_triton=q.is_cuda
                 )
                 self.prefill_sparsity_pcts.append(float(pf_stats["tile_sparsity_pct"]))
                 return AttentionOutput(output=out_pf.to(q.dtype), selected_positions=None, diagnostics=pf_stats)
@@ -686,6 +701,7 @@ class Phase8BAblationAttentionBackend:
                 )
                 self.k_idx_bufs[lid][nb : nb + 1].copy_(k_blk)
                 self._n_blocks[lid] = nb + 1
+                self._refresh_derived_caches(lid, nb + 1)
             pc = 0
         self._pending_cnt[lid] = pc
 
@@ -813,192 +829,363 @@ def _build_needle_prompt(tokenizer: Any, seq_len: int, passkey: str = "749281") 
     return prefix_ids + q_ids, passkey
 
 
+def _sha256_file_local(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with Path(path).open("rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _select_ablation_books(
+    tokenizer: Any, docs: Sequence[Mapping[str, Any]], *, min_tokens: int, n_books: int
+) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    for doc in docs:
+        txt = str(doc.get("text", ""))
+        if not txt:
+            continue
+        enc = tokenizer.encode(txt, add_special_tokens=False)
+        if len(enc) >= int(min_tokens):
+            selected.append(
+                {
+                    "doc_id": str(doc.get("doc_id", f"doc_{len(selected)}")),
+                    "title": str(doc.get("title", "")),
+                    "token_count": len(enc),
+                    "tokens": enc,
+                }
+            )
+            if len(selected) >= int(n_books):
+                break
+    if not selected:
+        raise RuntimeError(
+            f"No dev books have >= {min_tokens} tokens (requested n_books={n_books})."
+        )
+    return selected
+
+
 def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
-    """Run the 16K/32K staged ablation suite on GPU with incremental persistence & resume."""
+    """Run the 16K/32K staged ablation suite on GPU with incremental persistence & resume.
+
+    Timing protocol (explicit): TTFT and TPOT are measured with eager decode on every arm
+    (no full-model CUDA Graph) so all arms share one comparable protocol. The custom
+    Phase8BAblationAttentionBackend maintains Python-side block/pending counters that would
+    not be replayed inside a captured graph; labeling eager timing is required to avoid
+    reporting graph-invalid numbers. Dense and K8V4 arms still use the proven static caches.
+    """
     from transformers import AutoModelForImageTextToText, AutoTokenizer, StaticCache
 
     from hhsa.adapters.hybrid import Qwen35Adapter
     from hhsa.cache.hybrid_kivi_static_cache import make_hybrid_kivi_static_cache_for_mode
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
     from hhsa.core.indexer import IndexerBank
-    from hhsa.eval.s1_stage_b_optimized import (
-        AuditedFullModelGraphRunner,
-        StaticDenseTritonGraphBackend,
-        _log,
-        _measure_static_cache_mib,
-    )
+    from hhsa.eval.phase7_portability import HOSTS
+    from hhsa.eval.s1_stage_b_optimized import _measure_static_cache_mib
+    from hhsa.kernels.triton_dense_static_decode import StaticDenseTritonGraphBackend
     from hhsa.eval.s2_long_quality_eval import load_split_documents
     from hhsa.utils.device import synchronize
 
     t0 = time.perf_counter()
+
+    def log(msg: str) -> None:
+        print(f"[p8b-ablation +{time.perf_counter() - t0:6.1f}s] {msg}", flush=True)
+
     out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     store = AblationProgressStore(out_dir, checkpoint_path=str(args.checkpoint))
     if args.resume:
         loaded = store.load_existing()
-        _log(f"Loaded {loaded} completed (arm, seq_len) records from {out_dir}")
+        log(f"Loaded {loaded} completed (arm, seq_len) records from {out_dir}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model_path = Path(args.model_root) / "Qwen3.5-9B-Base"
-    tokenizer = AutoTokenizer.from_pretrained(str(model_path), trust_remote_code=True)
-    model = AutoModelForImageTextToText.from_pretrained(
-        str(model_path),
-        torch_dtype=torch.bfloat16,
-        device_map="cuda" if device.type == "cuda" else "cpu",
-        trust_remote_code=True,
-    )
-    model.eval()
+    if device.type != "cuda":
+        raise RuntimeError("p8b_16k_32k_ablation requires a CUDA device")
 
-    bank = IndexerBank.from_pretrained(str(args.checkpoint), map_location=device)
-    bank.eval()
-    adapter = Qwen35Adapter.from_model(model)
-    cache_arg = adapter.cache_argument_name
+    host = HOSTS["qwen35-9b"]
+    model_dir = Path(args.model_root) / host.repo / host.revision
+    if not model_dir.is_dir():
+        raise FileNotFoundError(f"Pinned Qwen3.5-9B weights missing: {model_dir}")
+    tokenizer = AutoTokenizer.from_pretrained(model_dir, local_files_only=True)
+    model = (
+        AutoModelForImageTextToText.from_pretrained(
+            model_dir, local_files_only=True, dtype=torch.bfloat16, attn_implementation="sdpa"
+        )
+        .to(device)
+        .eval()
+    )
+    text_cfg = model.config.get_text_config(decoder=True)
+    full_attn_layers = [
+        i for i, lt in enumerate(text_cfg.layer_types) if str(lt) == "full_attention"
+    ]
+    if tuple(full_attn_layers) != tuple(QWEN35_9B_FULL_ATTN_LAYERS):
+        raise RuntimeError(
+            f"Host full-attention layers {full_attn_layers} != expected {list(QWEN35_9B_FULL_ATTN_LAYERS)}"
+        )
+    num_q_heads = int(text_cfg.num_attention_heads)
+    num_kv_heads = int(text_cfg.num_key_value_heads)
+    head_dim = int(getattr(text_cfg, "head_dim", int(text_cfg.hidden_size) // num_q_heads))
+    vocab_size = int(text_cfg.vocab_size)
+
+    bank, _meta = IndexerBank.load_checkpoint(Path(args.checkpoint), map_location=device)
+    bank = bank.to(device=device, dtype=torch.bfloat16).eval()
+    if int(bank.config.block_size) != 4:
+        raise RuntimeError(f"Expected r=4 checkpoint, got block_size={bank.config.block_size}")
+    ckpt_sha = _sha256_file_local(Path(args.checkpoint)) if Path(args.checkpoint).is_file() else None
 
     lengths = [int(x) for x in args.lengths]
-    max_len = max(lengths) + int(args.gen_tokens) + 16
-    docs = load_split_documents(
-        corpus_dir=Path(args.corpus_dir),
-        split="dev",
-        tokenizer=tokenizer,
-        seq_len=max(lengths),
-        n_books=int(args.n_books),
-        eval_tokens=int(args.nll_eval_tokens),
+    nll_tokens = int(args.nll_eval_tokens)
+    gen_tokens = int(args.gen_tokens)
+    speed_repeats = max(1, int(args.speed_repeats))
+    needle_steps = 16
+    max_len = max(lengths)
+    cache_len = max_len + max(gen_tokens, needle_steps) + 32
+    min_tokens = max_len + max(nll_tokens, 1) + 16
+    docs, split_meta = load_split_documents(Path(args.corpus_dir), "dev")
+    books = _select_ablation_books(
+        tokenizer, docs, min_tokens=min_tokens, n_books=int(args.n_books)
     )
+    log(
+        f"Loaded model {model_dir.name} ({num_q_heads}q/{num_kv_heads}kv/d{head_dim}), "
+        f"{len(books)} books, lengths={lengths}, cache_len={cache_len}"
+    )
+
+    adapter = Qwen35Adapter()
+    adapter.install(model)
+    cache_arg = host.cache_argument
+
+    # One-time small warmup so FLA / causal_conv1d / Triton caches are compiled before measurements.
+    try:
+        warm_backend = StaticDenseTritonGraphBackend(
+            num_q_heads=num_q_heads, head_dim=head_dim, device=device, num_splits=16
+        )
+        adapter.set_attention_backend(warm_backend)
+        warm_ids = torch.randint(0, vocab_size, (1, 512), device=device, dtype=torch.long)
+        warm_cache = StaticCache(config=model.config, max_cache_len=544)
+        with torch.inference_mode():
+            out_w = model(
+                input_ids=warm_ids,
+                cache_position=torch.arange(512, device=device, dtype=torch.long),
+                use_cache=True,
+                logits_to_keep=1,
+                **{cache_arg: warm_cache},
+            )
+            tok_w = out_w.logits[:, -1, :].argmax(dim=-1, keepdim=True)
+            model(
+                input_ids=tok_w,
+                cache_position=torch.tensor([512], device=device, dtype=torch.long),
+                use_cache=True,
+                logits_to_keep=1,
+                **{cache_arg: warm_cache},
+            )
+        del warm_cache, warm_backend, out_w, tok_w
+        gc.collect()
+        torch.cuda.empty_cache()
+    except Exception as exc:  # warmup must not silently break; record then re-raise
+        log(f"Warmup failed: {type(exc).__name__}: {exc}")
+        raise
 
     base_arms = build_base_ablation_arms()
     if args.arms:
         wanted = set(args.arms)
         base_arms = [a for a in base_arms if a.arm_id in wanted]
+        if not base_arms:
+            raise ValueError(f"No known arm IDs in --arms {args.arms}")
 
     dense_nll_cache: dict[tuple[int, str], float] = {}
 
-    def _run_arm_for_length(arm: AblationArmSpec, seq_len: int) -> dict[str, Any]:
-        torch.cuda.reset_peak_memory_stats(device) if device.type == "cuda" else None
+    def _new_cache(cache_len_local: int) -> Any:
+        return StaticCache(config=model.config, max_cache_len=int(cache_len_local))
+
+    def _build_objects(arm: AblationArmSpec, seq_len: int) -> tuple[Any, Any]:
+        cache_len_local = seq_len + max(gen_tokens, needle_steps) + 32
         budgets = resolve_qwen35_adaptive_budgets(
             k_avg_tokens=max(256, arm.k_tokens or 1024),
             c_tokens=max(1024, arm.c_tokens or 4096),
             seq_len=seq_len,
             use_adaptive_kc=arm.use_adaptive_kc,
         )
-
-        # Build backend + cache
         if arm.is_dense:
-            backend: Any = StaticDenseTritonGraphBackend()
-            cache: Any = StaticCache(
-                config=model.config, max_batch_size=1, max_cache_len=seq_len + int(args.gen_tokens) + 8,
-                device=device, dtype=torch.bfloat16,
+            backend = StaticDenseTritonGraphBackend(
+                num_q_heads=num_q_heads, head_dim=head_dim, device=device, num_splits=16
             )
-        elif arm.kv_quant_mode == "k8v4":
-            cache = make_hybrid_kivi_static_cache_for_mode(
-                model.config,
-                max_cache_len=seq_len + int(args.gen_tokens) + 8,
-                quant_mode="k8v4",
-                device=device,
-                dtype=torch.bfloat16,
-            )
+            return backend, lambda: _new_cache(cache_len_local)
+        if arm.kv_quant_mode == "k8v4":
             backend = StaticFusedSparseBackend(
                 indexer_bank=bank,
-                full_attn_layers=list(QWEN35_9B_FULL_ATTN_LAYERS),
+                full_attention_layers=full_attn_layers,
                 follower_to_leader=dict(QWEN35_9B_F2L),
                 rerank_followers=tuple(QWEN35_9B_RERANK_FOLLOWERS),
-                k_tokens=arm.k_tokens,
-                c_tokens=arm.c_tokens,
-                max_cache_len=seq_len + int(args.gen_tokens) + 8,
+                max_cache_len=cache_len_local,
+                token_budget=int(arm.k_tokens),
+                candidate_budget=int(arm.c_tokens),
+                mandatory_sink_blocks=1,
+                enforce_sink_in_sel=True,
+                dtype=torch.bfloat16,
                 device=device,
-            )
-        else:
-            cache = StaticCache(
-                config=model.config, max_batch_size=1, max_cache_len=seq_len + int(args.gen_tokens) + 8,
-                device=device, dtype=torch.bfloat16,
-            )
-            backend = Phase8BAblationAttentionBackend(
-                arm=arm,
-                indexer_bank=bank,
-                budgets=budgets,
-                max_seq_len=seq_len + int(args.gen_tokens) + 8,
-                device=device,
+                num_q_heads=num_q_heads,
+                head_dim=head_dim,
             )
 
-        # 1) PG-19 paired NLL
+            def _new_kivi_cache() -> Any:
+                return make_hybrid_kivi_static_cache_for_mode(
+                    "kivi_k8v4", model_config=model.config, max_cache_len=cache_len_local
+                )
+
+            return backend, _new_kivi_cache
+        backend = Phase8BAblationAttentionBackend(
+            arm=arm,
+            indexer_bank=bank,
+            budgets=budgets,
+            max_seq_len=cache_len_local,
+            mandatory_sink_blocks=1,
+            device=device,
+        )
+        return backend, lambda: _new_cache(cache_len_local)
+
+    @torch.inference_mode()
+    def _prefill(cache: Any, prompt_ids: Sequence[int]) -> torch.Tensor:
+        inp = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
+        cp = torch.arange(inp.shape[1], device=device, dtype=torch.long)
+        out = model(
+            input_ids=inp,
+            cache_position=cp,
+            use_cache=True,
+            logits_to_keep=1,
+            **{cache_arg: cache},
+        )
+        return out.logits[:, -1, :]
+
+    @torch.inference_mode()
+    def _decode_step(cache: Any, token_id: int, pos: int) -> torch.Tensor:
+        inp = torch.tensor([[int(token_id)]], dtype=torch.long, device=device)
+        cp = torch.tensor([int(pos)], device=device, dtype=torch.long)
+        out = model(
+            input_ids=inp,
+            cache_position=cp,
+            use_cache=True,
+            logits_to_keep=1,
+            **{cache_arg: cache},
+        )
+        return out.logits[:, -1, :]
+
+    def _cache_live_mib(cache: Any) -> float:
+        if hasattr(cache, "live_bytes") and hasattr(cache, "gdn_state_bytes"):
+            return round(
+                (float(cache.live_bytes()) + float(cache.gdn_state_bytes())) / (1024.0**2), 2
+            )
+        return round(float(_measure_static_cache_mib(cache)), 2)
+
+    def _run_arm_for_length(arm: AblationArmSpec, seq_len: int) -> dict[str, Any]:
+        log(f"START arm={arm.arm_id} L={seq_len}")
+        t_arm = time.perf_counter()
+        if device.type == "cuda":
+            torch.cuda.reset_peak_memory_stats(device)
+        backend, new_cache = _build_objects(arm, seq_len)
+        adapter.set_attention_backend(backend)
+
+        # 1) PG-19 paired NLL (fresh cache + reset backend state per book)
         book_nlls: list[float] = []
         book_deltas: list[float] = []
         per_book_nll: dict[str, float] = {}
-        with adapter.use_backend(backend):
-            for sample in docs:
-                doc_id = str(sample.metadata["doc_id"])
-                prompt_ids = sample.prompt_ids[:seq_len]
-                cont_ids = sample.eval_continuation_ids[: int(args.nll_eval_tokens)]
-                if hasattr(backend, "reset_state"):
-                    backend.reset_state()
-                if hasattr(cache, "reset"):
-                    cache.reset()
-                inp = torch.tensor([prompt_ids], dtype=torch.long, device=device)
-                out = model(input_ids=inp, **{cache_arg: cache}, use_cache=True)
+        for book in books:
+            prompt_ids = book["tokens"][:seq_len]
+            cont_ids = book["tokens"][seq_len : seq_len + nll_tokens]
+            if len(cont_ids) < nll_tokens:
+                raise RuntimeError(f"Book {book['doc_id']} has insufficient continuation tokens")
+            if hasattr(backend, "reset_state"):
+                backend.reset_state()
+            cache = new_cache()
+            with torch.inference_mode():
+                last_logits = _prefill(cache, prompt_ids)
                 nll_sum = 0.0
-                next_logits = out.logits[:, -1, :]
-                for tid in cont_ids:
-                    lp = F.log_softmax(next_logits.to(torch.float32), dim=-1)
+                pos = seq_len
+                for idx, tid in enumerate(cont_ids):
+                    lp = F.log_softmax(last_logits.to(torch.float32), dim=-1)
                     nll_sum += float(-lp[0, int(tid)].item())
-                    step_in = torch.tensor([[int(tid)]], dtype=torch.long, device=device)
-                    out = model(input_ids=step_in, **{cache_arg: cache}, use_cache=True)
-                    next_logits = out.logits[:, -1, :]
-                mean_nll = nll_sum / max(1, len(cont_ids))
-                book_nlls.append(mean_nll)
-                per_book_nll[doc_id] = round(mean_nll, 6)
-                if arm.is_dense:
-                    dense_nll_cache[(seq_len, doc_id)] = mean_nll
-                    book_deltas.append(0.0)
-                elif (seq_len, doc_id) in dense_nll_cache:
-                    book_deltas.append(mean_nll - dense_nll_cache[(seq_len, doc_id)])
+                    if idx + 1 < len(cont_ids):
+                        last_logits = _decode_step(cache, int(tid), pos)
+                        pos += 1
+            del cache
+            mean_nll = nll_sum / max(1, len(cont_ids))
+            doc_id = str(book["doc_id"])
+            book_nlls.append(mean_nll)
+            per_book_nll[doc_id] = round(mean_nll, 6)
+            if arm.is_dense:
+                dense_nll_cache[(seq_len, doc_id)] = mean_nll
+                book_deltas.append(0.0)
+            elif (seq_len, doc_id) in dense_nll_cache:
+                book_deltas.append(mean_nll - dense_nll_cache[(seq_len, doc_id)])
+            gc.collect()
+            torch.cuda.empty_cache()
+            log(f"  NLL {arm.arm_id} L={seq_len} book={doc_id[:24]} nll={mean_nll:.6f}")
 
-        # 2) Needle Retrieval
+        # 2) Needle cover retrieval (one fixed probe at depth 0.5)
         needle_ids, passkey = _build_needle_prompt(tokenizer, seq_len)
         if hasattr(backend, "reset_state"):
             backend.reset_state()
-        if hasattr(cache, "reset"):
-            cache.reset()
-        with adapter.use_backend(backend):
-            inp_n = torch.tensor([needle_ids], dtype=torch.long, device=device)
-            out_n = model(input_ids=inp_n, **{cache_arg: cache}, use_cache=True)
+        cache = new_cache()
+        with torch.inference_mode():
+            last_n = _prefill(cache, needle_ids)
+            nxt = int(last_n.argmax(dim=-1).item())
             gen_ids: list[int] = []
-            nxt = int(out_n.logits[:, -1, :].argmax(dim=-1).item())
-            for _ in range(16):
+            pos = len(needle_ids)
+            for step in range(needle_steps):
                 gen_ids.append(nxt)
-                step_n = torch.tensor([[nxt]], dtype=torch.long, device=device)
-                out_n = model(input_ids=step_n, **{cache_arg: cache}, use_cache=True)
-                nxt = int(out_n.logits[:, -1, :].argmax(dim=-1).item())
+                if step + 1 < needle_steps:
+                    last_n = _decode_step(cache, nxt, pos)
+                    pos += 1
+                    nxt = int(last_n.argmax(dim=-1).item())
         needle_ok = passkey in tokenizer.decode(gen_ids, skip_special_tokens=True)
+        del cache
+        gc.collect()
+        torch.cuda.empty_cache()
+        log(f"  NEEDLE {arm.arm_id} L={seq_len} ok={needle_ok}")
 
-        # 3) TTFT, TPOT (CUDA Graph), Peak VRAM
+        # 3) TTFT / TPOT / Peak VRAM / KV live bytes (explicit eager decode protocol)
+        speed_prompt = books[0]["tokens"][:seq_len]
         ttft_samples: list[float] = []
         tpot_samples: list[float] = []
-        runner = AuditedFullModelGraphRunner(model, cache, cache_arg=cache_arg, device=device)
-        with adapter.use_backend(backend):
-            for _rep in range(int(args.speed_repeats)):
-                if hasattr(backend, "reset_state"):
-                    backend.reset_state()
-                if hasattr(cache, "reset"):
-                    cache.reset()
+        kv_live_mib = 0.0
+        for rep in range(speed_repeats):
+            if hasattr(backend, "reset_state"):
+                backend.reset_state()
+            cache = new_cache()
+            with torch.inference_mode():
                 synchronize(device)
                 t_pf0 = time.perf_counter()
-                runner.prefill(inp_n)
+                last_s = _prefill(cache, speed_prompt)
                 synchronize(device)
                 ttft_samples.append((time.perf_counter() - t_pf0) * 1000.0)
-                runner.capture_if_needed(seq_len)
-                synchronize(device)
+                kv_live_mib = max(kv_live_mib, _cache_live_mib(cache))
                 t_dec0 = time.perf_counter()
-                for _step in range(int(args.gen_tokens)):
-                    runner.step_replay()
+                nxt_s = int(last_s.argmax(dim=-1).item())
+                pos = seq_len
+                for _step in range(gen_tokens):
+                    last_s = _decode_step(cache, nxt_s, pos)
+                    pos += 1
+                    nxt_s = int(last_s.argmax(dim=-1).item())
                 synchronize(device)
-                tpot_samples.append(((time.perf_counter() - t_dec0) * 1000.0) / max(1, int(args.gen_tokens)))
+                tpot_samples.append(
+                    ((time.perf_counter() - t_dec0) * 1000.0) / max(1, gen_tokens)
+                )
+                kv_live_mib = max(kv_live_mib, _cache_live_mib(cache))
+            del cache
+            gc.collect()
+            torch.cuda.empty_cache()
 
         peak_vram_mib = (
             float(torch.cuda.max_memory_allocated(device)) / (1024.0 * 1024.0)
             if device.type == "cuda"
             else 0.0
         )
-        cache_mem = _measure_static_cache_mib(cache)
         mean_nll_val = sum(book_nlls) / max(1, len(book_nlls))
-        delta_val = (sum(book_deltas) / len(book_deltas)) if book_deltas else None
+        delta_val = (sum(book_deltas) / len(book_deltas)) if len(book_deltas) == len(books) else None
+        sparsity = 0.0
+        if getattr(backend, "prefill_sparsity_pcts", None):
+            vals = list(backend.prefill_sparsity_pcts)
+            sparsity = round(sum(vals) / max(1, len(vals)), 2)
         rec = {
             "arm_id": arm.arm_id,
             "label": arm.label,
@@ -1011,51 +1198,112 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
             "needle_acc": 1.0 if needle_ok else 0.0,
             "ttft_ms": round(statistics.median(ttft_samples), 3),
             "tpot_ms": round(statistics.median(tpot_samples), 4),
+            "timing_mode": "eager_decode_wall_clock",
+            "graph_used": False,
+            "speed_repeats": speed_repeats,
+            "gen_tokens": gen_tokens,
             "peak_vram_mib": round(peak_vram_mib, 2),
-            "kv_cache_live_mib": round(float(cache_mem.get("kv_cache_live_mib", 0.0)), 2),
-            "prefill_tile_sparsity_pct": (
-                round(sum(backend.prefill_sparsity_pcts) / len(backend.prefill_sparsity_pcts), 2)
-                if getattr(backend, "prefill_sparsity_pcts", None)
-                else 0.0
-            ),
+            "kv_cache_live_mib": kv_live_mib,
+            "prefill_tile_sparsity_pct": sparsity,
+            "wall_s": round(time.perf_counter() - t_arm, 2),
         }
-        del cache, backend, runner
+        del backend
         gc.collect()
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
+        torch.cuda.empty_cache()
+        log(
+            f"DONE arm={arm.arm_id} L={seq_len} nll={rec['mean_nll']:.5f} "
+            f"dense_delta={rec['delta_nll_vs_dense']} ttft={rec['ttft_ms']}ms "
+            f"tpot={rec['tpot_ms']}ms vram={rec['peak_vram_mib']}MiB"
+        )
         return rec
 
-    for seq_len in lengths:
-        for arm in base_arms:
-            if store.is_completed(arm.arm_id, seq_len):
-                if arm.is_dense:
-                    prev = store.results[arm.arm_id][str(seq_len)]
-                    for did, val in (prev.get("per_book_nll") or {}).items():
-                        dense_nll_cache[(seq_len, str(did))] = float(val)
-                _log(f"Skip completed {arm.arm_id} @ L={seq_len}")
-                continue
-            if (time.perf_counter() - t0) >= float(args.max_wall_s):
-                _log(f"Stopping before max_wall_s={args.max_wall_s}s; partial progress saved.")
+    try:
+        for seq_len in lengths:
+            for arm in base_arms:
+                if store.is_completed(arm.arm_id, seq_len):
+                    if arm.is_dense:
+                        prev = store.results[arm.arm_id][str(seq_len)]
+                        for did, val in (prev.get("per_book_nll") or {}).items():
+                            dense_nll_cache[(seq_len, str(did))] = float(val)
+                    log(f"Skip completed {arm.arm_id} @ L={seq_len}")
+                    continue
+                if (time.perf_counter() - t0) >= float(args.max_wall_s):
+                    log(f"Stopping before max_wall_s={args.max_wall_s}s; partial progress saved.")
+                    store.write_summary()
+                    return json.loads(store.summary_path.read_text(encoding="utf-8"))
+                rec = _run_arm_for_length(arm, seq_len)
+                store.save_arm_result(arm.arm_id, seq_len, rec)
                 store.write_summary()
-                return json.loads(store.summary_path.read_text(encoding="utf-8"))
-            rec = _run_arm_for_length(arm, seq_len)
-            store.save_arm_result(arm.arm_id, seq_len, rec)
 
-    # Dynamically select Arm 7 (K1024 & K2048) from Arm 1..6 results
-    arm7_specs, rationale = select_arm7_configuration(store.results)
-    store.arm7_rationale = rationale
+        # Arm 7 is only selected when every Arm 1..6 result exists for every requested length.
+        required = [
+            "arm1_hhsa_bf16_k1024",
+            "arm2_adaptive_kc_k1024",
+            "arm3_int8_exact_k1024",
+            "arm4_superblock_k1024",
+            "arm5_kivi_k8v4_k1024",
+            "arm6_sparse_prefill_k1024",
+            "arm1_hhsa_bf16_k2048",
+        ]
+        missing = [
+            f"{aid}@L{L}"
+            for L in lengths
+            for aid in required
+            if not store.is_completed(aid, L)
+        ]
+        if missing:
+            store.arm7_rationale = {
+                "skipped": "missing required base arm results for Arm7 selection",
+                "missing": missing,
+            }
+            store.write_summary()
+            return json.loads(store.summary_path.read_text(encoding="utf-8"))
+        arm7_specs, rationale = select_arm7_configuration(store.results)
+        store.arm7_rationale = rationale
+        store.write_summary()
+        for seq_len in lengths:
+            for arm7 in arm7_specs:
+                if store.is_completed(arm7.arm_id, seq_len):
+                    log(f"Skip completed {arm7.arm_id} @ L={seq_len}")
+                    continue
+                if (time.perf_counter() - t0) >= float(args.max_wall_s):
+                    store.write_summary()
+                    return json.loads(store.summary_path.read_text(encoding="utf-8"))
+                rec = _run_arm_for_length(arm7, seq_len)
+                store.save_arm_result(arm7.arm_id, seq_len, rec)
+                store.write_summary()
+    finally:
+        adapter.uninstall(model)
+        del model, bank, tokenizer
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
+    summary = json.loads(store.summary_path.read_text(encoding="utf-8"))
+    summary["run_metadata"] = {
+        "model_dir": str(model_dir),
+        "model_repo": host.repo,
+        "model_revision": host.revision,
+        "checkpoint": str(args.checkpoint),
+        "checkpoint_sha256": ckpt_sha,
+        "split_meta": split_meta,
+        "book_ids": [b["doc_id"] for b in books],
+        "full_attention_layers": full_attn_layers,
+        "num_q_heads": num_q_heads,
+        "num_kv_heads": num_kv_heads,
+        "head_dim": head_dim,
+        "timing_mode": "eager_decode_wall_clock",
+        "graph_used": False,
+        "mandatory_sink_blocks": 1,
+        "block_size": 4,
+    }
     store.write_summary()
-    for seq_len in lengths:
-        for arm7 in arm7_specs:
-            if store.is_completed(arm7.arm_id, seq_len):
-                continue
-            if (time.perf_counter() - t0) >= float(args.max_wall_s):
-                store.write_summary()
-                return json.loads(store.summary_path.read_text(encoding="utf-8"))
-            rec = _run_arm_for_length(arm7, seq_len)
-            store.save_arm_result(arm7.arm_id, seq_len, rec)
+    summary_path = store.summary_path
+    payload = json.loads(summary_path.read_text(encoding="utf-8"))
+    payload["run_metadata"] = summary["run_metadata"]
+    summary_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return payload
 
-    return json.loads(store.summary_path.read_text(encoding="utf-8"))
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1067,13 +1315,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--lengths", nargs="+", type=int, default=[16384, 32768])
     parser.add_argument("--n-books", type=int, default=2)
     parser.add_argument("--nll-eval-tokens", type=int, default=32)
-    parser.add_argument("--gen-tokens", type=int, default=32)
-    parser.add_argument("--speed-repeats", type=int, default=3)
+    parser.add_argument("--gen-tokens", type=int, default=16)
+    parser.add_argument("--speed-repeats", type=int, default=2)
     parser.add_argument("--arms", nargs="*", default=None)
     parser.add_argument("--resume", action="store_true", default=True)
     parser.add_argument("--no-resume", dest="resume", action="store_false")
-    parser.add_argument("--max-wall-s", type=float, default=260.0)
+    parser.add_argument("--max-wall-s", type=float, default=780.0)
+    parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help="Cheap GPU smoke: L=16K, Dense + arm1(K1024) + arm3(INT8), 2 books, 8 tokens, 1 repeat, max-wall 240s",
+    )
     args = parser.parse_args(argv)
+    if args.smoke:
+        args.lengths = [16384]
+        args.arms = ["arm0_native_dense", "arm1_hhsa_bf16_k1024", "arm3_int8_exact_k1024"]
+        args.n_books = min(int(args.n_books), 2)
+        args.nll_eval_tokens = min(int(args.nll_eval_tokens), 8)
+        args.gen_tokens = min(int(args.gen_tokens), 8)
+        args.speed_repeats = 1
+        args.max_wall_s = min(float(args.max_wall_s), 240.0)
     evaluate_ablation_suite(args)
     return 0
 

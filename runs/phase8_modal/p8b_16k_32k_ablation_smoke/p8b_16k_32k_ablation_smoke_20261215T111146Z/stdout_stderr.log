@@ -1,0 +1,20 @@
+[p8b-ablation +   0.0s] Loaded 0 completed (arm, seq_len) records from /vol/runs/phase8_modal/p8b_16k_32k_ablation_smoke/p8b_16k_32k_ablation_smoke_20261215T111146Z
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   5%|▌         | 38/760 [00:00<00:02, 323.06it/s]Loading weights:   9%|▉         | 71/760 [00:00<00:02, 256.91it/s]Loading weights:  13%|█▎        | 98/760 [00:00<00:03, 213.20it/s]Loading weights:  16%|█▌        | 120/760 [00:00<00:03, 190.20it/s]Loading weights:  19%|█▉        | 144/760 [00:00<00:03, 194.12it/s]Loading weights:  23%|██▎       | 172/760 [00:00<00:02, 214.88it/s]Loading weights:  26%|██▌       | 197/760 [00:00<00:02, 222.94it/s]Loading weights:  29%|██▉       | 220/760 [00:01<00:03, 173.68it/s]Loading weights:  32%|███▏      | 240/760 [00:01<00:03, 168.44it/s]Loading weights:  35%|███▍      | 265/760 [00:01<00:02, 185.14it/s]Loading weights:  40%|████      | 304/760 [00:01<00:02, 226.28it/s]Loading weights:  43%|████▎     | 328/760 [00:01<00:02, 199.64it/s]Loading weights:  46%|████▌     | 351/760 [00:01<00:02, 189.84it/s]Loading weights:  51%|█████▏    | 391/760 [00:01<00:01, 234.31it/s]Loading weights:  59%|█████▉    | 450/760 [00:01<00:00, 318.21it/s]Loading weights:  68%|██████▊   | 517/760 [00:02<00:00, 405.39it/s]Loading weights: 100%|██████████| 760/760 [00:02<00:00, 360.97it/s]
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (447133 > 262144). Running this sequence through the model will result in indexing errors
+[p8b-ablation +  13.4s] Loaded model 68c46c4b3498877f3ef123c856ecfde50c39f404 (16q/4kv/d256), 2 books, lengths=[16384], cache_len=16432
+[p8b-ablation +  63.2s] START arm=arm0_native_dense L=16384
+[p8b-ablation +  64.9s]   NLL arm0_native_dense L=16384 book=pg19_validation_000_978a nll=0.927324
+[p8b-ablation +  66.7s]   NLL arm0_native_dense L=16384 book=pg19_validation_001_bfb9 nll=2.617509
+[p8b-ablation +  68.7s]   NEEDLE arm0_native_dense L=16384 ok=True
+[p8b-ablation +  70.5s] DONE arm=arm0_native_dense L=16384 nll=1.77242 dense_delta=0.0 ttft=1301.538ms tpot=27.5531ms vram=20494.6MiB
+[p8b-ablation +  70.5s] START arm=arm1_hhsa_bf16_k1024 L=16384
+[p8b-ablation +  74.7s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_000_978a nll=0.909652
+[p8b-ablation +  76.7s]   NLL arm1_hhsa_bf16_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.607014
+[p8b-ablation +  79.0s]   NEEDLE arm1_hhsa_bf16_k1024 L=16384 ok=True
+[p8b-ablation +  81.3s] DONE arm=arm1_hhsa_bf16_k1024 L=16384 nll=1.75833 dense_delta=-0.014083 ttft=1449.251ms tpot=37.0101ms vram=20511.46MiB
+[p8b-ablation +  81.3s] START arm=arm3_int8_exact_k1024 L=16384
+[p8b-ablation +  83.6s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_000_978a nll=0.908094
+[p8b-ablation +  85.6s]   NLL arm3_int8_exact_k1024 L=16384 book=pg19_validation_001_bfb9 nll=2.607192
+[p8b-ablation +  87.9s]   NEEDLE arm3_int8_exact_k1024 L=16384 ok=True
+[p8b-ablation +  90.2s] DONE arm=arm3_int8_exact_k1024 L=16384 nll=1.75764 dense_delta=-0.014774 ttft=1472.2ms tpot=35.7662ms vram=20513.71MiB
+[W1215 11:13:36.045601562 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
