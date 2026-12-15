@@ -616,3 +616,10 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - graph speed: Dense 7329.5ms prefill / 19.67ms/tok、K8192 7333.8ms / 27.78ms/tok。
 - 8K学習済み arm3_stage0 の 64K 外挿は不十分。**64K stage 蒸留（arm3_stage2 L32768 から 64K 24 steps）または局所最適化なしに 256K 本蒸留へ進まない**。
 - **コスト累計**: 台帳 97 件、Function推定 **$21.691846**。推定残高（$11.29基準）**約 $7.26**。
+
+## 2026-12-16 64K Stage 蒸留（arm3 Stage3）と 64K Gate 再評価（不合格）
+
+- 蒸留 run `s3_gad_9b_arm3_64k_stage_20261215T232257Z`（ok, 450.1s, $0.447390）: arm3 step160 → Stage3 64K 24 steps（13.2s/step, 25.68GiB, tokens 4,173,734, backbone preserved）。stage3 ckpt SHA `22c27acd...`。strict-resume 互換修正のため初回4試行失敗（計 $0.484561）。
+- 再評価 `p8b_formal_gate_64k_stage3_20261215T233225Z`（ok, 767.1s, $0.762358）: **K4096 ΔNLL +0.096500 (CI [-0.00538, 0.25193])、K8192 +0.043084 (CI [-0.026247, 0.146086])、Needle 15/15**。蒸留前（+0.092591 / +0.044324）からほぼ改善せず、**64K Gate 不合格**。
+- 24 steps/0.2x LR の 64K 追加蒸留では不十分。次は 64K での L11/L23 re-rank を同一プロトコルで検証する。
+- **コスト累計**: 台帳 103 件、Function推定 **$23.386155**。推定残高（$11.29基準）**約 $5.56**。

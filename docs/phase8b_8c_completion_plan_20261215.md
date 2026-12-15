@@ -288,3 +288,19 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - 速度（graph）: Dense prefill 7329.5ms / TPOT 19.67ms/tok / peak 27,837 MiB、K4096 7307.6ms / 21.83ms / 27,872 MiB、K8192 7333.8ms / 27.78ms / 27,890 MiB（KV live 2099 MiB）。
 - **解釈**: 8K 学習済み `arm3_stage0` のゼロショット 64K 外挿は、K8192 でも平均 ΔNLL +0.0443 と 0.03 基準を超え、書籍間分散も大きい（CI 幅 0.17）。16K/32K で観測された以上に 32K→64K の外挿ギャップが顕在化しており、**64K ステージの蒸留（または L11/L23 re-rank 等の局所最適化）なしに 256K 本蒸留へ進めない**ことを示す。
 - **次**: 64K stage 蒸留（既存 curriculum の Stage 3/4 相当、`arm3_stage2_L32768` から 64K 24 steps）を実行し、同一 64K protocol で再評価する。
+
+### 6.17 2026-12-16 64K Stage 蒸留（arm3 Stage 3）と 64K Gate 再評価（不合格）
+
+- 実行: `s3_gad_9b_arm3_64k_stage_20261215T232257Z`（A100 80GB、ok、450.1s、$0.447390）。arm3 step 160 から同一 config/data/loss で Stage 3（L=65536, 24 steps）を継続。step 161–184、13.2s/step、VRAM 25.68 GiB、tokens_seen 4,173,734、backbone_preserved=true。stage3 checkpoint SHA-256 `22c27acd...`。
+  - 初回3試行は strict-resume の後方互換不足（旧 trainer_state に `restrict_kl_mode` なし、`max_tokens`、3→4 stage の `stage_tokens`/`stage_fingerprints`）で失敗。既存 stage の完全一致を保ったまま loss の既定値と tail stage/horizon の拡張のみ許可する修正を実装し再実行（失敗4件は保全: $0.050912, $0.047822, $0.052739, $0.333088）。
+  - 64K recall buckets cache (`ab9fb9c3072d...`) を Volume に新規保存（初回 build 272.6s、以降 hit）。
+- **64K Gate 再評価**: `p8b_formal_gate_64k_stage3_20261215T233225Z`（A100 80GB、ok、767.1s、$0.762358）。9 PG-19 books、K4096/C16384 と K8192/C32768、15 needle trials、strict 基準。
+
+| arm | Dense NLL | HHSA NLL | ΔNLL mean | bootstrap 95% CI | Needle (Dense/HHSA) | 判定 |
+|---|---:|---:|---:|---|---|---|
+| K4096/C16384 | 2.087564 | 2.184065 | **+0.096500** | [-0.005380, 0.251930] | 15/15 / 15/15 | **FAIL** |
+| K8192/C32768 | 2.087564 | 2.130648 | **+0.043084** | [-0.026247, 0.146086] | 15/15 / 15/15 | **FAIL** |
+
+- **比較**: 蒸留前（stage0）は K4096 +0.092591、K8192 +0.044324。蒸留後は K4096 +0.096500、K8192 +0.043084 と **ほぼ改善せず**（K8192 で -0.0012 のみ）。24 steps・0.2x LR・1.57M tokens の 64K 追加蒸留では 64K 外挿品質は回復しなかった。
+- **速度**: Dense prefill 7150ms / TPOT 19.78ms/tok、K4096 7142ms / 21.97ms/tok、K8192 7149ms / 27.94ms/tok。
+- **次**: 64K での L11/L23 re-rank（128K で大きな改善）を同一プロトコルで検証する。それでも不足なら 64K stage の学習量・loss 設計・L7/L27 対策の見直しが必要。
