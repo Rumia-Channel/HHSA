@@ -356,12 +356,17 @@ def _pool_from_oracle(exact_mass: torch.Tensor, candidate_pool_blocks: int) -> t
 
 
 def _measure_mode(fn: Any, *, device: torch.device, repeats: int = 1) -> tuple[Any, dict[str, Any]]:
+    """Time one mode after an untimed warmup call (avoids first-call allocator/cuBLAS bias)."""
+    gc.collect()
+    torch.cuda.empty_cache()
+    torch.cuda.synchronize(device)
+    _ = fn()  # warmup: same shape/code path, excluded from timing
+    torch.cuda.synchronize(device)
+    del _
     times_ms: list[float] = []
     peaks: list[float] = []
     result = None
     for _ in range(max(1, int(repeats))):
-        gc.collect()
-        torch.cuda.empty_cache()
         torch.cuda.reset_peak_memory_stats(device)
         torch.cuda.synchronize(device)
         t0 = time.perf_counter()
