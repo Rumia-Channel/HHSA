@@ -55,8 +55,8 @@ def test_json_schemas_checkpoint_ledger_and_manifest_template():
     ledger = json.loads(
         (REPO_ROOT / "runs" / "phase8_modal" / "checkpoint_ledger.json").read_text(encoding="utf-8")
     )
-    assert ledger["total_pt_files_on_disk"] == 70
-    assert len(ledger["entries"]) == 59
+    assert ledger["total_pt_files_on_disk"] == 74
+    assert len(ledger["entries"]) == 61
     for entry in ledger["entries"]:
         assert len(entry["checkpoint_sha256"]) == 64
         assert entry["load_compatibility"] in {
