@@ -3038,6 +3038,17 @@ def run_gad_recall_distillation(
                 cur_mt = base_run_config.get("max_tokens")
                 if cur_mt is not None and (old_mt is None or int(cur_mt) >= int(old_mt)):
                     patched_cfg["max_tokens"] = cur_mt
+            # Allow extending a curriculum with additional tail stages (e.g. appending 64K)
+            # only when the stored stage plan is an exact prefix of the current plan.
+            old_stages = stored_cfg.get("stage_tokens")
+            cur_stages = base_run_config.get("stage_tokens")
+            if (
+                isinstance(old_stages, list)
+                and isinstance(cur_stages, list)
+                and len(cur_stages) >= len(old_stages)
+                and cur_stages[: len(old_stages)] == old_stages
+            ):
+                patched_cfg["stage_tokens"] = cur_stages
             if "loss_config" in stored_cfg and "loss_config" in base_run_config:
                 stored_loss = stored_cfg.get("loss_config") or {}
                 current_loss = base_run_config.get("loss_config") or {}
