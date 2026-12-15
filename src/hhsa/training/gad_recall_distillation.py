@@ -2748,6 +2748,23 @@ def _resolve_strict_resume_inputs(
     return info
 
 
+def _normalize_loss_config_for_resume(loss_cfg: Mapping[str, Any]) -> dict[str, Any]:
+    """Normalize legacy/new GAD loss-config fields for strict-resume comparison.
+
+    Older trainer_state.pt files (arm2/arm3/arm4/arm6a, 2026-12-13) were saved before
+    `restrict_kl_mode` was added to GADRecallLossConfig. Its default (`student_topk`) is
+    semantically identical when `restrict_kl=False`, and is the historical behavior when
+    `restrict_kl=True`. Normalize only this backward-compatible field; all other loss
+    hyperparameters must match exactly.
+    """
+    out = dict(loss_cfg)
+    if not bool(out.get("restrict_kl", False)):
+        out.pop("restrict_kl_mode", None)
+    else:
+        out.setdefault("restrict_kl_mode", "student_topk")
+    return out
+
+
 def run_gad_recall_distillation(
     *,
     config_path: Path | str,
@@ -3010,6 +3027,18 @@ def run_gad_recall_distillation(
                     "Strict-resume indexer override backbone_sha mismatch: "
                     f"indexer={meta_bb} != current={backbone_sha_before}"
                 )
+        if not allow_loss_branch:
+            stored_cfg = dict((resumed_state or {}).get("config") or {})
+            if "loss_config" in stored_cfg and "loss_config" in base_run_config:
+                stored_loss = stored_cfg.get("loss_config") or {}
+                current_loss = base_run_config.get("loss_config") or {}
+                if _normalize_loss_config_for_resume(stored_loss) == _normalize_loss_config_for_resume(current_loss):
+                    patched_state = dict(resumed_state)
+                    patched_cfg = dict(stored_cfg)
+                    patched_cfg["loss_config"] = dict(current_loss)
+                    patched_state["config"] = patched_cfg
+                    resumed_state = patched_state
+                    strict_resume = {**strict_resume, "state": resumed_state}
         validate_cfg = (
             {k: v for k, v in base_run_config.items() if k not in ("arm", "loss_config")}
             if allow_loss_branch
