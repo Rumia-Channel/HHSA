@@ -601,3 +601,10 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **32K 50.33ms vs 197.17ms (3.917x)**、**64K 101.46 vs 919.69ms (9.065x)**、**128K 204.43 vs 4029.77ms (19.713x)**。peak VRAM 1.40 vs 2.17 GiB @32K、6.46 vs 8.51 GiB @128K。
 - 合成入力・カーネル単体。実 Gemma 4 重み・双方向画像マスク・256K 実測・品質は未検証。
 - **コスト累計**: 台帳 95 件、Function推定 **$20.670390**。推定残高（$11.29基準）**約 $8.25**。
+
+## 2026-12-16 最適化2D Prefill 実9Bモデル評価（arm6）
+
+- `p8b_arm6_prefill2d_opt_eval_20261215T224119Z`（A100, ok, 249.4s, $0.247874）。64x64 tile, d_chunk=64, tf32x3, keep 32 tiles (2048 tokens/q-tile)。
+- 16K: arm6 ΔNLL **+0.038095**（旧 +0.0498）、TTFT 2144 vs Dense 1381ms。32K: **+0.076376**（旧 +0.1976）、TTFT 4332 vs Dense 2938ms。Needle 1.0。
+- 品質は改善したが 0.03 基準未達・TTFT も Dense より遅い。tile 共有の粗さと active tile 比率（12.5%）が支配的。**16K/32K は Dense SDPA 維持**、64K 以上の crossover と tile 選択アルゴリズム改善が次段。
+- **コスト累計**: 台帳 96 件、Function推定 **$20.918264**。推定残高（$11.29基準）**約 $8.00**。

@@ -258,3 +258,19 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - **parity**: full-tile Gemma4 mask **1e-6**（L=1024, FP32 入力）、出力 finite。
 - **意味**: D=512（Gemma 4 12B/26B の Global head_dim=512）でも、D-chunk + 64x64 + tf32x3 により 32K で 3.9x、128K で 19.7x のカーネル単体高速化と VRAM 削減を確認。D=256 より早くから優位（D が大きいほど Dense のコストが増える）。
 - **注意**: 合成入力・カーネル単体・単一層相当の測定であり、実 Gemma 4 重み、双方向画像マスクを含むモデル全体 E2E、256K 実測、品質は未検証。`TritonPrefill2DConfig.a100_performance()` を Phase 10A の Prefill 経路へ配線する際の有力候補。
+
+### 6.15 2026-12-16 最適化 2D Prefill の実 9B モデル評価（arm6、64x64 tile + d_chunk + tf32x3）
+
+- 実装: `p8b_16k_32k_ablation.py` に `--prefill-2d-optimized`（`TritonPrefill2DConfig.a100_performance()`）と `--prefill-keep-kv-tiles` を追加。arm6 の 2D Prefill を 64x64 tile・d_chunk=64・tf32x3・keep 32 tiles（2048 tokens/q-tile）で実 9B 評価。
+- run: `p8b_arm6_prefill2d_opt_eval_20261215T224119Z`（A100 80GB、ok、249.4s、$0.247874）。4 PG-19 dev books、咲外部 dense を同一 run で測定。
+
+| length | arm | mean NLL | ΔNLL vs dense | Needle | TTFT ms | TPOT eager ms | tile sparsity |
+|---:|---|---:|---:|---:|---:|---:|---:|
+| 16K | Dense | 2.07560 | 0 | 1.0 | 1381.1 | 59.30 | 0 |
+| 16K | arm6 opt | 2.11370 | **+0.038095** | 1.0 | 2144.0 | 71.46 | 88.26% |
+| 32K | Dense | 1.89634 | 0 | 1.0 | 2938.2 | 58.49 | 0 |
+| 32K | arm6 opt | 1.97272 | **+0.076376** | 1.0 | 4332.1 | 70.04 | 93.94% |
+
+- 比較: 旧 arm6（32x32, keep32=1024 tokens, ieee）は 16K +0.0498 / 32K +0.1976。最適化構成で品質は改善（+0.0381 / +0.0764）したが **依然 0.03 基準を超過**。TTFT も Dense より遅い（16K +763ms、32K +1394ms）。
+- **原因**: p8b の tile mask は q-tile 64〜128 rows が 32 KV tiles（2048 tokens）を共有する粗い選択であり、active tile 比率が 12.5%（16K）と高く、カーネル自体は速くても mask 構築・active tile 数・選択品質のトレードオフで Dense に勝てない。Step4 の 1% 超疎 mask での 15x/19.7x はカーネル性能の上限を示すが、モデル品質を保つ tile 選択（K≈1024-2048 tokens）では 2D 共有の粗さが効く。
+- **結論**: 16K/32K では 2D Sparse Prefill を採用しない（Dense SDPA 維持）。64K 以上での crossover 検証、および q-tile 共有を細粒度化/層別化する選択アルゴリズムの研究が次段の課題。
