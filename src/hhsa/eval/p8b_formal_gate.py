@@ -395,6 +395,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-speed", action="store_true", default=False)
     parser.add_argument("--speed-gen-tokens", type=int, default=DEFAULT_SPEED_GEN_TOKENS)
     parser.add_argument("--speed-repeats", type=int, default=DEFAULT_SPEED_REPEATS)
+    parser.add_argument(
+        "--rerank-followers",
+        type=int,
+        nargs="*",
+        default=[],
+        help="Follower layers that re-rank the leader candidate pool with their own Indexer (e.g. 11 23)",
+    )
     parser.add_argument("--max-wall-s", type=float, default=DEFAULT_MAX_WALL_S)
     parser.add_argument(
         "--resume",
@@ -1989,6 +1996,7 @@ def build_runtime_arm_backend(
     num_q_heads: int,
     head_dim: int,
     device: Any,
+    rerank_followers: Sequence[int] = (),
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2015,6 +2023,7 @@ def build_runtime_arm_backend(
         kivi_num_splits=1,
         num_q_heads=int(num_q_heads),
         head_dim=int(head_dim),
+        rerank_followers=tuple(int(x) for x in rerank_followers),
     )
 
 
@@ -2466,6 +2475,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "num_hidden_layers": int(facts["num_hidden_layers"]),
         "full_attention_layers": full_attn_layers,
         "follower_to_leader": facts["follower_to_leader"],
+        "rerank_followers": sorted(int(x) for x in args.rerank_followers),
         "block_size": block_size,
         "arms": [a.to_dict() for a in arms],
     }
@@ -2488,6 +2498,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "max_new_tokens": int(args.max_new_tokens),
         "bootstrap_resamples": int(args.bootstrap_resamples),
         "bootstrap_seed": int(args.bootstrap_seed),
+        "rerank_followers": sorted(int(x) for x in args.rerank_followers),
     }
     fingerprint = canonical_fingerprint(fingerprint_config)
     repo_root = Path(__file__).resolve().parents[3]
@@ -2608,6 +2619,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         num_q_heads=int(facts["num_q_heads"]),
                         head_dim=int(facts["head_dim"]),
                         device=device,
+                        rerank_followers=tuple(int(x) for x in args.rerank_followers),
                     )
                     adapter.set_attention_backend(backend)
                     lkey = str(length)

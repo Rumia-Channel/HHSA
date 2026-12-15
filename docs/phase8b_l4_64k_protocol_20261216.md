@@ -54,3 +54,13 @@ K4096/K8192 の両方を同一プロトコルで評価し、stric 基準を満�
   - 保存: `stage3_L65536_indexer.pt` SHA-256 `22c27acd6b322241b1d09b78b156ac8473c2e179d37f2597c35c0c14bbae2177`、final `indexer.pt` SHA-256 `6c4e80d6a8efa2d33c81384b038b84eb7755d139a3bf02bddbda407ee2a16a34`。
   - 64K recall buckets cache を Volume に新規保存（key `ab9fb9c3072d...`、以降 hit）。
 - 次: `stage3_L65536_indexer.pt` を arm3_stage0 と差し替えて、同一 64K Gate プロトコル（9 books, K4096/K8192, 15 trials, strict CI）で再評価する（preset `p8b_formal_gate_64k_stage3`）。
+
+## 5. 64K L11/L23 Re-ranking follow-up（2026-12-16 事前登録）
+
+### 背景
+- 64K では stage0 K8192 +0.044324、stage3（24 steps）でも +0.043084 と厳しい。128K では L11/L23 follower re-ranking が大幅改善（K4096: +0.0818 → +0.0297、L23 追加で +0.0268）しており、64K でも同様の効果が期待できる。
+
+### 実施内容（事前登録）
+- `p8b_formal_gate` に `--rerank-followers 11 23` を追加し、64K で **stage3 checkpoint + L11/L23 re-ranking** を評価する。K4096/C16384 と K8192/C32768 の 2 アーム、9 PG-19 dev books、15 needle trials、strict 基準（平均・CI上限 <=0.03、retrieval drop <= 2 pp）は既存と同一。データ・閾値・sealed test 方針は変更しない。
+- preset `p8b_formal_gate_64k_stage3_rerank`（A100 80GB、timeout 1400s、max_wall 1250s、想定 ~$0.75）。
+- 結果: strict 合格なら Gate 8B-L4 を「L11/L23 re-ranking 付き 64K 構成」で合格として記録（re-ranking なしの primary 結果は不合格として併記）。不合格なら 64K の更なる学習・構造改善が必要として記録。
