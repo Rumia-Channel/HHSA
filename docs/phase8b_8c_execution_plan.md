@@ -50,3 +50,5 @@
 - **Teacher 3方式比較**: 実装・CPU/CUDAテスト完了、Q/K capture smoke 成功。mode実行部の shape バグ修正済み・64K/128K 本実行は次セッション。詳細: 同 §6.4。
 - **Phase 8C 契約**: `attention_k_eq_v=true` の `shared_proj_p` 二重 Norm/RoPE バグを修正、KIVI/複数Prefill/D512 Adapter decode を fail-safe 化。契約テスト8件合格。詳細: 同 §6.5。
 - 既存の「Gate 8B-L2/L3（未達・未検証）」の記述は本更新で置き換える（L2合格、L3は上記の通り）。
+
+- **2026-12-16 Gate 8B-L3 follow-up**: 事前登録 [phase8b_l3_followup_protocol_20261216.md](phase8b_l3_followup_protocol_20261216.md) に基づく K8192/C32768 の追加検証（run `p8b_formal_gate_l3_k8192_20261215T221126Z`）は ΔNLL **+0.003168**、bootstrap 95% CI **[-0.009540, 0.015952]**、Needle 15/15 で **strict 合格**。ただし TPOT 26.91ms/tok vs Dense 16.80ms/tok と高予算・低速。主要アーム K2048/K4096 の strict 不合格記録は変更しない。詳細: completion plan §6.10。

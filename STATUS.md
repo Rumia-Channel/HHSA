@@ -562,3 +562,12 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **Triton/CUDA smoke**: `p8c_triton_gpu_smoke_20261215T220849Z`（A100, ok, 35.4s, $0.035181）。Step4 parity **2e-6**（IEEE FP32 修正後、前回 2.342e-3 から改善）だが速度は 8K **0.693x**（sparse 0.9545ms vs dense 0.6614ms）・16K **1.192x**（1.842 vs 2.1948ms）で、従来の 3.6x/6.3x は非 IEEE 精度依存の見かけ値だったと判明。**2D Sparse Prefill は 8K〜16K で明確な速度優位なし（Gate 8C 未達要因）**。
 - Step2 INT8: score 3.36x (0.0219 vs 0.0736ms)、fused exact 2.19x (0.4914 vs 1.0747ms)。Step1 Super-block は現行条件で fallback flag=1 (2段未発動)、速度差 1.005x。
 - **コスト累計**: 台帳 85 件、Function推定 **$19.986590**。推定残高（$11.29基準）**約 $8.96**。
+
+## 2026-12-16 Gate 8B-L3 追加検証（K8192/C32768、事前登録 follow-up）
+
+- **事前登録**: `docs/phase8b_l3_followup_protocol_20261216.md`（commit `5b5c79b`）。9 books・15 needle trials・既存 strict 基準・閾値変更なし。
+- **run**: `p8b_formal_gate_l3_k8192_20261215T221126Z`（A100 80GB、ok、377.4s、$0.375120）。
+- **結果 L=32768**: K8192/C32768 ΔNLL **+0.003168**、bootstrap 95% CI **[-0.009540, 0.015952]**、paired t CI [-0.012960, 0.019295]、Needle 15/15（drop 0）、9 books/15 trials 完備 → **strict 合格（formal_gate_passed=true）**。
+- graph speed: Dense 2835.5ms / 16.80ms/tok / 22946MiB、HHSA 2831.5ms / 26.91ms/tok / 22973MiB（Decode は Dense 比 +60% 遅い高予算構成）。
+- **Gate 8B-L3 記録**: 主要アーム K2048/K4096 は strict CI 不合格のまま保全。**補助的な高予算 K8192/C32768 で同一 strict 基準を満たす**。標準構成は 64K/256K 段階で速度・品質トレードオフを再評価。
+- **コスト累計**: 台帳 86 件、Function推定 **$20.361710**。推定残高（$11.29基準）**約 $8.59**。

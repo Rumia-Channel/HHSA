@@ -191,3 +191,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
   - Step2 INT8 Indexer: score 0.0219ms vs BF16 0.0736ms（**3.36x**）、fused exact 0.4914 vs 1.0747ms（**2.19x**）、approx 0.6958ms（1.55x）。
   - Step1 Super-block: 現行 smoke 条件では exact/approx とも fallback flag=1（2段未発動）、速度差 1.005x/1.003x。Step5 Teacher smoke は従来通り（streaming/query sampled 一致、candidate restricted outside mass 0.696）。
 - **Phase 8C の現在地**: 数値一致・whole-model 契約・INT8/D512/Split-K は良好。一方 **2D Block-Sparse Prefill は IEEE FP32 下で速度優位が未確立**、Super-block は fallback 条件の再設計が必要、実 Gemma4 12B/26B での E2E は未実施。Gate 8C（256K TTFT 短縮・実モデル E2E）は未達として維持。
+
+
+### 6.10 2026-12-16 Gate 8B-L3 追加検証（事前登録 K8192/C32768）
+
+- **事前登録**: 実行前に [phase8b_l3_followup_protocol_20261216.md](phase8b_l3_followup_protocol_20261216.md) を作成（commit `5b5c79b`）。9 PG-19 dev books、15 custom needle trials、既存 strict 基準（平均 ΔNLL <= 0.03 かつ bootstrap 95% CI 上限 <= 0.03）、閾値変更なし、追加高予算アームの follow-up と明記。
+- **run**: `p8b_formal_gate_l3_k8192_20261215T221126Z`（A100 80GB、status **ok**、377.4s、Function推定 **$0.375120**）。
+- **結果（L=32768, 9 books, K8192/C32768）**:
+  - Dense book_mean NLL 1.961626（PPL 7.110880）
+  - HHSA K8192/C32768 book_mean NLL 1.964794（PPL 7.133443）
+  - **ΔNLL +0.003168**、書籍単位 paired bootstrap 95% CI **[-0.009540, 0.015952]**、paired t 95% CI [-0.012960, 0.019295]
+  - Needle 15/15（Dense 15/15、drop 0 pp）、paired 入力 SHA 一致、9 books/15 trials 完備
+  - **strict 基準合格 → `formal_gate_passed=true` / `gate_outcome=passed`**
+  - graph speed: Dense prefill 2835.5ms / TPOT **16.80ms/tok** / peak 22946.2MiB、HHSA prefill 2831.5ms / TPOT **26.91ms/tok** / peak 22972.9MiB（KV 1075MiB）。**品質は合格だが Decode は Dense より 60% 遅く、高予算（K/L=25%）の非効率な構成**。
+- **Gate 8B-L3 の記録**: 主要アーム K2048/K4096 は strict CI 不合格のまま保全。**追加の高予算 K8192/C32768 であれば同一 strict 基準を満たす**（L3 補助構成合格）。実運用の標準構成は、次段の 64K/256K 学習・Adaptive K/C 設計で速度と品質のトレードオフを再評価する。閾値・データ・sealed test は変更していない。
