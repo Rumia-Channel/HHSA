@@ -158,3 +158,22 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
   - `candidate_restricted`（real Indexer Top-C 2048 blocks、8 rows）: outside_pool_mass_ratio **0.0**（8K では C=2048 blocks=8192 tokens が全ブロックを覆うため。64K/128K で初めて有意な outside mass を測れる）、grad_cosine **0.977067**、KL **0.00107**、max_abs_diff 0.0313、peak logits 131,008。
   - 参考 wall time（1 repeat、初回 allocation 含む）: streaming 364.0ms、query_sampled 10.7ms、exact 11.2-22.9ms、restricted 28.6ms。**初回 streaming 計測は cold allocation の影響を含むため、64K/128K 本実行では mode 別ウォームアップを追加してから計測する**。
 - 次: 64K/128K 本実行（`p8c_teacher_modes_bench`、timeout 900s、`--include-synthetic-256k`）で Gate 8B-Teacher の方式を決定する。
+
+
+### 6.8 2026-12-16 Gate 8B-Teacher 本実行（64K/128K + 合成256K）
+
+- **run**: `p8c_teacher_modes_bench_20261215T220408Z`（A100 80GB、status **ok**、87.9s、Function推定 **$0.087405**、`--repeats 2`・mode別warmup後）。初回 full run `p8c_teacher_modes_bench_20261215T215808Z`（$0.088028、85.1s）は warmup不足のためタイミングを参考値として保全し、本節は再実行結果を示す。
+- Q/K capture: layer 3、128K tokens（train_corpus_v2 最長非評価文書 `train_pg19_00001_44646625a4a8` の先頭128K）、Q=(16,131072,256), K=(4,131072,256), H=(1,131072,4096)、50.8s。64K は 128K prefix の causal slice。
+- **忠実度（同一 query rows 上の exact との比較）**:
+  - `streaming`（128 rows）: 64K max_abs_diff **4e-8** / KL ~0、128K **3e-8** / KL ~0。
+  - `query_sampled`（32 rows）: 64K **2e-8**、128K **4e-8** / KL ~0。**数値整合は完全**。
+  - `candidate_restricted`（real Indexer Top-C 2048 blocks = 8192 tokens、32 rows）:
+    - 64K: outside_pool_mass_ratio **0.185834**、max_abs_diff 0.0402、KL 3.153、grad_cosine **0.983273**、peak_logits 134,016。
+    - 128K: outside_pool_mass_ratio **0.210621**、max_abs_diff 0.0337、KL 3.494、grad_cosine **0.984731**、peak_logits 134,016。
+    - → **C=2048 blocks の candidate-restricted teacher は 64K/128K で約 19〜21% の teacher mass を欠落**させる。grad cosine は高いが KL は大きく、単独 Teacher としては不採用（または C 拡大・補正/重み付けが必要）。
+- **コスト・メモリ（wall-clock中��値, mode別warmup込み）**:
+  - 64K: streaming 128 rows **23.65ms** / query_sampled 32 rows **16.37ms**（1.45x）/ exact-on-128-rows 11.39ms / exact-on-32-rows 8.54ms / candidate_restricted 36.42ms。peak VRAM 5.10〜6.12 GiB（captured Q/K/H を含む）。
+  - 128K: streaming **47.24ms** / query_sampled **32.48ms**（1.46x）/ exact-on-128 22.62ms / exact-on-32 16.94ms / candidate_restricted 40.88ms。peak VRAM 6.50〜8.61 GiB。
+  - 所見: 2-pass Streaming は **メモリ削減（logits は chunk 依存）** のための方式であり、Q_sub が小さい場合は Exact on sampled rows の方が高速。**Query Row Sampling は Q=128→32 で wall time 1.45x の短縮**（4x の行数比に対し固定オーバーヘッドが支配的）。256K の完全 Dense は logits **4 TiB** で不可能、streaming/query-sampled は logit peak を 2 MiB（解析値）に抑えられる。
+- **合成 256K sanity（実モデルではない）**: streaming 32 rows 62.5ms / peak VRAM 13.16 GiB、query_sampled 32 rows 64.7ms / 13.17 GiB。`synthetic_random_bf16_tensors_NOT_real_model` と明記。
+- **Gate 8B-Teacher 判定（Lead）**: 数値整合・省メモリ・学習コスト比較の必須項目は完了。**256K 本蒸留の Teacher は 2-pass Streaming を主方式、Query Row Sampling を計算量削減の併用候補として採用**。Candidate-restricted は単独使用せず、outside-pool 20% の補正またはより大きい候補集合・混合方式の独立アブレーションを経てから判断する。

@@ -1,0 +1,103 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p8c_teacher_modes_bench_20261215T220408Z",
+  "experiment_id": "p8c_teacher_modes_bench",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-15T22:04:15Z",
+  "finished_utc": "2026-12-15T22:05:43Z",
+  "reproducibility": {
+    "git_commit_sha": "8a38cf4271f729be5b6b65c35c5882a38eb1af83",
+    "git_dirty": true,
+    "git_diff_sha256": "e8bb02ffd4a536215deb48f9c03eb0492177a4ad223139501876be9dde034bd0",
+    "transferred_source_sha256": "244689b70a01ab84033b536c4edd752a22b3418468b5dd9c1b2ec4079bf339d7",
+    "experiment_config_sha256": "147b2c9618e6eca11f3a3690c59cee4ef7c374019f903f20f2a96f10d0d0c7b0",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a100_80gb",
+    "gpu_type": "A100-80GB",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cpu_request_cores": 8.0,
+    "cpu_limit_cores": 8.0,
+    "memory_request_mib": 65536,
+    "memory_limit_mib": 65536,
+    "scaledown_window_s": 2,
+    "timeout_s": 900,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A100-SXM4-80GB",
+    "compute_capability": "8.0",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [],
+  "command": [
+    "python",
+    "-m",
+    "hhsa.eval.p8c_teacher_modes_bench",
+    "--out-dir",
+    "/vol/runs/phase8_modal/p8c_teacher_modes_bench/p8c_teacher_modes_bench_20261215T220408Z",
+    "--model-root",
+    "/vol/models",
+    "--corpus-file",
+    "/vol/data/train_corpus_v2/train.jsonl",
+    "--indexer-checkpoint",
+    "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+    "--lengths",
+    "65536",
+    "131072",
+    "--query-rows",
+    "32",
+    "--streaming-rows",
+    "128",
+    "--kv-chunk",
+    "4096",
+    "--candidate-pool-blocks",
+    "2048",
+    "--repeats",
+    "2",
+    "--include-synthetic-256k",
+    "--max-wall-s",
+    "780",
+    "--resume"
+  ],
+  "timing": {
+    "container_wall_s": 87.944
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.087405,
+    "function_max_cost_at_limit_usd": 0.087405,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "stdout_stderr.log",
+    "teacher_modes_bench.json"
+  ]
+}

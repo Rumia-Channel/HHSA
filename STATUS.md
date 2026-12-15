@@ -546,3 +546,12 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 計測上の注意: 初回 streaming wall time 364ms は cold allocation を含む。64K/128K 本実行前に mode 別ウォームアップを追加する。
 - コスト累計: 台帳 81 件、Function推定 **$19.726219**。推定残高（$11.29 基準）**約 $9.23**。
 - 次: mode別ウォームアップ追加の小コミット → `p8c_teacher_modes_bench`（64K/128K, timeout 900s, `--include-synthetic-256k`）本実行 → 結果をコミット＆プッシュ。
+
+## 2026-12-16 Gate 8B-Teacher 本実行（64K/128K + 合成256K）
+
+- **run**: `p8c_teacher_modes_bench_20261215T220408Z`（A100 80GB、ok、87.9s、$0.087405、repeats=2、mode別warmup）。初回 full run `...215808Z`（$0.088028）は warmup不足のため参考値として保全。
+- **capture**: layer 3, 128K, Q=(16,131072,256), K=(4,131072,256), H=(1,131072,4096), 50.8s。
+- **忠実度**: streaming / query_sampled は exact と max_abs_diff 2e-8〜4e-8、KL ~0。candidate_restricted (C=2048 blocks=8192 tokens) は outside_pool_mass_ratio **0.1858 (64K) / 0.2106 (128K)**、grad_cos 0.9833/0.9847、KL 3.15/3.49（単独Teacherとしては不採用、補正/拡大候補）。
+- **コスト**: 64K streaming 23.65ms / query_sampled 16.37ms (1.45x) / exact-128rows 11.39ms / exact-32rows 8.54ms / restricted 36.42ms。128K streaming 47.24ms / query_sampled 32.48ms (1.46x) / exact-128 22.62ms / exact-32 16.94ms / restricted 40.88ms。peak VRAM 5.1〜8.6 GiB (64K/128K、captured Q/K/H込み)。合成256K: streaming 62.5ms / 13.16GiB。
+- **判定**: Gate 8B-Teacher 完了。256K 本蒸留は **2-pass Streaming を主方式、Query Row Sampling を計算量削減の併用候補**として採用。Candidate-restricted は outside-pool ~20% のため独立アブレーション待ち。
+- **コスト累計**: 台帳 83 件、Function推定 **$19.901652**。推定残高（$11.29 基準）**約 $9.05**。

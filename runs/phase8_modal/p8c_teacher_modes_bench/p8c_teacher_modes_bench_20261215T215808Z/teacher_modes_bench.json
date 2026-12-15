@@ -1,0 +1,694 @@
+{
+  "schema_version": "1.0",
+  "experiment": "p8c_teacher_modes_bench",
+  "gate": "Gate 8B-Teacher",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_dir": "/vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "num_q_heads": 16,
+    "num_kv_heads": 4,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ]
+  },
+  "target_layer": 3,
+  "provenance": {
+    "qk_source": "real_frozen_qwen35_9b_forward_layer",
+    "qk_capture_wall_s": 51.04,
+    "corpus": {
+      "corpus_file": "/vol/data/train_corpus_v2/train.jsonl",
+      "doc_ids": [
+        "train_pg19_00001_44646625a4a8"
+      ],
+      "tokens_available": 1540899,
+      "char_count": 5443801,
+      "truncated": true,
+      "selection": "single_longest_non_evaluated_train_document"
+    },
+    "indexer_checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+    "note": "64K/128K Q/K are real post-RoPE Q/K captured from the frozen model's target layer via causal prefix slicing from the max-length forward. 256K synthetic is explicitly labeled synthetic and is not a real-model result."
+  },
+  "config": {
+    "lengths": [
+      65536,
+      131072
+    ],
+    "query_rows": 32,
+    "streaming_rows": 128,
+    "kv_chunk": 4096,
+    "candidate_pool_blocks": 2048,
+    "target_layer": null,
+    "include_synthetic_256k": true,
+    "repeats": 1,
+    "block_size": 4
+  },
+  "lengths": {
+    "65536": {
+      "length": 65536,
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 256,
+      "streaming_query_rows": 128,
+      "query_sampled_rows": 32,
+      "query_indices_streaming": [
+        32768,
+        33026,
+        33284,
+        33542,
+        33800,
+        34058,
+        34316,
+        34574,
+        34832,
+        35090,
+        35348,
+        35606,
+        35864,
+        36122,
+        36380,
+        36638,
+        36896,
+        37154,
+        37412,
+        37670,
+        37928,
+        38186,
+        38444,
+        38702,
+        38960,
+        39218,
+        39476,
+        39734,
+        39992,
+        40250,
+        40508,
+        40766,
+        41024,
+        41282,
+        41540,
+        41798,
+        42056,
+        42314,
+        42572,
+        42830,
+        43088,
+        43346,
+        43604,
+        43862,
+        44120,
+        44378,
+        44636,
+        44894,
+        45152,
+        45410,
+        45668,
+        45926,
+        46184,
+        46442,
+        46700,
+        46958,
+        47216,
+        47474,
+        47732,
+        47990,
+        48248,
+        48506,
+        48764,
+        49022,
+        49281,
+        49539,
+        49797,
+        50055,
+        50313,
+        50571,
+        50829,
+        51087,
+        51345,
+        51603,
+        51861,
+        52119,
+        52377,
+        52635,
+        52893,
+        53151,
+        53409,
+        53667,
+        53925,
+        54183,
+        54441,
+        54699,
+        54957,
+        55215,
+        55473,
+        55731,
+        55989,
+        56247,
+        56505,
+        56763,
+        57021,
+        57279,
+        57537,
+        57795,
+        58053,
+        58311,
+        58569,
+        58827,
+        59085,
+        59343,
+        59601,
+        59859,
+        60117,
+        60375,
+        60633,
+        60891,
+        61149,
+        61407,
+        61665,
+        61923,
+        62181,
+        62439,
+        62697,
+        62955,
+        63213,
+        63471,
+        63729,
+        63987,
+        64245,
+        64503,
+        64761,
+        65019,
+        65277,
+        65535
+      ],
+      "query_indices_query_sampled": [
+        32768,
+        33825,
+        34882,
+        35939,
+        36996,
+        38053,
+        39110,
+        40167,
+        41224,
+        42281,
+        43338,
+        44395,
+        45452,
+        46509,
+        47566,
+        48623,
+        49680,
+        50737,
+        51794,
+        52851,
+        53908,
+        54965,
+        56022,
+        57079,
+        58136,
+        59193,
+        60250,
+        61307,
+        62364,
+        63421,
+        64478,
+        65535
+      ],
+      "modes": {
+        "streaming": {
+          "wall_ms_median": 36.507,
+          "wall_ms_all": [
+            36.507
+          ],
+          "peak_vram_mib": 5213.96,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 128,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 8388608,
+          "max_abs_diff_vs_exact": 4e-08,
+          "kl_from_exact": 0.0
+        },
+        "exact_full_sampled_rows": {
+          "wall_ms_median": 67.265,
+          "wall_ms_all": [
+            67.265
+          ],
+          "peak_vram_mib": 6115.89,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 128,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 134217728
+        },
+        "query_sampled": {
+          "wall_ms_median": 87.003,
+          "wall_ms_all": [
+            87.003
+          ],
+          "peak_vram_mib": 5101.06,
+          "repeats": 1,
+          "mode": "query_sampled",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 2097152,
+          "max_abs_diff_vs_exact": 2e-08,
+          "kl_from_exact": 0.0,
+          "exact_reference_wall_ms": 114.957,
+          "exact_reference_peak_vram_mib": 5326.39
+        },
+        "candidate_restricted": {
+          "wall_ms_median": 102.03,
+          "wall_ms_all": [
+            102.03
+          ],
+          "peak_vram_mib": 5067.39,
+          "repeats": 1,
+          "mode": "candidate_restricted",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.185834,
+          "peak_logit_elements": 131840,
+          "max_abs_diff_vs_exact": 0.04020122,
+          "kl_from_exact": 3.15301919,
+          "pool_source": "real_indexer_topc",
+          "candidate_pool_blocks": 2048,
+          "grad_cosine_vs_exact": 0.983273
+        },
+        "exact_full_query_rows": {
+          "wall_ms_median": 84.451,
+          "wall_ms_all": [
+            84.451
+          ],
+          "peak_vram_mib": 5328.39,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 33554432
+        },
+        "streaming_on_query_rows": {
+          "wall_ms_median": 81.865,
+          "wall_ms_all": [
+            81.865
+          ],
+          "peak_vram_mib": 5112.06,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 2097152,
+          "max_abs_diff_vs_exact": 1e-08,
+          "kl_from_exact": 1e-08
+        }
+      },
+      "cost_summary": {
+        "streaming_rows": 128,
+        "query_sampled_rows": 32,
+        "streaming_wall_ms": 36.507,
+        "query_sampled_wall_ms": 87.003,
+        "measured_row_count_ratio": 4.0,
+        "measured_time_ratio_streaming_over_query_sampled": 0.42,
+        "note": "Wall time includes Python/PyTorch overhead and is for the measured row counts; row-count scaling is not linear at small Q because of fixed overhead."
+      }
+    },
+    "131072": {
+      "length": 131072,
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 256,
+      "streaming_query_rows": 128,
+      "query_sampled_rows": 32,
+      "query_indices_streaming": [
+        65536,
+        66052,
+        66568,
+        67084,
+        67600,
+        68116,
+        68632,
+        69148,
+        69664,
+        70180,
+        70696,
+        71212,
+        71728,
+        72244,
+        72760,
+        73276,
+        73792,
+        74308,
+        74824,
+        75340,
+        75856,
+        76372,
+        76889,
+        77405,
+        77921,
+        78437,
+        78953,
+        79469,
+        79985,
+        80501,
+        81017,
+        81533,
+        82049,
+        82565,
+        83081,
+        83597,
+        84113,
+        84629,
+        85145,
+        85661,
+        86177,
+        86693,
+        87209,
+        87725,
+        88241,
+        88757,
+        89273,
+        89789,
+        90305,
+        90821,
+        91337,
+        91853,
+        92369,
+        92885,
+        93401,
+        93917,
+        94433,
+        94949,
+        95465,
+        95981,
+        96497,
+        97013,
+        97529,
+        98045,
+        98562,
+        99078,
+        99594,
+        100110,
+        100626,
+        101142,
+        101658,
+        102174,
+        102690,
+        103206,
+        103722,
+        104238,
+        104754,
+        105270,
+        105786,
+        106302,
+        106818,
+        107334,
+        107850,
+        108366,
+        108882,
+        109398,
+        109914,
+        110430,
+        110946,
+        111462,
+        111978,
+        112494,
+        113010,
+        113526,
+        114042,
+        114558,
+        115074,
+        115590,
+        116106,
+        116622,
+        117138,
+        117654,
+        118170,
+        118686,
+        119202,
+        119718,
+        120235,
+        120751,
+        121267,
+        121783,
+        122299,
+        122815,
+        123331,
+        123847,
+        124363,
+        124879,
+        125395,
+        125911,
+        126427,
+        126943,
+        127459,
+        127975,
+        128491,
+        129007,
+        129523,
+        130039,
+        130555,
+        131071
+      ],
+      "query_indices_query_sampled": [
+        65536,
+        67650,
+        69764,
+        71878,
+        73992,
+        76106,
+        78220,
+        80334,
+        82448,
+        84562,
+        86676,
+        88790,
+        90904,
+        93018,
+        95132,
+        97246,
+        99361,
+        101475,
+        103589,
+        105703,
+        107817,
+        109931,
+        112045,
+        114159,
+        116273,
+        118387,
+        120501,
+        122615,
+        124729,
+        126843,
+        128957,
+        131071
+      ],
+      "modes": {
+        "streaming": {
+          "wall_ms_median": 129.608,
+          "wall_ms_all": [
+            129.608
+          ],
+          "peak_vram_mib": 6630.96,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 128,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 8388608,
+          "max_abs_diff_vs_exact": 3e-08,
+          "kl_from_exact": 0.0
+        },
+        "exact_full_sampled_rows": {
+          "wall_ms_median": 152.242,
+          "wall_ms_all": [
+            152.242
+          ],
+          "peak_vram_mib": 8597.39,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 128,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 268435456
+        },
+        "query_sampled": {
+          "wall_ms_median": 149.789,
+          "wall_ms_all": [
+            149.789
+          ],
+          "peak_vram_mib": 6528.56,
+          "repeats": 1,
+          "mode": "query_sampled",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 2097152,
+          "max_abs_diff_vs_exact": 4e-08,
+          "kl_from_exact": 0.0,
+          "exact_reference_wall_ms": 137.176,
+          "exact_reference_peak_vram_mib": 7019.89
+        },
+        "candidate_restricted": {
+          "wall_ms_median": 161.731,
+          "wall_ms_all": [
+            161.731
+          ],
+          "peak_vram_mib": 6499.39,
+          "repeats": 1,
+          "mode": "candidate_restricted",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.210621,
+          "peak_logit_elements": 131840,
+          "max_abs_diff_vs_exact": 0.03366063,
+          "kl_from_exact": 3.49373436,
+          "pool_source": "real_indexer_topc",
+          "candidate_pool_blocks": 2048,
+          "grad_cosine_vs_exact": 0.984731
+        },
+        "exact_full_query_rows": {
+          "wall_ms_median": 111.023,
+          "wall_ms_all": [
+            111.023
+          ],
+          "peak_vram_mib": 7023.89,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 67108864
+        },
+        "streaming_on_query_rows": {
+          "wall_ms_median": 142.359,
+          "wall_ms_all": [
+            142.359
+          ],
+          "peak_vram_mib": 6548.06,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 32,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 2097152,
+          "max_abs_diff_vs_exact": 1e-08,
+          "kl_from_exact": -0.0
+        }
+      },
+      "cost_summary": {
+        "streaming_rows": 128,
+        "query_sampled_rows": 32,
+        "streaming_wall_ms": 129.608,
+        "query_sampled_wall_ms": 149.789,
+        "measured_row_count_ratio": 4.0,
+        "measured_time_ratio_streaming_over_query_sampled": 0.865,
+        "note": "Wall time includes Python/PyTorch overhead and is for the measured row counts; row-count scaling is not linear at small Q because of fixed overhead."
+      }
+    }
+  },
+  "analytical_256k": {
+    "32768": {
+      "exact_full": {
+        "peak_logit_mib": 65536.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00195
+      },
+      "query_sampled": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00098
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 16.0,
+        "flops_ratio_vs_exact": 0.000244
+      }
+    },
+    "65536": {
+      "exact_full": {
+        "peak_logit_mib": 262144.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00098
+      },
+      "query_sampled": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00049
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 16.0,
+        "flops_ratio_vs_exact": 6.1e-05
+      }
+    },
+    "131072": {
+      "exact_full": {
+        "peak_logit_mib": 1048576.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00049
+      },
+      "query_sampled": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00024
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 16.0,
+        "flops_ratio_vs_exact": 1.5e-05
+      }
+    },
+    "262144": {
+      "exact_full": {
+        "peak_logit_mib": 4194304.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00024
+      },
+      "query_sampled": {
+        "peak_logit_mib": 8.0,
+        "flops_ratio_vs_exact": 0.00012
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 16.0,
+        "flops_ratio_vs_exact": 4e-06
+      }
+    }
+  },
+  "synthetic_256k": {
+    "provenance": "synthetic_random_bf16_tensors_NOT_real_model",
+    "seq_len": 262144,
+    "h_q": 16,
+    "h_kv": 4,
+    "head_dim": 256,
+    "streaming_32rows": {
+      "wall_ms_median": 189.749,
+      "wall_ms_all": [
+        189.749
+      ],
+      "peak_vram_mib": 13155.56,
+      "repeats": 1,
+      "peak_logit_elements": 2097152
+    },
+    "query_sampled_32rows": {
+      "wall_ms_median": 303.144,
+      "wall_ms_all": [
+        303.144
+      ],
+      "peak_vram_mib": 13165.56,
+      "repeats": 1,
+      "peak_logit_elements": 2097152
+    }
+  },
+  "elapsed_wall_s": 74.304
+}
