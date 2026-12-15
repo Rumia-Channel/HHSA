@@ -2445,3 +2445,45 @@ experiments:
       - "32"
       - --max-wall-s
       - "360"
+
+  p8b_formal_gate_64k:
+    priority: P8B-formal-gate-64k
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 1400
+    description: "Pre-registered Gate 8B-L4 (64K) formal dev evaluation on 9 PG-19 books: Dense native vs Selective g4 BF16 K4096/C16384 and K8192/C32768, 15 needle trials, strict CI criteria."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_formal_gate
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt
+      - --lengths
+      - "65536"
+      - --budget-specs
+      - "4096:16384"
+      - "8192:32768"
+      - --n-books
+      - "9"
+      - --nll-eval-tokens
+      - "32"
+      - --retrieval-trials
+      - "15"
+      - --max-new-tokens
+      - "24"
+      - --bootstrap-resamples
+      - "10000"
+      - --speed-gen-tokens
+      - "24"
+      - --speed-repeats
+      - "2"
+      - --max-wall-s
+      - "1250"
+      - --resume
