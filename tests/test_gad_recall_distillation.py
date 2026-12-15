@@ -2000,3 +2000,29 @@ def test_arm6c_arm6d_config_and_strict_loss_branch_continuation(
         assert len(res["stage_checkpoints"]) == 1
         assert res["stage_checkpoints"][0]["stage_index"] == 1
 
+
+
+def test_legacy_loss_config_resume_normalization() -> None:
+    """trainer_state.pt saved before restrict_kl_mode must still strict-resume."""
+    legacy = {
+        "lambda_kl": 1.0,
+        "lambda_answer": 0.3,
+        "mu_margin": 0.1,
+        "margin": 2.0,
+        "restrict_kl": False,
+        "restrict_topk_blocks": 128,
+        "kl_rows": 2048,
+        "teacher_pool": "sum",
+    }
+    current = {**legacy, "restrict_kl_mode": "student_topk"}
+    assert gad._normalize_loss_config_for_resume(legacy) == gad._normalize_loss_config_for_resume(current)
+
+    # Real loss hyperparameter differences must still be detected.
+    changed = {**legacy, "lambda_answer": 0.0}
+    assert gad._normalize_loss_config_for_resume(legacy) != gad._normalize_loss_config_for_resume(changed)
+    # With restrict_kl=True the legacy implicit default is student_topk.
+    legacy_rkl = {**legacy, "restrict_kl": True, "restrict_topk_blocks": 128}
+    current_rkl = {**legacy_rkl, "restrict_kl_mode": "student_topk"}
+    assert gad._normalize_loss_config_for_resume(legacy_rkl) == gad._normalize_loss_config_for_resume(current_rkl)
+    union_rkl = {**legacy_rkl, "restrict_kl_mode": "union_topk"}
+    assert gad._normalize_loss_config_for_resume(legacy_rkl) != gad._normalize_loss_config_for_resume(union_rkl)
