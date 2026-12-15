@@ -3186,12 +3186,29 @@ def run_gad_recall_distillation(
     stage_fingerprints = [stage.fingerprint for stage in stage_plans]
     if strict_resume is not None:
         assert strict_resume["state"] is not None
+        stored_extra = dict((strict_resume["state"] or {}).get("extra") or {})
+        validate_extra: dict[str, Any] = {
+            "stage_fingerprints": stage_fingerprints,
+            "flat_length": len(flat),
+        }
+        # Continuing a completed curriculum with appended tail stages is allowed only when
+        # the stored stage-fingerprint list is an exact prefix of the current plan.
+        old_fp = stored_extra.get("stage_fingerprints")
+        if (
+            isinstance(old_fp, list)
+            and len(stage_fingerprints) >= len(old_fp)
+            and stage_fingerprints[: len(old_fp)] == old_fp
+        ):
+            validate_extra["stage_fingerprints"] = old_fp
+        old_len = stored_extra.get("flat_length")
+        if isinstance(old_len, int) and len(flat) >= int(old_len):
+            validate_extra["flat_length"] = int(old_len)
         validate_strict_resume_state(
             strict_resume["state"],
             trainer="gad_recall_distillation",
             seed=seed,
             run_config={},
-            extra={"stage_fingerprints": stage_fingerprints, "flat_length": len(flat)},
+            extra=validate_extra,
         )
 
     backend = GADRecallDistillationBackend(
