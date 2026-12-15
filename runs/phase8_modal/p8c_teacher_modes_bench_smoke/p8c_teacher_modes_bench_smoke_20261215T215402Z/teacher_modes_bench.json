@@ -1,0 +1,265 @@
+{
+  "schema_version": "1.0",
+  "experiment": "p8c_teacher_modes_bench",
+  "gate": "Gate 8B-Teacher",
+  "gpu_name": "NVIDIA A100-SXM4-80GB",
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_dir": "/vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "num_q_heads": 16,
+    "num_kv_heads": 4,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ]
+  },
+  "target_layer": 3,
+  "provenance": {
+    "qk_source": "real_frozen_qwen35_9b_forward_layer",
+    "qk_capture_wall_s": 73.766,
+    "corpus": {
+      "corpus_file": "/vol/data/train_corpus_v2/train.jsonl",
+      "doc_ids": [
+        "train_pg19_00001_44646625a4a8"
+      ],
+      "tokens_available": 1540899,
+      "char_count": 5443801,
+      "truncated": true,
+      "selection": "single_longest_non_evaluated_train_document"
+    },
+    "indexer_checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt",
+    "note": "64K/128K Q/K are real post-RoPE Q/K captured from the frozen model's target layer via causal prefix slicing from the max-length forward. 256K synthetic is explicitly labeled synthetic and is not a real-model result."
+  },
+  "config": {
+    "lengths": [
+      8192
+    ],
+    "query_rows": 8,
+    "streaming_rows": 16,
+    "kv_chunk": 4096,
+    "candidate_pool_blocks": 2048,
+    "target_layer": null,
+    "include_synthetic_256k": false,
+    "repeats": 1,
+    "block_size": 4
+  },
+  "lengths": {
+    "8192": {
+      "length": 8192,
+      "q_heads": 16,
+      "kv_heads": 4,
+      "head_dim": 256,
+      "streaming_query_rows": 16,
+      "query_sampled_rows": 8,
+      "query_indices_streaming": [
+        4096,
+        4369,
+        4642,
+        4915,
+        5188,
+        5461,
+        5734,
+        6007,
+        6280,
+        6553,
+        6826,
+        7099,
+        7372,
+        7645,
+        7918,
+        8191
+      ],
+      "query_indices_query_sampled": [
+        4096,
+        4681,
+        5266,
+        5851,
+        6436,
+        7021,
+        7606,
+        8191
+      ],
+      "modes": {
+        "streaming": {
+          "wall_ms_median": 363.961,
+          "wall_ms_all": [
+            363.961
+          ],
+          "peak_vram_mib": 469.17,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 16,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 1048576,
+          "max_abs_diff_vs_exact": 1e-08,
+          "kl_from_exact": -2e-08
+        },
+        "exact_full_sampled_rows": {
+          "wall_ms_median": 22.899,
+          "wall_ms_all": [
+            22.899
+          ],
+          "peak_vram_mib": 465.51,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 16,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 2097152
+        },
+        "query_sampled": {
+          "wall_ms_median": 10.682,
+          "wall_ms_all": [
+            10.682
+          ],
+          "peak_vram_mib": 459.14,
+          "repeats": 1,
+          "mode": "query_sampled",
+          "query_count": 8,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 524288,
+          "max_abs_diff_vs_exact": 1e-08,
+          "kl_from_exact": -1e-08,
+          "exact_reference_wall_ms": 12.285,
+          "exact_reference_peak_vram_mib": 457.26
+        },
+        "candidate_restricted": {
+          "wall_ms_median": 28.597,
+          "wall_ms_all": [
+            28.597
+          ],
+          "peak_vram_mib": 569.59,
+          "repeats": 1,
+          "mode": "candidate_restricted",
+          "query_count": 8,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 131008,
+          "max_abs_diff_vs_exact": 0.03132878,
+          "kl_from_exact": 0.00107141,
+          "pool_source": "real_indexer_topc",
+          "candidate_pool_blocks": 2048,
+          "grad_cosine_vs_exact": 0.977067
+        },
+        "exact_full_query_rows": {
+          "wall_ms_median": 11.15,
+          "wall_ms_all": [
+            11.15
+          ],
+          "peak_vram_mib": 457.33,
+          "repeats": 1,
+          "mode": "exact_full",
+          "query_count": 8,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 1048576
+        },
+        "streaming_on_query_rows": {
+          "wall_ms_median": 15.275,
+          "wall_ms_all": [
+            15.275
+          ],
+          "peak_vram_mib": 460.52,
+          "repeats": 1,
+          "mode": "streaming",
+          "query_count": 8,
+          "outside_pool_mass_ratio": 0.0,
+          "peak_logit_elements": 524288,
+          "max_abs_diff_vs_exact": 1e-08,
+          "kl_from_exact": 2e-08
+        }
+      },
+      "cost_summary": {
+        "streaming_rows": 16,
+        "query_sampled_rows": 8,
+        "streaming_wall_ms": 363.961,
+        "query_sampled_wall_ms": 10.682,
+        "measured_row_count_ratio": 2.0,
+        "measured_time_ratio_streaming_over_query_sampled": 34.072,
+        "note": "Wall time includes Python/PyTorch overhead and is for the measured row counts; row-count scaling is not linear at small Q because of fixed overhead."
+      }
+    }
+  },
+  "analytical_256k": {
+    "32768": {
+      "exact_full": {
+        "peak_logit_mib": 65536.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 0.00049
+      },
+      "query_sampled": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 0.00024
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 4.0,
+        "flops_ratio_vs_exact": 6.1e-05
+      }
+    },
+    "65536": {
+      "exact_full": {
+        "peak_logit_mib": 262144.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 0.00024
+      },
+      "query_sampled": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 0.00012
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 4.0,
+        "flops_ratio_vs_exact": 1.5e-05
+      }
+    },
+    "131072": {
+      "exact_full": {
+        "peak_logit_mib": 1048576.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 0.00012
+      },
+      "query_sampled": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 6e-05
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 4.0,
+        "flops_ratio_vs_exact": 4e-06
+      }
+    },
+    "262144": {
+      "exact_full": {
+        "peak_logit_mib": 4194304.0,
+        "flops_ratio_vs_exact": 1.0
+      },
+      "streaming": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 6e-05
+      },
+      "query_sampled": {
+        "peak_logit_mib": 2.0,
+        "flops_ratio_vs_exact": 3e-05
+      },
+      "candidate_restricted": {
+        "peak_logit_mib": 4.0,
+        "flops_ratio_vs_exact": 1e-06
+      }
+    }
+  },
+  "synthetic_256k": null,
+  "elapsed_wall_s": 105.608
+}

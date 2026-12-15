@@ -537,3 +537,12 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - **Phase 8C 契約修正**: transformers v5.24.0 の `Gemma4TextAttention.forward` で `attention_k_eq_v=true` が `p=k_proj(hidden)` に対し `key=RoPE(k_norm(p))`, `value=v_norm(p)` を AttentionInterface に渡すことを確認。旧 `Phase8CAdapterBackend` は post-RoPE の `key` を `shared_proj_p` として渡し二重適用になっていたため、`AttentionInputs.shared_proj_p` optional 追加・`_HybridAdapter` の opt-in 取得・`Phase8CAdapterBackend` の raw p 必須化、KIVI/複数 Prefill fail-safe guard、D512 Adapter decode の `NotImplementedError` を実装。新規 `tests/test_phase8c_adapter_contract.py` 8件は A10 で合格。
 - **コスト**: 本セッション新規 8 run 合計 **$1.933365**（Function推定）。台帳 80 件累計 **$19.593164**（Volume台帳 **$19.693401**）。推定残高 **約 $9.36**（実ダッシュボード残高は未確認）。
 - **仕様変更・採用**: 上記の通り。詳細・表・次セッション手順は [docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6 を正本とする。本セッションはユーザー指示によりここで中断（commit & push 済み、以降の有料実行は未実施）。
+
+## 2026-12-16 Teacher smoke 再実行（続行セッション）
+
+- **run**: `p8c_teacher_modes_bench_smoke_20261215T215402Z`（A100 80GB、status **ok**、133.9s、Function推定 **$0.133055**）。
+- Q/K capture 成功（layer 3, 8K, Q=(16,8192,256), K=(4,8192,256), H=(1,8192,4096), 73.8s）。
+- streaming / query_sampled は exact と max_abs_diff 1e-8・KL ~0（数値一致）。candidate_restricted は real Indexer Top-C 2048 blocks で outside_pool_mass_ratio 0.0（8K では C が全ブロックを覆うため）、grad_cosine 0.977067、KL 0.00107。
+- 計測上の注意: 初回 streaming wall time 364ms は cold allocation を含む。64K/128K 本実行前に mode 別ウォームアップを追加する。
+- コスト累計: 台帳 81 件、Function推定 **$19.726219**。推定残高（$11.29 基準）**約 $9.23**。
+- 次: mode別ウォームアップ追加の小コミット → `p8c_teacher_modes_bench`（64K/128K, timeout 900s, `--include-synthetic-256k`）本実行 → 結果をコミット＆プッシュ。

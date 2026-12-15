@@ -146,3 +146,15 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 3. `p8c_whole_model_gpu_verify` 再実行と、Phase 8C全体ランタイム（`Phase8CAdapterBackend` 経由の D512 decode 含む）の実モデル E2E 検証。
 4. 未コミットの事前データ・旧run成果物の整理（`data/pg19_long_v1`, `data/train_corpus_v2`, `data/recall_grid_v2`, `results/` 等）。
 5. STATUS 更新・台帳同期は本セッションで実施済み。
+
+
+### 6.7 2026-12-16 Teacher smoke 再実行（成功）
+
+- **run**: `p8c_teacher_modes_bench_smoke_20261215T215402Z`（A100 80GB、status **ok**、133.9s、Function推定 **$0.133055**）。
+- Q/K capture 成功: layer 3、8K tokens、Q=(16,8192,256), K=(4,8192,256), H=(1,8192,4096)、capture 73.8s。
+- smoke 結果（8K、streaming 16 rows / query_sampled 8 rows）:
+  - `streaming` vs exact（同 16 rows）: max_abs_diff **1e-8**、KL **-2e-8**、peak logits 1,048,576。
+  - `query_sampled` vs exact（同 8 rows）: max_abs_diff **1e-8**、KL **-1e-8**、peak logits 524,288。
+  - `candidate_restricted`（real Indexer Top-C 2048 blocks、8 rows）: outside_pool_mass_ratio **0.0**（8K では C=2048 blocks=8192 tokens が全ブロックを覆うため。64K/128K で初めて有意な outside mass を測れる）、grad_cosine **0.977067**、KL **0.00107**、max_abs_diff 0.0313、peak logits 131,008。
+  - 参考 wall time（1 repeat、初回 allocation 含む）: streaming 364.0ms、query_sampled 10.7ms、exact 11.2-22.9ms、restricted 28.6ms。**初回 streaming 計測は cold allocation の影響を含むため、64K/128K 本実行では mode 別ウォームアップを追加してから計測する**。
+- 次: 64K/128K 本実行（`p8c_teacher_modes_bench`、timeout 900s、`--include-synthetic-256k`）で Gate 8B-Teacher の方式を決定する。
