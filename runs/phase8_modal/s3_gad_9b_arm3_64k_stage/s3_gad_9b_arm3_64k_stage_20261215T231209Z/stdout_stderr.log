@@ -1,0 +1,14 @@
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   4%|▍         | 32/760 [00:00<00:02, 277.81it/s]Loading weights:   8%|▊         | 60/760 [00:00<00:02, 253.60it/s]Loading weights:  11%|█▏        | 87/760 [00:00<00:02, 244.02it/s]Loading weights:  16%|█▌        | 119/760 [00:00<00:02, 258.47it/s]Loading weights:  20%|█▉        | 150/760 [00:00<00:02, 263.71it/s]Loading weights:  29%|██▉       | 222/760 [00:00<00:01, 392.08it/s]Loading weights:  34%|███▍      | 262/760 [00:00<00:01, 305.77it/s]Loading weights:  39%|███▉      | 296/760 [00:01<00:01, 276.98it/s]Loading weights:  43%|████▎     | 326/760 [00:01<00:01, 280.53it/s]Loading weights:  47%|████▋     | 356/760 [00:01<00:01, 282.41it/s]Loading weights:  52%|█████▏    | 392/760 [00:01<00:01, 298.17it/s]Loading weights:  58%|█████▊    | 438/760 [00:01<00:00, 339.94it/s]Loading weights:  68%|██████▊   | 519/760 [00:01<00:00, 464.66it/s]Loading weights:  78%|███████▊  | 593/760 [00:01<00:00, 542.10it/s]Loading weights: 100%|██████████| 760/760 [00:01<00:00, 445.46it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 4044, in <module>
+    main()
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 4016, in main
+    run_gad_recall_distillation(
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 3056, in run_gad_recall_distillation
+    validate_strict_resume_state(
+  File "/app/src/hhsa/training/distillation.py", line 455, in validate_strict_resume_state
+    raise ValueError(
+ValueError: Strict resume config mismatch for 'stage_tokens': trainer_state.pt has [{'seq_len': 8192, 'tokens': 524288}, {'seq_len': 16384, 'tokens': 1048576}, {'seq_len': 32768, 'tokens': 1048576}], current run has [{'seq_len': 8192, 'tokens': 524288}, {'seq_len': 16384, 'tokens': 1048576}, {'seq_len': 32768, 'tokens': 1048576}, {'seq_len': 65536, 'tokens': 1572864}]
+[W1215 23:13:09.303690190 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

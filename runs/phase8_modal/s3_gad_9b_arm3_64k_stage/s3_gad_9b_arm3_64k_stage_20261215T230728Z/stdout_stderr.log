@@ -1,0 +1,14 @@
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   6%|▋         | 49/760 [00:00<00:01, 474.48it/s]Loading weights:  13%|█▎        | 97/760 [00:00<00:03, 188.90it/s]Loading weights:  17%|█▋        | 132/760 [00:00<00:02, 213.16it/s]Loading weights:  21%|██        | 160/760 [00:00<00:02, 227.51it/s]Loading weights:  27%|██▋       | 206/760 [00:00<00:02, 270.08it/s]Loading weights:  31%|███       | 237/760 [00:00<00:02, 238.10it/s]Loading weights:  35%|███▌      | 269/760 [00:01<00:01, 257.15it/s]Loading weights:  41%|████      | 311/760 [00:01<00:01, 270.80it/s]Loading weights:  45%|████▍     | 340/760 [00:01<00:01, 267.64it/s]Loading weights:  52%|█████▏    | 392/760 [00:01<00:01, 296.53it/s]Loading weights:  57%|█████▋    | 435/760 [00:01<00:00, 325.20it/s]Loading weights:  65%|██████▌   | 497/760 [00:01<00:00, 395.95it/s]Loading weights: 100%|██████████| 760/760 [00:01<00:00, 433.05it/s]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 4006, in <module>
+    main()
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 3978, in main
+    run_gad_recall_distillation(
+  File "/app/src/hhsa/training/gad_recall_distillation.py", line 3018, in run_gad_recall_distillation
+    validate_strict_resume_state(
+  File "/app/src/hhsa/training/distillation.py", line 455, in validate_strict_resume_state
+    raise ValueError(
+ValueError: Strict resume config mismatch for 'loss_config': trainer_state.pt has {'lambda_kl': 1.0, 'lambda_answer': 0.3, 'mu_margin': 0.1, 'margin': 2.0, 'restrict_kl': False, 'restrict_topk_blocks': 128, 'kl_rows': 2048, 'teacher_pool': 'sum'}, current run has {'lambda_kl': 1.0, 'lambda_answer': 0.3, 'mu_margin': 0.1, 'margin': 2.0, 'restrict_kl': False, 'restrict_topk_blocks': 128, 'restrict_kl_mode': 'student_topk', 'kl_rows': 2048, 'teacher_pool': 'sum'}
+[W1215 23:08:26.154975820 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())

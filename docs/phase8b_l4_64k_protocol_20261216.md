@@ -42,3 +42,15 @@ K4096/K8192 の両方を同一プロトコルで評価し、stric 基準を満�
 - コマンド: `hhsa.training.gad_recall_distillation --config configs/gad_recall_distill_qwen35_9b.yaml --arm arm3_mix_gad_g4_recall --host qwen35-9b --model-root /vol/models --prep-cache-dir /vol/data/prep_cache --recall-train-file ...(8 files)... --resume .../trainer_state.pt --resume-indexer-checkpoint .../indexer.pt --expect-checkpoint-sha256 2452... --run-dir {out_dir} --max-tokens 4194304 --max-opt-steps 184 --save-every-steps 8 --seed 42`。
 - A100 80GB、timeout 1100s。成功後、`stage3_L65536_indexer.pt` を保存し、**同一 64K Gate プロトコル**（9 PG-19 books、K4096/K8192、15 needle trials、strict 基準）で再評価する。
 - 合否: 64K Gate の strict 基準（平均・CI 上限 <= 0.03、retrieval drop <= 2 pp）を満たせば Gate 8B-L4 合格。満たさなければ学習量・loss 設計の追加検討が必要として記録。
+
+### 64K Stage 蒸留 実行結果（2026-12-16）
+
+- 初回試行 3件は strict-resume 互換性不足で失敗（`restrict_kl_mode` 欠落、`max_tokens`、`stage_tokens`/`stage_fingerprints` の 3→4 stage 拡張）。後方互換正規化（既存stageの完全一致を維持しつつ tail stage 追加・horizon 拡張のみ許可）を実装して再実行。
+  - 失敗 run: `s3_gad_9b_arm3_64k_stage_20261215T230728Z`（$0.050912）、`...230946Z`（$0.047822）、`...231209Z`（$0.052739）、`...231451Z`（$0.333088、cache build 272.6s の後 fingerprint mismatch）。
+- **成功 run**: `s3_gad_9b_arm3_64k_stage_20261215T232257Z`（A100 80GB、ok、450.1s、$0.447390）。
+  - 再開元: arm3 step 160（32K stage 完）、indexer SHA `2452f34f...` 一致。
+  - step 161–184（Stage 3, L=65536, 24 steps、t_step 13.2s、VRAM 25.68 GiB、t_teach 5.0s）、step161のみ初回 63.5s（compile）。
+  - 学習後: `tokens_seen=4,173,734`、`opt_steps=184`、`backbone_preserved=true`。
+  - 保存: `stage3_L65536_indexer.pt` SHA-256 `22c27acd6b322241b1d09b78b156ac8473c2e179d37f2597c35c0c14bbae2177`、final `indexer.pt` SHA-256 `6c4e80d6a8efa2d33c81384b038b84eb7755d139a3bf02bddbda407ee2a16a34`。
+  - 64K recall buckets cache を Volume に新規保存（key `ab9fb9c3072d...`、以降 hit）。
+- 次: `stage3_L65536_indexer.pt` を arm3_stage0 と差し替えて、同一 64K Gate プロトコル（9 books, K4096/K8192, 15 trials, strict CI）で再評価する（preset `p8b_formal_gate_64k_stage3`）。
