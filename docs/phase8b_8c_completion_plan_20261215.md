@@ -205,3 +205,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
   - **strict 基準合格 → `formal_gate_passed=true` / `gate_outcome=passed`**
   - graph speed: Dense prefill 2835.5ms / TPOT **16.80ms/tok** / peak 22946.2MiB、HHSA prefill 2831.5ms / TPOT **26.91ms/tok** / peak 22972.9MiB（KV 1075MiB）。**品質は合格だが Decode は Dense より 60% 遅く、高予算（K/L=25%）の非効率な構成**。
 - **Gate 8B-L3 の記録**: 主要アーム K2048/K4096 は strict CI 不合格のまま保全。**追加の高予算 K8192/C32768 であれば同一 strict 基準を満たす**（L3 補助構成合格）。実運用の標準構成は、次段の 64K/256K 学習・Adaptive K/C 設計で速度と品質のトレードオフを再評価する。閾値・データ・sealed test は変更していない。
+
+### 6.11 2026-12-16 2D Sparse Prefill `tl.dot` 精度別ベンチマーク（Phase 8C）
+
+- 動機: §6.9 で IEEE FP32 強制後の Step4 2D Prefill が 8K 0.693x / 16K 1.192x と振るわなかったため、`TritonPrefill2DConfig.dot_precision`（`ieee` / `tf32x3` / `tf32`）を追加し、同一 Step4 検証（L=1024 parity + L=8K/16K benchmark、D=64, H=8/2）で比較した。
+- 実行: `p8c_prefill2d_tf32x3_20261215T222104Z`（A100, ok, 13.4s, $0.013299）、`p8c_prefill2d_tf32_20261215T222212Z`（A100, ok, 12.2s, $0.012123）。既存 `p8c_triton_gpu_smoke_20261215T220849Z` の ieee 値を併記。
+
+| precision | full-tile parity max diff | 8K sparse ms (vs dense) | 16K sparse ms (vs dense) | 8K/16K peak VRAM MiB |
+|---|---:|---|---|---|
+| `ieee` | 2e-6 | 0.9545 (0.693x) | 1.842 (1.192x) | 68.4 / 128.6 (dense 76.6 / 129.1) |
+| **`tf32x3`** | **1e-6** | **0.4117 (1.616x)** | **0.8106 (2.722x)** | 52.1 / 112.4 (dense 60.4 / 112.9) |
+| `tf32` | 2.442e-3 | 0.1807 (3.724x) | 0.3492 (6.297x) | 52.1 / 112.4 |
+
+- **結論**: `tf32x3` は FP32 級の parity（1e-6）を維持しつつ **8K 1.62x / 16K 2.72x** の速度改善と VRAM 削減を達成（A100）。`tf32` 単発は最速だが parity 2.4e-3 と大きいため、FP32 参照が要求される検証には不適。デフォルトは移植性のため `ieee` のまま、A100/H100 の高速運用には `tf32x3` を推奨設定とする。D=64 合成ベンチの結果であり、D=256 実 9B 形状での確認と Gate 8C の 256K TTFT 実測は別途必要。
+- 追記: p8b の 2D Prefill arm6 は IEEE 設定のまま 32K 品質 +0.1976 と不採用。tf32x3 は速度を改善するが、選択品質の劣化（q-tile 単位の粗い候補選択）は別問題として残る。

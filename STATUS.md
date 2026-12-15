@@ -571,3 +571,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - graph speed: Dense 2835.5ms / 16.80ms/tok / 22946MiB、HHSA 2831.5ms / 26.91ms/tok / 22973MiB（Decode は Dense 比 +60% 遅い高予算構成）。
 - **Gate 8B-L3 記録**: 主要アーム K2048/K4096 は strict CI 不合格のまま保全。**補助的な高予算 K8192/C32768 で同一 strict 基準を満たす**。標準構成は 64K/256K 段階で速度・品質トレードオフを再評価。
 - **コスト累計**: 台帳 86 件、Function推定 **$20.361710**。推定残高（$11.29基準）**約 $8.59**。
+
+## 2026-12-16 2D Sparse Prefill 精度別ベンチマーク（Phase 8C）
+
+- `TritonPrefill2DConfig.dot_precision`（ieee/tf32x3/tf32）を追加し、Step4 同一条件（D=64, H=8/2, L=8K/16K）で比較。
+- **tf32x3**: parity **1e-6**、8K **0.4117ms（1.616x）**、16K **0.8106ms（2.722x）**、peak VRAM 52.1/112.4 MiB（dense 60.4/112.9）。**FP32級精度を維持しつつ速度改善**。
+- tf32: parity 2.442e-3、8K 0.1807ms（3.724x）、16K 0.3492ms（6.297x）。ieee: parity 2e-6、8K 0.9545ms（0.693x）、16K 1.842ms（1.192x）。
+- デフォルトは移植性のため ieee のまま、tf32x3 を A100/H100 推奨設定として記録。D=64 合成ベンチであり D=256 実形状・256K TTFT は未検証。
+- **コスト累計**: 台帳 88 件、Function推定 **$20.387132**。推定残高（$11.29基準）**約 $8.56**。
