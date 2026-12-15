@@ -486,6 +486,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
     d_chunk: int = 0,
     q_block: int = 32,
     kv_block: int = 32,
+    lengths: Sequence[int] = (8192, 16384),
 ) -> dict[str, Any]:
     """Compare CSR 2D Block-Sparse Prefill vs Dense SDPA across L=8192 & L=16384."""
     if q_heads % kv_heads != 0:
@@ -517,7 +518,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
     )
     parity_max_diff = float((out_tri_full - out_sdpa_full).abs().max().item())
 
-    for seq_len in (8192, 16384):
+    for seq_len in lengths:
         cfg = TritonPrefill2DConfig(
             q_block_size=int(q_block),
             kv_block_size=int(kv_block),
@@ -567,6 +568,7 @@ def verify_step4_triton_prefill_2d_vs_dense(
         "d_chunk_size": int(d_chunk) if int(d_chunk) > 0 else None,
         "heads": {"q_heads": int(q_heads), "kv_heads": int(kv_heads), "head_dim": int(head_dim)},
         "tile_shape": {"q_block": int(q_block), "kv_block": int(kv_block)},
+        "lengths": [int(x) for x in lengths],
         "full_tile_gemma4_mask_parity_max_diff": round(parity_max_diff, 6),
         "benchmarks": results,
     }
@@ -633,6 +635,7 @@ def main() -> None:
     parser.add_argument("--prefill-d-chunk", type=int, default=0, help="0 disables D-split kernel")
     parser.add_argument("--prefill-q-block", type=int, default=32)
     parser.add_argument("--prefill-kv-block", type=int, default=32)
+    parser.add_argument("--prefill-lengths", type=int, nargs="+", default=[8192, 16384])
     args = parser.parse_args()
 
     if not torch.cuda.is_available():
@@ -653,6 +656,7 @@ def main() -> None:
             "d_chunk": int(args.prefill_d_chunk),
             "q_block": int(args.prefill_q_block),
             "kv_block": int(args.prefill_kv_block),
+            "lengths": [int(x) for x in args.prefill_lengths],
         },
     }
 
@@ -679,6 +683,7 @@ def main() -> None:
                 d_chunk=int(args.prefill_d_chunk),
                 q_block=int(args.prefill_q_block),
                 kv_block=int(args.prefill_kv_block),
+                lengths=tuple(int(x) for x in args.prefill_lengths),
             ),
             summary,
         )
