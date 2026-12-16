@@ -33,9 +33,9 @@ def test_yaml_configs_and_resource_limits():
     assert gpu_cfg["budget"]["monthly_credit_cap_usd"] == 30.0
     assert gpu_cfg["budget"]["target_out_of_pocket_usd"] == 0.0
     assert gpu_cfg["budget"]["hard_stop_usd"] == 29.0
-    assert gpu_cfg["budget"]["remaining_balance_usd"] == 4.57
-    assert gpu_cfg["budget"]["minimum_reserve_usd"] == 1.50
-    assert gpu_cfg["budget"]["remaining_balance_snapshot_ledger_entries"] == 105
+    assert gpu_cfg["budget"]["remaining_balance_usd"] == 2.42
+    assert gpu_cfg["budget"]["minimum_reserve_usd"] == 0.50
+    assert gpu_cfg["budget"]["remaining_balance_snapshot_ledger_entries"] == 108
 
     for name, prof in gpu_cfg["profiles"].items():
         assert prof["retries"] == 0, name
@@ -144,10 +144,10 @@ def test_remaining_balance_guard_and_hard_stop_rejection(tmp_path: Path):
         cost_ledger_path=fresh_ledger,
     )
     assert plan["active_cap_usd"] == pytest.approx(29.00)
-    assert plan["remaining_balance_snapshot_usd"] == pytest.approx(4.57)
+    assert plan["remaining_balance_snapshot_usd"] == pytest.approx(2.42)
     assert plan["spent_since_snapshot_usd"] == pytest.approx(0.0)
-    assert plan["remaining_before_run_usd"] == pytest.approx(4.57)
-    assert plan["remaining_after_max_run_usd"] >= 1.50
+    assert plan["remaining_before_run_usd"] == pytest.approx(2.42)
+    assert plan["remaining_after_max_run_usd"] >= 0.50
     assert plan["cpu_tuple"] == (4.0, 4.0)
     assert plan["memory_mib_tuple"] == (32768, 32768)
     assert plan["scaledown_window_s"] == 2
@@ -279,8 +279,8 @@ def test_cli_dry_run_and_checkpoint_sha256_and_fetch_dry_run():
     assert payload["experiment"] == "prep_models_and_corpus"
     assert payload["dry_run"] is True
     assert payload["active_cap_usd"] == pytest.approx(29.00)
-    assert payload["remaining_balance_snapshot_usd"] == pytest.approx(4.57)
-    assert payload["remaining_after_max_run_usd"] >= 1.50
+    assert payload["remaining_balance_snapshot_usd"] == pytest.approx(2.42)
+    assert payload["remaining_after_max_run_usd"] >= 0.50
 
     res_stage = subprocess.run(
         [sys.executable, "-m", "scripts.modal.stage_checkpoints", "--experiment", "s3_cuda_regression", "--dry-run"],

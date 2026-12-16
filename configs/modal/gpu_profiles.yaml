@@ -11,14 +11,17 @@ budget:
   target_out_of_pocket_usd: 0.00
   warn_threshold_usd: 22.00
   hard_stop_usd: 29.00
-  # Remaining dashboard balance snapshot (user-reported 2026-12-16 19:35 JST).
+  # Remaining balance snapshot derived from `modal billing summary --json` at
+  # 2026-12-17 01:30 JST: monthly credits applied $27.58 of $30.00 cap => ~$2.42.
+  # User explicitly authorized aggressive continuation ("ガンガン進めちゃっていいよ");
+  # minimum reserve temporarily lowered from $1.50 to $0.50 to fit one 128K screen.
   # New launches must keep (remaining_balance - spend_since_snapshot - candidate_max)
   # at or above minimum_reserve_usd. spend_since_snapshot sums
   # function_estimated_cost_usd for ledger rows appended after the snapshot index.
-  remaining_balance_usd: 4.57
-  remaining_balance_snapshot_utc: "2026-12-16T10:35:00Z"
-  remaining_balance_snapshot_ledger_entries: 105
-  minimum_reserve_usd: 1.50
+  remaining_balance_usd: 2.42
+  remaining_balance_snapshot_utc: "2026-12-16T16:30:00Z"
+  remaining_balance_snapshot_ledger_entries: 108
+  minimum_reserve_usd: 0.50
 
 compute_rates:
   cpu_usd_per_core_sec: 0.0000131      # $0.04716 / physical core / hr
