@@ -43,3 +43,10 @@
 - チェックポイントを `stage0_L8192_indexer.pt`（SHA `d4a66f0e...`）に変更し、**K4096/C16384 + L11/L23 rerank（No Clamp）** を、§2 と同一の 4 eligible books（001–004）・10 needle trials・32 NLL tokens・24 gen・speed repeats 1・same screening criteria（平均 ΔNLL <=0.03、retrieval drop <=2pp、CI併記）で評価する。
 - 目的: (a) stage0 低 K が 001–004 の 4 冊で平均 <=0.03 を満たすか、(b) TPOT/Prefill/VRAM が Dense に対してどうか。合格なら 128K の候補構成として記録（正式 Gate は別途）。
 - preset `p8b_formal_gate_128k_screen_stage0`（A100 80GB、timeout 1050s、max_wall 900s、想定 ~$0.55-0.65）。残高推定 $2.42 − $0.656061 = **約 $1.76**、予備 $0.50 維持。
+
+### §5 実行結果（2026-12-17 02:00 JST 追記）
+- run: `p8b_formal_gate_128k_screen_stage0_20261216T164407Z`（A100 80GB、ok、732.0s、$0.727562）。
+- **stage0 + K4096/C16384 + L11/L23 rerank**: Dense NLL 2.090779、HHSA 2.135124、**ΔNLL +0.044344**、bootstrap 95% CI **[-0.045485, 0.136659]**、t CI [-0.119012, 0.207701]、Needle 10/10 → **スクリーニング不合格**（平均 0.03 を +0.014344 超過）。
+- 書籍別 ΔNLL: 001 -0.0784、002 +0.1720、003 +0.0531、004 +0.0306（001 の負バイアスは再現、002 が大劣化）。
+- 速度: Dense prefill 16656.8ms / TPOT 24.35ms / peak 37,610 MiB、HHSA prefill 16587.5ms / TPOT **22.43ms**（Dense 比 0.92x = 速い）/ peak 37,669 MiB（KV live 4147 MiB）。
+- **§3/§5 まとめ**: 同一 4 books（001–004）で stage3 + K16384/C131072 + rerank = **+0.034056**、stage0 + K4096/C16384 + rerank = **+0.044344**。64K stage3 + 高予算は 128K でも品質を改善するが 0.03 未達。低 K は TPOT が Dense より速い（22.43 vs 24.35ms）ため有望だが、book 002 の +0.172 等の層別/長距離ギャップが課題。**128K には 128K 蒸留/curriculum または L27/L23 等の追加対策が必要**。

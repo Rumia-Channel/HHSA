@@ -1,7 +1,7 @@
 # HHSA Research Status
 
 ## Current phase
-**Phase 8B/8C 進行中（2026-12-16 20:35 時点・推定残高 約$2.45）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) は高予算 K8192/C32768 で strict 合格**、**Gate 8B-L4 (64K) は高予算 K16384/C65536 で strict 合格**（ΔNLL -0.009679, CI [-0.028610, 0.011257]; K4096/K8192/K12288/K14336 は不合格保全、C 拡大は K8192 で数値完全一致により無効、合格閾値 K∈(14336,16384]）。低 K 不合格は難書籍 `pg19_validation_001_bfb98bc955` の大劣化（+0.31〜+0.42）が支配。TPOT 38.42ms vs Dense 19.35ms で品質合格・速度 Pareto 未達。**Gate 8B-Teacher 完了**、**Phase 8C 2D Sparse Prefill 最適化（D=256 256K 15.1x, D=512 128K 19.7x, parity 1e-6）・契約修正・whole-model verify 再合格**。詳細: [docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md)、[docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6.19–6.21。Modal Function 累計 **$26.267**（108件）。
+**Phase 8B/8C 進行中（2026-12-17 02:00 時点・推定残高 約$1.04）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) 高予算 K8192/C32768 合格**、**Gate 8B-L4 (64K) 高予算 K16384/C65536 合格**（ΔNLL -0.009679, CI [-0.028610,0.011257]; K4096-K14336 は不合格、C 拡大無効、最小確認合格 K=16384）。**128K 探索スクリーニングは stage3 K16384/C131072 + rerank = +0.034056、stage0 K4096/C16384 + rerank = +0.044344 でともに平均 0.03 未達**（4 eligible books 001–004; book 002 がボトルネック; 低 K は TPOT 22.43ms で Dense 24.35ms より高速）。**Gate 8B-Teacher 完了**、**Phase 8C 2D Sparse Prefill 最適化（D=256 256K 15.1x / D=512 128K 19.7x, parity 1e-6）・契約修正・whole-model verify 再合格**。詳細: [docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md)、[docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6.19–6.22、[docs/phase8b_l5_128k_screen_protocol_20261217.md](docs/phase8b_l5_128k_screen_protocol_20261217.md)。Modal Function 推定累計 **$27.651**（110件）。
 
 - **改訂後の最終成果物（256K・実低ビット推論・非破壊 Backbone 凍結）**:
   - **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...` 基盤、256K コンテキスト、Global 8 層 `H_kv=1, D=512`［256K 標準 BF16 二重保持 Global KV = `4.00 GiB`］、Unified マルチモーダル［テキスト・画像・動画・音声・日本語含む多言語］非劣性維持、実低ビット Backbone＋INT8 Indexer［PTQ/必要時 Indexer-only QAT］＋圧縮 Main KV［二重保持 KIVI 対照 vs 新規 `Shared-Projection KV Cache`］＋最適化 Sparse Prefill/Decode＋非同期並列実行）。
@@ -434,18 +434,18 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
-1. **Gate 8B-L4 (64K) は K16384/C65536 のみ合格**: ΔNLL -0.009679 (CI [-0.028610, 0.011257])、Needle 15/15。K14336 は +0.031807、K12288 +0.03214、K8192 +0.04308、K4096 +0.0965 で不合格。C 拡大は K8192 で無効。TPOT 38.42ms vs Dense 19.35ms (1.98x)、prefill 同等で速度 Pareto 未達。難書籍 1 冊（pg19_validation_001）の大劣化が K 閾値を決める。**適応 K / 層別予算 / K16384 の高速化（KIVI, INT8, 2D Prefill）が次の研究課題**。
-2. **128K/256K Gate 未検証**: 64K は合格したが 128K の formal Gate は未実行（評価コスト ~$1.5-2.5 以上）。128K 用蒸留データ/curriculum（train_corpus_v2 は最大 64K 窓）も未整備。
+1. **128K Gate 未達（探索スクリーニング FAIL）**: 4 eligible books (001–004) で stage3 + K16384/C131072 + L11/L23 rerank = ΔNLL +0.034056 (CI [0.016447,0.063535])、stage0 + K4096/C16384 + rerank = +0.044344 (CI [-0.045485,0.136659])。book 002 が +0.078〜+0.172 と支配的。**128K 蒸留/curriculum または L23/L27 層別対策・適応 K が必要**。低 K は TPOT 22.43ms vs Dense 24.35ms で速度優位、stage3 高予算は TPOT 39.31ms で品質改善するが 0.03 未達。
+2. **64K Gate 8B-L4 は高予算のみ合格**: K16384/C65536 で ΔNLL -0.009679 (CI [-0.028610,0.011257])、Needle 15/15。K4096/K8192/K12288/K14336 は不合格、C 拡大は K8192 で完全無効、合格閾値は K∈(14336,16384]。TPOT 38.42ms vs Dense 19.35-19.84ms (約2x)。低 K 高速化・適応 K が課題。
 3. **Phase 8C 2D Sparse Prefill の実モデル品質/速度**: カーネル単体（D=256 256K 15.1x、D=512 128K 19.7x、parity 1e-6）は達成。実 9B arm6 は 16K +0.0381 / 32K +0.0764 と品質未達・TTFT も Dense より遅い。tile 選択改善と実モデル経路への配線・256K TTFT 実測が未了。
-4. **Phase 8C 実モデル統合**: `p8c_whole_model_gpu_verify` は all_passed=true（tiny Gemma4, attention_k_eq_v=false）だが、実 Gemma4 E2B/12B/26B 重み・attention_k_eq_v=true・D512 Adapter decode（KiviSharedProjectionKVCache の append API）は未検証。
+4. **Phase 8C 実モデル統合**: `p8c_whole_model_gpu_verify` は all_passed=true（tiny Gemma4, attention_k_eq_v=false）。実 Gemma4 E2B/12B/26B 重み・attention_k_eq_v=true・D512 Adapter decode は未検証。
 5. **Phase 8A 残項目**: LFM3 Layer18/Gate-aware Oracle、Partial RoPE 監査、Blackwell 検証。
-6. **予算**: 2026-12-16 19:35 報告残高 $4.57。本夜 3 run（$0.783402+$0.754921+$0.581881 = **$2.120204**）→ 推定残高 **約 $2.45**。予備 $1.50 確保のため有料 run 停止中。次回有料実行前に実ダッシュボード残高と台帳を突合。
+6. **予算**: 2026-12-17 01:30 の Modal billing summary: credits applied $27.58 / 月次上限 $30 → 残高推定 $2.42。128K screen 2 run 支出 $1.383623（$0.656061+$0.727562）→ 推定残高 **約 $1.04**。台帳 110 件累計 $27.651028。予備 $0.50 維持のため有料 run 停止中。次回有料実行前に billing/dashboard と台帳を再突合。
 7. **未追跡データ**: `data/pg19_long_v1/{dev,test}.jsonl`、`data/train_corpus_v2/train.jsonl`、`data/recall_grid*/train_*`、`results/`、旧 run ログは未コミット（manifest は追加済み）。
 8. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み未配置。
 
 ## Next smallest task
-1. **64K の K 高速化・適応 K（少額〜コード中心）**: K16384 固定の TPOT 38.42ms を、難書籍のみ高 K とする適応 K / 層別予算、または KIVI/INT8/2D Prefill 融合で短縮する設計と小規模検証。
-2. **128K Gate 評価の準備（要予算追加）**: 128K 用 curriculum/データ整備と stage checkpoint、formal Gate 9 books/15 trials（推定 $1.8-2.5）。
+1. **128K 品質改善（要予算追加・最小案から）**: 128K eligible 4 books の book 002 ボトルネックに対し、L23/L27 層別対策・L7 clamp の 128K screen への追加、または 128K stage 蒸留/curriculum の設計。128K 用 train データは現行 train_corpus_v2 が最大 64K 窓のため拡張が必要。
+2. **64K 合格構成の高速化**: K16384/C65536 の TPOT 38.42ms を、KIVI/INT8/2D Prefill 融合や適応 K（難書籍のみ高 K）で短縮。
 3. **Phase 8C 実モデル配線**: `a100_performance()` と改善 tile 選択を実 9B Prefill 経路へ統合、64K/128K TTFT・品質実測。
 4. **Phase 10A 準備**: Gemma 4 E2B QAT 重み配置、attention_k_eq_v=true 実重み検証、D512 Adapter decode 実装。
 5. **未追跡データ整理・ドキュメント同期**。
@@ -656,3 +656,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 書籍別: `pg19_validation_001_bfb98bc955` が +0.3078 と依然大劣化（K16384 で -0.0261）。他書籍は ±0.071 以内。
 - **64K Gate 8B-L4 の合格閾値は (14336, 16384]、最小確認合格点は K16384/C65536（ΔNLL -0.009679）**。
 - **コスト**: 台帳 108 件、累計 **$26.267405**。推定残高（$4.57基準）**約 $2.45**。予備 $1.50 確保のため有料 run 停止。
+
+## 2026-12-17 02:00 128K 探索スクリーニング（stage3 高予算・stage0 低 K ともに FAIL）
+
+- 予算: `modal billing summary --json` で今月 credits applied $27.58 / $30 → 残高推定 **$2.42**、予備費を一時 $0.50 に変更（ユーザー aggressive continuation 指示）。
+- run1 `p8b_formal_gate_128k_screen_20261216T163102Z`（ok, 660.1s, $0.656061）: stage3 + K16384/C131072 + L11/L23 rerank、4 eligible books 001–004、10 needle trials。**ΔNLL +0.034056 (CI [0.016447, 0.063535])、Needle 10/10 → FAIL**。TPOT 39.31 vs Dense 24.34ms、prefill 16.58 vs 16.39s、peak 37.67GiB。
+- run2 `p8b_formal_gate_128k_screen_stage0_20261216T164407Z`（ok, 732.0s, $0.727562）: stage0 + K4096/C16384 + L11/L23 rerank。**ΔNLL +0.044344 (CI [-0.045485, 0.136659])、Needle 10/10 → FAIL**。TPOT **22.43ms** vs Dense 24.35ms（0.92x 高速）、prefill 16.59s、peak 37.67GiB。
+- 書籍別: stage3 高予算 001 +0.0246 / 002 +0.0781 / 003 +0.0198 / 004 +0.0137；stage0 低 K 001 -0.0784 / 002 +0.1720 / 003 +0.0531 / 004 +0.0306。**book 002 が最大ボトルネック**。128K には 128K 蒸留/curriculum または層別対策が必要。
+- 残高推定 **約 $1.04**（$2.42 − $1.383623）、台帳 110 件累計 **$27.651028**。予備 $0.50 維持のため有料 run 停止。
