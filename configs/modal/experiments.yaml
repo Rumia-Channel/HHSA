@@ -2628,3 +2628,19 @@ experiments:
       - --max-wall-s
       - "1250"
       - --resume
+
+  p8b_8c_unit_tests_gad:
+    priority: P8B-8C-unit-tests-gad
+    phase: phase8b
+    profile: a10
+    timeout_s: 600
+    description: "A10 regression tests for GAD strict-resume compatibility and Phase 8B/8C evaluators/kernels after latest changes."
+    required_checkpoints: []
+    command:
+      - pytest
+      - -q
+      - -rs
+      - tests/test_gad_recall_distillation.py
+      - tests/test_p8b_formal_gate.py
+      - tests/test_p8b_16k_32k_ablation.py
+      - tests/test_phase8c_int8_d512_prefill2d.py

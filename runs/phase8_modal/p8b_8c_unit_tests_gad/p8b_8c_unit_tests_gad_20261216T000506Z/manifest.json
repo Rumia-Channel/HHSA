@@ -1,0 +1,81 @@
+{
+  "schema_version": "1.1",
+  "run_id": "p8b_8c_unit_tests_gad_20261216T000506Z",
+  "experiment_id": "p8b_8c_unit_tests_gad",
+  "status": "ok",
+  "exit_code": 0,
+  "error": null,
+  "started_utc": "2026-12-16T00:05:11Z",
+  "finished_utc": "2026-12-16T00:05:37Z",
+  "reproducibility": {
+    "git_commit_sha": "b0f71fbbb1eb11e06ac25895a17c26d0bad57504",
+    "git_dirty": true,
+    "git_diff_sha256": "f697a8645e8ecd4be84fa38cf5c21b81ec6b57cf6e5a13b375ea334b65270107",
+    "transferred_source_sha256": "a1e86e092bf74dc74a63bf4389c214a2cd782c916d4ea9c2f5d186c4e2e74f00",
+    "experiment_config_sha256": "8c44815c5f2013a769df43b83212a310fee28fb4a57eab8360d5ac4d9dd6f6c9",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0"
+  },
+  "modal": {
+    "profile": "a10",
+    "gpu_type": "A10",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cpu_request_cores": 4.0,
+    "cpu_limit_cores": 4.0,
+    "memory_request_mib": 32768,
+    "memory_limit_mib": 32768,
+    "scaledown_window_s": 2,
+    "timeout_s": 600,
+    "volume_committed": true
+  },
+  "environment": {
+    "python": "3.12.15",
+    "os": "Linux-4.19.0-gvisor-x86_64-with-glibc2.35",
+    "gpu_name": "NVIDIA A10",
+    "compute_capability": "8.6",
+    "cuda_version": "12.8",
+    "modal_image_id": "im-avGBMLPxtGxm1Sokv0rkY1",
+    "modal_sdk_version": "1.7.0",
+    "libraries": {
+      "torch": "2.9.1+cu128",
+      "triton": "3.5.1",
+      "transformers": "5.24.0",
+      "flash_attn": null,
+      "fla": "0.6.1",
+      "causal_conv1d": "1.7.0",
+      "datasets": "5.2.0",
+      "accelerate": "1.16.0",
+      "huggingface_hub": "2.4.0"
+    }
+  },
+  "checkpoints": [],
+  "command": [
+    "pytest",
+    "-q",
+    "-rs",
+    "tests/test_gad_recall_distillation.py",
+    "tests/test_p8b_formal_gate.py",
+    "tests/test_p8b_16k_32k_ablation.py",
+    "tests/test_phase8c_int8_d512_prefill2d.py"
+  ],
+  "timing": {
+    "container_wall_s": 25.098
+  },
+  "cost_accounting": {
+    "function_estimated_cost_usd": 0.01,
+    "function_max_cost_at_limit_usd": 0.01,
+    "image_build_usd": null,
+    "container_init_usd": null,
+    "teardown_idle_usd": null,
+    "volume_storage_usd": null,
+    "network_egress_usd": null,
+    "checkpoint_transfer_usd": null,
+    "cpu_ram_excess_usd": null,
+    "other_workspace_usd": null,
+    "dashboard_actual_workspace_spend_usd": null
+  },
+  "artifacts": [
+    "stdout_stderr.log"
+  ]
+}
