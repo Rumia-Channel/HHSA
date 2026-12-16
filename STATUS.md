@@ -1,7 +1,7 @@
 # HHSA Research Status
 
 ## Current phase
-**Phase 8B/8C 進行中（2026-12-16 続行セッション完了・推定予算残 約$4.80）** — Phase 0〜7 は完了・封印済み。2026-12-15〜16 に **16K/32K staged ablation（Arm7 = Adaptive K/C + INT8 Exact + K8V4）完走**、**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) は K2048/K4096 strict CI 不合格・高予算 K8192/C32768 で strict 合格**、**Gate 8B-Teacher 完了（2-pass Streaming 主方式、Query Row Sampling 併用候補、Candidate-restricted は outside mass ~20% で不採用）**、**Gate 8B-L4 (64K) は stage0・64K 24-step 蒸留・L11/L23 rerank のいずれでも不合格**（64K 学習/curriculum 見直しが必要）、**2D Sparse Prefill D-chunk+64x64+tf32x3 でカーネル単体 256K 15.1x (D=256) / 128K 19.7x (D=512)**、**Phase 8C 契約修正・whole-model verify 再合格**、**GAD strict-resume 互換修正・checkpoint ledger 74本化**を実施。詳細は [docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md) と [docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6。Modal Function 推定累計 **$24.147**（105件、うち前回スナップショット以降 +$6.487）。
+**Phase 8B/8C 進行中（2026-12-16 20:15 時点・推定残高 約$3.03）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) は高予算 K8192/C32768 で strict 合格**、**Gate 8B-L4 (64K) は高予算 K16384/C65536（および K32768/C65536）で strict 合格**（低予算 K4096/K8192/K12288 は不合格保全、C 拡大は無効、K 閾値は 12288 超〜16384 以下）。**Gate 8B-Teacher 完了**（2-pass Streaming 主方式、Query Row Sampling 併用候補、Candidate-restricted は不採用）。**Phase 8C: 2D Sparse Prefill を D-chunk+64x64+tf32x3 で最適化しカーネル単体 256K 15.1x (D=256) / 128K 19.7x (D=512)、契約修正・whole-model verify 再合格**。64K 高予算構成は TPOT が Dense の約2xで品質合格・速度 Pareto 未達。詳細: [docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md)、[docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6.19–6.20。Modal Function 推定累計 **$25.686**（107件）。
 
 - **改訂後の最終成果物（256K・実低ビット推論・非破壊 Backbone 凍結）**:
   - **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...` 基盤、256K コンテキスト、Global 8 層 `H_kv=1, D=512`［256K 標準 BF16 二重保持 Global KV = `4.00 GiB`］、Unified マルチモーダル［テキスト・画像・動画・音声・日本語含む多言語］非劣性維持、実低ビット Backbone＋INT8 Indexer［PTQ/必要時 Indexer-only QAT］＋圧縮 Main KV［二重保持 KIVI 対照 vs 新規 `Shared-Projection KV Cache`］＋最適化 Sparse Prefill/Decode＋非同期並列実行）。
@@ -434,20 +434,21 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 学習型モード `indexer`・`hierarchical`・`fixed-reuse`・`adaptive-reuse` は `--checkpoint` が必須。同一ホスト revision の `metadata.model_sha` と層構成を確認する。診断用重みは `--diagnostic-only` が必須。`manifest.status=passed` は完走を意味するだけで、品質の採否は十分な dev 評価と既存 Gate の全条件で判断する。
 
 ## Open issues and blockers
-1. **Gate 8B-L4 (64K) 不合格**: stage0（K8192 +0.0443）、64K 24-step stage3（+0.0431）、L11/L23 rerank（+0.0472）のいずれも strict 基準未達（平均<=0.03 / CI上限<=0.03）。64K stage の学習量・loss 設計・curriculum/データの見直しが必要。下位 Gate 未達のまま 128K/256K 本蒸留へ進まない。
-2. **Phase 8C 2D Sparse Prefill の実モデル品質/速度**: カーネル単体（D=256 256K 15.1x、D=512 128K 19.7x、parity 1e-6）は達成したが、実 9B arm6 は品質 +0.038/+0.076 と 0.03 未達・TTFT も Dense より遅い。tile 選択の改善と `a100_performance()` の実モデル経路への配線・256K TTFT 実測が必要。
-3. **Phase 8B-L3 の標準構成**: strict 合格は高予算 K8192/C32768 のみ（TPOT 26.9 vs Dense 16.8ms/tok）。低予算で品質を満たす 64K/128K/256K 向け適応予算・蒸留設計が未確立。
-4. **Phase 8C 実モデル統合**: `p8c_whole_model_gpu_verify` は再合格（all_passed=true）だが tiny Gemma4・attention_k_eq_v=false のみ。実 Gemma4 E2B/12B/26B 重み、attention_k_eq_v=true、D512 Adapter decode（KiviSharedProjectionKVCache の append API 未実装で fail-safe）は未検証。
-5. **予算**: 2026-12-15 報告残高 $11.29、本セッション推定支出 $6.487（33 run、失敗含む）→ 推定残高 **約 $4.80**。実ダッシュボード残高は未確認、次回有料実行前に突合必須。
-6. **Phase 8A 残項目**: LFM3 Layer18/Gate-aware Oracle、Partial RoPE 監査、Blackwell 検証。
+1. **Gate 8B-L4 (64K) は高予算のみ合格**: K16384/C65536 または K32768/C65536 で strict 合格（K16384 ΔNLL -0.009679, CI [-0.028610, 0.011257]）。低予算 K4096/K8192/K12288 は不合格（K12288 +0.03214）、C 拡大は無効。TPOT は K16384 38.42ms vs Dense 19.35ms（約2.0x）で速度 Pareto 未達。**K14336 等の最小合格点と適応 K/高速化が次の研究課題**。
+2. **128K/256K Gate 未検証**: 64K は合格したが 128K の formal Gate は未実行（評価コスト ~$1.5-2.5 以上）。128K 用蒸留データ/curriculum（train_corpus_v2 は最大 64K 窓）も未整備。256K はさらに先。
+3. **Phase 8C 2D Sparse Prefill の実モデル品質/速度**: カーネル単体（D=256 256K 15.1x、D=512 128K 19.7x、parity 1e-6）は達成。実 9B arm6 は 16K +0.0381 / 32K +0.0764 と品質未達・TTFT も Dense より遅い。tile 選択改善と実モデル経路への配線・256K TTFT 実測が未了。
+4. **Phase 8C 実モデル統合**: `p8c_whole_model_gpu_verify` は all_passed=true（tiny Gemma4, attention_k_eq_v=false）だが、実 Gemma4 E2B/12B/26B 重み・attention_k_eq_v=true・D512 Adapter decode（KiviSharedProjectionKVCache の append API）は未検証。
+5. **Phase 8A 残項目**: LFM3 Layer18/Gate-aware Oracle、Partial RoPE 監査、Blackwell 検証。
+6. **予算**: 2026-12-16 19:35 報告残高 $4.57、以降 2 run 推定支出 $1.538323（$0.783402 + $0.754921）→ 推定残高 **約 $3.03**。実ダッシュボード残高は未確認、次回有料実行前に突合必須。
 7. **未追跡データ**: `data/pg19_long_v1/{dev,test}.jsonl`、`data/train_corpus_v2/train.jsonl`、`data/recall_grid*/train_*`、`results/`、旧 run ログは未コミット（manifest は追加済み）。
 8. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み未配置。
 
 ## Next smallest task
-1. **64K Gate 改善の設計（要承認・少額から）**: 64K stage の学習 steps 増（例: 24→64 steps）または loss 設計（Ranking/Output Distill/Adaptive K/C）を、事前登録した上で 1 案ずつ検証。64K 学習データ/curriculum の拡充も検討。
-2. **Phase 8C 実モデル配線**: `TritonPrefill2DConfig.a100_performance()` と改善 tile 選択を実 9B Prefill 経路へ統合し、64K/128K のモデル全体 TTFT と品質を実測。
-3. **Phase 10A 準備**: Gemma 4 E2B QAT 重み配置、attention_k_eq_v=true の実重み検証、D512 Adapter decode 実装。
-4. **未追跡データ整理・ドキュメント同期**。
+1. **64K 最小合格 K の確認（少額）**: K14336/C65536 等で (12288,16384] の閾値を詰める。または K16384 での TPOT 短縮（KIVI/INT8/2D Prefill 融合）を小規模検証。
+2. **128K Gate 評価の準備と実行（要予算）**: 128K 用 curriculum データ整備、stage3/次段 checkpoint、formal Gate 9 books/15 trials（推定 $1.8-2.5、残高 $3.03 では要注意）。
+3. **Phase 8C 実モデル配線**: `a100_performance()` と改善 tile 選択を実 9B Prefill 経路へ統合、64K/128K TTFT・品質実測。
+4. **Phase 10A 準備**: Gemma 4 E2B QAT 重み配置、attention_k_eq_v=true 実重み検証、D512 Adapter decode 実装。
+5. **未追跡データ整理・ドキュメント同期**。
 
 ## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
 
@@ -639,3 +640,11 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - 速度: Dense 6492.5ms / 19.35ms/tok、K16384 6397.2ms / 38.42ms/tok、K32768 6578.3ms / 60.77ms/tok。**品質は合格、TPOT は Pareto 未達**。
 - **Gate 8B-L4 (64K) は高予算 K16384/C65536 で strict 合格**（低予算の不合格は保全）。次に K/C 分離（K8192/C65536、K12288/C65536）で最小予算を確認する。
 - **コスト**: 台帳 106 件、累計 **$24.930603**。推定残高（$4.57基準）**約 $3.79**。
+
+## 2026-12-16 20:15 64K K/C 分離 Follow-up（C 無効・K16384 が閾値）
+
+- run `p8b_formal_gate_64k_stage3_kc_isolate_20261216T105904Z`（A100, ok, 759.6s, $0.754921）。
+- **K8192/C65536: ΔNLL +0.043084 (CI [-0.026247, 0.146086])、K12288/C65536: +0.032140 (CI [-0.025383, 0.113251]) → 両方 FAIL**。K8192 は C32768 時と数値完全一致 → **C 拡大は無効**。K12288 は 0.03 をわずかに超過、K16384 の -0.009679 で合格。**合格閾値は (12288, 16384]**。
+- 書籍別: `pg19_validation_001_bfb98bc955` の大劣化（+0.4159 / +0.3183 / -0.0261）が低 K の平均・CI を支配。K16384 で解消。他書籍は ±0.05 以内。
+- 速度: K8192 27.23ms (1.41x)、K12288 32.90ms (1.70x) vs Dense 19.38ms。
+- **コスト**: 台帳 107 件、累計 **$25.685524**。推定残高（$4.57基準）**約 $3.03**。
