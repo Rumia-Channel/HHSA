@@ -240,6 +240,29 @@ class NeedleSample:
 # ---------------------------------------------------------------------------
 
 
+def parse_layer_int_map(specs: Sequence[str] | None) -> dict[int, int]:
+    """Parse `LAYER:DIST` specs (e.g. `7:8192`) into a `{layer: max_rel_dist}` map."""
+    out: dict[int, int] = {}
+    for raw in specs or []:
+        text = str(raw).strip()
+        if ":" not in text:
+            raise ValueError(f"layer:value spec must be L:D (e.g. 7:8192), got {raw!r}")
+        layer_str, val_str = text.split(":", 1)
+        try:
+            layer = int(layer_str.strip())
+            val = int(val_str.strip())
+        except ValueError as exc:
+            raise ValueError(f"layer:value spec must contain integers L:D, got {raw!r}") from exc
+        if layer < 0:
+            raise ValueError(f"layer index must be >= 0, got {layer}")
+        if val <= 0:
+            raise ValueError(f"relative-distance clamp must be > 0, got {val}")
+        if layer in out:
+            raise ValueError(f"duplicate layer {layer} in --leader-rel-dist-clamp")
+        out[layer] = val
+    return out
+
+
 def parse_budget_specs(
     budget_specs: Sequence[str] | None = None,
     k_tokens: Sequence[int] | None = None,
@@ -401,6 +424,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         nargs="*",
         default=[],
         help="Follower layers that re-rank the leader candidate pool with their own Indexer (e.g. 11 23)",
+    )
+    parser.add_argument(
+        "--leader-rel-dist-clamp",
+        nargs="*",
+        default=[],
+        metavar="LAYER:DIST",
+        help="Leader relative-distance clamp specs, e.g. 7:8192 (L7 clamp8k)",
     )
     parser.add_argument("--max-wall-s", type=float, default=DEFAULT_MAX_WALL_S)
     parser.add_argument(
@@ -1997,6 +2027,7 @@ def build_runtime_arm_backend(
     head_dim: int,
     device: Any,
     rerank_followers: Sequence[int] = (),
+    leader_rel_dist_clamp: Mapping[int, int] | None = None,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2024,6 +2055,11 @@ def build_runtime_arm_backend(
         num_q_heads=int(num_q_heads),
         head_dim=int(head_dim),
         rerank_followers=tuple(int(x) for x in rerank_followers),
+        leader_rel_dist_clamp=(
+            {int(k): int(v) for k, v in leader_rel_dist_clamp.items()}
+            if leader_rel_dist_clamp
+            else None
+        ),
     )
 
 
@@ -2476,6 +2512,9 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "full_attention_layers": full_attn_layers,
         "follower_to_leader": facts["follower_to_leader"],
         "rerank_followers": sorted(int(x) for x in args.rerank_followers),
+        "leader_rel_dist_clamp": {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
+        },
         "block_size": block_size,
         "arms": [a.to_dict() for a in arms],
     }
@@ -2499,6 +2538,9 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "bootstrap_resamples": int(args.bootstrap_resamples),
         "bootstrap_seed": int(args.bootstrap_seed),
         "rerank_followers": sorted(int(x) for x in args.rerank_followers),
+        "leader_rel_dist_clamp": {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
+        },
     }
     fingerprint = canonical_fingerprint(fingerprint_config)
     repo_root = Path(__file__).resolve().parents[3]
@@ -2620,6 +2662,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         head_dim=int(facts["head_dim"]),
                         device=device,
                         rerank_followers=tuple(int(x) for x in args.rerank_followers),
+                        leader_rel_dist_clamp=parse_layer_int_map(args.leader_rel_dist_clamp),
                     )
                     adapter.set_attention_backend(backend)
                     lkey = str(length)

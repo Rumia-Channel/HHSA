@@ -664,3 +664,8 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 - run2 `p8b_formal_gate_128k_screen_stage0_20261216T164407Z`（ok, 732.0s, $0.727562）: stage0 + K4096/C16384 + L11/L23 rerank。**ΔNLL +0.044344 (CI [-0.045485, 0.136659])、Needle 10/10 → FAIL**。TPOT **22.43ms** vs Dense 24.35ms（0.92x 高速）、prefill 16.59s、peak 37.67GiB。
 - 書籍別: stage3 高予算 001 +0.0246 / 002 +0.0781 / 003 +0.0198 / 004 +0.0137；stage0 低 K 001 -0.0784 / 002 +0.1720 / 003 +0.0531 / 004 +0.0306。**book 002 が最大ボトルネック**。128K には 128K 蒸留/curriculum または層別対策が必要。
 - 残高推定 **約 $1.04**（$2.42 − $1.383623）、台帳 110 件累計 **$27.651028**。予備 $0.50 維持のため有料 run 停止。
+
+## 2026-12-17 02:15 追加開発（L7 clamp CLI・有料 run なし）
+
+- `p8b_formal_gate` に `--leader-rel-dist-clamp 7:8192` を追加し、`StaticFusedSparseBackend` へ配線・fingerprint に記録。`tests/test_p8b_formal_gate.py` 5 passed（ローカル）。
+- 次回 128K screen で L7 clamp8k + 低 K/高 K の比較が可能。有料 run 追加なし、残高推定 **約 $1.04**。

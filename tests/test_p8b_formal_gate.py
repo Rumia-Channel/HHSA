@@ -131,3 +131,17 @@ def test_needle_prompt_and_trial_specs_pure_python():
     assert [s["depth"] for s in specs] == [0.1, 0.5, 0.9, 0.1]
     assert len({s["trial_id"] for s in specs}) == 4
     assert fg.sha256_token_ids([1, 2, 3]) == fg.sha256_token_ids([1, 2, 3])
+
+
+def test_parse_layer_int_map_pure_python():
+    assert fg.parse_layer_int_map(None) == {}
+    assert fg.parse_layer_int_map([]) == {}
+    assert fg.parse_layer_int_map(["7:8192"]) == {7: 8192}
+    assert fg.parse_layer_int_map(["11:16384", "7:8192"]) == {11: 16384, 7: 8192}
+    for bad in (["7"], ["x:8192"], ["7:x"], ["-1:8192"], ["7:0"], ["7:8192", "7:4096"]):
+        try:
+            fg.parse_layer_int_map(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f"expected ValueError for {bad!r}")

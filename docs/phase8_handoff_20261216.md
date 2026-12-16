@@ -118,3 +118,7 @@ b3fda57 fix(teacher-bench): warm up each mode and time two repeats for stable wa
 - 128K eligible books は 001–004 の 4 冊。**stage3 + K16384/C131072 + L11/L23 rerank = ΔNLL +0.034056 (CI [0.016447,0.063535])**、**stage0 + K4096/C16384 + L11/L23 rerank = +0.044344 (CI [-0.045485,0.136659])**、Needle 10/10 とも平均 0.03 未達。book 002 が +0.078/+0.172 で支配的。
 - 速度: stage0 低 K は TPOT 22.43ms vs Dense 24.35ms（0.92x 高速）、stage3 高予算は 39.31ms。prefill は両者 ~16.6s、peak ~37.6GiB。
 - 支出 $1.383623（$0.656061+$0.727562）、台帳 110 件累計 $27.651028、推定残高 **約 $1.04**。予備 $0.50 維持のため有料 run 停止。
+
+### 2026-12-17 02:15 追記（追加開発）
+- `p8b_formal_gate` に `--leader-rel-dist-clamp 7:8192`（`LAYER:DIST`、複数可）を追加し、`StaticFusedSparseBackend.leader_rel_dist_clamp` へ配線。fingerprint/run config に含め、純 Python パーサテスト追加（`tests/test_p8b_formal_gate.py`: 5 passed）。次回 128K screen で L7 clamp8k を評価可能。
+- 有料 run は追加せず、残高推定 **約 $1.04** のまま。
