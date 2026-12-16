@@ -99,3 +99,8 @@ b3fda57 fix(teacher-bench): warm up each mode and time two repeats for stable wa
 - 64K の failed 試行（strict-resume 互換不足 4 件）も削除せず保全済み。
 - `STATUS.md` と本メモ、`docs/phase8b_8c_completion_plan_20261215.md`（§6.1–6.18）が正本。
 - 予算残は推定値であり、次回の有料実行前に Modal ダッシュボード残高との突合が必要。
+
+## 5. 2026-12-16 夜 追記（残高 $4.57 報告後）
+- ユーザー報告残高 $4.57 に合わせ budget guard snapshot を更新（ledger 105 件、reserve $1.50）。
+- **Gate 8B-L4 (64K) は高予算 K16384/C65536 で strict 合格**: `p8b_formal_gate_64k_stage3_highbudget_20261216T103938Z`（$0.783402）。K16384 ΔNLL **-0.009679** (CI [-0.028610, 0.011257])、K32768 ΔNLL -0.003624 (CI [-0.013528, 0.007214])、Needle 15/15。TPOT 38.42/60.77 vs Dense 19.35ms/tok。
+- 台帳 106 件累計 $24.930603、推定残高 **約 $3.79**。次は K/C 分離（K8192/C65536、K12288/C65536）で最小合格予算を確認。

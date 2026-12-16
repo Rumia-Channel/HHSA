@@ -317,3 +317,17 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 
 - **結果**: 64K では L11/L23 rerank は改善せず（rerank なし K4096 +0.0965 / K8192 +0.0431 に対して +0.0968 / +0.0472）。128K で有効だった rerank が 64K で効かない理由は、stage3 蒸留後の follower 特性または候補プール/予算設計の違いと推定。**Gate 8B-L4 (64K) は不合格**。
 - **現在地**: 64K は (a) 8K 学習済み stage0、(b) 64K 24-step 追加蒸留 stage3、(c) L11/L23 rerank のいずれでも平均 ΔNLL 0.03 を満たさない。64K 以降（128K/256K）へ進むには、64K stage の学習量・loss 設計（Ranking/Output Distill・層別予算等）や 64K 用の data/curriculum 見直しが必要。現予算での 64K 追加試行はここで停止する。
+
+### 6.19 2026-12-16 64K High-Budget K/C Follow-up（Gate 8B-L4 strict 合格）
+
+- 事前登録: [phase8b_l4_64k_protocol_20261216.md](phase8b_l4_64k_protocol_20261216.md) §6（残高 $4.57 報告後にスナップショット更新、閾値・データ変更なし）。
+- run: `p8b_formal_gate_64k_stage3_highbudget_20261216T103938Z`（A100 80GB、ok、788.2s、$0.783402）。stage3 checkpoint `22c27acd...`、9 PG-19 dev books、15 needle trials。
+
+| arm | Dense NLL | HHSA NLL | ΔNLL mean | bootstrap 95% CI | t 95% CI | Needle | 判定 |
+|---|---:|---:|---:|---|---|---|---|
+| K16384/C65536 | 2.087535 | 2.077856 | **-0.009679** | [-0.028610, 0.011257] | [-0.034933, 0.015575] | 15/15 | **PASS** |
+| K32768/C65536 | 2.087535 | 2.083911 | **-0.003624** | [-0.013528, 0.007214] | [-0.016700, 0.009451] | 15/15 | **PASS** |
+
+- 速度: Dense prefill 6492.5ms / TPOT 19.35ms/tok、K16384 6397.2ms / 38.42ms、K32768 6578.3ms / 60.77ms。peak VRAM 27,837 / 27,872 / 27,891 MiB。
+- **意味**: 64K Gate 8B-L4 は **高予算 K16384/C65536（25% トークン選択）または K32768/C65536（50%）で strict 合格**。64K の品質はフル候補プール＋大 K で回復する。ただし TPOT が Dense の約2.0x/3.1x であり、速度 Pareto は未達（Phase 8C/Adaptive K で改善対象）。低予算 K4096/K8192 の不合格は保全。
+- **次**: K と C の効果を分離（K8192/C65536、K12288/C65536）。C 拡大のみで低 K が合格するか確認する。

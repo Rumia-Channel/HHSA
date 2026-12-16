@@ -78,3 +78,11 @@ K4096/K8192 の両方を同一プロトコルで評価し、stric 基準を満�
 - 合否基準: 既存 strict 基準から**変更なし**（平均 ΔNLL <= 0.03 かつ bootstrap 95% CI 上限 <= 0.03、identifiable retrieval drop <= 2.0 pp、9 books/15 trials 完備）。
 - 目的: 予算拡大のみで strict 合格する最小 K/C を確認し、64K の品質上限と TPOT/VRAM コストを記録する。高予算アーム（25%/50% トークン選択）が合格した場合は、品質回復の存在証明・適応予算の目標値として記録し、Pareto 採用は別途判断する。不合格なら予算拡大では不十分であり、64K 学習/loss/curriculum の見直しが必要と結論する。
 - preset `p8b_formal_gate_64k_stage3_highbudget`（A100 80GB、timeout 1400s、max_wall 1250s、想定 ~$0.75-0.90）。
+
+### §6 実行結果（2026-12-16 20:00 JST 追記）
+- run: `p8b_formal_gate_64k_stage3_highbudget_20261216T103938Z`（A100 80GB、ok、788.2s、$0.783402）。
+- **K16384/C65536**: Dense NLL 2.087535、HHSA 2.077856、**ΔNLL -0.009679**、bootstrap 95% CI **[-0.028610, 0.011257]**、t CI [-0.034933, 0.015575]、Needle 15/15（drop 0）→ **strict 合格**。
+- **K32768/C65536**: HHSA 2.083911、**ΔNLL -0.003624**、bootstrap 95% CI **[-0.013528, 0.007214]**、t CI [-0.016700, 0.009451]、Needle 15/15 → **strict 合格**。
+- 速度: Dense prefill 6492.5ms / TPOT 19.35ms/tok / peak 27,837 MiB、K16384 6397.2ms / 38.42ms / 27,872 MiB、K32768 6578.3ms / 60.77ms / 27,891 MiB（KV live 2099 MiB）。
+- **64K Gate 8B-L4 は高予算 K16384/C65536（25% トークン選択）または K32768/C65536（50%）で strict 合格**。低予算 K4096/K8192 の不合格結果は保全。高予算は品質合格だが TPOT が Dense の約2.0x/3.1x で Pareto ではない。
+- **次**: K と C の寄与を切り分ける（K8192/C65536 と K12288/C65536）。C=32768→65536 の拡大が効いた可能性があり、より低 K で合格できるかを確認する。

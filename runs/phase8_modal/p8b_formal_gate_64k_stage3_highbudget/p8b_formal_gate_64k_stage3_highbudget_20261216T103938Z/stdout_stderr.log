@@ -1,0 +1,87 @@
+Loading weights:   0%|          | 0/760 [00:00<?, ?it/s]Loading weights:   3%|▎         | 20/760 [00:00<00:04, 181.29it/s]Loading weights:   6%|▌         | 43/760 [00:00<00:03, 194.94it/s]Loading weights:   9%|▊         | 66/760 [00:00<00:03, 198.94it/s]Loading weights:  11%|█▏        | 86/760 [00:00<00:03, 191.04it/s]Loading weights:  14%|█▍        | 106/760 [00:00<00:04, 131.38it/s]Loading weights:  17%|█▋        | 126/760 [00:00<00:04, 143.84it/s]Loading weights:  19%|█▉        | 143/760 [00:00<00:04, 131.51it/s]Loading weights:  21%|██        | 158/760 [00:01<00:04, 123.25it/s]Loading weights:  24%|██▍       | 186/760 [00:01<00:03, 150.60it/s]Loading weights:  27%|██▋       | 202/760 [00:01<00:04, 129.78it/s]Loading weights:  30%|██▉       | 227/760 [00:01<00:03, 142.22it/s]Loading weights:  32%|███▏      | 242/760 [00:01<00:03, 140.44it/s]Loading weights:  34%|███▍      | 257/760 [00:01<00:04, 107.45it/s]Loading weights:  36%|███▌      | 271/760 [00:02<00:04, 111.71it/s]Loading weights:  37%|███▋      | 284/760 [00:02<00:04, 109.44it/s]Loading weights:  40%|███▉      | 303/760 [00:02<00:03, 124.95it/s]Loading weights:  42%|████▏     | 317/760 [00:02<00:03, 116.82it/s]Loading weights:  44%|████▍     | 338/760 [00:02<00:03, 135.97it/s]Loading weights:  48%|████▊     | 364/760 [00:02<00:02, 161.41it/s]Loading weights:  53%|█████▎    | 401/760 [00:02<00:01, 214.49it/s]Loading weights:  59%|█████▉    | 450/760 [00:02<00:01, 283.07it/s]Loading weights:  66%|██████▌   | 500/760 [00:02<00:00, 340.63it/s]Loading weights:  73%|███████▎  | 555/760 [00:03<00:00, 396.43it/s]Loading weights: 100%|██████████| 760/760 [00:03<00:00, 247.77it/s]
+[P8B-FormalGate +  19.1s] Model loaded: Qwen/Qwen3.5-9B-Base@68c46c4b3498877f3ef123c856ecfde50c39f404 device=cuda full_attention_layers=[3, 7, 11, 15, 19, 23, 27, 31] block_size=4
+[P8B-FormalGate +  19.1s] Checkpoint loaded: /vol/runs/phase8_modal/s3_gad_9b_arm3_64k_stage/s3_gad_9b_arm3_64k_stage_20261215T232257Z/stage_checkpoints/stage3_L65536_indexer.pt sha256=22c27acd6b32 bank_layers=[3, 7, 11, 15, 19, 23, 27, 31]
+[P8B-FormalGate +  19.1s] Arms: dense_native_bf16(K=None,C=None), hhsa_g4_k16384_c65536(K=16384,C=65536), hhsa_g4_k32768_c65536(K=32768,C=65536)
+[transformers] Token indices sequence length is longer than the specified maximum sequence length for this model (447133 > 262144). Running this sequence through the model will result in indexing errors
+[P8B-FormalGate +  29.5s] L=65536: eligible books=9 [pg19_validation_000_978a0e3fb3, pg19_validation_001_bfb98bc955, pg19_validation_002_03927e9d14, pg19_validation_003_daeac7e052, pg19_validation_004_bc2797f46e, pg19_validation_005_1dc64c7249, pg19_validation_006_de32b3713d, pg19_validation_007_05ff17da7b, pg19_validation_008_ce6b7e1629]; retrieval trials=15 depths=[0.1, 0.3, 0.5, 0.7, 0.9]
+[P8B-FormalGate +  29.5s] Manifest ready fingerprint=efc9c416dc49 resume=True existing NLL records=0 existing retrieval records=0
+[P8B-FormalGate +  29.5s] === L=65536 arm=dense_native_bf16 ===
+[P8B-FormalGate + 112.2s] NLL L=65536 dense_native_bf16 pg19_validation_000_978a0e3fb3: mean_nll=2.4277 ppl=11.332458 (82.59s)
+[P8B-FormalGate + 120.6s] NLL L=65536 dense_native_bf16 pg19_validation_001_bfb98bc955: mean_nll=1.4793 ppl=4.38981 (8.02s)
+[P8B-FormalGate + 129.1s] NLL L=65536 dense_native_bf16 pg19_validation_002_03927e9d14: mean_nll=2.5590 ppl=12.922655 (7.88s)
+[P8B-FormalGate + 137.6s] NLL L=65536 dense_native_bf16 pg19_validation_003_daeac7e052: mean_nll=1.8340 ppl=6.258578 (8.02s)
+[P8B-FormalGate + 146.0s] NLL L=65536 dense_native_bf16 pg19_validation_004_bc2797f46e: mean_nll=1.6532 ppl=5.223721 (7.88s)
+[P8B-FormalGate + 154.3s] NLL L=65536 dense_native_bf16 pg19_validation_005_1dc64c7249: mean_nll=2.9857 ppl=19.801249 (7.85s)
+[P8B-FormalGate + 162.5s] NLL L=65536 dense_native_bf16 pg19_validation_006_de32b3713d: mean_nll=1.7971 ppl=6.032213 (7.85s)
+[P8B-FormalGate + 170.8s] NLL L=65536 dense_native_bf16 pg19_validation_007_05ff17da7b: mean_nll=1.5716 ppl=4.814205 (7.89s)
+[P8B-FormalGate + 179.1s] NLL L=65536 dense_native_bf16 pg19_validation_008_ce6b7e1629: mean_nll=2.4803 ppl=11.944668 (7.86s)
+[P8B-FormalGate + 187.1s] RET L=65536 dense_native_bf16 d=0.10 seed=1124412: em=True (7.63s)
+[P8B-FormalGate + 195.4s] RET L=65536 dense_native_bf16 d=0.30 seed=1124443: em=True (7.36s)
+[P8B-FormalGate + 203.4s] RET L=65536 dense_native_bf16 d=0.50 seed=1124474: em=True (7.38s)
+[P8B-FormalGate + 211.5s] RET L=65536 dense_native_bf16 d=0.70 seed=1124505: em=True (7.40s)
+[P8B-FormalGate + 219.4s] RET L=65536 dense_native_bf16 d=0.90 seed=1124536: em=True (7.40s)
+[P8B-FormalGate + 227.5s] RET L=65536 dense_native_bf16 d=0.10 seed=1124413: em=True (7.40s)
+[P8B-FormalGate + 235.5s] RET L=65536 dense_native_bf16 d=0.30 seed=1124444: em=True (7.41s)
+[P8B-FormalGate + 243.6s] RET L=65536 dense_native_bf16 d=0.50 seed=1124475: em=True (7.42s)
+[P8B-FormalGate + 251.6s] RET L=65536 dense_native_bf16 d=0.70 seed=1124506: em=True (7.46s)
+[P8B-FormalGate + 259.8s] RET L=65536 dense_native_bf16 d=0.90 seed=1124537: em=True (7.43s)
+[P8B-FormalGate + 267.7s] RET L=65536 dense_native_bf16 d=0.10 seed=1124414: em=True (7.48s)
+[P8B-FormalGate + 275.6s] RET L=65536 dense_native_bf16 d=0.30 seed=1124445: em=True (7.48s)
+[P8B-FormalGate + 283.5s] RET L=65536 dense_native_bf16 d=0.50 seed=1124476: em=True (7.45s)
+[P8B-FormalGate + 291.5s] RET L=65536 dense_native_bf16 d=0.70 seed=1124507: em=True (7.42s)
+[P8B-FormalGate + 299.4s] RET L=65536 dense_native_bf16 d=0.90 seed=1124538: em=True (7.39s)
+[P8B-FormalGate + 315.1s] SPEED L=65536 dense_native_bf16: mode=full_model_cuda_graph prefill_med_ms=6492.4632 tpot_med_ms=19.3535 peak_vram_mib=27836.95
+[P8B-FormalGate + 315.6s] === L=65536 arm=hhsa_g4_k16384_c65536 ===
+[P8B-FormalGate + 325.9s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_000_978a0e3fb3: mean_nll=2.4540 ppl=11.63513 (10.30s)
+[P8B-FormalGate + 334.5s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_001_bfb98bc955: mean_nll=1.4532 ppl=4.276753 (8.12s)
+[P8B-FormalGate + 343.1s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_002_03927e9d14: mean_nll=2.5461 ppl=12.756654 (8.16s)
+[P8B-FormalGate + 351.8s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_003_daeac7e052: mean_nll=1.8125 ppl=6.125608 (8.35s)
+[P8B-FormalGate + 360.4s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_004_bc2797f46e: mean_nll=1.7054 ppl=5.503367 (8.14s)
+[P8B-FormalGate + 369.1s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_005_1dc64c7249: mean_nll=2.9657 ppl=19.408537 (8.20s)
+[P8B-FormalGate + 377.8s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_006_de32b3713d: mean_nll=1.7687 ppl=5.863085 (8.30s)
+[P8B-FormalGate + 386.4s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_007_05ff17da7b: mean_nll=1.5744 ppl=4.827796 (8.12s)
+[P8B-FormalGate + 395.1s] NLL L=65536 hhsa_g4_k16384_c65536 pg19_validation_008_ce6b7e1629: mean_nll=2.4208 ppl=11.254995 (8.21s)
+[P8B-FormalGate + 403.5s] RET L=65536 hhsa_g4_k16384_c65536 d=0.10 seed=1124412: em=True (7.93s)
+[P8B-FormalGate + 411.6s] RET L=65536 hhsa_g4_k16384_c65536 d=0.30 seed=1124443: em=True (7.67s)
+[P8B-FormalGate + 419.8s] RET L=65536 hhsa_g4_k16384_c65536 d=0.50 seed=1124474: em=True (7.73s)
+[P8B-FormalGate + 428.0s] RET L=65536 hhsa_g4_k16384_c65536 d=0.70 seed=1124505: em=True (7.71s)
+[P8B-FormalGate + 436.2s] RET L=65536 hhsa_g4_k16384_c65536 d=0.90 seed=1124536: em=True (7.75s)
+[P8B-FormalGate + 444.4s] RET L=65536 hhsa_g4_k16384_c65536 d=0.10 seed=1124413: em=True (7.70s)
+[P8B-FormalGate + 452.5s] RET L=65536 hhsa_g4_k16384_c65536 d=0.30 seed=1124444: em=True (7.71s)
+[P8B-FormalGate + 460.7s] RET L=65536 hhsa_g4_k16384_c65536 d=0.50 seed=1124475: em=True (7.70s)
+[P8B-FormalGate + 468.9s] RET L=65536 hhsa_g4_k16384_c65536 d=0.70 seed=1124506: em=True (7.68s)
+[P8B-FormalGate + 477.1s] RET L=65536 hhsa_g4_k16384_c65536 d=0.90 seed=1124537: em=True (7.74s)
+[P8B-FormalGate + 485.4s] RET L=65536 hhsa_g4_k16384_c65536 d=0.10 seed=1124414: em=True (7.84s)
+[P8B-FormalGate + 493.6s] RET L=65536 hhsa_g4_k16384_c65536 d=0.30 seed=1124445: em=True (7.66s)
+[P8B-FormalGate + 501.8s] RET L=65536 hhsa_g4_k16384_c65536 d=0.50 seed=1124476: em=True (7.76s)
+[P8B-FormalGate + 510.0s] RET L=65536 hhsa_g4_k16384_c65536 d=0.70 seed=1124507: em=True (7.65s)
+[P8B-FormalGate + 518.1s] RET L=65536 hhsa_g4_k16384_c65536 d=0.90 seed=1124538: em=True (7.70s)
+[P8B-FormalGate + 534.4s] SPEED L=65536 hhsa_g4_k16384_c65536: mode=full_model_cuda_graph prefill_med_ms=6397.1975 tpot_med_ms=38.4156 peak_vram_mib=27872.22
+[P8B-FormalGate + 535.3s] === L=65536 arm=hhsa_g4_k32768_c65536 ===
+[P8B-FormalGate + 543.9s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_000_978a0e3fb3: mean_nll=2.4426 ppl=11.503485 (8.60s)
+[P8B-FormalGate + 553.1s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_001_bfb98bc955: mean_nll=1.4563 ppl=4.290001 (8.64s)
+[P8B-FormalGate + 562.4s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_002_03927e9d14: mean_nll=2.5623 ppl=12.965811 (8.74s)
+[P8B-FormalGate + 571.5s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_003_daeac7e052: mean_nll=1.8228 ppl=6.189232 (8.67s)
+[P8B-FormalGate + 580.7s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_004_bc2797f46e: mean_nll=1.6808 ppl=5.370027 (8.66s)
+[P8B-FormalGate + 589.9s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_005_1dc64c7249: mean_nll=2.9765 ppl=19.619795 (8.66s)
+[P8B-FormalGate + 599.0s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_006_de32b3713d: mean_nll=1.7786 ppl=5.921442 (8.67s)
+[P8B-FormalGate + 608.3s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_007_05ff17da7b: mean_nll=1.5736 ppl=4.823901 (8.80s)
+[P8B-FormalGate + 617.6s] NLL L=65536 hhsa_g4_k32768_c65536 pg19_validation_008_ce6b7e1629: mean_nll=2.4616 ppl=11.723519 (8.75s)
+[P8B-FormalGate + 626.2s] RET L=65536 hhsa_g4_k32768_c65536 d=0.10 seed=1124412: em=True (8.09s)
+[P8B-FormalGate + 634.8s] RET L=65536 hhsa_g4_k32768_c65536 d=0.30 seed=1124443: em=True (8.08s)
+[P8B-FormalGate + 643.4s] RET L=65536 hhsa_g4_k32768_c65536 d=0.50 seed=1124474: em=True (8.11s)
+[P8B-FormalGate + 652.1s] RET L=65536 hhsa_g4_k32768_c65536 d=0.70 seed=1124505: em=True (8.05s)
+[P8B-FormalGate + 660.7s] RET L=65536 hhsa_g4_k32768_c65536 d=0.90 seed=1124536: em=True (8.07s)
+[P8B-FormalGate + 669.4s] RET L=65536 hhsa_g4_k32768_c65536 d=0.10 seed=1124413: em=True (8.11s)
+[P8B-FormalGate + 678.0s] RET L=65536 hhsa_g4_k32768_c65536 d=0.30 seed=1124444: em=True (7.99s)
+[P8B-FormalGate + 686.6s] RET L=65536 hhsa_g4_k32768_c65536 d=0.50 seed=1124475: em=True (8.08s)
+[P8B-FormalGate + 695.2s] RET L=65536 hhsa_g4_k32768_c65536 d=0.70 seed=1124506: em=True (8.06s)
+[P8B-FormalGate + 703.9s] RET L=65536 hhsa_g4_k32768_c65536 d=0.90 seed=1124537: em=True (8.02s)
+[P8B-FormalGate + 712.6s] RET L=65536 hhsa_g4_k32768_c65536 d=0.10 seed=1124414: em=True (8.13s)
+[P8B-FormalGate + 721.1s] RET L=65536 hhsa_g4_k32768_c65536 d=0.30 seed=1124445: em=True (8.09s)
+[P8B-FormalGate + 729.8s] RET L=65536 hhsa_g4_k32768_c65536 d=0.50 seed=1124476: em=True (8.13s)
+[P8B-FormalGate + 740.1s] RET L=65536 hhsa_g4_k32768_c65536 d=0.70 seed=1124507: em=True (9.71s)
+[P8B-FormalGate + 748.6s] RET L=65536 hhsa_g4_k32768_c65536 d=0.90 seed=1124538: em=True (8.08s)
+[P8B-FormalGate + 766.4s] SPEED L=65536 hhsa_g4_k32768_c65536: mode=full_model_cuda_graph prefill_med_ms=6578.3222 tpot_med_ms=60.7714 peak_vram_mib=27890.72
+[P8B-FormalGate + 767.2s] Done: status=ok formal_gate_passed=True gate_outcome=passed elapsed=767.1s est_cost_usd=0.7625 out=/vol/runs/phase8_modal/p8b_formal_gate_64k_stage3_highbudget/p8b_formal_gate_64k_stage3_highbudget_20261216T103938Z
+[W1216 10:56:06.417322477 AllocatorConfig.cpp:28] Warning: PYTORCH_CUDA_ALLOC_CONF is deprecated, use PYTORCH_ALLOC_CONF instead (function operator())
