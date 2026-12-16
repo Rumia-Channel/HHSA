@@ -304,3 +304,16 @@ Phase 8A 基盤は概ね完了、Phase 8B/8C は「実装済み・GPU smoke 済�
 - **比較**: 蒸留前（stage0）は K4096 +0.092591、K8192 +0.044324。蒸留後は K4096 +0.096500、K8192 +0.043084 と **ほぼ改善せず**（K8192 で -0.0012 のみ）。24 steps・0.2x LR・1.57M tokens の 64K 追加蒸留では 64K 外挿品質は回復しなかった。
 - **速度**: Dense prefill 7150ms / TPOT 19.78ms/tok、K4096 7142ms / 21.97ms/tok、K8192 7149ms / 27.94ms/tok。
 - **次**: 64K での L11/L23 re-rank（128K で大きな改善）を同一プロトコルで検証する。それでも不足なら 64K stage の学習量・loss 設計・L7/L27 対策の見直しが必要。
+
+### 6.18 2026-12-16 64K L11/L23 Re-ranking follow-up（不合格）
+
+- 事前登録: [phase8b_l4_64k_protocol_20261216.md](phase8b_l4_64k_protocol_20261216.md) §5。`p8b_formal_gate --rerank-followers 11 23`、stage3 checkpoint、9 PG-19 books、K4096/K8192、15 needle trials、strict 基準。
+- run: `p8b_formal_gate_64k_stage3_rerank_20261215T235022Z`（A100 80GB、ok、755.7s、$0.751046）。
+
+| arm | Dense NLL | HHSA NLL | ΔNLL mean | bootstrap 95% CI | Needle | 判定 |
+|---|---:|---:|---:|---|---|---|
+| K4096/C16384 + L11/L23 rerank | 2.087535 | 2.184292 | **+0.096757** | [-0.008503, 0.262488] | 15/15 / 15/15 | **FAIL** |
+| K8192/C32768 + L11/L23 rerank | 2.087535 | 2.134743 | **+0.047207** | [-0.024313, 0.150521] | 15/15 / 15/15 | **FAIL** |
+
+- **結果**: 64K では L11/L23 rerank は改善せず（rerank なし K4096 +0.0965 / K8192 +0.0431 に対して +0.0968 / +0.0472）。128K で有効だった rerank が 64K で効かない理由は、stage3 蒸留後の follower 特性または候補プール/予算設計の違いと推定。**Gate 8B-L4 (64K) は不合格**。
+- **現在地**: 64K は (a) 8K 学習済み stage0、(b) 64K 24-step 追加蒸留 stage3、(c) L11/L23 rerank のいずれでも平均 ΔNLL 0.03 を満たさない。64K 以降（128K/256K）へ進むには、64K stage の学習量・loss 設計（Ranking/Output Distill・層別予算等）や 64K 用の data/curriculum 見直しが必要。現予算での 64K 追加試行はここで停止する。
