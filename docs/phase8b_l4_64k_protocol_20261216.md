@@ -64,3 +64,17 @@ K4096/K8192 の両方を同一プロトコルで評価し、stric 基準を満�
 - `p8b_formal_gate` に `--rerank-followers 11 23` を追加し、64K で **stage3 checkpoint + L11/L23 re-ranking** を評価する。K4096/C16384 と K8192/C32768 の 2 アーム、9 PG-19 dev books、15 needle trials、strict 基準（平均・CI上限 <=0.03、retrieval drop <= 2 pp）は既存と同一。データ・閾値・sealed test 方針は変更しない。
 - preset `p8b_formal_gate_64k_stage3_rerank`（A100 80GB、timeout 1400s、max_wall 1250s、想定 ~$0.75）。
 - 結果: strict 合格なら Gate 8B-L4 を「L11/L23 re-ranking 付き 64K 構成」で合格として記録（re-ranking なしの primary 結果は不合格として併記）。不合格なら 64K の更なる学習・構造改善が必要として記録。
+
+## 6. 64K High-Budget K/C Follow-up（2026-12-16 19:35 JST 事前登録）
+
+### 背景
+- 64K の現時点の最良は stage3 + K8192/C32768 の **ΔNLL +0.043084（CI [-0.026247, 0.146086]）**。K4096 は +0.096500、rerank は +0.047207 で改善せず。
+- 予算拡大（選択トークン数増）だけで 64K 品質が回復するかを切り分ける。
+
+### 事前登録内容
+- チェックポイント: `stage3_L65536_indexer.pt`（SHA `22c27acd...`、前回 64K 評価と同一）。9 PG-19 dev books、15 needle trials、K/C は以下の 2 追加アーム、同時実行の Dense Native BF16 を対照。
+  - `hhsa_g4_k16384_c65536`（token budget 16384 = 64K の 25%、C=65536 = 全候補）
+  - `hhsa_g4_k32768_c65536`（token budget 32768 = 64K の 50%、C=65536 = 全候補）
+- 合否基準: 既存 strict 基準から**変更なし**（平均 ΔNLL <= 0.03 かつ bootstrap 95% CI 上限 <= 0.03、identifiable retrieval drop <= 2.0 pp、9 books/15 trials 完備）。
+- 目的: 予算拡大のみで strict 合格する最小 K/C を確認し、64K の品質上限と TPOT/VRAM コストを記録する。高予算アーム（25%/50% トークン選択）が合格した場合は、品質回復の存在証明・適応予算の目標値として記録し、Pareto 採用は別途判断する。不合格なら予算拡大では不十分であり、64K 学習/loss/curriculum の見直しが必要と結論する。
+- preset `p8b_formal_gate_64k_stage3_highbudget`（A100 80GB、timeout 1400s、max_wall 1250s、想定 ~$0.75-0.90）。

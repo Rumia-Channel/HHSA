@@ -2644,3 +2644,45 @@ experiments:
       - tests/test_p8b_formal_gate.py
       - tests/test_p8b_16k_32k_ablation.py
       - tests/test_phase8c_int8_d512_prefill2d.py
+
+  p8b_formal_gate_64k_stage3_highbudget:
+    priority: P8B-formal-gate-64k-highbudget
+    phase: phase8b
+    profile: a100_80gb
+    timeout_s: 1400
+    description: "Gate 8B-L4 64K high-budget follow-up: stage3 checkpoint, K16384/C65536 and K32768/C65536 vs Dense on 9 dev books/15 trials under unchanged strict criteria."
+    required_checkpoints: []
+    command:
+      - python
+      - -m
+      - hhsa.eval.p8b_formal_gate
+      - --out-dir
+      - "{out_dir}"
+      - --model-root
+      - /vol/models
+      - --corpus-dir
+      - /vol/data/pg19_long_v1
+      - --checkpoint
+      - /vol/runs/phase8_modal/s3_gad_9b_arm3_64k_stage/s3_gad_9b_arm3_64k_stage_20261215T232257Z/stage_checkpoints/stage3_L65536_indexer.pt
+      - --lengths
+      - "65536"
+      - --budget-specs
+      - "16384:65536"
+      - "32768:65536"
+      - --n-books
+      - "9"
+      - --nll-eval-tokens
+      - "32"
+      - --retrieval-trials
+      - "15"
+      - --max-new-tokens
+      - "24"
+      - --bootstrap-resamples
+      - "10000"
+      - --speed-gen-tokens
+      - "24"
+      - --speed-repeats
+      - "2"
+      - --max-wall-s
+      - "1250"
+      - --resume
