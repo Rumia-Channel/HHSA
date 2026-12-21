@@ -153,9 +153,10 @@ if TRITON_AVAILABLE:
         m_s = tl.load(IN_M + h_q * NUM_SPLITS + s_offs)
         l_s = tl.load(IN_L + h_q * NUM_SPLITS + s_offs)
         m_global = tl.max(m_s, axis=0)
+        safe_m_global = tl.where(m_global > float("-inf"), m_global, 0.0)
 
         valid_s = m_s > float("-inf")
-        scale_s = tl.where(valid_s, tl.exp(m_s - m_global), 0.0)
+        scale_s = tl.where(valid_s, tl.exp(m_s - safe_m_global), 0.0)
         l_global = tl.sum(l_s * scale_s, axis=0)
         inv_l = tl.where(l_global > 0.0, 1.0 / l_global, 0.0)
 
@@ -166,6 +167,201 @@ if TRITON_AVAILABLE:
         )
         out = tl.sum(acc_tile * scale_s[:, None], axis=0) * inv_l
         tl.store(OUT + h_q * so_h + d_offs * so_d, out, mask=d_mask)
+
+    @triton.jit
+    def _sparse_static_splitk_stage1_kernel(
+        Q,  # [1, Hq, 1, D]
+        K,  # [1, Hkv, max_cache_len, D]
+        V,  # [1, Hkv, max_cache_len, D]
+        SLOTS,  # [K_sel] int32/int64 (-1 padded)
+        OUT_ACC,  # [Hq, NUM_SPLITS, D] FP32 unnormalized weighted sum
+        OUT_M,  # [Hq, NUM_SPLITS] FP32 max logit
+        OUT_L,  # [Hq, NUM_SPLITS] FP32 exp sum
+        sqh,
+        sqd,
+        skh,
+        skn,
+        skd,
+        svh,
+        svn,
+        svd,
+        s_slot,
+        so_h,
+        so_s,
+        so_d,
+        ksel,
+        tk,
+        scale,
+        N_REP: tl.constexpr,
+        D: tl.constexpr,
+        NUM_SPLITS: tl.constexpr,
+        BLOCK_N: tl.constexpr,
+        BLOCK_D: tl.constexpr,
+    ):
+        h_q = tl.program_id(0)
+        split_id = tl.program_id(1)
+        h_kv = h_q // N_REP
+
+        chunk = (ksel + NUM_SPLITS - 1) // NUM_SPLITS
+        chunk = ((chunk + BLOCK_N - 1) // BLOCK_N) * BLOCK_N
+        split_start = split_id * chunk
+        split_end = tl.minimum(split_start + chunk, ksel)
+
+        d_offs = tl.arange(0, BLOCK_D)
+        d_mask = d_offs < D
+
+        if split_start >= split_end:
+            tl.store(OUT_M + h_q * NUM_SPLITS + split_id, float("-inf"))
+            tl.store(OUT_L + h_q * NUM_SPLITS + split_id, 0.0)
+            tl.store(
+                OUT_ACC + h_q * so_h + split_id * so_s + d_offs * so_d,
+                tl.zeros([BLOCK_D], dtype=tl.float32),
+                mask=d_mask,
+            )
+            return
+
+        q = tl.load(Q + h_q * sqh + d_offs * sqd, mask=d_mask, other=0.0).to(tl.float32)
+        m_i = float("-inf")
+        l_i = 0.0
+        acc = tl.zeros([BLOCK_D], dtype=tl.float32)
+
+        k_base = K + h_kv * skh
+        v_base = V + h_kv * svh
+
+        for start_n in range(split_start, split_end, BLOCK_N):
+            n_offs = start_n + tl.arange(0, BLOCK_N)
+            n_mask = n_offs < split_end
+            slot = tl.load(SLOTS + n_offs * s_slot, mask=n_mask, other=-1).to(tl.int64)
+            valid = n_mask & (slot >= 0) & (slot < tk)
+            safe_slot = tl.where(valid, slot, 0)
+
+            k_tile = tl.load(
+                k_base + safe_slot[:, None] * skn + d_offs[None, :] * skd,
+                mask=valid[:, None] & d_mask[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            qk = tl.sum(k_tile * q[None, :], axis=1) * scale
+            qk = tl.where(valid, qk, float("-inf"))
+
+            m_ij = tl.max(qk, axis=0)
+            has_valid = m_ij > float("-inf")
+            m_new = tl.where(has_valid, tl.maximum(m_i, m_ij), m_i)
+            safe_m_new = tl.where(m_new > float("-inf"), m_new, 0.0)
+            alpha = tl.where(m_i > float("-inf"), tl.exp(m_i - safe_m_new), 0.0)
+            p = tl.where(valid & has_valid, tl.exp(qk - safe_m_new), 0.0)
+
+            v_tile = tl.load(
+                v_base + safe_slot[:, None] * svn + d_offs[None, :] * svd,
+                mask=valid[:, None] & d_mask[None, :],
+                other=0.0,
+            ).to(tl.float32)
+            acc = acc * alpha + tl.sum(p[:, None] * v_tile, axis=0)
+            l_i = l_i * alpha + tl.sum(p, axis=0)
+            m_i = m_new
+
+        tl.store(OUT_M + h_q * NUM_SPLITS + split_id, m_i)
+        tl.store(OUT_L + h_q * NUM_SPLITS + split_id, l_i)
+        tl.store(OUT_ACC + h_q * so_h + split_id * so_s + d_offs * so_d, acc, mask=d_mask)
+
+
+def triton_sparse_static_decode(
+    q: torch.Tensor,  # [1, Hq, 1, D]
+    k: torch.Tensor,  # [1, Hkv, max_cache_len, D]
+    v: torch.Tensor,  # [1, Hkv, max_cache_len, D]
+    token_slots: torch.Tensor,  # [1, 1, K_sel] or [K_sel] int32/int64 (-1 padded)
+    *,
+    scaling: float,
+    num_splits: int = DEFAULT_NUM_SPLITS,
+    scratch_acc: torch.Tensor | None = None,
+    scratch_m: torch.Tensor | None = None,
+    scratch_l: torch.Tensor | None = None,
+) -> torch.Tensor:
+    """Bounded Split-K (CUDA-Graph-safe) FlashDecoding for Sparse BF16/FP32 over StaticCache.
+
+    Uses fixed `NUM_SPLITS` (default 16 -> 256 CTAs for Hq=16) and static reduction scratch
+    buffers so register usage stays O(1) independent of K (safe from K=512 through K=65536+).
+    """
+    b, hq, tq, d = q.shape
+    hkv = int(k.shape[1])
+    tk = int(k.shape[2])
+    if b != 1 or tq != 1:
+        raise ValueError(f"Expected single-token decode [1, Hq, 1, D], got {tuple(q.shape)}")
+    n_rep = hq // hkv
+    slots_1d = token_slots.reshape(-1)
+    ksel = int(slots_1d.numel())
+    if ksel == 0:
+        return torch.zeros_like(q)
+
+    if TRITON_AVAILABLE and q.is_cuda and k.is_cuda and v.is_cuda:
+        ns = 1 << (max(1, int(num_splits)) - 1).bit_length()
+        block_d = 1 << (d - 1).bit_length()
+        if scratch_acc is None:
+            scratch_acc = torch.empty((hq, ns, d), dtype=torch.float32, device=q.device)
+        if scratch_m is None:
+            scratch_m = torch.empty((hq, ns), dtype=torch.float32, device=q.device)
+        if scratch_l is None:
+            scratch_l = torch.empty((hq, ns), dtype=torch.float32, device=q.device)
+        out = torch.empty_like(q)
+
+        _sparse_static_splitk_stage1_kernel[(hq, ns)](
+            q,
+            k,
+            v,
+            slots_1d,
+            scratch_acc,
+            scratch_m,
+            scratch_l,
+            q.stride(1),
+            q.stride(3),
+            k.stride(1),
+            k.stride(2),
+            k.stride(3),
+            v.stride(1),
+            v.stride(2),
+            v.stride(3),
+            slots_1d.stride(0),
+            scratch_acc.stride(0),
+            scratch_acc.stride(1),
+            scratch_acc.stride(2),
+            ksel,
+            tk,
+            float(scaling),
+            N_REP=n_rep,
+            D=d,
+            NUM_SPLITS=ns,
+            BLOCK_N=64,
+            BLOCK_D=block_d,
+        )
+        _dense_static_splitk_reduce_kernel[(hq,)](
+            scratch_acc,
+            scratch_m,
+            scratch_l,
+            out,
+            scratch_acc.stride(0),
+            scratch_acc.stride(1),
+            scratch_acc.stride(2),
+            out.stride(1),
+            out.stride(3),
+            D=d,
+            NUM_SPLITS=ns,
+            BLOCK_D=block_d,
+        )
+        return out
+
+    # Exact CPU / non-Triton fallback
+    slots = slots_1d.to(torch.long)
+    valid = (slots >= 0) & (slots < tk)
+    safe = slots.clamp(min=0, max=max(0, tk - 1))
+    k_sel = k.index_select(2, safe)
+    v_sel = v.index_select(2, safe)
+    if n_rep > 1:
+        k_sel = k_sel.repeat_interleave(n_rep, dim=1)
+        v_sel = v_sel.repeat_interleave(n_rep, dim=1)
+    scores = torch.matmul(q.to(torch.float32), k_sel.to(torch.float32).transpose(-1, -2)) * float(scaling)
+    scores = scores.masked_fill(~valid.view(1, 1, 1, -1), float("-inf"))
+    has_any = valid.any()
+    weights = torch.where(has_any, F.softmax(scores, dim=-1), torch.zeros_like(scores)).to(q.dtype)
+    return torch.matmul(weights, v_sel)
 
 
 def triton_dense_static_decode(

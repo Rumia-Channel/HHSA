@@ -455,6 +455,7 @@ class Phase8CHolisticRuntime:
                 k_norm_weight,
                 self.cos_half_table,
                 self.sin_half_table,
+                scaling=scaling,
                 num_splits=self.d512_num_splits,
                 splitk_workspace=self.d512_splitk_ws,
                 use_triton=self.config.use_triton,
@@ -530,9 +531,14 @@ class Phase8CAdapterBackend:
         self,
         runtime: Phase8CHolisticRuntime,
         indexer_bank: Any,
+        *,
+        k_norm_weights: Mapping[int, torch.Tensor] | None = None,
     ) -> None:
         self.runtime = runtime
         self.indexer_bank = indexer_bank
+        self.k_norm_weights: dict[int, torch.Tensor] = {
+            int(lid): w for lid, w in (k_norm_weights or {}).items()
+        }
         self.block_size = int(runtime.config.block_size)
         self.max_blocks = int(runtime.max_blocks)
         self.d_idx = int(runtime.topology.d_idx)
@@ -563,6 +569,8 @@ class Phase8CAdapterBackend:
             self._pending_count[lid] = 0
             self._n_blocks[lid] = 0
             self._prefill_started[lid] = False
+            if lid in self.runtime.d512_caches:
+                self.runtime.d512_caches[lid].reset()
         self.stats = {"prefill_calls": 0, "decode_calls": 0}
 
     def _finalize_blocks(self, idx_mod: Any, raw_blocks: torch.Tensor, start_pos: torch.Tensor) -> torch.Tensor:
@@ -670,15 +678,29 @@ class Phase8CAdapterBackend:
                 diagnostics={"phase8c_mode": stats_pf["mode"], "attn_weights": None},
             )
 
+        k_norm_weight: torch.Tensor | None = None
         if lid in self.runtime.d512_caches:
-            raise NotImplementedError(
-                f"Layer {lid}: Phase8CAdapterBackend decode with D=512 Shared-Projection KV is "
-                "not supported yet. KiviSharedProjectionKVCache has no incremental token-append "
-                "path and the backend does not receive the layer's k_norm weights, so decode "
-                "would silently omit the current token. Use prefill-only, or drive "
-                "Phase8CHolisticRuntime.decode_layer directly with a prefilled cache and "
-                "k_norm_weight."
-            )
+            shared_proj_p = getattr(inputs, "shared_proj_p", None)
+            if shared_proj_p is None:
+                raise ValueError(
+                    f"Layer {lid}: D=512 KIVI Shared-Projection KV decode requires "
+                    "AttentionInputs.shared_proj_p (raw k_proj output before k_norm/v_norm/RoPE)."
+                )
+            expected_p_shape = (int(k.shape[0]), int(k.shape[1]), 1, int(k.shape[-1]))
+            if tuple(int(x) for x in shared_proj_p.shape) != expected_p_shape:
+                raise ValueError(
+                    f"Layer {lid}: decode shared_proj_p shape {tuple(shared_proj_p.shape)} != "
+                    f"expected {expected_p_shape}"
+                )
+            k_norm_weight = getattr(inputs, "k_norm_weight", None)
+            if k_norm_weight is None:
+                k_norm_weight = self.k_norm_weights.get(lid)
+            if k_norm_weight is None:
+                raise ValueError(
+                    f"Layer {lid}: D=512 KIVI Shared-Projection KV decode requires "
+                    "k_norm_weight (via AttentionInputs.k_norm_weight or Phase8CAdapterBackend(k_norm_weights=...))."
+                )
+            self.runtime.d512_caches[lid].append_shared_proj_token(shared_proj_p)
         self.stats["decode_calls"] += 1
         pc = self._pending_count[lid]
         self._pending_raw[lid][:, :, pc : pc + 1, :].copy_(raw_k.to(torch.float32))
@@ -691,6 +713,8 @@ class Phase8CAdapterBackend:
                 k_blk = self._finalize_blocks(idx_mod, blk_view, self._pending_pos[lid][:, 0:1])
                 self.k_idx_block_bufs[lid][nb : nb + 1].copy_(k_blk)
                 self._n_blocks[lid] = nb + 1
+                if lid in self.runtime.int8_caches:
+                    self.runtime.int8_caches[lid].prefill_from_float(self.k_idx_block_bufs[lid][: nb + 1])
             pc = 0
         self._pending_count[lid] = pc
 
@@ -707,8 +731,9 @@ class Phase8CAdapterBackend:
             w_idx=w_vec,
             k_idx_blocks=self.k_idx_block_bufs[lid],
             q_pos_buf=q_pos_buf,
-            k_cache=k,
-            v_cache=v,
+            k_cache=(None if lid in self.runtime.d512_caches else k),
+            v_cache=(None if lid in self.runtime.d512_caches else v),
+            k_norm_weight=k_norm_weight,
             scaling=float(inputs.scaling),
         )
         return AttentionOutput(

@@ -12,6 +12,11 @@ from transformers import StaticCache
 from hhsa.adapters.base import AttentionInputs, AttentionOutput
 from hhsa.cache.static_candidate_cache import StaticCandidateBuffer, StaticIndexerKVCache
 from hhsa.core.indexer import IndexerBank
+from hhsa.kernels.triton_dense_static_decode import (
+    DEFAULT_NUM_SPLITS as DEFAULT_BF16_NUM_SPLITS,
+    _mark_static,
+    triton_sparse_static_decode,
+)
 from hhsa.kernels.triton_fused_selection import (
     direct_expand_block_slots_to_tokens,
     fused_follower_rerank_select_expand,
@@ -312,6 +317,7 @@ class StaticFusedSparseBackend:
         enable_partial_graph: bool = False,
         partial_graph_warmup: int = 2,
         kivi_num_splits: int = 1,
+        bf16_num_splits: int = DEFAULT_BF16_NUM_SPLITS,
         num_q_heads: int | None = None,
         head_dim: int | None = None,
         rerank_followers: Sequence[int] = (),
@@ -362,6 +368,11 @@ class StaticFusedSparseBackend:
         self.enable_partial_graph = bool(enable_partial_graph)
         self.partial_graph_warmup = max(1, int(partial_graph_warmup))
         self.kivi_num_splits = max(1, int(kivi_num_splits))
+        self.bf16_num_splits = (
+            1 << (max(1, int(bf16_num_splits)) - 1).bit_length()
+            if int(bf16_num_splits) > 1
+            else 1
+        )
         self._kivi_splitk_ws: KiviSplitKWorkspace | None = (
             allocate_kivi_splitk_workspace(
                 int(num_q_heads), int(head_dim), self.kivi_num_splits, device
@@ -369,6 +380,28 @@ class StaticFusedSparseBackend:
             if (self.kivi_num_splits > 1 and num_q_heads is not None and head_dim is not None)
             else None
         )
+        self._bf16_scratch_acc: torch.Tensor | None = None
+        self._bf16_scratch_m: torch.Tensor | None = None
+        self._bf16_scratch_l: torch.Tensor | None = None
+        if self.bf16_num_splits > 1 and num_q_heads is not None and head_dim is not None:
+            self._bf16_scratch_acc = torch.empty(
+                (int(num_q_heads), self.bf16_num_splits, int(head_dim)),
+                dtype=torch.float32,
+                device=device,
+            )
+            self._bf16_scratch_m = torch.empty(
+                (int(num_q_heads), self.bf16_num_splits),
+                dtype=torch.float32,
+                device=device,
+            )
+            self._bf16_scratch_l = torch.empty(
+                (int(num_q_heads), self.bf16_num_splits),
+                dtype=torch.float32,
+                device=device,
+            )
+            _mark_static(self._bf16_scratch_acc)
+            _mark_static(self._bf16_scratch_m)
+            _mark_static(self._bf16_scratch_l)
 
         self.indexer_cache = StaticIndexerKVCache(
             active_layers=self.indexer_cache_layers,
@@ -551,6 +584,26 @@ class StaticFusedSparseBackend:
                 scaling=scaling,
                 num_splits=self.kivi_num_splits,
                 splitk_workspace=self._kivi_splitk_ws,
+            )
+        if self.bf16_num_splits > 1 and triton_available() and q.is_cuda and k.is_cuda and v.is_cuda:
+            if self._bf16_scratch_acc is None:
+                hq_i, d_i = int(q.shape[1]), int(q.shape[3])
+                self._bf16_scratch_acc = torch.empty((hq_i, self.bf16_num_splits, d_i), dtype=torch.float32, device=q.device)
+                self._bf16_scratch_m = torch.empty((hq_i, self.bf16_num_splits), dtype=torch.float32, device=q.device)
+                self._bf16_scratch_l = torch.empty((hq_i, self.bf16_num_splits), dtype=torch.float32, device=q.device)
+                _mark_static(self._bf16_scratch_acc)
+                _mark_static(self._bf16_scratch_m)
+                _mark_static(self._bf16_scratch_l)
+            return triton_sparse_static_decode(
+                q,
+                k,
+                v,
+                tok_slots,
+                scaling=scaling,
+                num_splits=self.bf16_num_splits,
+                scratch_acc=self._bf16_scratch_acc,
+                scratch_m=self._bf16_scratch_m,
+                scratch_l=self._bf16_scratch_l,
             )
         return _sparse_decode_core_reference(q, k, v, tok_slots, scaling=scaling)
 

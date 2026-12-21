@@ -246,6 +246,63 @@ class KiviSharedProjectionKVCache:
         self.total_len_buf.fill_(seq_len)
         self.quant_len_buf.fill_(quant_tokens)
 
+    def reset(self) -> None:
+        """Reset logical lengths and zero static buffers in place (preserving data_ptr)."""
+        self.sink_p.zero_()
+        self.quant_p_q.zero_()
+        self.quant_p_scale.fill_(1.0)
+        self.ring_p.zero_()
+        self.total_len = 0
+        self.quant_len = 0
+        self.total_len_buf.zero_()
+        self.quant_len_buf.zero_()
+
+    def append_shared_proj_token(self, p_tok: torch.Tensor) -> None:
+        """Incrementally append one decode token `p_tok [B, H_kv, 1, D]` and quantize completed groups.
+
+        Bit-exact with calling `prefill_from_shared_proj` on the concatenated sequence:
+        tokens in `[0, sink_tokens)` write to `sink_p`; later tokens write to `ring_p`, and
+        whenever `total_len - sink_tokens - quant_len >= recent_window + group_size`, the
+        oldest full `group_size` tokens in `ring_p` are per-channel quantized into
+        `quant_p_q` / `quant_p_scale`.
+        """
+        c = self.config
+        expected = (self.batch_size, c.h_kv, 1, c.head_dim)
+        if tuple(int(x) for x in p_tok.shape) != expected:
+            raise ValueError(f"p_tok shape {tuple(p_tok.shape)} != expected {expected}")
+        pos = int(self.total_len)
+        if pos + 1 > self.max_seq_len:
+            raise ValueError(f"append at pos={pos} exceeds max_seq_len={self.max_seq_len}")
+
+        tok_cast = p_tok.to(device=self.device, dtype=self.dtype)
+        if pos < c.sink_tokens:
+            self.sink_p[:, :, pos : pos + 1, :].copy_(tok_cast)
+        else:
+            ring_idx = (pos - c.sink_tokens) % self.ring_cap
+            self.ring_p[:, :, ring_idx : ring_idx + 1, :].copy_(tok_cast)
+
+        new_total = pos + 1
+        rem = max(0, new_total - c.sink_tokens)
+        target_quant = max(0, ((rem - c.recent_window) // c.group_size) * c.group_size)
+        while self.quant_len < target_quant:
+            grp_idx = self.quant_len // c.group_size
+            start_rel = self.quant_len
+            ring_indices = (
+                torch.arange(start_rel, start_rel + c.group_size, device=self.device)
+                % self.ring_cap
+            )
+            q_slice = self.ring_p[:, :, ring_indices, :].to(torch.float32)  # [B, H_kv, G, D]
+            amax = q_slice.abs().amax(dim=2)  # [B, H_kv, D]
+            scale = (amax / float(self.qmax)).clamp_min(1e-8)
+            q_int = torch.round(q_slice / scale.unsqueeze(2)).clamp(-self.qmax, self.qmax).to(torch.int8)
+            self.quant_p_q[:, :, grp_idx, :, :].copy_(q_int)
+            self.quant_p_scale[:, :, grp_idx, :].copy_(scale)
+            self.quant_len += c.group_size
+
+        self.total_len = new_total
+        self.total_len_buf.fill_(new_total)
+        self.quant_len_buf.fill_(self.quant_len)
+
     def gather_dequantized_p(self, slot_ids: torch.Tensor) -> torch.Tensor:
         """Gather & KIVI-dequantize `p` strictly for selected `slot_ids [K_sel]` (never full L)."""
         c = self.config
@@ -604,6 +661,7 @@ def d512_kivi_shared_kv_sparse_decode(
     cos_half_table: torch.Tensor,  # [max_seq, D // 2]
     sin_half_table: torch.Tensor,  # [max_seq, D // 2]
     *,
+    scaling: float | None = None,
     num_splits: int = 1,
     splitk_workspace: KiviSplitKWorkspace | None = None,
     out: torch.Tensor | None = None,
@@ -621,7 +679,7 @@ def d512_kivi_shared_kv_sparse_decode(
     assert h_q % c.h_kv == 0, f"H_q={h_q} must be divisible by H_kv={c.h_kv}"
     assert cos_half_table.shape[-1] == d // 2, f"Expected cos_half width {d // 2}, got {cos_half_table.shape[-1]}"
     h_q_per_kv = h_q // c.h_kv
-    scale = 1.0 / math.sqrt(float(d))
+    scale = float(scaling) if scaling is not None else (1.0 / math.sqrt(float(d)))
     ns = max(1, int(num_splits))
     k_sel = int(slot_ids.numel())
 

@@ -255,17 +255,73 @@ def test_backend_d512_prefill_requires_shared_proj_p() -> None:
 def test_backend_d512_decode_fails_safe() -> None:
     torch.manual_seed(305)
     top = _single_layer_topology(512, attention_k_eq_v=True)
-    backend, _runtime = _make_backend(top)
+    backend, runtime = _make_backend(top)
     backend(
         _make_inputs(
             layer_idx=3, tq=16, head_dim=512, shared_proj_p=torch.randn(1, 1, 16, 512)
         )
     )
-    decode = _make_inputs(layer_idx=3, tq=1, head_dim=512)
-    with pytest.raises(NotImplementedError, match="decode"):
-        backend(decode)
+    # Missing shared_proj_p fails safe before mutating cache or decode stats.
+    decode_no_p = _make_inputs(layer_idx=3, tq=1, head_dim=512)
+    with pytest.raises(ValueError, match="shared_proj_p"):
+        backend(decode_no_p)
     assert backend.stats["decode_calls"] == 0
+    assert runtime.d512_caches[3].total_len == 16
     assert backend._pending_count[3] == 0
+
+    # Missing k_norm_weight fails safe before mutating cache or decode stats.
+    decode_no_knw = _make_inputs(
+        layer_idx=3, tq=1, head_dim=512, shared_proj_p=torch.randn(1, 1, 1, 512)
+    )
+    with pytest.raises(ValueError, match="k_norm_weight"):
+        backend(decode_no_knw)
+    assert backend.stats["decode_calls"] == 0
+    assert runtime.d512_caches[3].total_len == 16
+    assert backend._pending_count[3] == 0
+
+
+def test_kivi_shared_proj_incremental_append_matches_prefill_bit_exact() -> None:
+    from hhsa.kernels.triton_d512_kivi_shared_kv import (
+        KiviSharedKVConfig,
+        KiviSharedProjectionKVCache,
+    )
+
+    torch.manual_seed(306)
+    cfg = KiviSharedKVConfig(
+        head_dim=512, h_kv=1, sink_tokens=4, recent_window=8, group_size=4, bits=8
+    )
+    total_len = 27
+    p_full = torch.randn(1, 1, total_len, 512, dtype=torch.float32)
+
+    ref = KiviSharedProjectionKVCache(
+        batch_size=1, max_seq_len=64, config=cfg, device="cpu", dtype=torch.float32
+    )
+    ref.prefill_from_shared_proj(p_full)
+
+    inc = KiviSharedProjectionKVCache(
+        batch_size=1, max_seq_len=64, config=cfg, device="cpu", dtype=torch.float32
+    )
+    # Start before sink_tokens ends so append crosses sink -> ring -> quantized group boundaries
+    inc.prefill_from_shared_proj(p_full[:, :, :2, :])
+    for t in range(2, total_len):
+        inc.append_shared_proj_token(p_full[:, :, t : t + 1, :])
+
+    assert inc.total_len == ref.total_len == total_len
+    assert inc.quant_len == ref.quant_len > 0
+    assert int(inc.total_len_buf.item()) == total_len
+    assert int(inc.quant_len_buf.item()) == ref.quant_len
+    torch.testing.assert_close(inc.sink_p, ref.sink_p, atol=0.0, rtol=0.0)
+    torch.testing.assert_close(inc.quant_p_q, ref.quant_p_q, atol=0.0, rtol=0.0)
+    torch.testing.assert_close(inc.quant_p_scale, ref.quant_p_scale, atol=0.0, rtol=0.0)
+    slots = torch.arange(total_len, dtype=torch.int64)
+    torch.testing.assert_close(
+        inc.gather_dequantized_p(slots), ref.gather_dequantized_p(slots), atol=0.0, rtol=0.0
+    )
+
+    ptrs_before = (inc.sink_p.data_ptr(), inc.quant_p_q.data_ptr(), inc.ring_p.data_ptr())
+    inc.reset()
+    assert inc.total_len == 0 and inc.quant_len == 0
+    assert (inc.sink_p.data_ptr(), inc.quant_p_q.data_ptr(), inc.ring_p.data_ptr()) == ptrs_before
 
 
 class _RecordingBackend:
@@ -468,4 +524,93 @@ def test_gemma4_keqv_phase8c_backend_prefills_d512_cache_from_raw_projection() -
     finally:
         for handle in handles:
             handle.remove()
+        adapter.uninstall(model)
+
+
+def test_gemma4_keqv_phase8c_backend_prefill_and_decode_e2e() -> None:
+    from transformers import DynamicCache
+
+    model, Gemma4Adapter = _build_gemma4_keqv_model()
+    prompt_len = 12
+    decode_steps = 5
+    tokens = _gemma4_tokens(prompt_len + decode_steps)
+
+    # Native dense reference logits over prompt + decode steps
+    with torch.inference_mode():
+        ref_cache = DynamicCache()
+        ref_pre = model(tokens[:, :prompt_len], past_key_values=ref_cache, use_cache=True).logits
+        ref_dec = []
+        for step in range(decode_steps):
+            tok = tokens[:, prompt_len + step : prompt_len + step + 1]
+            ref_dec.append(model(tok, past_key_values=ref_cache, use_cache=True).logits)
+
+    adapter = Gemma4Adapter()
+    model = adapter.install(model)
+    try:
+        spec = adapter.get_model_spec(model)
+        fa_layers = adapter.full_attention_layers(model)
+        idx_cfg = IndexerConfig(
+            num_q_heads=2,
+            num_k_heads=1,
+            head_dim=16,
+            block_size=4,
+            rope_theta=float(spec.rope_theta or 1_000_000.0),
+        )
+        bank = IndexerBank.from_model_spec(
+            spec, idx_cfg, sparse_layers=list(fa_layers)
+        ).eval()
+        for parameter in bank.parameters():
+            parameter.requires_grad_(False)
+
+        top = Phase8CModelTopology(
+            total_layers=spec.num_layers,
+            full_attention_layers=fa_layers,
+            num_attention_heads=spec.num_q_heads,
+            num_key_value_heads=spec.num_kv_heads,
+            head_dim=spec.head_dim,
+            d_idx=idx_cfg.head_dim,
+            h_idx=idx_cfg.num_q_heads,
+            max_seq_len=64,
+            group_size=len(fa_layers),
+            attention_k_eq_v=True,
+            partial_rotary_factor=0.25,
+            rerank_followers=(),
+        )
+        # Dense-limit budget K=32 > prompt_len + decode_steps (17) so all tokens are attended
+        cfg = Phase8CRuntimeConfig(
+            block_size=4,
+            mandatory_sink_blocks=1,
+            use_superblock=False,
+            use_int8_indexer=True,
+            prefill_2d_config=TritonPrefill2DConfig(hybrid_dense_threshold=64),
+            use_triton=False,
+        )
+        runtime = Phase8CHolisticRuntime(
+            top,
+            cfg,
+            explicit_k_overrides={lid: 32 for lid in fa_layers},
+            explicit_c_overrides={top.leader_layers[0]: 32},
+            device="cpu",
+            dtype=torch.float32,
+        )
+        backend = Phase8CAdapterBackend(runtime, bank)
+        adapter.set_attention_backend(backend)
+
+        with torch.inference_mode():
+            cache = DynamicCache()
+            pre_logits = model(tokens[:, :prompt_len], past_key_values=cache, use_cache=True).logits
+            torch.testing.assert_close(pre_logits, ref_pre, atol=1e-4, rtol=1e-4)
+            for step in range(decode_steps):
+                tok = tokens[:, prompt_len + step : prompt_len + step + 1]
+                dec_logits = model(tok, past_key_values=cache, use_cache=True).logits
+                assert torch.isfinite(dec_logits).all()
+                # Shared-Projection cache stays unquantized inside sink/ring at length <= 17
+                # so dense-limit decode should closely match native dense logits!
+                torch.testing.assert_close(dec_logits, ref_dec[step], atol=1e-3, rtol=1e-3)
+
+        assert backend.stats["prefill_calls"] == len(fa_layers)
+        assert backend.stats["decode_calls"] == len(fa_layers) * decode_steps
+        for lid in fa_layers:
+            assert runtime.d512_caches[lid].total_len == prompt_len + decode_steps
+    finally:
         adapter.uninstall(model)

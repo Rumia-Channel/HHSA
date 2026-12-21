@@ -432,6 +432,26 @@ def build_arg_parser() -> argparse.ArgumentParser:
         metavar="LAYER:DIST",
         help="Leader relative-distance clamp specs, e.g. 7:8192 (L7 clamp8k)",
     )
+    parser.add_argument(
+        "--layer-k-override",
+        nargs="*",
+        default=[],
+        metavar="LAYER:K",
+        help="Optional per-layer token budget K overrides for Layer-Adaptive K/C, e.g. 27:8192 31:8192",
+    )
+    parser.add_argument(
+        "--layer-c-override",
+        nargs="*",
+        default=[],
+        metavar="LAYER:C",
+        help="Optional per-leader candidate pool C overrides for Layer-Adaptive K/C, e.g. 27:32768",
+    )
+    parser.add_argument(
+        "--bf16-num-splits",
+        type=int,
+        default=16,
+        help="Bounded Split-K splits for BF16 sparse decode (16=default FlashDecoding; 1=legacy unsplit)",
+    )
     parser.add_argument("--max-wall-s", type=float, default=DEFAULT_MAX_WALL_S)
     parser.add_argument(
         "--resume",
@@ -2028,6 +2048,9 @@ def build_runtime_arm_backend(
     device: Any,
     rerank_followers: Sequence[int] = (),
     leader_rel_dist_clamp: Mapping[int, int] | None = None,
+    token_budget_per_layer: Mapping[int, int] | None = None,
+    candidate_budget_per_leader: Mapping[int, int] | None = None,
+    bf16_num_splits: int = 16,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2052,12 +2075,23 @@ def build_runtime_arm_backend(
         device=device,
         enable_partial_graph=False,
         kivi_num_splits=1,
+        bf16_num_splits=int(bf16_num_splits),
         num_q_heads=int(num_q_heads),
         head_dim=int(head_dim),
         rerank_followers=tuple(int(x) for x in rerank_followers),
         leader_rel_dist_clamp=(
             {int(k): int(v) for k, v in leader_rel_dist_clamp.items()}
             if leader_rel_dist_clamp
+            else None
+        ),
+        token_budget_per_layer=(
+            {int(k): int(v) for k, v in token_budget_per_layer.items()}
+            if token_budget_per_layer
+            else None
+        ),
+        candidate_budget_per_leader=(
+            {int(k): int(v) for k, v in candidate_budget_per_leader.items()}
+            if candidate_budget_per_leader
             else None
         ),
     )
@@ -2515,6 +2549,12 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "leader_rel_dist_clamp": {
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
         },
+        "layer_k_override": {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_k_override).items())
+        },
+        "layer_c_override": {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_c_override).items())
+        },
         "block_size": block_size,
         "arms": [a.to_dict() for a in arms],
     }
@@ -2542,6 +2582,14 @@ def run_evaluation(args: argparse.Namespace) -> int:
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
         },
     }
+    if args.layer_k_override:
+        fingerprint_config["layer_k_override"] = {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_k_override).items())
+        }
+    if args.layer_c_override:
+        fingerprint_config["layer_c_override"] = {
+            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_c_override).items())
+        }
     fingerprint = canonical_fingerprint(fingerprint_config)
     repo_root = Path(__file__).resolve().parents[3]
     checkpoint_info = {
@@ -2663,6 +2711,9 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         device=device,
                         rerank_followers=tuple(int(x) for x in args.rerank_followers),
                         leader_rel_dist_clamp=parse_layer_int_map(args.leader_rel_dist_clamp),
+                        token_budget_per_layer=parse_layer_int_map(args.layer_k_override) or None,
+                        candidate_budget_per_leader=parse_layer_int_map(args.layer_c_override) or None,
+                        bf16_num_splits=int(args.bf16_num_splits),
                     )
                     adapter.set_attention_backend(backend)
                     lkey = str(length)

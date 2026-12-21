@@ -145,3 +145,28 @@ def test_parse_layer_int_map_pure_python():
             pass
         else:
             raise AssertionError(f"expected ValueError for {bad!r}")
+
+
+def test_arg_parser_layer_overrides_and_clamp():
+    parser = fg.build_arg_parser()
+    args = parser.parse_args(
+        [
+            "--out-dir",
+            "/tmp/out",
+            "--leader-rel-dist-clamp",
+            "7:8192",
+            "--layer-k-override",
+            "3:2048",
+            "27:8192",
+            "31:8192",
+            "--layer-c-override",
+            "27:32768",
+            "--rerank-followers",
+            "11",
+            "23",
+        ]
+    )
+    assert fg.parse_layer_int_map(args.leader_rel_dist_clamp) == {7: 8192}
+    assert fg.parse_layer_int_map(args.layer_k_override) == {3: 2048, 27: 8192, 31: 8192}
+    assert fg.parse_layer_int_map(args.layer_c_override) == {27: 32768}
+    assert args.rerank_followers == [11, 23]

@@ -78,6 +78,7 @@ class AttentionInputs:
     kivi_cache: Any | None = None
     total_kv_len: int | None = None
     shared_proj_p: torch.Tensor | None = None
+    k_norm_weight: torch.Tensor | None = None
 
 
 @dataclass
@@ -166,4 +167,10 @@ def validate_attention_inputs(inputs: AttentionInputs) -> None:
         if tuple(int(x) for x in proj.shape) != (b, hkv, tq, d):
             raise ValueError(
                 f"shared_proj_p shape {tuple(proj.shape)} != expected {(b, hkv, tq, d)}"
+            )
+    if inputs.k_norm_weight is not None:
+        knw = inputs.k_norm_weight
+        if knw.ndim != 1 or int(knw.shape[0]) != d:
+            raise ValueError(
+                f"k_norm_weight shape {tuple(knw.shape)} != expected {(d,)}"
             )

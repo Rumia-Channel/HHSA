@@ -119,8 +119,14 @@ def _attention_forward(
     else:
         query_positions = key_positions[:, -tq:]
     shared_proj_p: torch.Tensor | None = None
+    k_norm_weight: torch.Tensor | None = None
     if bool(getattr(adapter.attention_backend, "requires_shared_proj_p", False)):
         shared_proj_p = _shared_proj_from_hidden(module, hidden, tq)
+        if shared_proj_p is not None:
+            k_norm_mod = getattr(module, "k_norm", None)
+            knw = getattr(k_norm_mod, "weight", None) if k_norm_mod is not None else None
+            if isinstance(knw, torch.Tensor):
+                k_norm_weight = knw
     inputs = AttentionInputs(
         query=query,
         key=key,
@@ -141,6 +147,7 @@ def _attention_forward(
         kivi_cache=kivi_obj,
         total_kv_len=(tk if kivi_obj is not None else None),
         shared_proj_p=shared_proj_p,
+        k_norm_weight=k_norm_weight,
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")
