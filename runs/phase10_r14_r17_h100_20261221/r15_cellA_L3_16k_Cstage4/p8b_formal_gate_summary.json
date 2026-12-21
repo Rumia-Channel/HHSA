@@ -1,0 +1,1819 @@
+{
+  "schema_version": "1.0",
+  "purpose": "phase8b_formal_gate_dev_evaluation",
+  "dev_only": true,
+  "sealed_test_untouched": true,
+  "official_ruler_benchmark": false,
+  "retrieval_task_origin": "custom_ruler_style_synthetic_needle_passkey_NOT_official_ruler",
+  "paired_nll_corpus_policy": "single_coherent_non_repeating_pg19_dev_books_teacher_forced_shared_prompt_continuation",
+  "evaluation_scope": "formal_dev_gate_8B_L2_L3_only_no_sealed_test",
+  "eval_tier": "formal",
+  "status": "ok",
+  "formal_gate_passed": true,
+  "tier_criteria_passed": true,
+  "gate_outcome": "passed",
+  "gate_ids_by_length": {
+    "65536": "Gate 8B-L65536"
+  },
+  "pre_registered_criteria": {
+    "criteria_source": "docs/phase8b_8c_completion_plan_20261215.md section 2 H8B-L2/L3; AGENTS.md section 13",
+    "max_paired_delta_nll_nats_per_token": 0.03,
+    "max_paired_bootstrap_ci95_upper_nats_per_token": 0.03,
+    "paired_delta_definition": "HHSA - Dense, book-level mean over evaluated continuation tokens then mean over books",
+    "bootstrap_unit": "book",
+    "bootstrap_confidence": 0.95,
+    "bootstrap_resamples_default": 10000,
+    "bootstrap_seed_default": 20261212,
+    "max_retrieval_absolute_drop_pp": 2.0,
+    "retrieval_identifiability_requirement": "at least one Dense-solvable trial is required to judge non-inferiority",
+    "dev_only": true,
+    "sealed_test_untouched": true,
+    "official_ruler_benchmark": false
+  },
+  "fingerprint": "ef7cb3577a5003ca9a3b7b10dbe3338c9dbd987c8816616f996e744f6d2ff958",
+  "created_utc": "2026-12-21T08:16:24Z",
+  "updated_utc": "2026-12-21T08:21:11Z",
+  "elapsed_wall_s": 301.603,
+  "estimated_cost_usd": 0.29979,
+  "config": {
+    "eval_tier": "formal",
+    "split": "dev",
+    "corpus_dir": "/root/work/data/pg19_long_v1",
+    "corpus_file": "dev.jsonl",
+    "corpus_sha256": "ae8ed233b98df3fc8618d11282eb655b64880ebdcc0750aa11db2defe74fb22b",
+    "corpus_doc_count": 9,
+    "model_root": "/root/work/models",
+    "model_repo": "Qwen/Qwen3.5-9B-Base",
+    "model_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "checkpoint_requested": "/root/work/ckpts/arm8a_indexer.pt",
+    "lengths": [
+      65536
+    ],
+    "budget_specs": [
+      [
+        8192,
+        32768
+      ]
+    ],
+    "budget_specs_cli": {
+      "budget_specs": [
+        "8192:32768"
+      ],
+      "k_tokens": null,
+      "c_tokens": null
+    },
+    "n_books": 8,
+    "nll_eval_tokens": 32,
+    "retrieval_trials": 15,
+    "depths": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+    ],
+    "max_new_tokens": 24,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261212,
+    "skip_speed": false,
+    "speed_gen_tokens": 128,
+    "speed_repeats": 5,
+    "speed_warmup_steps": 3,
+    "max_wall_s": 600.0,
+    "resume": false,
+    "device": "cuda",
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "indexer_backend": "StaticFusedSparseBackend",
+    "dense_backend": "StaticDenseTritonGraphBackend",
+    "kivi_quantization": "kivi_k8v4",
+    "kv_mode": "kivi_k8v4",
+    "kivi_num_splits": 32,
+    "bf16_num_splits": 16,
+    "use_int8_indexer": true,
+    "host_key": "qwen35-9b",
+    "num_q_heads": 16,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "num_hidden_layers": 32,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "follower_to_leader": {
+      "11": 7,
+      "19": 15,
+      "23": 15,
+      "31": 27
+    },
+    "follower_to_leader_native": {},
+    "rerank_followers": [],
+    "leader_rel_dist_clamp": {},
+    "layer_k_override": {
+      "3": 16384,
+      "7": 16384
+    },
+    "layer_c_override": {
+      "3": 16384,
+      "7": 16384,
+      "15": 8192,
+      "27": 8192
+    },
+    "budget_policy": {
+      "path": null,
+      "sha256": null,
+      "method": "manual_cli_override",
+      "calibration_source": null,
+      "policy_classification": "manual_adaptive_baseline",
+      "effective_k_per_layer": {
+        "3": 16384,
+        "7": 16384
+      },
+      "effective_c_per_leader": {
+        "3": 16384,
+        "7": 16384,
+        "15": 8192,
+        "27": 8192
+      }
+    },
+    "block_size": 4,
+    "arms": [
+      {
+        "arm_id": "dense_native_bf16",
+        "kind": "dense",
+        "k_tokens": null,
+        "c_tokens": null,
+        "block_size": 4,
+        "sharing_mode": "dense",
+        "follower_to_leader": {},
+        "enforce_sink_in_sel": true,
+        "mandatory_sink_blocks": 1,
+        "budget": {
+          "unit_policy": "dense_full_context",
+          "block_size_tokens": 4,
+          "k_tokens": null,
+          "k_blocks": null,
+          "c_tokens": null,
+          "c_blocks": null,
+          "sharing_mode": "dense"
+        }
+      },
+      {
+        "arm_id": "hhsa_g4_k8192_c32768",
+        "kind": "hhsa",
+        "k_tokens": 8192,
+        "c_tokens": 32768,
+        "block_size": 4,
+        "sharing_mode": "selective_g4_4L",
+        "follower_to_leader": {
+          "11": 7,
+          "19": 15,
+          "23": 15,
+          "31": 27
+        },
+        "enforce_sink_in_sel": true,
+        "mandatory_sink_blocks": 1,
+        "budget": {
+          "unit_policy": "K_and_C_specified_in_tokens_and_blocks",
+          "block_size_tokens": 4,
+          "k_tokens": 8192,
+          "k_blocks": 2048,
+          "c_tokens": 32768,
+          "c_blocks": 8192,
+          "sharing_mode": "selective_g4_4L",
+          "follower_to_leader": {
+            "11": 7,
+            "19": 15,
+            "23": 15,
+            "31": 27
+          },
+          "mandatory_sink_blocks": 1,
+          "enforce_sink_in_sel": true
+        }
+      }
+    ]
+  },
+  "checkpoint": {
+    "path": "/root/work/ckpts/arm8a_indexer.pt",
+    "requested_path": "/root/work/ckpts/arm8a_indexer.pt",
+    "sha256": "6e3c07399056e4e87093cde68430f4114c878b5ff0786271db350375929d070a",
+    "block_size": 4,
+    "bank_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "hidden_size": 4096,
+    "num_layers": 32,
+    "metadata": {
+      "run_id": "arm8a_64k128k_ranking_h100",
+      "phase": 8,
+      "subsystem": "8B",
+      "arm": "arm8a_64k128k_kl_ranking_c16k",
+      "seed": 42,
+      "host": "qwen35-9b",
+      "model_repo": "Qwen/Qwen3.5-9B-Base",
+      "model_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+      "model_sha": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+      "backbone_sha": "5567a4fe178c98274f802479859325db3003e0e7482548ae98d8dfed96dbe34b",
+      "block_size": 4,
+      "group_size": 4,
+      "candidate_budget": 16384,
+      "token_budget": 4096,
+      "mandatory_sink_blocks": 1,
+      "tokens_seen": 8381118,
+      "stage_tokens_seen": 0,
+      "opt_steps": 88,
+      "planned_steps": 88,
+      "status": "ok",
+      "strict_resume": false,
+      "resumed_from_sha256": "755af3a9662c7bd96e2d7ceeb62cd2e1e5357024ea2641fbf70c181bda7dd384",
+      "leader_gold_pool_recall": 0.4872375752800135,
+      "leader_gold_pool_captured": 34627,
+      "leader_gold_pool_total": 71068,
+      "leader_gold_pool_rows": 2788
+    },
+    "default_checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt"
+  },
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_sha": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_dir": "/root/work/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "host_key": "qwen35-9b",
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "device": "cuda",
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "vocab_size": 248320,
+    "num_q_heads": 16,
+    "num_kv_heads": 4,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "num_hidden_layers": 32,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "follower_to_leader": {},
+    "follower_to_leader_native": {},
+    "layer_types": [
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention",
+      "linear_attention",
+      "linear_attention",
+      "linear_attention",
+      "full_attention"
+    ]
+  },
+  "git": {
+    "commit_sha": "ee720a8c1ea29d395f2a8a3758357d445b9468a5",
+    "dirty": false
+  },
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.24.0",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "gpu_count": 1
+  },
+  "arms": [
+    {
+      "arm_id": "dense_native_bf16",
+      "kind": "dense",
+      "k_tokens": null,
+      "c_tokens": null,
+      "block_size": 4,
+      "sharing_mode": "dense",
+      "follower_to_leader": {},
+      "enforce_sink_in_sel": true,
+      "mandatory_sink_blocks": 1,
+      "budget": {
+        "unit_policy": "dense_full_context",
+        "block_size_tokens": 4,
+        "k_tokens": null,
+        "k_blocks": null,
+        "c_tokens": null,
+        "c_blocks": null,
+        "sharing_mode": "dense"
+      }
+    },
+    {
+      "arm_id": "hhsa_g4_k8192_c32768",
+      "kind": "hhsa",
+      "k_tokens": 8192,
+      "c_tokens": 32768,
+      "block_size": 4,
+      "sharing_mode": "selective_g4_4L",
+      "follower_to_leader": {
+        "11": 7,
+        "19": 15,
+        "23": 15,
+        "31": 27
+      },
+      "enforce_sink_in_sel": true,
+      "mandatory_sink_blocks": 1,
+      "budget": {
+        "unit_policy": "K_and_C_specified_in_tokens_and_blocks",
+        "block_size_tokens": 4,
+        "k_tokens": 8192,
+        "k_blocks": 2048,
+        "c_tokens": 32768,
+        "c_blocks": 8192,
+        "sharing_mode": "selective_g4_4L",
+        "follower_to_leader": {
+          "11": 7,
+          "19": 15,
+          "23": 15,
+          "31": 27
+        },
+        "mandatory_sink_blocks": 1,
+        "enforce_sink_in_sel": true
+      }
+    }
+  ],
+  "completion": {
+    "lengths_requested": [
+      65536
+    ],
+    "lengths_gate_data_complete": [
+      65536
+    ],
+    "planned_work_complete": true,
+    "gate_data_complete": true,
+    "missing": []
+  },
+  "gates_by_length": {
+    "65536": {
+      "gate_id": "Gate 8B-L65536",
+      "length": 65536,
+      "passed": true,
+      "length_complete": true,
+      "passing_arms": [
+        "hhsa_g4_k8192_c32768"
+      ],
+      "selected_arm_id": "hhsa_g4_k8192_c32768",
+      "primary_arm_id": "hhsa_g4_k8192_c32768",
+      "primary_arm_passed": true,
+      "any_arm_passed": true,
+      "thresholds": {
+        "max_paired_delta_nll_nats_per_token": 0.03,
+        "max_paired_bootstrap_ci95_upper_nats_per_token": 0.03,
+        "max_retrieval_absolute_drop_pp": 2.0
+      },
+      "arm_gate_results": {
+        "hhsa_g4_k8192_c32768": {
+          "arm_id": "hhsa_g4_k8192_c32768",
+          "k_tokens": 8192,
+          "c_tokens": 32768,
+          "paired_nll": {
+            "mean_delta_nll": -0.009401,
+            "bootstrap_ci95": [
+              -0.037105,
+              0.020542
+            ],
+            "book_paired_t_ci95": [
+              -0.046966,
+              0.028164
+            ],
+            "n_books": 8,
+            "n_tokens": 256,
+            "median_book_delta": -0.014933,
+            "std_across_books": 0.044933,
+            "threshold_mean_nll": 0.03,
+            "threshold_ci95_upper": 0.03,
+            "per_book_delta": {
+              "pg19_validation_001_bfb98bc955": -0.017293,
+              "pg19_validation_002_03927e9d14": 0.018637,
+              "pg19_validation_003_daeac7e052": -0.021943,
+              "pg19_validation_004_bc2797f46e": 0.074592,
+              "pg19_validation_005_1dc64c7249": -0.012572,
+              "pg19_validation_006_de32b3713d": -0.037384,
+              "pg19_validation_007_05ff17da7b": 0.001923,
+              "pg19_validation_008_ce6b7e1629": -0.081171
+            },
+            "paired_inputs_identical": true,
+            "complete": true
+          },
+          "retrieval": {
+            "overall_em_drop_pp": 0.0,
+            "paired_overlap_drop_pp": 0.0,
+            "identifiable_drop_pp": 0.0,
+            "identifiable_trials": 15,
+            "dense_solvable_rate": 1.0,
+            "hhsa_em_rate": 1.0,
+            "dense_em_rate": 1.0,
+            "threshold_drop_pp": 2.0,
+            "complete": true
+          },
+          "checks": {
+            "paired_nll_complete": true,
+            "paired_inputs_identical": true,
+            "dnll_mean_le_threshold": true,
+            "dnll_bootstrap_ci95_upper_le_threshold": true,
+            "retrieval_evaluated": true,
+            "dense_task_identifiable": true,
+            "retrieval_overall_drop_pp_le_threshold": true,
+            "retrieval_identifiable_drop_pp_le_threshold": true
+          },
+          "passed": true,
+          "complete": true,
+          "reasons": []
+        }
+      },
+      "reasons": []
+    }
+  },
+  "results_by_length": {
+    "65536": {
+      "seq_len": 65536,
+      "paired_nll": {
+        "reference_arm_id": "dense_native_bf16",
+        "bootstrap_resamples": 10000,
+        "bootstrap_seed": 20261212,
+        "ci_policy": "book_level_paired_t_and_cluster_bootstrap_exploratory_diagnostic_only",
+        "by_arm": {
+          "dense_native_bf16": {
+            "arm_id": "dense_native_bf16",
+            "kind": "dense",
+            "n_books": 8,
+            "n_tokens": 256,
+            "book_mean_nll": 2.043645,
+            "token_mean_nll": 2.043645,
+            "ppl_book_mean": 7.718693,
+            "ppl_token_mean": 7.718693,
+            "per_book": {
+              "pg19_validation_001_bfb98bc955": {
+                "doc_id": "pg19_validation_001_bfb98bc955",
+                "title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+                "n_tokens": 32,
+                "mean_nll": 1.475274,
+                "ppl": 4.372233,
+                "prompt_token_ids_sha256": "9726783588d545a06149be31ef9c5351bea3c3687ec5f56109fa615b55a7a283",
+                "continuation_token_ids_sha256": "48c320538b5c810d109774e2744ff717cf3afe376e48ea0110df6778cdbfa255",
+                "wall_s": 67.357
+              },
+              "pg19_validation_002_03927e9d14": {
+                "doc_id": "pg19_validation_002_03927e9d14",
+                "title": "The Life of Napoleon Bonaparte Vol. I by William Milligan Sloane",
+                "n_tokens": 32,
+                "mean_nll": 2.556746,
+                "ppl": 12.893792,
+                "prompt_token_ids_sha256": "0675d3b76b877a2d066cdcadbf206afd8db85bbc536da88f3cd9b0118d837dfb",
+                "continuation_token_ids_sha256": "5e1119586c699a295af17276df10ad967f0c04fc447278c9fcf1c4ab733232e0",
+                "wall_s": 3.511
+              },
+              "pg19_validation_003_daeac7e052": {
+                "doc_id": "pg19_validation_003_daeac7e052",
+                "title": "Blackwood's Edinburgh Magazine Vol. 56 No. 348 October 1844",
+                "n_tokens": 32,
+                "mean_nll": 1.83807,
+                "ppl": 6.284395,
+                "prompt_token_ids_sha256": "086c23a1c3772503090c2a199acf66733a0df8a82708d42f1ebcdfbe4ff564fa",
+                "continuation_token_ids_sha256": "f1b7838a2b24a77214ea0c5df8d836127f7d1ac69b6fd1d59ffe8db0548f6f02",
+                "wall_s": 3.625
+              },
+              "pg19_validation_004_bc2797f46e": {
+                "doc_id": "pg19_validation_004_bc2797f46e",
+                "title": "The Truth About Woman by C. Gasquoine Hartley",
+                "n_tokens": 32,
+                "mean_nll": 1.6473,
+                "ppl": 5.192939,
+                "prompt_token_ids_sha256": "c54bbeb4a1e564bdf9d75061becc8ad8b09432555f8965b3598b105a72f56175",
+                "continuation_token_ids_sha256": "7097da98da7ce7257cfe9b1e59fd723de358a9455863019fdd1881f1884a2260",
+                "wall_s": 3.6
+              },
+              "pg19_validation_005_1dc64c7249": {
+                "doc_id": "pg19_validation_005_1dc64c7249",
+                "title": "Letters of Lord Acton by Lord Acton",
+                "n_tokens": 32,
+                "mean_nll": 2.980679,
+                "ppl": 19.70118,
+                "prompt_token_ids_sha256": "d63bb86600f31588181fa8c4d0af40628d52bb026717739b675cb039ccaf334e",
+                "continuation_token_ids_sha256": "5cbfcda81f7eff937de8611f9b91880de0ae45ca97cb846b21714721514a9341",
+                "wall_s": 3.51
+              },
+              "pg19_validation_006_de32b3713d": {
+                "doc_id": "pg19_validation_006_de32b3713d",
+                "title": "The Golden Bough Third Edition Vol. 7 of 12 by James George Frazer",
+                "n_tokens": 32,
+                "mean_nll": 1.79578,
+                "ppl": 6.024174,
+                "prompt_token_ids_sha256": "e7108d075a3013867d97eb48cff02546091a52c1f6d6fe237151768b9cce18ba",
+                "continuation_token_ids_sha256": "bfdc227a59de7742aeff757b72cf2d2d686c78aca85261fc242518f6d05adddf",
+                "wall_s": 3.505
+              },
+              "pg19_validation_007_05ff17da7b": {
+                "doc_id": "pg19_validation_007_05ff17da7b",
+                "title": "The Autobiography of Parley Parker Pratt by Parley Parker Pratt",
+                "n_tokens": 32,
+                "mean_nll": 1.575341,
+                "ppl": 4.83239,
+                "prompt_token_ids_sha256": "0a1c9807e1b8b9e03cbd28753e4b58d16c2c4e59c5f6c3e4eca5277a8b39b2a3",
+                "continuation_token_ids_sha256": "d75c583c0cb144c076a7eb1cd03a2206d0b5d4d009ff964ada491020d857b10d",
+                "wall_s": 3.5
+              },
+              "pg19_validation_008_ce6b7e1629": {
+                "doc_id": "pg19_validation_008_ce6b7e1629",
+                "title": "Amiel's Journal by Henri Frederic Amiel",
+                "n_tokens": 32,
+                "mean_nll": 2.479968,
+                "ppl": 11.940878,
+                "prompt_token_ids_sha256": "d87987558317d39bf5caa8b46a4b6516d32fc63599fdc60d7f96adad6da86a2f",
+                "continuation_token_ids_sha256": "02e253bbe6f2d8404974047948713edc09b2e264cc1df11d48b4d06ca6254e90",
+                "wall_s": 3.532
+              }
+            }
+          },
+          "hhsa_g4_k8192_c32768": {
+            "arm_id": "hhsa_g4_k8192_c32768",
+            "kind": "hhsa",
+            "n_books": 8,
+            "n_tokens": 256,
+            "book_mean_nll": 2.034243,
+            "token_mean_nll": 2.034243,
+            "ppl_book_mean": 7.646462,
+            "ppl_token_mean": 7.646462,
+            "per_book": {
+              "pg19_validation_001_bfb98bc955": {
+                "doc_id": "pg19_validation_001_bfb98bc955",
+                "title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+                "n_tokens": 32,
+                "mean_nll": 1.457981,
+                "ppl": 4.297273,
+                "prompt_token_ids_sha256": "9726783588d545a06149be31ef9c5351bea3c3687ec5f56109fa615b55a7a283",
+                "continuation_token_ids_sha256": "48c320538b5c810d109774e2744ff717cf3afe376e48ea0110df6778cdbfa255",
+                "wall_s": 4.736
+              },
+              "pg19_validation_002_03927e9d14": {
+                "doc_id": "pg19_validation_002_03927e9d14",
+                "title": "The Life of Napoleon Bonaparte Vol. I by William Milligan Sloane",
+                "n_tokens": 32,
+                "mean_nll": 2.575383,
+                "ppl": 13.136352,
+                "prompt_token_ids_sha256": "0675d3b76b877a2d066cdcadbf206afd8db85bbc536da88f3cd9b0118d837dfb",
+                "continuation_token_ids_sha256": "5e1119586c699a295af17276df10ad967f0c04fc447278c9fcf1c4ab733232e0",
+                "wall_s": 3.725
+              },
+              "pg19_validation_003_daeac7e052": {
+                "doc_id": "pg19_validation_003_daeac7e052",
+                "title": "Blackwood's Edinburgh Magazine Vol. 56 No. 348 October 1844",
+                "n_tokens": 32,
+                "mean_nll": 1.816126,
+                "ppl": 6.147996,
+                "prompt_token_ids_sha256": "086c23a1c3772503090c2a199acf66733a0df8a82708d42f1ebcdfbe4ff564fa",
+                "continuation_token_ids_sha256": "f1b7838a2b24a77214ea0c5df8d836127f7d1ac69b6fd1d59ffe8db0548f6f02",
+                "wall_s": 3.729
+              },
+              "pg19_validation_004_bc2797f46e": {
+                "doc_id": "pg19_validation_004_bc2797f46e",
+                "title": "The Truth About Woman by C. Gasquoine Hartley",
+                "n_tokens": 32,
+                "mean_nll": 1.721892,
+                "ppl": 5.595102,
+                "prompt_token_ids_sha256": "c54bbeb4a1e564bdf9d75061becc8ad8b09432555f8965b3598b105a72f56175",
+                "continuation_token_ids_sha256": "7097da98da7ce7257cfe9b1e59fd723de358a9455863019fdd1881f1884a2260",
+                "wall_s": 3.715
+              },
+              "pg19_validation_005_1dc64c7249": {
+                "doc_id": "pg19_validation_005_1dc64c7249",
+                "title": "Letters of Lord Acton by Lord Acton",
+                "n_tokens": 32,
+                "mean_nll": 2.968107,
+                "ppl": 19.455048,
+                "prompt_token_ids_sha256": "d63bb86600f31588181fa8c4d0af40628d52bb026717739b675cb039ccaf334e",
+                "continuation_token_ids_sha256": "5cbfcda81f7eff937de8611f9b91880de0ae45ca97cb846b21714721514a9341",
+                "wall_s": 3.706
+              },
+              "pg19_validation_006_de32b3713d": {
+                "doc_id": "pg19_validation_006_de32b3713d",
+                "title": "The Golden Bough Third Edition Vol. 7 of 12 by James George Frazer",
+                "n_tokens": 32,
+                "mean_nll": 1.758396,
+                "ppl": 5.803124,
+                "prompt_token_ids_sha256": "e7108d075a3013867d97eb48cff02546091a52c1f6d6fe237151768b9cce18ba",
+                "continuation_token_ids_sha256": "bfdc227a59de7742aeff757b72cf2d2d686c78aca85261fc242518f6d05adddf",
+                "wall_s": 3.722
+              },
+              "pg19_validation_007_05ff17da7b": {
+                "doc_id": "pg19_validation_007_05ff17da7b",
+                "title": "The Autobiography of Parley Parker Pratt by Parley Parker Pratt",
+                "n_tokens": 32,
+                "mean_nll": 1.577265,
+                "ppl": 4.841694,
+                "prompt_token_ids_sha256": "0a1c9807e1b8b9e03cbd28753e4b58d16c2c4e59c5f6c3e4eca5277a8b39b2a3",
+                "continuation_token_ids_sha256": "d75c583c0cb144c076a7eb1cd03a2206d0b5d4d009ff964ada491020d857b10d",
+                "wall_s": 3.719
+              },
+              "pg19_validation_008_ce6b7e1629": {
+                "doc_id": "pg19_validation_008_ce6b7e1629",
+                "title": "Amiel's Journal by Henri Frederic Amiel",
+                "n_tokens": 32,
+                "mean_nll": 2.398797,
+                "ppl": 11.009921,
+                "prompt_token_ids_sha256": "d87987558317d39bf5caa8b46a4b6516d32fc63599fdc60d7f96adad6da86a2f",
+                "continuation_token_ids_sha256": "02e253bbe6f2d8404974047948713edc09b2e264cc1df11d48b4d06ca6254e90",
+                "wall_s": 3.738
+              }
+            }
+          }
+        },
+        "pairwise_vs_reference": {
+          "hhsa_g4_k8192_c32768": {
+            "reference_arm_id": "dense_native_bf16",
+            "book_level_paired_delta": {
+              "n_books": 8,
+              "total_tokens": 256,
+              "mean_delta": -0.009401,
+              "median_book_delta": -0.014933,
+              "std_across_books": 0.044933,
+              "se_across_books": 0.015886,
+              "min_book_delta": -0.081171,
+              "max_book_delta": 0.074592,
+              "book_paired_t_ci95": [
+                -0.046966,
+                0.028164
+              ],
+              "book_cluster_bootstrap_ci95": [
+                -0.037105,
+                0.020542
+              ],
+              "cand_mean_nll": 2.034243,
+              "ref_mean_nll": 2.043645,
+              "per_book_delta": {
+                "pg19_validation_001_bfb98bc955": -0.017293,
+                "pg19_validation_002_03927e9d14": 0.018637,
+                "pg19_validation_003_daeac7e052": -0.021943,
+                "pg19_validation_004_bc2797f46e": 0.074592,
+                "pg19_validation_005_1dc64c7249": -0.012572,
+                "pg19_validation_006_de32b3713d": -0.037384,
+                "pg19_validation_007_05ff17da7b": 0.001923,
+                "pg19_validation_008_ce6b7e1629": -0.081171
+              },
+              "ci_interpretation": "exploratory_diagnostic_only_small_book_count_NOT_statistical_non_inferiority_proof"
+            },
+            "token_weighted_delta_nll": -0.009402,
+            "paired_inputs_identical": true,
+            "paired_input_sha_mismatch": []
+          }
+        }
+      },
+      "retrieval": {
+        "reference_arm_id": "dense_native_bf16",
+        "task_origin": "custom_ruler_style_synthetic_needle_passkey_NOT_official_ruler",
+        "official_ruler_benchmark": false,
+        "threshold_pp": 2.0,
+        "n_trials_planned": 15,
+        "dense_identifiability": {
+          "n_trials": 15,
+          "correct": 15,
+          "em_rate": 1.0,
+          "em_pct": 100.0,
+          "dense_solvable_rate": 1.0,
+          "dense_solvable_trials": 15
+        },
+        "by_arm": {
+          "dense_native_bf16": {
+            "n_trials": 15,
+            "correct": 15,
+            "em_rate": 1.0,
+            "em_pct": 100.0,
+            "per_depth": {
+              "0.10": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.30": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.50": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.70": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.90": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              }
+            },
+            "per_seed": {
+              "1124412": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124413": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124414": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124443": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124444": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124445": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124474": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124475": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124476": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124505": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124506": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124507": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124536": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124537": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124538": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              }
+            },
+            "per_trial": [
+              {
+                "trial_id": "L65536_needle_trial000_d10_s1124412",
+                "depth": 0.1,
+                "seed": 1124412,
+                "exact_match": true,
+                "expected_hits": [
+                  "911022"
+                ],
+                "generated_text": "911022.\nMarte, et cetera.\"\n\n38. Last: snare"
+              },
+              {
+                "trial_id": "L65536_needle_trial001_d30_s1124443",
+                "depth": 0.3,
+                "seed": 1124443,
+                "exact_match": true,
+                "expected_hits": [
+                  "955874"
+                ],
+                "generated_text": "955874.\n\nMarte, et cetera.\"\n\n38. Last: sn"
+              },
+              {
+                "trial_id": "L65536_needle_trial002_d50_s1124474",
+                "depth": 0.5,
+                "seed": 1124474,
+                "exact_match": true,
+                "expected_hits": [
+                  "912364"
+                ],
+                "generated_text": "912364.\na few hours would be fatal to his success. The Gauls, therefore,"
+              },
+              {
+                "trial_id": "L65536_needle_trial003_d70_s1124505",
+                "depth": 0.7,
+                "seed": 1124505,
+                "exact_match": true,
+                "expected_hits": [
+                  "401001"
+                ],
+                "generated_text": "401001.\n or a tree, or a rock, or a\nmountain, or a"
+              },
+              {
+                "trial_id": "L65536_needle_trial004_d90_s1124536",
+                "depth": 0.9,
+                "seed": 1124536,
+                "exact_match": true,
+                "expected_hits": [
+                  "787012"
+                ],
+                "generated_text": "787012.\nand very\nsympathetic.  He is a man of the world"
+              },
+              {
+                "trial_id": "L65536_needle_trial005_d10_s1124413",
+                "depth": 0.1,
+                "seed": 1124413,
+                "exact_match": true,
+                "expected_hits": [
+                  "904166"
+                ],
+                "generated_text": "904166.\ninto mere instruments of the law. The people were to be represented by\na"
+              },
+              {
+                "trial_id": "L65536_needle_trial006_d30_s1124444",
+                "depth": 0.3,
+                "seed": 1124444,
+                "exact_match": true,
+                "expected_hits": [
+                  "121348"
+                ],
+                "generated_text": "121348.\n and\nvery much in the secrets of the Vatican.  He is a\n"
+              },
+              {
+                "trial_id": "L65536_needle_trial007_d50_s1124475",
+                "depth": 0.5,
+                "seed": 1124475,
+                "exact_match": true,
+                "expected_hits": [
+                  "941179"
+                ],
+                "generated_text": "941179.\n or a tree, or a stone, or a\npiece of wood, or"
+              },
+              {
+                "trial_id": "L65536_needle_trial008_d70_s1124506",
+                "depth": 0.7,
+                "seed": 1124506,
+                "exact_match": true,
+                "expected_hits": [
+                  "226505"
+                ],
+                "generated_text": "226505.\n then hung up in the kitchen, and the reapers were not allowed to touch"
+              },
+              {
+                "trial_id": "L65536_needle_trial009_d90_s1124537",
+                "depth": 0.9,
+                "seed": 1124537,
+                "exact_match": true,
+                "expected_hits": [
+                  "202168"
+                ],
+                "generated_text": "202168.\na few hours would be fatal to his success. He therefore ordered the\nass"
+              },
+              {
+                "trial_id": "L65536_needle_trial010_d10_s1124414",
+                "depth": 0.1,
+                "seed": 1124414,
+                "exact_match": true,
+                "expected_hits": [
+                  "685619"
+                ],
+                "generated_text": "685619.\nMarte, et cetera.\"\n\n38. Last: snare"
+              },
+              {
+                "trial_id": "L65536_needle_trial011_d30_s1124445",
+                "depth": 0.3,
+                "seed": 1124445,
+                "exact_match": true,
+                "expected_hits": [
+                  "550945"
+                ],
+                "generated_text": "550945.\n and\nvery much in the secrets of the Vatican.  He is a\n"
+              },
+              {
+                "trial_id": "L65536_needle_trial012_d50_s1124476",
+                "depth": 0.5,
+                "seed": 1124476,
+                "exact_match": true,
+                "expected_hits": [
+                  "194681"
+                ],
+                "generated_text": "194681.\na few hours would be fatal to his success. The Gauls, therefore,"
+              },
+              {
+                "trial_id": "L65536_needle_trial013_d70_s1124507",
+                "depth": 0.7,
+                "seed": 1124507,
+                "exact_match": true,
+                "expected_hits": [
+                  "573765"
+                ],
+                "generated_text": "573765.\n else, and of making themselves the center of the\nuniverse. They are"
+              },
+              {
+                "trial_id": "L65536_needle_trial014_d90_s1124538",
+                "depth": 0.9,
+                "seed": 1124538,
+                "exact_match": true,
+                "expected_hits": [
+                  "379905"
+                ],
+                "generated_text": "379905.\nbe easily refuted. If you are arguing that a certain man is a good"
+              }
+            ],
+            "planned_trials": 15,
+            "complete": true,
+            "missing_trial_ids": []
+          },
+          "hhsa_g4_k8192_c32768": {
+            "n_trials": 15,
+            "correct": 15,
+            "em_rate": 1.0,
+            "em_pct": 100.0,
+            "per_depth": {
+              "0.10": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.30": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.50": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.70": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              },
+              "0.90": {
+                "n": 3,
+                "correct": 3,
+                "em_rate": 1.0
+              }
+            },
+            "per_seed": {
+              "1124412": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124413": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124414": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124443": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124444": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124445": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124474": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124475": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124476": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124505": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124506": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124507": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124536": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124537": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              },
+              "1124538": {
+                "n": 1,
+                "correct": 1,
+                "em_rate": 1.0
+              }
+            },
+            "per_trial": [
+              {
+                "trial_id": "L65536_needle_trial000_d10_s1124412",
+                "depth": 0.1,
+                "seed": 1124412,
+                "exact_match": true,
+                "expected_hits": [
+                  "911022"
+                ],
+                "generated_text": "911022.\nQuestion: What is the special magic number for key POS-850?"
+              },
+              {
+                "trial_id": "L65536_needle_trial001_d30_s1124443",
+                "depth": 0.3,
+                "seed": 1124443,
+                "exact_match": true,
+                "expected_hits": [
+                  "955874"
+                ],
+                "generated_text": "955874.\n\nMarte, et cetera.\"\n\n38. Last: sn"
+              },
+              {
+                "trial_id": "L65536_needle_trial002_d50_s1124474",
+                "depth": 0.5,
+                "seed": 1124474,
+                "exact_match": true,
+                "expected_hits": [
+                  "912364"
+                ],
+                "generated_text": "912364.\na few hours would be fatal to his success. The Gauls, therefore,"
+              },
+              {
+                "trial_id": "L65536_needle_trial003_d70_s1124505",
+                "depth": 0.7,
+                "seed": 1124505,
+                "exact_match": true,
+                "expected_hits": [
+                  "401001"
+                ],
+                "generated_text": "401001.\n or a tree, and make him believe that it is a human body?\n"
+              },
+              {
+                "trial_id": "L65536_needle_trial004_d90_s1124536",
+                "depth": 0.9,
+                "seed": 1124536,
+                "exact_match": true,
+                "expected_hits": [
+                  "787012"
+                ],
+                "generated_text": "787012.\nand very\nQuestion: What is the special magic number for key POS-9"
+              },
+              {
+                "trial_id": "L65536_needle_trial005_d10_s1124413",
+                "depth": 0.1,
+                "seed": 1124413,
+                "exact_match": true,
+                "expected_hits": [
+                  "904166"
+                ],
+                "generated_text": "904166.\ninto mere instruments of the law. The Assembly was the sole\nlegislative"
+              },
+              {
+                "trial_id": "L65536_needle_trial006_d30_s1124444",
+                "depth": 0.3,
+                "seed": 1124444,
+                "exact_match": true,
+                "expected_hits": [
+                  "121348"
+                ],
+                "generated_text": "121348.\n and\nQuestion: What is the special magic number for key POS-61"
+              },
+              {
+                "trial_id": "L65536_needle_trial007_d50_s1124475",
+                "depth": 0.5,
+                "seed": 1124475,
+                "exact_match": true,
+                "expected_hits": [
+                  "941179"
+                ],
+                "generated_text": "941179.\n or a fish, and say, \"this is a man?\"\n\n\"Can"
+              },
+              {
+                "trial_id": "L65536_needle_trial008_d70_s1124506",
+                "depth": 0.7,
+                "seed": 1124506,
+                "exact_match": true,
+                "expected_hits": [
+                  "226505"
+                ],
+                "generated_text": "226505.\n then hung up in the house, and the reapers were not allowed to touch"
+              },
+              {
+                "trial_id": "L65536_needle_trial009_d90_s1124537",
+                "depth": 0.9,
+                "seed": 1124537,
+                "exact_match": true,
+                "expected_hits": [
+                  "202168"
+                ],
+                "generated_text": "202168.\n     a few hours would be fatal to his hopes. The Gauls, therefore"
+              },
+              {
+                "trial_id": "L65536_needle_trial010_d10_s1124414",
+                "depth": 0.1,
+                "seed": 1124414,
+                "exact_match": true,
+                "expected_hits": [
+                  "685619"
+                ],
+                "generated_text": "685619.\nQuestion: What is the special magic number for key POS-118?"
+              },
+              {
+                "trial_id": "L65536_needle_trial011_d30_s1124445",
+                "depth": 0.3,
+                "seed": 1124445,
+                "exact_match": true,
+                "expected_hits": [
+                  "550945"
+                ],
+                "generated_text": "550945.\n and\nQuestion: What is the special magic number for key POS-43"
+              },
+              {
+                "trial_id": "L65536_needle_trial012_d50_s1124476",
+                "depth": 0.5,
+                "seed": 1124476,
+                "exact_match": true,
+                "expected_hits": [
+                  "194681"
+                ],
+                "generated_text": "194681.\na few hours would be fatal to his success. The Gauls, therefore,"
+              },
+              {
+                "trial_id": "L65536_needle_trial013_d70_s1124507",
+                "depth": 0.7,
+                "seed": 1124507,
+                "exact_match": true,
+                "expected_hits": [
+                  "573765"
+                ],
+                "generated_text": "573765.\n else, and of making themselves the center of the universe.\n\nThis is the"
+              },
+              {
+                "trial_id": "L65536_needle_trial014_d90_s1124538",
+                "depth": 0.9,
+                "seed": 1124538,
+                "exact_match": true,
+                "expected_hits": [
+                  "379905"
+                ],
+                "generated_text": "379905.\nbe easily refuted. In the following example, which is taken from a\n"
+              }
+            ],
+            "planned_trials": 15,
+            "complete": true,
+            "missing_trial_ids": []
+          }
+        },
+        "pairwise_vs_reference": {
+          "hhsa_g4_k8192_c32768": {
+            "reference_arm_id": "dense_native_bf16",
+            "paired_overlap_trials": 15,
+            "paired_overlap_dense_correct": 15,
+            "paired_overlap_hhsa_correct": 15,
+            "overall_em_drop_pp": 0.0,
+            "paired_overlap_drop_pp": 0.0,
+            "identifiable_trials": 15,
+            "identifiable_hhsa_correct": 15,
+            "identifiable_drop_pp": 0.0,
+            "dense_solvable_rate": 1.0,
+            "threshold_pp": 2.0
+          }
+        }
+      },
+      "speed": {
+        "skipped": false,
+        "complete": true,
+        "measurement_modes": {
+          "dense_native_bf16": "full_model_cuda_graph",
+          "hhsa_g4_k8192_c32768": "full_model_cuda_graph"
+        },
+        "by_arm": {
+          "dense_native_bf16": {
+            "measurement_mode": "full_model_cuda_graph",
+            "kv_mode": "bf16",
+            "graph_requested": true,
+            "graph_captured": true,
+            "graph_captured_all": true,
+            "measurement_mode_mixed": false,
+            "graph_audits": [
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              }
+            ],
+            "capture_time_excluded_from_tpot": true,
+            "prefill_prompt_tokens": 65536,
+            "gen_tokens": 128,
+            "repeats": 5,
+            "prefill_ms": {
+              "count": 5,
+              "median": 2680.88,
+              "p95": 2729.0002,
+              "mean": 2692.5491,
+              "variance": 701.289669,
+              "std": 26.4819,
+              "min": 2676.0398,
+              "max": 2739.2388,
+              "values": [
+                2739.2388,
+                2676.0398,
+                2678.5409,
+                2688.046,
+                2680.88
+              ]
+            },
+            "tpot_ms": {
+              "count": 5,
+              "median": 10.6619,
+              "p95": 10.6702,
+              "mean": 10.6647,
+              "variance": 2.1e-05,
+              "std": 0.0046,
+              "min": 10.6609,
+              "max": 10.6706,
+              "values": [
+                10.6706,
+                10.6619,
+                10.6687,
+                10.6609,
+                10.6614
+              ]
+            },
+            "tokens_per_sec": 93.79,
+            "e2e_ms_median": 4045.603,
+            "capture_ms": {
+              "count": 5,
+              "median": 486.7337,
+              "p95": 537.7774,
+              "mean": 475.9122,
+              "variance": 3967.388715,
+              "std": 62.9872,
+              "min": 375.511,
+              "max": 550.1328,
+              "values": [
+                478.828,
+                375.511,
+                486.7337,
+                550.1328,
+                488.3557
+              ]
+            },
+            "warmup_ms": {
+              "count": 5,
+              "median": 80.2499,
+              "p95": 97.9382,
+              "mean": 85.2678,
+              "variance": 90.439476,
+              "std": 9.51,
+              "min": 77.6538,
+              "max": 100.0123,
+              "values": [
+                77.6538,
+                89.6415,
+                80.2499,
+                100.0123,
+                78.7813
+              ]
+            },
+            "graph_capture_ms": {
+              "count": 5,
+              "median": 37.6404,
+              "p95": 58.0748,
+              "mean": 43.5064,
+              "variance": 110.684011,
+              "std": 10.5206,
+              "min": 36.8446,
+              "max": 61.6153,
+              "values": [
+                61.6153,
+                37.6404,
+                43.9127,
+                37.5189,
+                36.8446
+              ]
+            },
+            "cuda_graph_mem_delta_mib": {
+              "count": 5,
+              "median": 0.0015,
+              "p95": 0.0015,
+              "mean": 0.0015,
+              "variance": 0.0,
+              "std": 0.0,
+              "min": 0.0015,
+              "max": 0.0015,
+              "values": [
+                0.0015,
+                0.0015,
+                0.0015,
+                0.0015,
+                0.0015
+              ]
+            },
+            "peak_vram_mib": 27834.41,
+            "peak_vram_reserved_mib": 30542.0,
+            "nvml_process_used_mib": null,
+            "kv_cache_mib": 2102.25,
+            "kv_cache_bytes": 2204368896,
+            "main_kv_cache_bytes": 2204368896,
+            "gdn_state_bytes": 0,
+            "quant_metadata_bytes": 0,
+            "indexer_cache_mib": 0.0,
+            "indexer_cache_bytes": 0,
+            "split_k_workspace_bytes": 0,
+            "memory_breakdown": {
+              "indexer_bf16_cache_bytes": 0,
+              "indexer_int8_cache_bytes": 0,
+              "kivi_splitk_workspace_bytes": 0,
+              "bf16_splitk_workspace_bytes": 0,
+              "split_k_workspace_bytes": 0,
+              "indexer_cache_bytes": 0,
+              "kv_cache_bytes_reserved": 2204368896
+            },
+            "memory_bytes": {
+              "split_k_workspace_bytes": 0,
+              "indexer_cache_bytes": 0
+            },
+            "zero_bf16_dual_retention": null,
+            "runtime_audit": {},
+            "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+            "record_type": "speed",
+            "schema_version": "1.0",
+            "fingerprint": "ef7cb3577a5003ca9a3b7b10dbe3338c9dbd987c8816616f996e744f6d2ff958",
+            "arm_id": "dense_native_bf16",
+            "kind": "dense",
+            "length": 65536,
+            "seq_len": 65536,
+            "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+            "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+            "timestamp_utc": "2026-12-21T08:19:15Z",
+            "estimated_cost_usd": null
+          },
+          "hhsa_g4_k8192_c32768": {
+            "measurement_mode": "full_model_cuda_graph",
+            "kv_mode": "kivi_k8v4",
+            "graph_requested": true,
+            "graph_captured": true,
+            "graph_captured_all": true,
+            "measurement_mode_mixed": false,
+            "graph_audits": [
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              },
+              {
+                "mode": "full_model_graph",
+                "captured": true,
+                "fallback_to_eager": false,
+                "graph_replay_count": 128,
+                "capture_error": null
+              }
+            ],
+            "capture_time_excluded_from_tpot": true,
+            "prefill_prompt_tokens": 65536,
+            "gen_tokens": 128,
+            "repeats": 5,
+            "prefill_ms": {
+              "count": 5,
+              "median": 2704.5787,
+              "p95": 2713.1623,
+              "mean": 2706.0746,
+              "variance": 29.894297,
+              "std": 5.4676,
+              "min": 2700.0162,
+              "max": 2714.5137,
+              "values": [
+                2704.5787,
+                2714.5137,
+                2703.5078,
+                2707.7566,
+                2700.0162
+              ]
+            },
+            "tpot_ms": {
+              "count": 5,
+              "median": 10.8168,
+              "p95": 10.8188,
+              "mean": 10.8135,
+              "variance": 4.2e-05,
+              "std": 0.0065,
+              "min": 10.8045,
+              "max": 10.8189,
+              "values": [
+                10.8088,
+                10.8045,
+                10.8168,
+                10.8186,
+                10.8189
+              ]
+            },
+            "tokens_per_sec": 92.45,
+            "e2e_ms_median": 4089.129,
+            "capture_ms": {
+              "count": 5,
+              "median": 498.5973,
+              "p95": 517.9417,
+              "mean": 480.4111,
+              "variance": 2686.473255,
+              "std": 51.8312,
+              "min": 391.1347,
+              "max": 519.9005,
+              "values": [
+                391.1347,
+                519.9005,
+                498.5973,
+                482.3162,
+                510.1068
+              ]
+            },
+            "warmup_ms": {
+              "count": 5,
+              "median": 103.4249,
+              "p95": 105.7391,
+              "mean": 102.0823,
+              "variance": 16.616373,
+              "std": 4.0763,
+              "min": 96.4655,
+              "max": 105.8142,
+              "values": [
+                96.4655,
+                105.4389,
+                105.8142,
+                99.2679,
+                103.4249
+              ]
+            },
+            "graph_capture_ms": {
+              "count": 5,
+              "median": 42.3845,
+              "p95": 45.6368,
+              "mean": 43.3916,
+              "variance": 2.914215,
+              "std": 1.7071,
+              "min": 42.0094,
+              "max": 45.9658,
+              "values": [
+                45.9658,
+                42.2772,
+                42.3845,
+                42.0094,
+                44.3209
+              ]
+            },
+            "cuda_graph_mem_delta_mib": {
+              "count": 5,
+              "median": 0.0015,
+              "p95": 0.0015,
+              "mean": 0.0015,
+              "variance": 0.0,
+              "std": 0.0,
+              "min": 0.0015,
+              "max": 0.0015,
+              "values": [
+                0.0015,
+                0.0015,
+                0.0015,
+                0.0015,
+                0.0015
+              ]
+            },
+            "peak_vram_mib": 26784.29,
+            "peak_vram_reserved_mib": 30578.0,
+            "nvml_process_used_mib": null,
+            "kv_cache_mib": 890.06,
+            "kv_cache_bytes": 933298304,
+            "main_kv_cache_bytes": 881393792,
+            "gdn_state_bytes": 51904512,
+            "quant_metadata_bytes": 67305472,
+            "indexer_cache_mib": 9.034,
+            "indexer_cache_bytes": 9472336,
+            "split_k_workspace_bytes": 792576,
+            "memory_breakdown": {
+              "reserved_kv_bytes": 881393792,
+              "reserved_payload_bytes": 807665664,
+              "reserved_metadata_bytes": 67305472,
+              "reserved_sink_ring_bytes": 6422656,
+              "active_kv_bytes": 877854720,
+              "active_payload_bytes": 804519936,
+              "active_metadata_bytes": 67043328,
+              "active_sink_ring_bytes": 6291456,
+              "bf16_reserved_kv_bytes": 2152464384,
+              "bf16_active_kv_bytes": 2151677952,
+              "gdn_state_bytes": 51904512,
+              "swa_state_bytes": 0,
+              "sliding_window_bytes": 0,
+              "reserved_total_cache_bytes": 933298304,
+              "active_total_cache_bytes": 929759232,
+              "reserved_kv_compression_ratio": 2.4421,
+              "active_kv_compression_ratio": 2.4511,
+              "indexer_bf16_cache_bytes": 4096,
+              "indexer_int8_cache_bytes": 9468240,
+              "kivi_splitk_workspace_bytes": 528384,
+              "bf16_splitk_workspace_bytes": 264192,
+              "split_k_workspace_bytes": 792576,
+              "indexer_cache_bytes": 9472336,
+              "kv_cache_bytes_reserved": 933298304
+            },
+            "memory_bytes": {
+              "indexer_bf16_cache_bytes": 4096,
+              "indexer_int8_cache_bytes": 9468240,
+              "kivi_splitk_workspace_bytes": 528384,
+              "bf16_splitk_workspace_bytes": 264192,
+              "split_k_workspace_bytes": 792576,
+              "indexer_cache_bytes": 9472336
+            },
+            "zero_bf16_dual_retention": true,
+            "runtime_audit": {
+              "backend_class": "StaticFusedSparseBackend",
+              "applied_token_budget_per_layer": {
+                "3": 16384,
+                "7": 16384,
+                "11": 16384,
+                "15": 8192,
+                "19": 8192,
+                "23": 8192,
+                "27": 8192,
+                "31": 8192
+              },
+              "applied_candidate_budget_per_leader": {
+                "3": 16384,
+                "7": 16384,
+                "15": 8192,
+                "27": 8192
+              },
+              "mean_token_budget": 11264.0,
+              "rerank_followers": [],
+              "leader_layers": [
+                3,
+                7,
+                15,
+                27
+              ],
+              "use_int8_indexer": true,
+              "int8_leader_layers": [
+                3,
+                7,
+                15,
+                27
+              ],
+              "bf16_leader_calls": 0,
+              "bf16_indexer_block_cache_layers": [],
+              "bf16_indexer_block_cache_bytes": 0,
+              "bf16_indexer_dual_retention_int8_leaders": [],
+              "kivi_num_splits": 32,
+              "bf16_num_splits": 16,
+              "cache_dtype": "torch.bfloat16",
+              "dispatch_counts": {
+                "prefill_calls": 8,
+                "decode_calls": 32,
+                "int8_leader_calls": 16,
+                "int8_triton_tc_calls": 16,
+                "int8_ref_fallback_calls": 0,
+                "bf16_leader_calls": 0,
+                "rerank_follower_calls": 0,
+                "reuse_follower_calls": 16,
+                "kivi_decode_calls": 32,
+                "bf16_splitk_decode_calls": 0,
+                "bf16_unsplit_decode_calls": 0,
+                "silent_fallbacks": 0
+              },
+              "memory_bytes": {
+                "indexer_bf16_cache_bytes": 4096,
+                "indexer_int8_cache_bytes": 9468240,
+                "kivi_splitk_workspace_bytes": 528384,
+                "bf16_splitk_workspace_bytes": 264192
+              },
+              "kivi_cache_audit": {
+                "is_static_kivi": true,
+                "zero_bf16_dual_retention": true,
+                "mode": "kivi_static_k8v4",
+                "memory_breakdown": {
+                  "reserved_kv_bytes": 881393792,
+                  "reserved_payload_bytes": 807665664,
+                  "reserved_metadata_bytes": 67305472,
+                  "reserved_sink_ring_bytes": 6422656,
+                  "active_kv_bytes": 877854720,
+                  "active_payload_bytes": 804519936,
+                  "active_metadata_bytes": 67043328,
+                  "active_sink_ring_bytes": 6291456,
+                  "bf16_reserved_kv_bytes": 2152464384,
+                  "bf16_active_kv_bytes": 2151677952,
+                  "gdn_state_bytes": 51904512,
+                  "swa_state_bytes": 0,
+                  "sliding_window_bytes": 0,
+                  "reserved_total_cache_bytes": 933298304,
+                  "active_total_cache_bytes": 929759232,
+                  "reserved_kv_compression_ratio": 2.4421,
+                  "active_kv_compression_ratio": 2.4511
+                }
+              }
+            },
+            "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+            "record_type": "speed",
+            "schema_version": "1.0",
+            "fingerprint": "ef7cb3577a5003ca9a3b7b10dbe3338c9dbd987c8816616f996e744f6d2ff958",
+            "arm_id": "hhsa_g4_k8192_c32768",
+            "kind": "hhsa",
+            "length": 65536,
+            "seq_len": 65536,
+            "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+            "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+            "timestamp_utc": "2026-12-21T08:21:10Z",
+            "estimated_cost_usd": null
+          }
+        }
+      },
+      "completed_counts": {
+        "n_books_planned": 8,
+        "retrieval_trials_planned": 15,
+        "by_arm": {
+          "dense_native_bf16": {
+            "paired_nll_completed": 8,
+            "retrieval_completed": 15,
+            "speed_completed": true
+          },
+          "hhsa_g4_k8192_c32768": {
+            "paired_nll_completed": 8,
+            "retrieval_completed": 15,
+            "speed_completed": true
+          }
+        }
+      },
+      "complete": true
+    }
+  },
+  "gate_basis": {
+    "criteria_source": "docs/phase8b_8c_completion_plan_20261215.md section 2 H8B-L2/L3; AGENTS.md section 13",
+    "dev_only": true,
+    "sealed_test_untouched": true,
+    "official_ruler_benchmark": false,
+    "by_length": {
+      "65536": {
+        "gate_id": "Gate 8B-L65536",
+        "passed": true,
+        "selected_arm_id": "hhsa_g4_k8192_c32768",
+        "passing_arms": [
+          "hhsa_g4_k8192_c32768"
+        ],
+        "primary_arm_id": "hhsa_g4_k8192_c32768",
+        "primary_arm_passed": true,
+        "arm_gate_results": {
+          "hhsa_g4_k8192_c32768": {
+            "passed": true,
+            "checks": {
+              "paired_nll_complete": true,
+              "paired_inputs_identical": true,
+              "dnll_mean_le_threshold": true,
+              "dnll_bootstrap_ci95_upper_le_threshold": true,
+              "retrieval_evaluated": true,
+              "dense_task_identifiable": true,
+              "retrieval_overall_drop_pp_le_threshold": true,
+              "retrieval_identifiable_drop_pp_le_threshold": true
+            },
+            "reasons": []
+          }
+        }
+      }
+    }
+  }
+}

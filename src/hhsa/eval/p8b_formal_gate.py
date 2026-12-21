@@ -2510,11 +2510,20 @@ def resolve_and_validate_effective_budget_policy(
     return effective_k, effective_c, policy_meta
 
 
-def _query_nvml_process_used_mib() -> float | None:
-    """Read live NVML per-process GPU memory (MiB) for current PID via nvidia-smi."""
+def _query_nvml_process_used_mib() -> dict[str, float | None]:
+    """Read live NVML process memory AND device-level used memory (container PID namespace safe)."""
     import os
     import subprocess
+    import torch
 
+    proc_mib: float | None = None
+    dev_used_mib: float | None = None
+    try:
+        if torch.cuda.is_available():
+            free_b, total_b = torch.cuda.mem_get_info()
+            dev_used_mib = round((total_b - free_b) / (1024.0**2), 2)
+    except Exception:
+        pass
     try:
         out = subprocess.check_output(
             ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
@@ -2522,13 +2531,19 @@ def _query_nvml_process_used_mib() -> float | None:
             timeout=5,
         )
         pid_str = str(os.getpid())
+        rows = []
         for line in out.strip().splitlines():
             parts = [x.strip() for x in line.split(",")]
-            if len(parts) == 2 and parts[0] == pid_str:
-                return float(parts[1])
+            if len(parts) == 2:
+                rows.append((parts[0], float(parts[1])))
+                if parts[0] == pid_str:
+                    proc_mib = float(parts[1])
+        # Inside single-tenant container where host PID != container PID, single active compute app IS this process
+        if proc_mib is None and len(rows) == 1:
+            proc_mib = rows[0][1]
     except Exception:
         pass
-    return None
+    return {"nvml_process_used_mib": proc_mib, "nvml_device_used_mib": dev_used_mib}
 
 
 def _check_runtime_dispatch(
@@ -2818,6 +2833,7 @@ def run_speed_measurement_for_arm(
         else None
     )
     tok_per_s = round(1000.0 / float(tpot_med), 2) if (tpot_med and float(tpot_med) > 0) else None
+    nvml_mem = _query_nvml_process_used_mib() if device.type == "cuda" else {"nvml_process_used_mib": None, "nvml_device_used_mib": None}
     return {
         "measurement_mode": mode_summary,
         "kv_mode": str(kv_mode),
@@ -2844,7 +2860,8 @@ def run_speed_measurement_for_arm(
         "cuda_graph_mem_delta_mib": _summarize_samples(graph_mem_delta_mib_samples),
         "peak_vram_mib": round(peak_alloc, 2),
         "peak_vram_reserved_mib": round(peak_reserved, 2),
-        "nvml_process_used_mib": _query_nvml_process_used_mib() if device.type == "cuda" else None,
+        "nvml_process_used_mib": nvml_mem["nvml_process_used_mib"],
+        "nvml_device_used_mib": nvml_mem["nvml_device_used_mib"],
         "kv_cache_mib": round(float(last_cache_mib), 2),
         "kv_cache_bytes": int(kv_cache_bytes),
         "main_kv_cache_bytes": int(main_kv_cache_bytes),
