@@ -79,8 +79,13 @@ DEFAULT_BUDGET_SPECS = ("2048:8192",)
 DEFAULT_BOOTSTRAP_RESAMPLES = 10_000
 DEFAULT_BOOTSTRAP_SEED = 20261212
 DEFAULT_MAX_WALL_S = 900.0
-DEFAULT_SPEED_GEN_TOKENS = 16
-DEFAULT_SPEED_REPEATS = 2
+FORMAL_MIN_SPEED_GEN_TOKENS = 128
+FORMAL_MIN_SPEED_REPEATS = 5
+FORMAL_MIN_SPEED_WARMUP = 3
+DEFAULT_SPEED_GEN_TOKENS = FORMAL_MIN_SPEED_GEN_TOKENS
+DEFAULT_SPEED_REPEATS = FORMAL_MIN_SPEED_REPEATS
+DEFAULT_SPEED_WARMUP = FORMAL_MIN_SPEED_WARMUP
+VALID_EVAL_TIERS = ("formal", "screening", "smoke")
 A100_80GB_USD_PER_SEC = 0.000994
 SPEED_RESERVE_S = 12.0
 
@@ -446,6 +451,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--skip-speed", action="store_true", default=False)
     parser.add_argument("--speed-gen-tokens", type=int, default=DEFAULT_SPEED_GEN_TOKENS)
     parser.add_argument("--speed-repeats", type=int, default=DEFAULT_SPEED_REPEATS)
+    parser.add_argument("--speed-warmup-steps", type=int, default=DEFAULT_SPEED_WARMUP)
+    parser.add_argument(
+        "--eval-tier",
+        choices=VALID_EVAL_TIERS,
+        default="formal",
+        help="Explicit evaluation tier: formal (enforces gen>=128, repeats>=5, warmup>=3), screening, or smoke (non-formal can never emit formal_gate_passed=True)",
+    )
+    parser.add_argument(
+        "--allow-policy-override-as-hybrid-ablation",
+        action="store_true",
+        default=False,
+        help="Explicitly allow CLI --layer-k/c-override on top of --budget-policy-json and reclassify run as hybrid_manual_ablation",
+    )
     parser.add_argument(
         "--rerank-followers",
         type=int,
@@ -541,6 +559,28 @@ def validate_args(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError("--speed-gen-tokens must be >= 1")
     if int(args.speed_repeats) < 1:
         raise ValueError("--speed-repeats must be >= 1")
+    speed_warmup_steps = int(getattr(args, "speed_warmup_steps", DEFAULT_SPEED_WARMUP))
+    if speed_warmup_steps < 1:
+        raise ValueError("--speed-warmup-steps must be >= 1")
+    eval_tier = str(getattr(args, "eval_tier", "formal")).strip().lower()
+    if eval_tier not in VALID_EVAL_TIERS:
+        raise ValueError(f"--eval-tier must be one of {VALID_EVAL_TIERS}, got {eval_tier!r}")
+    if eval_tier == "formal" and not bool(args.skip_speed):
+        if int(args.speed_gen_tokens) < FORMAL_MIN_SPEED_GEN_TOKENS:
+            raise ValueError(
+                f"formal tier requires --speed-gen-tokens >= {FORMAL_MIN_SPEED_GEN_TOKENS} "
+                f"(got {int(args.speed_gen_tokens)}); use --eval-tier screening|smoke for shortened runs"
+            )
+        if int(args.speed_repeats) < FORMAL_MIN_SPEED_REPEATS:
+            raise ValueError(
+                f"formal tier requires --speed-repeats >= {FORMAL_MIN_SPEED_REPEATS} "
+                f"(got {int(args.speed_repeats)}); use --eval-tier screening|smoke for shortened runs"
+            )
+        if speed_warmup_steps < FORMAL_MIN_SPEED_WARMUP:
+            raise ValueError(
+                f"formal tier requires --speed-warmup-steps >= {FORMAL_MIN_SPEED_WARMUP} "
+                f"(got {speed_warmup_steps}); use --eval-tier screening|smoke for shortened runs"
+            )
     depths = [float(d) for d in args.depths]
     for d in depths:
         if not (0.0 <= d <= 1.0):
@@ -1495,7 +1535,9 @@ def validate_summary_schema(summary: Mapping[str, Any]) -> bool:
         raise ValueError("official_ruler_benchmark must be False")
     if not isinstance(summary["formal_gate_passed"], bool):
         raise ValueError("formal_gate_passed must be bool")
-    if summary["gate_outcome"] not in ("passed", "failed", "incomplete"):
+    if str(summary.get("eval_tier", "formal")) != "formal" and summary["formal_gate_passed"]:
+        raise ValueError("Non-formal (screening/smoke) run cannot emit formal_gate_passed=True")
+    if summary["gate_outcome"] not in ("passed", "failed", "incomplete", "non_formal_passed"):
         raise ValueError(f"invalid gate_outcome: {summary['gate_outcome']!r}")
     if not isinstance(summary["arms"], list) or not summary["arms"]:
         raise ValueError("arms must be a non-empty list")
@@ -1708,13 +1750,18 @@ def build_summary_payload(
         }
         gates_by_length[lkey] = gate
 
+    eval_tier = str((manifest.get("config") or {}).get("eval_tier", "formal")).strip().lower()
     planned_work_complete = len(missing) == 0
     all_gate_data_complete = bool(length_keys) and all(
         gates_by_length[k]["length_complete"] for k in length_keys
     )
-    formal_gate_passed = bool(length_keys) and all(gates_by_length[k]["passed"] for k in length_keys)
+    criteria_passed = bool(length_keys) and all(gates_by_length[k]["passed"] for k in length_keys)
+    # Shortened / non-formal runs can NEVER emit formal_gate_passed=True.
+    formal_gate_passed = bool(criteria_passed and eval_tier == "formal")
     if formal_gate_passed:
         gate_outcome = "passed"
+    elif criteria_passed and eval_tier != "formal":
+        gate_outcome = "non_formal_passed"
     elif all_gate_data_complete:
         gate_outcome = "failed"
     else:
@@ -1755,9 +1802,15 @@ def build_summary_payload(
         "official_ruler_benchmark": False,
         "retrieval_task_origin": RETRIEVAL_TASK_ORIGIN,
         "paired_nll_corpus_policy": PAIRED_NLL_CORPUS_POLICY,
-        "evaluation_scope": "formal_dev_gate_8B_L2_L3_only_no_sealed_test",
+        "evaluation_scope": (
+            "formal_dev_gate_8B_L2_L3_only_no_sealed_test"
+            if eval_tier == "formal"
+            else f"{eval_tier}_dev_non_formal_no_sealed_test"
+        ),
+        "eval_tier": eval_tier,
         "status": status,
         "formal_gate_passed": bool(formal_gate_passed),
+        "tier_criteria_passed": bool(criteria_passed),
         "gate_outcome": gate_outcome,
         "gate_ids_by_length": {str(int(L)): gate_id_for_length(int(L)) for L in lengths},
         "pre_registered_criteria": thresholds,
@@ -2293,6 +2346,110 @@ def run_retrieval_trial(
     }
 
 
+def resolve_and_validate_effective_budget_policy(
+    *,
+    budget_policy_json: Path | str | None,
+    cli_k_overrides: Mapping[int, int] | None,
+    cli_c_overrides: Mapping[int, int] | None,
+    full_attention_layers: Sequence[int],
+    follower_to_leader: Mapping[int, int],
+    block_size: int,
+    checkpoint_sha256: str | None = None,
+    model_revision: str | None = None,
+    allow_policy_override_as_hybrid_ablation: bool = False,
+) -> tuple[dict[int, int], dict[int, int], dict[str, Any] | None]:
+    """Validate formal Auto policy + CLI override rules, cross-check provenance, and re-validate effective K/C."""
+    cli_k = {int(k): int(v) for k, v in (cli_k_overrides or {}).items()}
+    cli_c = {int(k): int(v) for k, v in (cli_c_overrides or {}).items()}
+    fa_set = {int(x) for x in full_attention_layers}
+    f2l = {int(f): int(l) for f, l in follower_to_leader.items()}
+    leaders = sorted(fa_set - set(f2l.keys()))
+    r = max(1, int(block_size))
+
+    effective_k: dict[int, int] = {}
+    effective_c: dict[int, int] = {}
+    policy_meta: dict[str, Any] | None = None
+
+    if budget_policy_json is not None:
+        pol_path = Path(budget_policy_json)
+        raw_pol = json.loads(pol_path.read_text(encoding="utf-8"))
+        from hhsa.core.calibration_provenance import validate_formal_train_calibration_policy
+
+        raw_pol = validate_formal_train_calibration_policy(raw_pol)
+        prov = raw_pol.get("measurement_provenance") or {}
+        if checkpoint_sha256 is not None:
+            prov_ckpt = str(prov.get("checkpoint_sha256") or "")
+            if prov_ckpt.lower() != str(checkpoint_sha256).lower():
+                raise ValueError(
+                    f"budget policy checkpoint_sha256 {prov_ckpt!r} does not match loaded checkpoint {checkpoint_sha256!r}"
+                )
+        if model_revision is not None:
+            conds = prov.get("conditions") or {}
+            prov_rev = conds.get("model_revision")
+            if prov_rev is not None and str(prov_rev) != str(model_revision):
+                raise ValueError(
+                    f"budget policy model_revision {prov_rev!r} does not match loaded model_revision {model_revision!r}"
+                )
+
+        has_cli_override = bool(cli_k or cli_c)
+        if has_cli_override and not allow_policy_override_as_hybrid_ablation:
+            raise ValueError(
+                "Manual CLI --layer-k-override/--layer-c-override cannot be applied on top of a formal "
+                "--budget-policy-json without --allow-policy-override-as-hybrid-ablation "
+                "(refusing to misclassify hybrid/manual edits as formal auto-calibrated)"
+            )
+        classification = "hybrid_manual_ablation" if has_cli_override else "formal_auto_calibrated"
+        effective_k = {int(k): int(v) for k, v in (raw_pol.get("k_per_layer") or {}).items()}
+        effective_c = {int(k): int(v) for k, v in (raw_pol.get("c_per_leader") or {}).items()}
+        effective_k.update(cli_k)
+        effective_c.update(cli_c)
+        policy_meta = {
+            "path": str(pol_path),
+            "sha256": sha256_file(pol_path),
+            "method": raw_pol.get("method"),
+            "calibration_source": raw_pol.get("calibration_source"),
+            "policy_classification": classification,
+            "cli_k_override_applied": {str(k): int(v) for k, v in sorted(cli_k.items())},
+            "cli_c_override_applied": {str(k): int(v) for k, v in sorted(cli_c.items())},
+            "effective_k_per_layer": {str(k): int(v) for k, v in sorted(effective_k.items())},
+            "effective_c_per_leader": {str(k): int(v) for k, v in sorted(effective_c.items())},
+        }
+    else:
+        effective_k = dict(cli_k)
+        effective_c = dict(cli_c)
+        if effective_k or effective_c:
+            policy_meta = {
+                "path": None,
+                "sha256": None,
+                "method": "manual_cli_override",
+                "calibration_source": None,
+                "policy_classification": "manual_adaptive_baseline",
+                "effective_k_per_layer": {str(k): int(v) for k, v in sorted(effective_k.items())},
+                "effective_c_per_leader": {str(k): int(v) for k, v in sorted(effective_c.items())},
+            }
+
+    # Re-validate effective K/C against discovered model topology, block alignment, and C >= K sharing.
+    bad_k_layers = sorted(set(effective_k.keys()) - fa_set)
+    if bad_k_layers:
+        raise ValueError(f"Effective K contains layers outside full_attention_layers {sorted(fa_set)}: {bad_k_layers}")
+    bad_c_leaders = sorted(set(effective_c.keys()) - set(leaders))
+    if bad_c_leaders:
+        raise ValueError(f"Effective C contains non-leader layers (leaders={leaders}): {bad_c_leaders}")
+    for lid, k_val in effective_k.items():
+        if k_val <= 0 or k_val % r != 0:
+            raise ValueError(f"Effective K for layer {lid} ({k_val}) must be positive and divisible by block_size={r}")
+    for lid, c_val in effective_c.items():
+        if c_val <= 0 or c_val % r != 0:
+            raise ValueError(f"Effective C for leader {lid} ({c_val}) must be positive and divisible by block_size={r}")
+        if lid in effective_k and effective_k[lid] > c_val:
+            raise ValueError(f"Effective leader {lid} K={effective_k[lid]} exceeds C={c_val}")
+    for fid, lid in f2l.items():
+        if fid in effective_k and lid in effective_c and effective_k[fid] > effective_c[lid]:
+            raise ValueError(f"Effective follower {fid} K={effective_k[fid]} exceeds leader {lid} C={effective_c[lid]}")
+
+    return effective_k, effective_c, policy_meta
+
+
 def _check_runtime_dispatch(backend: Any, cache: Any, kv_mode: str = "bf16", *, stage: str = "") -> dict[str, Any]:
     """Shared runtime checks for NLL/retrieval/speed; independent of `skip_speed`."""
     if kv_mode != "bf16": _check_kivi_zero_dual_retention(cache, kv_mode)
@@ -2302,9 +2459,14 @@ def _check_runtime_dispatch(backend: Any, cache: Any, kv_mode: str = "bf16", *, 
     audit = backend.runtime_audit(cache=cache); counts = audit.get("dispatch_counts", {}) or {}; where = f" stage={stage}" if stage else ""
     if int(counts.get("silent_fallbacks", 0) or 0) != 0: raise RuntimeError(f"silent_fallbacks{where}: {counts}")
     if kv_mode != "bf16" and int(counts.get("kivi_decode_calls", 0) or 0) <= 0: raise RuntimeError(f"KIVI kernel did not fire{where}: {counts}")
-    if bool(audit.get("use_int8_indexer")) and int(counts.get("int8_leader_calls", 0) or 0) <= 0: raise RuntimeError(f"INT8 Indexer did not fire{where}: {counts}")
-    if bool(audit.get("use_int8_indexer")) and int(counts.get("bf16_leader_calls", 0) or 0) != 0:
-        raise RuntimeError(f"BF16 leader calls on intended INT8 Indexer path{where}: {counts}")
+    if bool(audit.get("use_int8_indexer")):
+        if int(counts.get("int8_leader_calls", 0) or 0) <= 0:
+            raise RuntimeError(f"INT8 Indexer did not fire{where}: {counts}")
+        if int(counts.get("bf16_leader_calls", 0) or 0) != 0:
+            raise RuntimeError(f"BF16 leader calls on intended INT8 Indexer path{where}: {counts}")
+        dual_int8 = list(audit.get("bf16_indexer_dual_retention_int8_leaders") or [])
+        if dual_int8:
+            raise RuntimeError(f"BF16 leader block-cache dual retention on INT8 leaders{where}: {dual_int8}")
     return audit
 
 
@@ -2339,6 +2501,7 @@ def run_speed_measurement_for_arm(
     vocab_size: int,
     decode_mode: str = "graph",
     kv_mode: str = "bf16",
+    warmup_steps: int = DEFAULT_SPEED_WARMUP,
 ) -> dict[str, Any]:
     """Measure prefill time, eager/CUDA-Graph TPOT, E2E, and full VRAM/memory breakdown."""
     import torch
@@ -2435,7 +2598,7 @@ def run_speed_measurement_for_arm(
             synchronize(device)
             mem_before_cap = float(torch.cuda.memory_allocated(device)) / (1024.0**2)
             t_c0 = time.perf_counter()
-            audit = runner.capture(first_tok, start_pos=seq_len, warmup_steps=3)
+            audit = runner.capture(first_tok, start_pos=seq_len, warmup_steps=int(warmup_steps))
             synchronize(device)
             capture_ms = (time.perf_counter() - t_c0) * 1000.0
             mem_after_cap = float(torch.cuda.memory_allocated(device)) / (1024.0**2)
@@ -2711,27 +2874,24 @@ def run_evaluation(args: argparse.Namespace) -> int:
             f"depths={depths}",
         )
 
-    layer_k_overrides = parse_layer_int_map(args.layer_k_override)
-    layer_c_overrides = parse_layer_int_map(args.layer_c_override)
-    budget_policy_meta: dict[str, Any] | None = None
-    if args.budget_policy_json is not None:
-        raw_pol = json.loads(Path(args.budget_policy_json).read_text(encoding="utf-8"))
-        from hhsa.core.calibration_provenance import validate_formal_train_calibration_policy
-        raw_pol = validate_formal_train_calibration_policy(raw_pol)
-        pol_k = {int(k): int(v) for k, v in (raw_pol.get("k_per_layer") or {}).items()}
-        pol_c = {int(k): int(v) for k, v in (raw_pol.get("c_per_leader") or {}).items()}
-        pol_k.update(layer_k_overrides)
-        pol_c.update(layer_c_overrides)
-        layer_k_overrides = pol_k
-        layer_c_overrides = pol_c
-        budget_policy_meta = {
-            "path": str(args.budget_policy_json),
-            "sha256": sha256_file(Path(args.budget_policy_json)),
-            "method": raw_pol.get("method"),
-            "calibration_source": raw_pol.get("calibration_source"),
-        }
+    cli_k_overrides = parse_layer_int_map(args.layer_k_override)
+    cli_c_overrides = parse_layer_int_map(args.layer_c_override)
+    layer_k_overrides, layer_c_overrides, budget_policy_meta = resolve_and_validate_effective_budget_policy(
+        budget_policy_json=args.budget_policy_json,
+        cli_k_overrides=cli_k_overrides,
+        cli_c_overrides=cli_c_overrides,
+        full_attention_layers=full_attn_layers,
+        follower_to_leader=follower_to_leader,
+        block_size=block_size,
+        checkpoint_sha256=checkpoint_sha,
+        model_revision=env["host"].revision,
+        allow_policy_override_as_hybrid_ablation=bool(getattr(args, "allow_policy_override_as_hybrid_ablation", False)),
+    )
+    eval_tier = str(getattr(args, "eval_tier", "formal")).strip().lower()
+    speed_warmup_steps = int(getattr(args, "speed_warmup_steps", DEFAULT_SPEED_WARMUP))
 
     config: dict[str, Any] = {
+        "eval_tier": eval_tier,
         "split": SPLIT,
         "corpus_dir": str(args.corpus_dir),
         "corpus_file": "dev.jsonl",
@@ -2758,6 +2918,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "skip_speed": bool(args.skip_speed),
         "speed_gen_tokens": int(args.speed_gen_tokens),
         "speed_repeats": int(args.speed_repeats),
+        "speed_warmup_steps": int(speed_warmup_steps),
         "max_wall_s": float(args.max_wall_s),
         "resume": bool(args.resume),
         "device": str(device),
@@ -2822,6 +2983,10 @@ def run_evaluation(args: argparse.Namespace) -> int:
         fingerprint_config["layer_c_override"] = {
             str(k): int(v) for k, v in sorted(layer_c_overrides.items())
         }
+    fingerprint_config["eval_tier"] = eval_tier
+    fingerprint_config["speed_gen_tokens"] = int(args.speed_gen_tokens)
+    fingerprint_config["speed_repeats"] = int(args.speed_repeats)
+    fingerprint_config["speed_warmup_steps"] = int(speed_warmup_steps)
     fingerprint_config["kv_mode"] = str(args.kv_mode)
     fingerprint_config["kivi_num_splits"] = int(args.kivi_num_splits)
     fingerprint_config["bf16_num_splits"] = int(args.bf16_num_splits)
@@ -3116,6 +3281,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                         vocab_size=int(facts["vocab_size"]),
                                         decode_mode="graph",
                                         kv_mode=kv_mode,
+                                        warmup_steps=speed_warmup_steps,
                                     )
                                     speed_rec.update(
                                         {

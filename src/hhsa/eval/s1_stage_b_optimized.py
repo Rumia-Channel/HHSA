@@ -459,10 +459,10 @@ class AuditedFullModelGraphRunner:
             synchronize(self.device)
             self.jit_warmup_ms = (time.perf_counter() - t_w0) * 1000.0
 
-            # Roll back ALL warmup advances to post-prefill; then restore again after
-            # actual capture `_step`. Full cache + dispatch + INT8/KIVI + candidate +
-            # rerank + pending + GDN + SWA + KV + metadata + len + query positions.
-            restore_capture_state()
+            # Roll back ALL warmup advances (cache, backend, and static token/position cursor) to post-prefill
+            if not restore_capture_state():
+                raise RuntimeError(restore_failed[-1])
+            self.reset_cursor(first_token, int(start_pos))
 
             # Flush cached blocks from prefill/warmup before capture so torch.cuda.graph's
             # internal empty_cache() does not produce a negative reserved-memory delta.
@@ -470,9 +470,13 @@ class AuditedFullModelGraphRunner:
             with torch.cuda.graph(g, stream=stream): _step()
             synchronize(self.device); self.graph_capture_ms = (time.perf_counter() - t_c0) * 1000.0; alloc_after = torch.cuda.memory_allocated(self.device); res_after = torch.cuda.memory_reserved(self.device); self.graph_dedicated_alloc_mib = (alloc_after - alloc_before) / (1024.0**2); self.graph_dedicated_reserved_mib = (res_after - res_before) / (1024.0**2)
             if not restore_capture_state(): raise RuntimeError(restore_failed[-1])
+            self.reset_cursor(first_token, int(start_pos))
             self._graph = g; self.audit = GraphExecutionAudit(mode="full_model_graph",captured=True,fallback_to_eager=False,graph_replay_count=0,capture_error=None)
         except Exception as exc:
-            restore_capture_state(); restore_note = restore_failed[-1] if restore_failed else ""; _=restore_note; self._graph=None; self.audit=GraphExecutionAudit(mode="full_model_graph",captured=False,fallback_to_eager=True,graph_replay_count=0,capture_error=f"{type(exc).__name__}: {exc}" + (f"; {restore_failed[-1]}" if restore_failed else ""))
+            restore_capture_state()
+            if self._static_tok is not None and self._static_cp is not None:
+                self.reset_cursor(first_token, int(start_pos))
+            self._graph=None; self.audit=GraphExecutionAudit(mode="full_model_graph",captured=False,fallback_to_eager=True,graph_replay_count=0,capture_error=f"{type(exc).__name__}: {exc}" + (f"; {restore_failed[-1]}" if restore_failed else ""))
         return self.audit
 
     @torch.inference_mode()

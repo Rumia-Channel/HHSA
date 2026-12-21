@@ -1,5 +1,11 @@
 # HHSA Research Status
 
+## 2026-12-21 Full Research Phase Transition (CPU Verification 1040 Passed Preserved; $0 Compute)
+
+- **Baseline preserved**: `d6524cf` (`1040 passed / 175 skipped / 4 deselected`, log `runs/cpu_verification_20261221/final_full_p0p4_82f2ccd_1040.log`, SHA-256 `3afb6df8d78ad671b8ebbb4a8646f53051d239d3f62400ce1ddaec2fd7a3904c`). Four deselected checks remain environmental (`eval_corpus_v1` JSONLs absent without reading sealed test; 28 legacy Modal checkpoint refs incl. `a9946ba...`).
+- **Active Research Mandate**: Original four independent goals maintained simultaneously (1. Quality non-inferiority `ΔNLL<=0.03, CI95_upper<=0.03, Retrieval drop<=2.0pp, Frozen Backbone`; 2. Faster-than-Dense TPOT; 3. Actual KV cache capacity reduction; 4. Actual total peak VRAM reduction). Transitioning to hypothesis-driven research: **P0** essential reliability fixes → **R1** Attention Budget Scaling Law → **R2** Automatic Attention Budget Optimization → **R3** Sparsity × Quantization Interaction → **R4** Dense Crossover & Performance Model → **R5** Temporal Selection Reuse (primary novel candidate) → **R6** Full GPU Experiment Readiness (`StagedRunner` real CLI wiring + dry-run + `$10/$20/$40/$60` plans).
+- **Budget Baseline (live `lor billing get`)**: User ANY **`$328.81`** (+$60 USD AI allowance; audit at +$20=`$308.81`, re-eval +$40=`$288.81`, stop large work +$50=`$278.81`, reserve $10, hard cap `$268.81`), Org COMPUTE **`$84.10`** (**$0 new Compute**, zero VMs/GPU/paid external services).
+
 ## 2026-12-21 independent review + verified CPU corrections (no Compute; commits + pushes)
 
 **Two independent read-only reviews** (`GPT-6.3 Astra`, `Gemini 4 Neon`) + live CPU reproductions

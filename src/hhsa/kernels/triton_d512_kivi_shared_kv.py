@@ -232,6 +232,8 @@ class KiviSharedProjectionKVCache:
 
         self.total_len_buf = torch.zeros((1,), dtype=torch.int64, device=self.device)
         self.quant_len_buf = torch.zeros((1,), dtype=torch.int64, device=self.device)
+        # Pre-allocated O(G) offset vector for branchless CUDA-Graph-safe append (independent of S)
+        self._group_offsets = torch.arange(c.group_size, dtype=torch.int64, device=self.device)
         self.total_len: int = 0
         self.quant_len: int = 0
 
@@ -323,6 +325,88 @@ class KiviSharedProjectionKVCache:
         self.total_len = new_total
         self.total_len_buf.fill_(new_total)
         self.quant_len_buf.fill_(self.quant_len)
+
+    @torch.no_grad()
+    def append_shared_proj_token_graph_safe(self, p_tok: torch.Tensor) -> None:
+        """Branchless, zero-host-sync, O(G)-per-step CUDA-Graph-safe append (INT8 & packed INT4).
+
+        Reads only fixed-address device buffers `total_len_buf` and `quant_len_buf` (no `.item()`,
+        no Python `if/while` on sequence position, no O(S) full-history scans or allocations).
+        Bit-exact with `append_shared_proj_token` and `prefill_from_shared_proj` on matching dtype.
+        Note: `self.total_len` / `self.quant_len` Python shadow ints are NOT synced during capture;
+        call `sync_host_lengths()` outside CUDA Graph when CPU inspection is needed.
+        """
+        c = self.config
+        expected = (self.batch_size, c.h_kv, 1, c.head_dim)
+        if tuple(int(x) for x in p_tok.shape) != expected:
+            raise ValueError(f"p_tok shape {tuple(p_tok.shape)} != expected {expected}")
+
+        tok_cast = p_tok.to(device=self.device, dtype=self.dtype)
+        pos = self.total_len_buf  # [1] int64
+        qlen = self.quant_len_buf  # [1] int64
+
+        if c.sink_tokens > 0:
+            is_sink = (pos < c.sink_tokens).view(1, 1, 1, 1)
+            sink_idx = pos.clamp(0, c.sink_tokens - 1)
+            old_sink = self.sink_p.index_select(2, sink_idx)
+            new_sink = torch.where(is_sink, tok_cast, old_sink)
+            self.sink_p.index_copy_(2, sink_idx, new_sink)
+            write_ring = ~is_sink
+        else:
+            write_ring = torch.ones((1, 1, 1, 1), dtype=torch.bool, device=self.device)
+
+        ring_idx = torch.remainder((pos - c.sink_tokens).clamp_min(0), self.ring_cap)
+        old_ring = self.ring_p.index_select(2, ring_idx)
+        new_ring = torch.where(write_ring, tok_cast, old_ring)
+        self.ring_p.index_copy_(2, ring_idx, new_ring)
+
+        new_total = pos + 1
+        rem = (new_total - c.sink_tokens).clamp_min(0)
+        should_flush = (rem - qlen) >= (c.recent_window + c.group_size)  # [1] bool
+
+        grp_idx = torch.div(qlen, c.group_size, rounding_mode="floor").clamp(0, self.max_groups - 1)
+        ring_indices = torch.remainder(qlen + self._group_offsets, self.ring_cap)  # [G] O(G), S-independent
+        q_slice = self.ring_p.index_select(2, ring_indices).to(torch.float32)  # [B, H_kv, G, D]
+        amax = q_slice.abs().amax(dim=2)  # [B, H_kv, D]
+        scale = (amax / float(self.qmax)).clamp_min(1e-8)  # [B, H_kv, D]
+        q_int = torch.round(q_slice / scale.unsqueeze(2)).clamp(-self.qmax, self.qmax).to(torch.int8)
+        q_store = (pack_int4_pairs(q_int) if int(c.bits) == 4 else q_int).unsqueeze(2)  # [B, H_kv, 1, G_t, D]
+        scale_u = scale.unsqueeze(2)  # [B, H_kv, 1, D]
+
+        flush_q_mask = should_flush.view(1, 1, 1, 1, 1)
+        flush_s_mask = should_flush.view(1, 1, 1, 1)
+        old_q = self.quant_p_q.index_select(2, grp_idx)
+        old_s = self.quant_p_scale.index_select(2, grp_idx)
+        self.quant_p_q.index_copy_(2, grp_idx, torch.where(flush_q_mask, q_store, old_q))
+        self.quant_p_scale.index_copy_(2, grp_idx, torch.where(flush_s_mask, scale_u, old_s))
+
+        self.total_len_buf.add_(1)
+        self.quant_len_buf.add_(should_flush.to(torch.int64) * int(c.group_size))
+
+    def sync_host_lengths(self) -> tuple[int, int]:
+        """Sync Python shadow counters from device length buffers (call outside CUDA Graph)."""
+        self.total_len = int(self.total_len_buf.item())
+        self.quant_len = int(self.quant_len_buf.item())
+        return self.total_len, self.quant_len
+
+    def allocated_resident_bytes(self) -> dict[str, int]:
+        """Exact physically allocated tensor bytes (distinct from logical active `memory_bytes()`)."""
+        def _tb(t: torch.Tensor) -> int:
+            return int(t.numel() * t.element_size())
+
+        sink_b = _tb(self.sink_p)
+        quant_payload_b = _tb(self.quant_p_q)
+        quant_scale_b = _tb(self.quant_p_scale)
+        ring_b = _tb(self.ring_p)
+        meta_bufs_b = _tb(self.total_len_buf) + _tb(self.quant_len_buf) + _tb(self._group_offsets)
+        return {
+            "allocated_sink_bytes": sink_b,
+            "allocated_quant_payload_bytes": quant_payload_b,
+            "allocated_quant_scale_bytes": quant_scale_b,
+            "allocated_ring_bytes": ring_b,
+            "allocated_index_meta_bytes": meta_bufs_b,
+            "allocated_total_resident_bytes": sink_b + quant_payload_b + quant_scale_b + ring_b + meta_bufs_b,
+        }
 
     def gather_dequantized_p(self, slot_ids: torch.Tensor) -> torch.Tensor:
         """Gather & KIVI-dequantize `p` strictly for selected `slot_ids [K_sel]` (never full L)."""

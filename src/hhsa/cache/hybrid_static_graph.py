@@ -408,6 +408,19 @@ class StaticFusedSparseBackend:
             _mark_static(self._bf16_scratch_m)
             _mark_static(self._bf16_scratch_l)
 
+        self.use_int8_indexer: bool = bool(use_int8_indexer)
+        if self.use_int8_indexer:
+            if self.leader_rel_dist_clamp:
+                raise ValueError(
+                    "leader_rel_dist_clamp is not supported together with use_int8_indexer=True "
+                    "(refusing silent fallback)"
+                )
+            if int(indexer_bank.config.num_k_heads) != 1:
+                raise ValueError(
+                    f"use_int8_indexer=True requires MQA Indexer (num_k_heads==1), "
+                    f"got num_k_heads={int(indexer_bank.config.num_k_heads)}"
+                )
+
         self.indexer_cache = StaticIndexerKVCache(
             active_layers=self.indexer_cache_layers,
             max_cache_len=self.max_cache_len,
@@ -439,12 +452,6 @@ class StaticFusedSparseBackend:
         self.candidate_budget_per_leader: dict[int, int] = {
             lid: self.candidate_buf.leader_c_blks(lid) * self.block_size for lid in self.leader_layers
         }
-        self.use_int8_indexer: bool = bool(use_int8_indexer)
-        if self.use_int8_indexer and self.leader_rel_dist_clamp:
-            raise ValueError(
-                "leader_rel_dist_clamp is not supported together with use_int8_indexer=True "
-                "(refusing silent fallback)"
-            )
         self.int8_caches: dict[int, StaticPrePaddedInt8KeyCache] = {}
         if self.use_int8_indexer:
             for lid in self.leader_layers:
@@ -465,6 +472,8 @@ class StaticFusedSparseBackend:
             "prefill_calls": 0,
             "decode_calls": 0,
             "int8_leader_calls": 0,
+            "int8_triton_tc_calls": 0,
+            "int8_ref_fallback_calls": 0,
             "bf16_leader_calls": 0,
             "rerank_follower_calls": 0,
             "reuse_follower_calls": 0,
@@ -618,7 +627,7 @@ class StaticFusedSparseBackend:
                         device=q.device,
                     )
                 )
-                sel, _spec = fused_int8_tc_indexer_select(
+                sel, int8_spec = fused_int8_tc_indexer_select(
                     q_idx=q_idx[0, :, 0, :],
                     w_idx=w_vec,
                     k_i8=None,
@@ -633,6 +642,12 @@ class StaticFusedSparseBackend:
                     pre_padded_cache=int8_cache,
                     use_triton=True,
                 )
+                if getattr(int8_spec, "used_triton_kernel", False):
+                    self._audit_counts["int8_triton_tc_calls"] += 1
+                else:
+                    self._audit_counts["int8_ref_fallback_calls"] += 1
+                    if q.is_cuda:
+                        self._audit_counts["silent_fallbacks"] += 1
                 self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
                 self.candidate_buf.token_slots_buf(lid).view(-1).copy_(sel.token_slots.view(-1))
                 tok_slots = self.candidate_buf.token_slots_buf(lid)

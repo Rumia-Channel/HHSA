@@ -64,7 +64,7 @@ TC_BLOCK_K: int = 32
 
 @dataclass(frozen=True)
 class Int8TensorCoreSpec:
-    """Verified INT8 Tensor Core MMA tile specification."""
+    """Verified INT8 Tensor Core MMA tile specification + runtime dispatch record."""
 
     block_m: int
     block_n: int
@@ -73,6 +73,8 @@ class Int8TensorCoreSpec:
     d_idx_padded: int
     uses_int8_tc_mma: bool
     reason: str
+    used_triton_kernel: bool = False
+    fallback_reason: str | None = None
 
 
 def verify_int8_tensor_core_geometry(
@@ -526,6 +528,8 @@ def fused_int8_tc_indexer_select(
     )
 
     if use_triton and TRITON_AVAILABLE and q_idx.is_cuda:
+        used_triton_kernel = True
+        fallback_reason = None
         grid = ((max_blocks + spec.block_n - 1) // spec.block_n,)
         _triton_int8_tc_score_and_pack_kernel[grid](
             q_pad,
@@ -546,6 +550,12 @@ def fused_int8_tc_indexer_select(
             BLOCK_K=spec.block_k,
         )
     else:
+        used_triton_kernel = False
+        fallback_reason = (
+            "use_triton=False"
+            if not use_triton
+            else ("triton_unavailable" if not TRITON_AVAILABLE else "non_cuda_device")
+        )
         q_blk_buf = (q_pos_buf.to(torch.int64) // int(block_size)).clamp(min=0, max=max_blocks)
         blk_ids = torch.arange(max_blocks, device=device, dtype=torch.int64)
         valid = blk_ids < q_blk_buf
@@ -576,7 +586,18 @@ def fused_int8_tc_indexer_select(
         workspace=ws,
         use_triton=use_triton,
     )
-    return out, spec
+    runtime_spec = Int8TensorCoreSpec(
+        block_m=spec.block_m,
+        block_n=spec.block_n,
+        block_k=spec.block_k,
+        h_idx_actual=spec.h_idx_actual,
+        d_idx_padded=spec.d_idx_padded,
+        uses_int8_tc_mma=spec.uses_int8_tc_mma,
+        reason=spec.reason,
+        used_triton_kernel=used_triton_kernel,
+        fallback_reason=fallback_reason,
+    )
+    return out, runtime_spec
 
 
 @torch.no_grad()

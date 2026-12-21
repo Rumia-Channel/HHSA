@@ -300,8 +300,12 @@ def calibrate_from_curves_json(
     rerank_followers: Sequence[int] = (),
     calibration_source: str = TRAIN_CORPUS_V2,
     output_path: Path | str | None = None,
+    formal: bool = False,
+    measurement_kind: str | None = None,
+    measurement_verified: bool | None = None,
+    measurement_provenance: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Load train-only measured curves, calibrate, optionally write policy JSON."""
+    """Load train-only measured curves, calibrate, optionally validate formal provenance & write policy JSON."""
     if calibration_source != TRAIN_CORPUS_V2:
         raise ValueError(f"calibration_source must be {TRAIN_CORPUS_V2!r}")
     sig = normalize_signal(signal)
@@ -309,6 +313,10 @@ def calibrate_from_curves_json(
     raw = json.loads(curves_path.read_text(encoding="utf-8"))
     if isinstance(raw, Mapping):
         _reject_forbidden_source_references(raw, where="curve_bundle")
+    elif formal:
+        raise ValueError("formal calibration requires a JSON object bundle with train_corpus_v2 provenance, not a bare list")
+    if formal and not verify_corpus_sha256:
+        raise ValueError("formal calibration requires verify_corpus_sha256=True on actual train_corpus_v2")
     corpus_root = (
         Path(corpus_dir)
         if corpus_dir is not None
@@ -351,14 +359,51 @@ def calibrate_from_curves_json(
         calibration_source=TRAIN_CORPUS_V2,
         method="attention_output_relative_l2_discrete_marginal_greedy",
     )
+    raw_map = raw if isinstance(raw, Mapping) else {}
+    eff_kind = str(
+        measurement_kind
+        if measurement_kind is not None
+        else raw_map.get("measurement_kind", "unverified")
+    ).strip()
+    eff_verified = (
+        measurement_verified is True
+        if measurement_verified is not None
+        else (raw_map.get("measurement_verified") is True)
+    )
+    eff_provenance = (
+        dict(measurement_provenance)
+        if measurement_provenance is not None
+        else (dict(raw_map["measurement_provenance"]) if isinstance(raw_map.get("measurement_provenance"), Mapping) else {})
+    )
+    source_verified = bool(verify_corpus_sha256)
+    is_formal = bool(
+        source_verified
+        and eff_kind in {"measured", "verified"}
+        and eff_verified is True
+        and bool(eff_provenance)
+    )
     policy = result.to_policy()
     policy["calibration_source"] = TRAIN_CORPUS_V2
     policy["split"] = SPLIT_TRAIN
     policy["source_corpus"] = TRAIN_CORPUS_V2
+    policy["measurement_kind"] = eff_kind
+    policy["measurement_verified"] = bool(eff_verified)
+    policy["source_verified"] = bool(source_verified)
+    policy["formal_train_corpus_v2"] = bool(is_formal)
+    policy["measurement_provenance"] = eff_provenance
+    policy["provenance_status"] = (
+        "formal_train_corpus_v2_verified"
+        if is_formal
+        else (eff_kind if eff_kind in {"synthetic", "mock", "measured", "verified"} else "unverified")
+    )
     policy["corpus_hash_verification"] = "sha256_verified" if verify_corpus_sha256 else "source_name_checked_not_sha256"
     if verify_corpus_sha256:
         policy["corpus_train_jsonl_sha256"] = TRAIN_JSONL_SHA256
         policy["corpus_train_sha256"] = TRAIN_CORPUS_SHA256
+    if formal:
+        from hhsa.core.calibration_provenance import validate_formal_train_calibration_policy
+
+        validate_formal_train_calibration_policy(policy)
     if output_path is not None:
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
@@ -383,6 +428,10 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--follower-to-leader-json", type=Path, default=None)
     p.add_argument("--rerank-followers", type=int, nargs="*", default=[])
     p.add_argument("--verify-corpus-sha256", action="store_true", default=False)
+    p.add_argument("--formal", action="store_true", default=False, help="Require full fail-closed formal provenance validation via calibration_provenance")
+    p.add_argument("--measurement-kind", default=None, help="Optional override for measurement_kind (measured|verified|synthetic|mock|unverified)")
+    p.add_argument("--measurement-verified", action="store_true", default=None)
+    p.add_argument("--measurement-provenance-json", type=Path, default=None)
     return p
 
 
@@ -399,6 +448,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f2l = {int(k): int(v) for k, v in loaded.items()}
     elif raw_mapping.get("follower_to_leader"):
         f2l = {int(k): int(v) for k, v in raw_mapping["follower_to_leader"].items()}
+    prov_override: Mapping[str, Any] | None = None
+    if args.measurement_provenance_json is not None:
+        prov_override = json.loads(Path(args.measurement_provenance_json).read_text(encoding="utf-8"))
 
     policy = calibrate_from_curves_json(
         raw_path,
@@ -414,8 +466,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         follower_to_leader=f2l,
         rerank_followers=args.rerank_followers,
         output_path=args.output,
+        formal=bool(args.formal),
+        measurement_kind=args.measurement_kind,
+        measurement_verified=args.measurement_verified,
+        measurement_provenance=prov_override,
     )
-    print(json.dumps({"output": str(args.output), "k_per_layer": policy["k_per_layer"]}, sort_keys=True))
+    print(json.dumps({"output": str(args.output), "k_per_layer": policy["k_per_layer"], "formal_train_corpus_v2": policy["formal_train_corpus_v2"]}, sort_keys=True))
     return 0
 
 
