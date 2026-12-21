@@ -141,3 +141,42 @@ def verify_policy_connects_to_evaluation(policy: Mapping[str,object]) -> dict[st
     k={int(str(key)):int(str(val)) for key,val in dict(policy.get("k_per_layer") or {}).items()}; c={int(str(key)):int(str(val)) for key,val in dict(policy.get("c_per_leader") or {}).items()}
     if not k or not c: raise ValueError("missing k_per_layer/c_per_leader")
     return {"budget_policy_json_accepted":True,"k_per_layer":k,"c_per_leader":c,"kv_mode":"kivi_k8v4","kivi_num_splits":16,"use_int8_indexer":True,"policy":dict(policy)}
+
+
+def build_arg_parser():
+    import argparse
+
+    p = argparse.ArgumentParser(description="Collect measured train_corpus_v2 K/C error curves (GPU required for real collection).")
+    p.add_argument("--checkpoint", type=Path, required=True, help="Trained Indexer checkpoint (.pt)")
+    p.add_argument("--model-root", type=Path, required=True, help="Local frozen backbone directory")
+    p.add_argument("--corpus-dir", type=Path, required=True, help="Canonical train_corpus_v2 directory (contains train.jsonl)")
+    p.add_argument("--out-json", type=Path, required=True, help="Output curve bundle JSON path")
+    p.add_argument("--seq-len", type=int, default=65536)
+    p.add_argument("--k-grid", type=str, default="4096,8192,12288,16384,32768")
+    p.add_argument("--c-grid", type=str, default="16384,32768,65536")
+    p.add_argument("--n-samples", type=int, default=8)
+    p.add_argument("--verify-corpus-sha256", action="store_true", default=False)
+    p.add_argument("--dry-run-validate", action="store_true", default=False, help="Validate CLI args & corpus/checkpoint paths only; never emit fake curves")
+    return p
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    import torch
+
+    args = build_arg_parser().parse_args(argv)
+    validate_train_corpus_v2(args.corpus_dir, verify_sha256=bool(args.verify_corpus_sha256))
+    if not args.checkpoint.is_file():
+        raise FileNotFoundError(f"Indexer checkpoint not found: {args.checkpoint}")
+    if args.dry_run_validate:
+        return 0
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "Real train_corpus_v2 curve collection requires CUDA GPU (refusing to fabricate synthetic curves under formal CLI)."
+        )
+    raise RuntimeError(
+        "GPU forward-pass measurement harness must be invoked with a loaded model/adapter callback via collect_layer_curves()."
+    )
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,342 @@
+{
+  "schema": "hhsa_r6_gpu_readiness_v1",
+  "gpu_launched": false,
+  "new_compute_usd": 0.0,
+  "live_gpu_rates_usd_per_hr": {
+    "lor_vm_h100_8vcpu_64gib": {
+      "gpu_usd_hr": 4.29,
+      "cpu_ram_usd_hr": 0.7001,
+      "total_usd_hr": 4.9901,
+      "disk_gib": 512,
+      "max_lifetime_hr": 24
+    },
+    "lor_vm_a100_80gb_8vcpu_64gib": {
+      "gpu_usd_hr": 2.69,
+      "cpu_ram_usd_hr": 0.7001,
+      "total_usd_hr": 3.3901,
+      "disk_gib": 512,
+      "max_lifetime_hr": 24
+    },
+    "lor_compute_h100_nonpreemptible": {
+      "gpu_usd_hr": 4.0,
+      "total_usd_hr": 4.0
+    },
+    "lor_compute_h100_preemptible": {
+      "gpu_usd_hr": 2.0,
+      "total_usd_hr": 2.0
+    }
+  },
+  "local_asset_verification": {
+    "all_present": true,
+    "all_sha_match": true,
+    "assets": {
+      "arm8a_indexer": {
+        "path": "/home/k_kubota/HHSA_artifacts/runs_c1_c3/arm8a_64k128k_ranking_h100/indexer.pt",
+        "exists": true,
+        "size_mib": 80.52,
+        "expected_sha256": "6e3c07399056e4e87093cde68430f4114c878b5ff0786271db350375929d070a",
+        "actual_sha256": "6e3c07399056e4e87093cde68430f4114c878b5ff0786271db350375929d070a",
+        "sha_match": true
+      },
+      "arm8c_indexer": {
+        "path": "/home/k_kubota/HHSA_artifacts/runs_c4/arm8c_64k128k_output_h100/indexer.pt",
+        "exists": true,
+        "size_mib": 80.52,
+        "expected_sha256": "7480590fec6dfdaac3fb39ecb44be4aa77665276d678a13d7c30aaa6ac383e4c",
+        "actual_sha256": "7480590fec6dfdaac3fb39ecb44be4aa77665276d678a13d7c30aaa6ac383e4c",
+        "sha_match": true
+      },
+      "train_corpus_v2_jsonl": {
+        "path": "/home/k_kubota/HHSA_artifacts/datasets/train_corpus_v2/train.jsonl",
+        "exists": true,
+        "size_mib": 64.46,
+        "expected_sha256": "de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4",
+        "actual_sha256": "de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4",
+        "sha_match": true
+      },
+      "pg19_long_v1_dev_jsonl": {
+        "path": "/home/k_kubota/HHSA_artifacts/datasets/pg19_long_v1/dev.jsonl",
+        "exists": true,
+        "size_mib": 7.36,
+        "expected_sha256": "ae8ed233b98df3fc8618d11282eb655b64880ebdcc0750aa11db2defe74fb22b",
+        "actual_sha256": "ae8ed233b98df3fc8618d11282eb655b64880ebdcc0750aa11db2defe74fb22b",
+        "sha_match": true
+      }
+    }
+  },
+  "tier_plans_and_dry_runs": {
+    "tier_10_usd": {
+      "budget_cap_usd": 10.0,
+      "n_stages": 4,
+      "stage_ids": [
+        "P0_gpu_kernel_and_graph_gate",
+        "P1a_collect_arm8a_train_v2",
+        "P1b_calibrate_arm8a_formal",
+        "P3a_formal_k8v4_int8_arm8a"
+      ],
+      "estimated_total_usd": 6.87,
+      "reserve_headroom_usd": 3.13,
+      "fits_within_cap": true,
+      "all_cli_flags_valid": true,
+      "dry_run_executed": false,
+      "run_fingerprint": "f570e1986c0adb62db1c521dffc1f9d69ed77c5324c54472c094ad1017bc64d2",
+      "cli_checks": [
+        {
+          "stage_id": "P0_gpu_kernel_and_graph_gate",
+          "module": "pytest",
+          "flags_valid": true,
+          "n_args": 8
+        },
+        {
+          "stage_id": "P1a_collect_arm8a_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1b_calibrate_arm8a_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P3a_formal_k8v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        }
+      ]
+    },
+    "tier_20_usd": {
+      "budget_cap_usd": 20.0,
+      "n_stages": 6,
+      "stage_ids": [
+        "P0_gpu_kernel_and_graph_gate",
+        "P1a_collect_arm8a_train_v2",
+        "P1b_calibrate_arm8a_formal",
+        "P3a_formal_k8v4_int8_arm8a",
+        "P2a_formal_bf16_manual_arm8a",
+        "P2b_formal_bf16_auto_arm8a"
+      ],
+      "estimated_total_usd": 14.35,
+      "reserve_headroom_usd": 5.65,
+      "fits_within_cap": true,
+      "all_cli_flags_valid": true,
+      "dry_run_executed": false,
+      "run_fingerprint": "d6416e794deb0b07337846153eae23b2294a446aae51a176f3b749979c87a72e",
+      "cli_checks": [
+        {
+          "stage_id": "P0_gpu_kernel_and_graph_gate",
+          "module": "pytest",
+          "flags_valid": true,
+          "n_args": 8
+        },
+        {
+          "stage_id": "P1a_collect_arm8a_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1b_calibrate_arm8a_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P3a_formal_k8v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2a_formal_bf16_manual_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2b_formal_bf16_auto_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 29
+        }
+      ]
+    },
+    "tier_40_usd": {
+      "budget_cap_usd": 40.0,
+      "n_stages": 10,
+      "stage_ids": [
+        "P0_gpu_kernel_and_graph_gate",
+        "P1a_collect_arm8a_train_v2",
+        "P1b_calibrate_arm8a_formal",
+        "P3a_formal_k8v4_int8_arm8a",
+        "P2a_formal_bf16_manual_arm8a",
+        "P2b_formal_bf16_auto_arm8a",
+        "P1c_collect_arm8c_train_v2",
+        "P1d_calibrate_arm8c_formal",
+        "P2c_formal_arm8c_auto_k8v4",
+        "P3b_formal_k4v4_int8_arm8a"
+      ],
+      "estimated_total_usd": 24.38,
+      "reserve_headroom_usd": 15.62,
+      "fits_within_cap": true,
+      "all_cli_flags_valid": true,
+      "dry_run_executed": false,
+      "run_fingerprint": "e0b99d9e07dce8c6a9687a70acfd128f7a7cf13532ec267045a5f014a0f506a8",
+      "cli_checks": [
+        {
+          "stage_id": "P0_gpu_kernel_and_graph_gate",
+          "module": "pytest",
+          "flags_valid": true,
+          "n_args": 8
+        },
+        {
+          "stage_id": "P1a_collect_arm8a_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1b_calibrate_arm8a_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P3a_formal_k8v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2a_formal_bf16_manual_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2b_formal_bf16_auto_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 29
+        },
+        {
+          "stage_id": "P1c_collect_arm8c_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1d_calibrate_arm8c_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P2c_formal_arm8c_auto_k8v4",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P3b_formal_k4v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        }
+      ]
+    },
+    "tier_60_usd": {
+      "budget_cap_usd": 60.0,
+      "n_stages": 11,
+      "stage_ids": [
+        "P0_gpu_kernel_and_graph_gate",
+        "P1a_collect_arm8a_train_v2",
+        "P1b_calibrate_arm8a_formal",
+        "P3a_formal_k8v4_int8_arm8a",
+        "P2a_formal_bf16_manual_arm8a",
+        "P2b_formal_bf16_auto_arm8a",
+        "P1c_collect_arm8c_train_v2",
+        "P1d_calibrate_arm8c_formal",
+        "P2c_formal_arm8c_auto_k8v4",
+        "P3b_formal_k4v4_int8_arm8a",
+        "R1_matched_scaling_16k_128k"
+      ],
+      "estimated_total_usd": 34.36,
+      "reserve_headroom_usd": 25.64,
+      "fits_within_cap": true,
+      "all_cli_flags_valid": true,
+      "dry_run_executed": false,
+      "run_fingerprint": "ce0a76a4b6b92ed1a4879faba39beefc7e0115fc98cbe70fa28951cb8cdd06f1",
+      "cli_checks": [
+        {
+          "stage_id": "P0_gpu_kernel_and_graph_gate",
+          "module": "pytest",
+          "flags_valid": true,
+          "n_args": 8
+        },
+        {
+          "stage_id": "P1a_collect_arm8a_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1b_calibrate_arm8a_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P3a_formal_k8v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2a_formal_bf16_manual_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P2b_formal_bf16_auto_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 29
+        },
+        {
+          "stage_id": "P1c_collect_arm8c_train_v2",
+          "module": "hhsa.eval.p1_collect_train_corpus_v2_curves",
+          "flags_valid": true,
+          "n_args": 15
+        },
+        {
+          "stage_id": "P1d_calibrate_arm8c_formal",
+          "module": "hhsa.eval.p1_auto_budget_calibrate",
+          "flags_valid": true,
+          "n_args": 10
+        },
+        {
+          "stage_id": "P2c_formal_arm8c_auto_k8v4",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "P3b_formal_k4v4_int8_arm8a",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 30
+        },
+        {
+          "stage_id": "R1_matched_scaling_16k_128k",
+          "module": "hhsa.eval.p8b_formal_gate",
+          "flags_valid": true,
+          "n_args": 33
+        }
+      ]
+    }
+  }
+}
