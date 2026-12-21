@@ -187,6 +187,42 @@ class StaticPrePaddedInt8KeyCache:
         self.k_scale[:n].copy_(k_scale.to(torch.float32).reshape(-1))
 
     @torch.no_grad()
+    def reset(self) -> None:
+        """Zero static INT8 cache and staging buffers in-place (preserving fixed data_ptr)."""
+        self.k_i8_pad.zero_()
+        self.k_scale.fill_(1.0)
+        self.q_i8_pad.zero_()
+        self.q_scale_pad.zero_()
+        self.w_pad.zero_()
+
+    @torch.no_grad()
+    def update_slot_from_float_inplace(
+        self,
+        k_blk_buf: torch.Tensor,
+        q_pos_buf: torch.Tensor,
+        *,
+        block_size: int = 4,
+        eps: float = 1e-8,
+    ) -> None:
+        """Branchless, CUDA-Graph-safe O(1) quantization of slot `q_pos // block_size`.
+
+        `k_blk_buf` has shape `[1, 1, max_blocks, d_idx]` (or `[max_blocks, d_idx]`).
+        Writes strictly to `blk_idx = q_pos // block_size`, which is causally ineligible
+        until the block completes (`(q_pos + 1) % block_size == 0`) and finalized by
+        `StaticIndexerKVCache.decode_update_inplace` right before this call.
+        """
+        buf_2d = k_blk_buf.view(-1, self.d_idx)
+        blk_idx = torch.div(
+            q_pos_buf.reshape(1).to(torch.long), int(block_size), rounding_mode="floor"
+        ).clamp(0, self.max_blocks - 1)
+        row = buf_2d.index_select(0, blk_idx).to(torch.float32)  # [1, d_idx]
+        amax = row.abs().amax(dim=-1, keepdim=True)
+        sc = amax.clamp_min(float(eps)) / 127.0
+        qi8 = torch.round(row / sc).clamp(-127.0, 127.0).to(torch.int8)
+        self.k_i8_pad[:, : self.d_idx].index_copy_(0, blk_idx, qi8)
+        self.k_scale.index_copy_(0, blk_idx, sc.view(1))
+
+    @torch.no_grad()
     def stage_query_inplace(
         self, q_idx: torch.Tensor, w_idx: torch.Tensor, *, eps: float = 1e-8
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:

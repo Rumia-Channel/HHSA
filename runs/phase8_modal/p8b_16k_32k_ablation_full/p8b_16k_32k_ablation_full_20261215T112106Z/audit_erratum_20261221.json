@@ -1,0 +1,30 @@
+{
+  "schema_version": "1.0",
+  "audit_date_utc": "2026-12-21",
+  "target_run_id": "p8b_16k_32k_ablation_full_20261215T112106Z",
+  "policy": "Non-destructive erratum: original run artifacts remain untouched and preserved.",
+  "finding": "Historical arm7_best_k1024 and arm7_best_k2048 silently dropped Adaptive K/C and INT8 Indexer Exact when kv_quant_mode == 'k8v4'.",
+  "root_cause": {
+    "file": "src/hhsa/eval/p8b_16k_32k_ablation.py",
+    "lines": "1028-1050 (pre-fix)",
+    "detail": "_build_objects() branched early on arm.kv_quant_mode == 'k8v4' and returned StaticFusedSparseBackend without passing token_budget_per_layer=budgets.k_per_layer, candidate_budget_per_leader=budgets.c_per_leader, use_int8_indexer=arm.use_int8_indexer, or kivi_num_splits=16."
+  },
+  "evidence": {
+    "L16384_arm5_per_book_nll": {
+      "pg19_validation_000_978a0e3fb3": 1.942799,
+      "pg19_validation_001_bfb98bc955": 2.733412,
+      "pg19_validation_002_03927e9d14": 1.58312,
+      "pg19_validation_003_daeac7e052": 2.109093
+    },
+    "L16384_arm7_k1024_per_book_nll": {
+      "pg19_validation_000_978a0e3fb3": 1.942799,
+      "pg19_validation_001_bfb98bc955": 2.733412,
+      "pg19_validation_002_03927e9d14": 1.58312,
+      "pg19_validation_003_daeac7e052": 2.109093
+    },
+    "L32768_arm5_delta_nll": 0.052205,
+    "L32768_arm7_k1024_delta_nll": 0.052205,
+    "exact_match_confirmed": true
+  },
+  "remediation": "StaticFusedSparseBackend now natively supports token_budget_per_layer, candidate_budget_per_leader, use_int8_indexer (CUDA-Graph-safe O(1) incremental slot update), kivi_num_splits=16, and explicit runtime_audit() verification; p8b_16k_32k_ablation.py _build_objects() updated with post-construction assertions and regression tests."
+}

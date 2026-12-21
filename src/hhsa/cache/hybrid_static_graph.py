@@ -22,6 +22,10 @@ from hhsa.kernels.triton_fused_selection import (
     fused_follower_rerank_select_expand,
     fused_leader_score_select_expand,
 )
+from hhsa.kernels.triton_int8_indexer_selection import (
+    StaticPrePaddedInt8KeyCache,
+    fused_int8_tc_indexer_select,
+)
 from hhsa.kernels.triton_kivi_static_graph import (
     KiviSplitKWorkspace,
     allocate_kivi_splitk_workspace,
@@ -318,6 +322,7 @@ class StaticFusedSparseBackend:
         partial_graph_warmup: int = 2,
         kivi_num_splits: int = 1,
         bf16_num_splits: int = DEFAULT_BF16_NUM_SPLITS,
+        use_int8_indexer: bool = False,
         num_q_heads: int | None = None,
         head_dim: int | None = None,
         rerank_followers: Sequence[int] = (),
@@ -431,6 +436,40 @@ class StaticFusedSparseBackend:
         self.candidate_budget_per_leader: dict[int, int] = {
             lid: self.candidate_buf.leader_c_blks(lid) * self.block_size for lid in self.leader_layers
         }
+        self.use_int8_indexer: bool = bool(use_int8_indexer)
+        if self.use_int8_indexer and self.leader_rel_dist_clamp:
+            raise ValueError(
+                "leader_rel_dist_clamp is not supported together with use_int8_indexer=True "
+                "(refusing silent fallback)"
+            )
+        self.int8_caches: dict[int, StaticPrePaddedInt8KeyCache] = {}
+        if self.use_int8_indexer:
+            for lid in self.leader_layers:
+                c_obj = StaticPrePaddedInt8KeyCache(
+                    max_blocks=self.indexer_cache.max_blocks,
+                    h_idx=int(indexer_bank.config.num_q_heads),
+                    d_idx=int(indexer_bank.config.head_dim),
+                    token_budget=self.token_budget_per_layer[lid],
+                    device=device,
+                )
+                _mark_static(c_obj.k_i8_pad)
+                _mark_static(c_obj.k_scale)
+                _mark_static(c_obj.q_i8_pad)
+                _mark_static(c_obj.q_scale_pad)
+                _mark_static(c_obj.w_pad)
+                self.int8_caches[lid] = c_obj
+        self._audit_counts: dict[str, int] = {
+            "prefill_calls": 0,
+            "decode_calls": 0,
+            "int8_leader_calls": 0,
+            "bf16_leader_calls": 0,
+            "rerank_follower_calls": 0,
+            "reuse_follower_calls": 0,
+            "kivi_decode_calls": 0,
+            "bf16_splitk_decode_calls": 0,
+            "bf16_unsplit_decode_calls": 0,
+            "silent_fallbacks": 0,
+        }
         self.gpu_q_pos = torch.zeros((1,), dtype=torch.long, device=device)
         self._partial_slots: dict[int, _PerLayerDecodeGraphSlot] = {
             lid: _PerLayerDecodeGraphSlot(lid) for lid in self.full_attention_layers
@@ -442,7 +481,11 @@ class StaticFusedSparseBackend:
     def reset_state(self) -> None:
         self.indexer_cache.reset()
         self.candidate_buf.reset()
+        for c_obj in self.int8_caches.values():
+            c_obj.reset()
         self.gpu_q_pos.zero_()
+        for k in self._audit_counts:
+            self._audit_counts[k] = 0
         for lid, slot in self._partial_slots.items():
             slot.reset()
             self._partial_warmup_rem[lid] = self.partial_graph_warmup
@@ -483,7 +526,9 @@ class StaticFusedSparseBackend:
         scaling: float,
         kivi_cache: Any = None,
     ) -> torch.Tensor:
+        self._audit_counts["decode_calls"] += 1
         if lid in self._rerank_follower_set:
+            self._audit_counts["rerank_follower_calls"] += 1
             leader_id = self.follower_to_leader[lid]
             layer_idx_mod = self.indexer_bank.get_layer(lid)
             h_tok = hidden_states[:, :1, :]
@@ -516,6 +561,7 @@ class StaticFusedSparseBackend:
             )
             tok_slots = self.candidate_buf.token_slots_buf(lid)
         elif lid in self.follower_to_leader:
+            self._audit_counts["reuse_follower_calls"] += 1
             leader_id = self.follower_to_leader[lid]
             if self.candidate_buf.has_dedicated_token_buf(lid):
                 k_f = self.token_budget_per_layer[lid]
@@ -547,32 +593,72 @@ class StaticFusedSparseBackend:
                 pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
                 rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
             )
-            max_rel_dist = self.leader_rel_dist_clamp.get(lid)
-            q_far = None
-            k_unrot = None
-            if max_rel_dist is not None:
-                q_far = layer_idx_mod.project_q(h_tok, self._clamp_pos_bufs[lid])
-                k_unrot = self.indexer_cache.unrot_block_keys(lid)
-            sel = fused_leader_score_select_expand(
-                q_idx,
-                blk_keys,
-                w_idx,
-                q_pos,
-                block_size=self.block_size,
-                token_budget=self.token_budget_per_layer[lid],
-                candidate_budget=self.candidate_budget_per_leader[lid],
-                mandatory_sink_blocks=self.mandatory_sink_blocks,
-                enforce_sink_in_sel=self.enforce_sink_in_sel,
-                score_buf=self.candidate_buf.score_scratch_buf(lid),
-                packed_buf=self.candidate_buf.packed_scratch_buf(lid),
-                token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
-                q_far=q_far,
-                k_unrot=k_unrot,
-                max_rel_dist=max_rel_dist,
-            )
-            self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
-            tok_slots = self.candidate_buf.token_slots_buf(lid)
+            if lid in self.int8_caches:
+                self._audit_counts["int8_leader_calls"] += 1
+                int8_cache = self.int8_caches[lid]
+                int8_cache.update_slot_from_float_inplace(
+                    blk_keys, q_pos, block_size=self.block_size
+                )
+                k_l = self.token_budget_per_layer[lid]
+                c_l = self.candidate_budget_per_leader[lid]
+                w_vec = (
+                    w_idx[0, :, 0].to(torch.float32)
+                    if w_idx is not None
+                    else torch.ones(
+                        (int(layer_idx_mod.config.num_q_heads),),
+                        dtype=torch.float32,
+                        device=q.device,
+                    )
+                )
+                sel, _spec = fused_int8_tc_indexer_select(
+                    q_idx=q_idx[0, :, 0, :],
+                    w_idx=w_vec,
+                    k_i8=None,
+                    k_scale=None,
+                    q_pos_buf=q_pos,
+                    k_blocks=max(1, k_l // self.block_size),
+                    c_blocks=max(1, c_l // self.block_size),
+                    token_budget=k_l,
+                    block_size=self.block_size,
+                    mandatory_sink_blocks=self.mandatory_sink_blocks,
+                    selection_mode="exact",
+                    pre_padded_cache=int8_cache,
+                    use_triton=True,
+                )
+                self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
+                self.candidate_buf.token_slots_buf(lid).view(-1).copy_(sel.token_slots.view(-1))
+                tok_slots = self.candidate_buf.token_slots_buf(lid)
+            else:
+                self._audit_counts["bf16_leader_calls"] += 1
+                max_rel_dist = self.leader_rel_dist_clamp.get(lid)
+                q_far = None
+                k_unrot = None
+                if max_rel_dist is not None:
+                    q_far = layer_idx_mod.project_q(h_tok, self._clamp_pos_bufs[lid])
+                    k_unrot = self.indexer_cache.unrot_block_keys(lid)
+                sel = fused_leader_score_select_expand(
+                    q_idx,
+                    blk_keys,
+                    w_idx,
+                    q_pos,
+                    block_size=self.block_size,
+                    token_budget=self.token_budget_per_layer[lid],
+                    candidate_budget=self.candidate_budget_per_leader[lid],
+                    mandatory_sink_blocks=self.mandatory_sink_blocks,
+                    enforce_sink_in_sel=self.enforce_sink_in_sel,
+                    score_buf=self.candidate_buf.score_scratch_buf(lid),
+                    packed_buf=self.candidate_buf.packed_scratch_buf(lid),
+                    token_buf=self.candidate_buf.token_slots_buf(lid).view(-1),
+                    q_far=q_far,
+                    k_unrot=k_unrot,
+                    max_rel_dist=max_rel_dist,
+                )
+                self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
+                tok_slots = self.candidate_buf.token_slots_buf(lid)
         if kivi_cache is not None and getattr(kivi_cache, "is_static_kivi", False):
+            self._audit_counts["kivi_decode_calls"] += 1
+            if not (triton_available() and q.is_cuda):
+                self._audit_counts["silent_fallbacks"] += 1
             if self.kivi_num_splits > 1 and self._kivi_splitk_ws is None:
                 self._kivi_splitk_ws = allocate_kivi_splitk_workspace(
                     int(q.shape[1]), int(q.shape[3]), self.kivi_num_splits, q.device
@@ -586,6 +672,7 @@ class StaticFusedSparseBackend:
                 splitk_workspace=self._kivi_splitk_ws,
             )
         if self.bf16_num_splits > 1 and triton_available() and q.is_cuda and k.is_cuda and v.is_cuda:
+            self._audit_counts["bf16_splitk_decode_calls"] += 1
             if self._bf16_scratch_acc is None:
                 hq_i, d_i = int(q.shape[1]), int(q.shape[3])
                 self._bf16_scratch_acc = torch.empty((hq_i, self.bf16_num_splits, d_i), dtype=torch.float32, device=q.device)
@@ -605,10 +692,75 @@ class StaticFusedSparseBackend:
                 scratch_m=self._bf16_scratch_m,
                 scratch_l=self._bf16_scratch_l,
             )
+        if self.bf16_num_splits > 1 and q.is_cuda:
+            self._audit_counts["silent_fallbacks"] += 1
+        self._audit_counts["bf16_unsplit_decode_calls"] += 1
         return _sparse_decode_core_reference(q, k, v, tok_slots, scaling=scaling)
 
     def kivi_workspace_bytes(self) -> int:
         return self._kivi_splitk_ws.bytes() if self._kivi_splitk_ws is not None else 0
+
+    def bf16_workspace_bytes(self) -> int:
+        total = 0
+        for t in (self._bf16_scratch_acc, self._bf16_scratch_m, self._bf16_scratch_l):
+            if t is not None:
+                total += int(t.numel() * t.element_size())
+        return total
+
+    def int8_cache_bytes(self) -> int:
+        return sum(int(c.bytes()) for c in self.int8_caches.values())
+
+    def runtime_audit(self, cache: Any = None) -> dict[str, Any]:
+        """Return verifiable runtime configuration, dispatch counts, and memory/cache audit."""
+        kivi_info: dict[str, Any] = {
+            "is_static_kivi": False,
+            "zero_bf16_dual_retention": None,
+            "mode": "bf16_static",
+        }
+        if cache is not None and getattr(cache, "is_static_kivi", False):
+            zero_dual = True
+            for lid in getattr(cache, "full_attention_layers", ()):
+                layer = cache.get_kivi_layer(lid)
+                if layer.keys is not None or layer.values is not None:
+                    zero_dual = False
+            kivi_info = {
+                "is_static_kivi": True,
+                "zero_bf16_dual_retention": zero_dual,
+                "mode": getattr(cache, "mode_name", "kivi_static"),
+                "memory_breakdown": (
+                    cache.detailed_memory_breakdown()
+                    if hasattr(cache, "detailed_memory_breakdown")
+                    else {}
+                ),
+            }
+        return {
+            "backend_class": type(self).__name__,
+            "applied_token_budget_per_layer": {
+                str(k): int(v) for k, v in sorted(self.token_budget_per_layer.items())
+            },
+            "applied_candidate_budget_per_leader": {
+                str(k): int(v) for k, v in sorted(self.candidate_budget_per_leader.items())
+            },
+            "mean_token_budget": round(
+                sum(self.token_budget_per_layer.values()) / max(1, len(self.token_budget_per_layer)),
+                2,
+            ),
+            "rerank_followers": list(self.rerank_followers),
+            "leader_layers": list(self.leader_layers),
+            "use_int8_indexer": bool(self.use_int8_indexer),
+            "int8_leader_layers": sorted(int(k) for k in self.int8_caches.keys()),
+            "kivi_num_splits": int(self.kivi_num_splits),
+            "bf16_num_splits": int(self.bf16_num_splits),
+            "cache_dtype": str(self.dtype),
+            "dispatch_counts": dict(self._audit_counts),
+            "memory_bytes": {
+                "indexer_bf16_cache_bytes": int(self.indexer_cache.allocated_bytes()),
+                "indexer_int8_cache_bytes": int(self.int8_cache_bytes()),
+                "kivi_splitk_workspace_bytes": int(self.kivi_workspace_bytes()),
+                "bf16_splitk_workspace_bytes": int(self.bf16_workspace_bytes()),
+            },
+            "kivi_cache_audit": kivi_info,
+        }
 
     @torch.no_grad()
     def forward(self, inputs: AttentionInputs) -> AttentionOutput:
@@ -620,6 +772,7 @@ class StaticFusedSparseBackend:
         scaling = float(inputs.scaling)
 
         if tq > 1:
+            self._audit_counts["prefill_calls"] += 1
             if lid in self.indexer_cache_layers:
                 layer_idx_mod = self.indexer_bank.get_layer(lid)
                 raw_k = layer_idx_mod.project_k_raw(inputs.hidden_states)
@@ -632,6 +785,12 @@ class StaticFusedSparseBackend:
                     pre_pool_k_norm=bool(layer_idx_mod.config.pre_pool_k_norm),
                     rms_norm_eps=float(layer_idx_mod.config.rms_norm_eps),
                 )
+                if lid in self.int8_caches:
+                    n_blks = tq // self.block_size
+                    if n_blks > 0:
+                        self.int8_caches[lid].prefill_from_float(
+                            self.indexer_cache.block_keys(lid)[0, 0, :n_blks]
+                        )
             k_act = k[:, :, :tq, :]
             v_act = v[:, :, :tq, :]
             n_rep = int(q.shape[1]) // int(k_act.shape[1])
