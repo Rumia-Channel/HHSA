@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from hhsa.adapters.hybrid import Gemma4Adapter
+from hhsa.kernels.torch_reference import dense_attention_reference
 
 
 def test_gemma4_unified_conditional_root_resolves_language_model():
@@ -17,6 +18,18 @@ def test_gemma4_unified_text_root_resolves_model():
     target = object()
     model = SimpleNamespace(config=SimpleNamespace(model_type="gemma4_unified_text"), model=target)
     assert Gemma4Adapter()._decoder(model) is target  # type: ignore[arg-type]
+
+
+def test_gemma4_unified_num_kv_shared_layers_nonzero_does_not_change_native_slicing_contract():
+    torch = pytest.importorskip("torch"); transformers = pytest.importorskip("transformers"); Gemma4UnifiedTextConfig = transformers.Gemma4UnifiedTextConfig; Gemma4UnifiedForCausalLM = transformers.Gemma4UnifiedForCausalLM
+    cfg = Gemma4UnifiedTextConfig(vocab_size=128, hidden_size=64, intermediate_size=128, num_hidden_layers=4, num_attention_heads=4, num_key_value_heads=1, layer_types=["sliding_attention", "full_attention", "sliding_attention", "full_attention"], num_kv_shared_layers=1, attn_implementation="eager")
+    model = Gemma4UnifiedForCausalLM(cfg).eval(); model.config._attn_implementation = "eager"; model.model.config._attn_implementation = "eager"
+    for p in model.parameters(): p.requires_grad_(False)
+    adapter = Gemma4Adapter(); adapter.set_attention_backend(dense_attention_reference); adapter.install(model)
+    try:
+        with torch.inference_mode(): output = model(input_ids=torch.tensor([[1, 2, 3, 4]]), use_cache=False, logits_to_keep=1).logits
+        assert output.shape[-1] == cfg.vocab_size and bool(torch.isfinite(output).all())
+    finally: adapter.uninstall(model)
 
 
 def test_tiny_gemma4_unified_all_candidate_no_quantization_dense_hhsa_numeric_match():

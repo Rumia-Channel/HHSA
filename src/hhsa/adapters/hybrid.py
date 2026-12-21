@@ -107,15 +107,33 @@ def _attention_forward(
         if attention_mask.ndim != 4 or attention_mask.shape[1] != 1:
             raise ValueError("HHSA hybrid adapter expects an attention mask with one head axis")
         mask = attention_mask[:, 0]
-        valid = (mask if mask.dtype == torch.bool else mask == 0).expand(batch, tq, tk)
+        valid = mask if mask.dtype == torch.bool else mask == 0
+        if int(valid.shape[-1]) > int(tk):
+            valid = valid[..., : int(tk)]
+        elif int(valid.shape[-1]) < int(tk):
+            pad_shape = (*valid.shape[:-1], int(tk) - int(valid.shape[-1]))
+            valid = torch.cat(
+                [valid, torch.zeros(pad_shape, dtype=torch.bool, device=valid.device)], dim=-1
+            )
+        valid = valid.expand(batch, tq, tk)
 
     indexer_state = None if cache is None else adapter._indexer_state(cache)
     pools = adapter._forward_pools.get()
     candidate_state = pools[-1] if pools else None
     request_id = f"cache_{id(cache)}" if cache is not None else None
 
+    position_ids_arg = kwargs.get("position_ids")
     if isinstance(cache, StaticCache) and cache_position is not None:
         query_positions = cache_position.to(device=key.device, dtype=torch.long).view(1, -1).expand(batch, -1)
+    elif isinstance(position_ids_arg, torch.Tensor):
+        query_positions = position_ids_arg.to(device=key.device, dtype=torch.long)
+        if query_positions.ndim == 1:
+            query_positions = query_positions.view(1, -1).expand(batch, -1)
+        elif query_positions.ndim != 2:
+            query_positions = query_positions.reshape(query_positions.shape[0], -1)
+        if query_positions.shape[0] == 1 and batch > 1:
+            query_positions = query_positions.expand(batch, -1)
+        query_positions = query_positions[:, -tq:]
     else:
         query_positions = key_positions[:, -tq:]
     shared_proj_p: torch.Tensor | None = None
@@ -165,6 +183,18 @@ def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
         cache = kwargs.get(name)
         if cache is not None and not isinstance(cache, (DynamicCache, StaticCache)):
             raise ValueError("HHSA hybrid adapter requires a DynamicCache or StaticCache")
+
+
+def _passthrough_kv_shared_inputs_unified(
+    hidden_states: torch.Tensor,
+    position_embeddings: Any,
+    causal_mask_mapping: Any,
+    logits_to_keep: int | torch.Tensor,
+    cache: Any,
+    **_kwargs: Any,
+) -> tuple[Any, Any, Any]:
+    """Gemma4Unified variant: return three fields, no per-layer-inputs component."""
+    return hidden_states, position_embeddings, causal_mask_mapping
 
 
 def _passthrough_kv_shared_inputs(
@@ -359,7 +389,9 @@ class Gemma4Adapter(_HybridAdapter):
         self._kv_slice_overrides.append(
             (decoder, name, decoder.__dict__.get(name), name in decoder.__dict__)
         )
-        decoder._maybe_slice_kv_shared_inputs = _passthrough_kv_shared_inputs
+        model_type = str(getattr(getattr(model, "config", None), "model_type", ""))
+        passthrough = _passthrough_kv_shared_inputs_unified if model_type in ("gemma4_unified", "gemma4_unified_text") else _passthrough_kv_shared_inputs
+        decoder._maybe_slice_kv_shared_inputs = passthrough
         return model
 
     def uninstall(self, model: nn.Module) -> nn.Module:
