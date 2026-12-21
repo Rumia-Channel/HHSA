@@ -586,7 +586,7 @@ class StaticDenseKiviGraphBackend:
             )
             return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
 
-        kivi_cache = inputs.past_key_values
+        kivi_cache = inputs.kivi_cache
         if kivi_cache is None or not getattr(kivi_cache, "is_static_kivi", False):
             raise RuntimeError("StaticDenseKiviGraphBackend requires HybridKiviStaticCache (refusing silent BF16 fallback)")
         self._audit_counts["kivi_decode_calls"] += 1

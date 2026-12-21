@@ -276,7 +276,11 @@ class Qwen3AttentionWrapper(nn.Module):
             training=bool(self.training and self.base_attn.training),
             return_attn_probs=output_attentions,
             all_valid_mask=all_valid_mask,
-            kivi_cache=(kivi_cache.kivi if kivi_cache is not None else None),
+            kivi_cache=(
+                kivi_cache.kivi
+                if kivi_cache is not None
+                else (cache if getattr(cache, "is_static_kivi", False) else None)
+            ),
             total_kv_len=(tk if kivi_cache is not None else None),
         )
 
