@@ -820,6 +820,10 @@ class StaticFusedSparseBackend:
         q_pos = inputs.query_positions.reshape(1).to(torch.long)
 
         if self.enable_partial_graph:
+            if kivi_cache is not None and getattr(kivi_cache, "is_static_kivi", False):
+                self._audit_counts["silent_fallbacks"] += 1; raise RuntimeError("partial_graph does not support KIVI; refusing silent BF16/KIVI-drop fallback")
+            if lid in self.int8_caches:
+                self._audit_counts["silent_fallbacks"] += 1; raise RuntimeError("partial_graph + INT8 not supported; refusing silent BF16 path")
             slot = self._partial_slots[lid]
             if not torch.cuda.is_available() or not q.is_cuda:
                 if not slot.fallback_to_eager:

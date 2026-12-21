@@ -433,7 +433,21 @@ class AuditedFullModelGraphRunner:
             self._static_tok.copy_(self._static_out_tok)
             self._static_cp.add_(1)
 
+        from hhsa.eval.graph_state_snapshot import restore_cache_and_backend, snapshot_cache_and_backend
+
+        capture_snapshot = None; restore_failed: list[str] = []
+        def restore_capture_state() -> bool:
+            if capture_snapshot is None: return True
+            restore_failed.clear()
+            try: restore_cache_and_backend(self.cache, capture_snapshot, backend); return True
+            except Exception as restore_exc: restore_failed.append(f"restore failed: {type(restore_exc).__name__}: {restore_exc}"); return False
+
         try:
+            backend = None
+            for module in self.model.modules():
+                if hasattr(module,"_hhsa_adapter"):
+                    adapter = getattr(module,"_hhsa_adapter"); backend = getattr(adapter,"attention_backend",None); break
+            capture_snapshot = snapshot_cache_and_backend(self.cache,backend)
             stream = torch.cuda.Stream(device=self.device)
             synchronize(self.device)
             t_w0 = time.perf_counter()
@@ -445,41 +459,20 @@ class AuditedFullModelGraphRunner:
             synchronize(self.device)
             self.jit_warmup_ms = (time.perf_counter() - t_w0) * 1000.0
 
+            # Roll back ALL warmup advances to post-prefill; then restore again after
+            # actual capture `_step`. Full cache + dispatch + INT8/KIVI + candidate +
+            # rerank + pending + GDN + SWA + KV + metadata + len + query positions.
+            restore_capture_state()
+
             # Flush cached blocks from prefill/warmup before capture so torch.cuda.graph's
             # internal empty_cache() does not produce a negative reserved-memory delta.
-            gc.collect()
-            torch.cuda.empty_cache()
-            synchronize(self.device)
-            alloc_before = torch.cuda.memory_allocated(self.device)
-            res_before = torch.cuda.memory_reserved(self.device)
-            t_c0 = time.perf_counter()
-            g = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(g, stream=stream):
-                _step()
-            synchronize(self.device)
-            self.graph_capture_ms = (time.perf_counter() - t_c0) * 1000.0
-            alloc_after = torch.cuda.memory_allocated(self.device)
-            res_after = torch.cuda.memory_reserved(self.device)
-            self.graph_dedicated_alloc_mib = (alloc_after - alloc_before) / (1024.0**2)
-            self.graph_dedicated_reserved_mib = (res_after - res_before) / (1024.0**2)
-
-            self._graph = g
-            self.audit = GraphExecutionAudit(
-                mode="full_model_graph",
-                captured=True,
-                fallback_to_eager=False,
-                graph_replay_count=0,
-                capture_error=None,
-            )
+            gc.collect(); torch.cuda.empty_cache(); synchronize(self.device); alloc_before = torch.cuda.memory_allocated(self.device); res_before = torch.cuda.memory_reserved(self.device); t_c0 = time.perf_counter(); g = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(g, stream=stream): _step()
+            synchronize(self.device); self.graph_capture_ms = (time.perf_counter() - t_c0) * 1000.0; alloc_after = torch.cuda.memory_allocated(self.device); res_after = torch.cuda.memory_reserved(self.device); self.graph_dedicated_alloc_mib = (alloc_after - alloc_before) / (1024.0**2); self.graph_dedicated_reserved_mib = (res_after - res_before) / (1024.0**2)
+            if not restore_capture_state(): raise RuntimeError(restore_failed[-1])
+            self._graph = g; self.audit = GraphExecutionAudit(mode="full_model_graph",captured=True,fallback_to_eager=False,graph_replay_count=0,capture_error=None)
         except Exception as exc:
-            self._graph = None
-            self.audit = GraphExecutionAudit(
-                mode="full_model_graph",
-                captured=False,
-                fallback_to_eager=True,
-                graph_replay_count=0,
-                capture_error=f"{type(exc).__name__}: {exc}",
-            )
+            restore_capture_state(); restore_note = restore_failed[-1] if restore_failed else ""; _=restore_note; self._graph=None; self.audit=GraphExecutionAudit(mode="full_model_graph",captured=False,fallback_to_eager=True,graph_replay_count=0,capture_error=f"{type(exc).__name__}: {exc}" + (f"; {restore_failed[-1]}" if restore_failed else ""))
         return self.audit
 
     @torch.inference_mode()
