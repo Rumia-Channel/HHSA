@@ -131,6 +131,23 @@ class QuantizedTensor:
         return self.payload_bytes + self.metadata_bytes
 
 
+def _safe_quant_scale(raw_scale: torch.Tensor, scale_dtype: torch.dtype) -> torch.Tensor:
+    """Keep scale positive + finite after casting; FP16 needs 1e-4 to avoid underflow."""
+    floor = 1e-4 if scale_dtype == torch.float16 else 1e-8
+    scale = raw_scale.clamp_min(floor).to(scale_dtype)
+    if scale_dtype in (torch.float16, torch.bfloat16, torch.float32):
+        scale = scale.clamp_min(floor).clamp_max(torch.finfo(scale_dtype).max)
+    return scale
+
+
+def _safe_quant_zero_point(x_min: torch.Tensor, scale_dtype: torch.dtype) -> torch.Tensor:
+    if scale_dtype == torch.float16:
+        info = torch.finfo(torch.float16); return x_min.clamp(info.min, info.max).to(scale_dtype)
+    if scale_dtype == torch.bfloat16:
+        info = torch.finfo(torch.bfloat16); return x_min.clamp(info.min, info.max).to(scale_dtype)
+    return x_min.to(scale_dtype)
+
+
 def quantize_kv_tensor(
     x: torch.Tensor,
     *,
@@ -152,7 +169,7 @@ def quantize_kv_tensor(
     if bits == 8:
         xf = x.to(torch.float32)
         max_abs = xf.abs().amax(dim=-1, keepdim=True)  # [B, H, T, 1]
-        scale = (max_abs / 127.0).clamp_min(1e-8).to(scale_dtype)
+        scale = _safe_quant_scale(max_abs / 127.0, scale_dtype)
         scale_f = scale.to(torch.float32)
         q = torch.round(xf / scale_f).clamp(-127, 127).to(torch.int8)
         return QuantizedTensor(
@@ -173,8 +190,8 @@ def quantize_kv_tensor(
         xf = x.to(torch.float32).reshape(b, h, t, n_groups, group_size)
         x_min = xf.amin(dim=-1, keepdim=True)
         x_max = xf.amax(dim=-1, keepdim=True)
-        scale = ((x_max - x_min) / 15.0).clamp_min(1e-8).to(scale_dtype)
-        zp = x_min.to(scale_dtype)
+        scale = _safe_quant_scale((x_max - x_min) / 15.0, scale_dtype)
+        zp = _safe_quant_zero_point(x_min, scale_dtype)
         scale_f = scale.to(torch.float32)
         zp_f = zp.to(torch.float32)
         q_u4 = torch.round((xf - zp_f) / scale_f).clamp(0, 15).to(torch.uint8)
@@ -234,8 +251,8 @@ def quantize_kv_per_channel(
     x_min = xf.amin(dim=3, keepdim=True)  # [B, H, n_groups, 1, D]
     x_max = xf.amax(dim=3, keepdim=True)  # [B, H, n_groups, 1, D]
     levels = 255.0 if bits == 8 else 15.0
-    scale = ((x_max - x_min) / levels).clamp_min(1e-8).to(scale_dtype)
-    zero_point = x_min.to(scale_dtype)
+    scale = _safe_quant_scale((x_max - x_min) / levels, scale_dtype)
+    zero_point = _safe_quant_zero_point(x_min, scale_dtype)
     scale_f = scale.to(torch.float32)
     zp_f = zero_point.to(torch.float32)
     q = torch.round((xf - zp_f) / scale_f).clamp(0, int(levels)).to(torch.uint8)

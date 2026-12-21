@@ -156,9 +156,11 @@ if TRITON_AVAILABLE:
         levels: tl.constexpr = 255.0 if KEY_BITS == 8 else 15.0
         max_code: tl.constexpr = 255 if KEY_BITS == 8 else 15
 
-        scale_raw = tl.maximum((x_max - x_min) / levels, 1e-8)
+        scale_raw = tl.maximum((x_max - x_min) / levels, 1e-4)
+        scale_raw = tl.minimum(scale_raw, 65504.0)  # avoid FP16 inf scale
         scale_fp16 = scale_raw.to(tl.float16)
-        zp_fp16 = x_min.to(tl.float16)
+        x_min_fp16 = tl.maximum(tl.minimum(x_min, 65504.0), -65504.0)
+        zp_fp16 = x_min_fp16.to(tl.float16)
 
         tl.store(KQ_S + hkv * kqs_h + g_idx * kqs_g + d_offs * kqs_d, scale_fp16, mask=d_mask)
         tl.store(KQ_Z + hkv * kqz_h + g_idx * kqz_g + d_offs * kqz_d, zp_fp16, mask=d_mask)
@@ -251,8 +253,11 @@ if TRITON_AVAILABLE:
         x_min = tl.minimum(tl.min(x_even, axis=0), tl.min(x_odd, axis=0))
         x_max = tl.maximum(tl.max(x_even, axis=0), tl.max(x_odd, axis=0))
 
-        scale_fp16 = tl.maximum((x_max - x_min) / 15.0, 1e-8).to(tl.float16)
-        zp_fp16 = x_min.to(tl.float16)
+        scale_raw = tl.maximum((x_max - x_min) / 15.0, 1e-4)
+        scale_raw = tl.minimum(scale_raw, 65504.0)
+        scale_fp16 = scale_raw.to(tl.float16)
+        x_min_fp16 = tl.maximum(tl.minimum(x_min, 65504.0), -65504.0)
+        zp_fp16 = x_min_fp16.to(tl.float16)
         tl.store(VQ_S + hkv * vqs_h + dst_t * vqs_t + vg_idx * vqs_g, scale_fp16)
         tl.store(VQ_Z + hkv * vqz_h + dst_t * vqz_t + vg_idx * vqz_g, zp_fp16)
 
@@ -299,7 +304,9 @@ if TRITON_AVAILABLE:
         d_mask = d_offs < D
         x = tl.load(RES_V + hkv * rv_h + ring_idx * rv_t + d_offs * rv_d, mask=d_mask, other=0.0).to(tl.float32)
         max_abs = tl.max(tl.abs(x), axis=0)
-        scale_fp16 = tl.maximum(max_abs / 127.0, 1e-8).to(tl.float16)
+        scale_raw = tl.maximum(max_abs / 127.0, 1e-4)
+        scale_raw = tl.minimum(scale_raw, 65504.0)
+        scale_fp16 = scale_raw.to(tl.float16)
         tl.store(VQ_S + hkv * vqs_h + dst_t * vqs_t, scale_fp16)
 
         scale_f = scale_fp16.to(tl.float32)

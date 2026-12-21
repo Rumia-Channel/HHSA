@@ -329,3 +329,21 @@ def test_15_unsupported_ops_and_compileable_contract() -> None:
         cache.offload(3)
     with pytest.raises(NotImplementedError):
         cache.prefetch(3)
+
+
+def test_kivi_fp16_quantization_scale_underflow_zero_tiny_large_stays_finite():
+    from hhsa.cache.quantized_kv_cache import (
+        dequantize_kv_per_channel,
+        dequantize_kv_tensor,
+        quantize_kv_per_channel,
+        quantize_kv_tensor,
+    )
+
+    tiny = torch.zeros(1, 1, 64, 4); tiny[:, :, :, 0] = torch.linspace(0, 5e-6, 64)
+    for fn, dequant, bits in ((quantize_kv_per_channel, dequantize_kv_per_channel, 4), (quantize_kv_tensor, dequantize_kv_tensor, 4)):
+        kwargs = {"bits": bits, "group_size": 64 if fn is quantize_kv_per_channel else 4, "scale_dtype": torch.float16}
+        quantized = fn(tiny, **kwargs); restored = dequant(quantized); assert bool(torch.isfinite(quantized.scale).all()); assert bool(torch.isfinite(restored).all()); assert quantized.scale.to(torch.float32).min() > 0
+        if quantized.zero_point is not None: assert bool(torch.isfinite(quantized.zero_point).all())
+    zero = torch.zeros(1, 1, 64, 4); quantized_zero = quantize_kv_tensor(zero, bits=4, group_size=4, scale_dtype=torch.float16); restored_zero = dequantize_kv_tensor(quantized_zero); assert bool(torch.isfinite(restored_zero).all())
+    large = torch.full((1, 1, 64, 4), 70000.0); quantized_large = quantize_kv_tensor(large, bits=4, group_size=4, scale_dtype=torch.float16); restored_large = dequantize_kv_tensor(quantized_large); assert bool(torch.isfinite(restored_large).all())
+    assert bool(torch.isfinite(quantized_large.zero_point).all()) if quantized_large.zero_point is not None else True

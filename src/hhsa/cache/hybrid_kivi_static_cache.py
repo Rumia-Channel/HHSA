@@ -525,8 +525,16 @@ class HybridKiviStaticCache(StaticCache):
     def gdn_state_bytes(self) -> int:
         return sum(_layer_state_bytes(self.layers[lid]) for lid in self._linear_attention_layers)
 
+    def sliding_window_state_bytes(self) -> int:
+        """Reserved/active native sliding-window K/V + local mixer state, excluding KIVI + linear layers."""
+        full = {int(x) for x in self._full_attention_layers}; linear = {int(x) for x in self._linear_attention_layers}; total = 0
+        for lid, layer in enumerate(self.layers):
+            if lid in full or lid in linear: continue
+            total += _layer_state_bytes(layer)
+        return int(total)
+
     def total_live_bytes(self) -> int:
-        return self.live_bytes() + self.gdn_state_bytes()
+        return self.live_bytes() + self.gdn_state_bytes() + self.sliding_window_state_bytes()
 
     def uncompressed_equivalent_bytes(self) -> int:
         return sum(
@@ -545,10 +553,12 @@ class HybridKiviStaticCache(StaticCache):
             part = self.get_kivi_layer(lid).detailed_memory_breakdown()
             for k, v in part.items():
                 agg[k] = agg.get(k, 0) + int(v)
-        gdn_b = self.gdn_state_bytes()
+        gdn_b = self.gdn_state_bytes(); swa_b = self.sliding_window_state_bytes()
         agg["gdn_state_bytes"] = gdn_b
-        agg["reserved_total_cache_bytes"] = agg.get("reserved_kv_bytes", 0) + gdn_b
-        agg["active_total_cache_bytes"] = agg.get("active_kv_bytes", 0) + gdn_b
+        agg["swa_state_bytes"] = swa_b
+        agg["sliding_window_bytes"] = swa_b
+        agg["reserved_total_cache_bytes"] = agg.get("reserved_kv_bytes", 0) + gdn_b + swa_b
+        agg["active_total_cache_bytes"] = agg.get("active_kv_bytes", 0) + gdn_b + swa_b
         res_kv = max(1, agg.get("reserved_kv_bytes", 0))
         act_kv = max(1, agg.get("active_kv_bytes", 0))
         return {
