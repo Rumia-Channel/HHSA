@@ -549,6 +549,23 @@ class StaticDenseKiviGraphBackend:
         pass
 
     def runtime_audit(self, cache: Any = None) -> dict[str, Any]:
+        kivi_info: dict[str, Any] = {}
+        if cache is not None and bool(getattr(cache, "is_static_kivi", False)):
+            zero_dual = True
+            for lid in getattr(cache, "full_attention_layers", ()):
+                layer = cache.get_kivi_layer(lid)
+                if layer.keys is not None or layer.values is not None:
+                    zero_dual = False
+            kivi_info = {
+                "is_static_kivi": True,
+                "zero_bf16_dual_retention": zero_dual,
+                "mode": getattr(cache, "mode_name", "kivi_static"),
+                "memory_breakdown": (
+                    cache.detailed_memory_breakdown()
+                    if hasattr(cache, "detailed_memory_breakdown")
+                    else {}
+                ),
+            }
         return {
             "backend": "StaticDenseKiviGraphBackend",
             "sparse_selection_bypassed": True,
@@ -557,6 +574,14 @@ class StaticDenseKiviGraphBackend:
             "kivi_kernel_variant": self.kivi_kernel_variant,
             "kivi_num_splits": self.num_splits,
             "dispatch_counts": dict(self._audit_counts),
+            "memory_bytes": {
+                "kivi_splitk_workspace_bytes": int(
+                    self._kivi_ws.partial_acc.numel() * self._kivi_ws.partial_acc.element_size()
+                    + self._kivi_ws.partial_m.numel() * self._kivi_ws.partial_m.element_size()
+                    + self._kivi_ws.partial_l.numel() * self._kivi_ws.partial_l.element_size()
+                ),
+            },
+            "kivi_cache_audit": kivi_info,
         }
 
     def __call__(

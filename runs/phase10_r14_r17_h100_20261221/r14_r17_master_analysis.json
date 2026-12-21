@@ -1,0 +1,493 @@
+{
+  "schema": "hhsa_r14_r17_master_analysis_v1",
+  "model": "Qwen/Qwen3.5-9B-Base@68c46c4b3498877f3ef123c856ecfde50c39f404",
+  "hardware": "1x NVIDIA H100 80GB HBM3",
+  "compute_spend_usd": {
+    "vm1_r14_r16": 2.02,
+    "vm2_r17": 2.01,
+    "total_r14_r17": 4.03,
+    "cap_usd": 5.0
+  },
+  "r14_kernel_validation": {
+    "edge_cases_all_passed": true,
+    "s64k_ref_r16_us": 129.31,
+    "s64k_optv2_bk16_r32_us": 106.08,
+    "s128k_ref_r16_us": 348.93,
+    "s128k_optv2_bk16_r32_us": 238.26,
+    "s128k_optv2_bk32_r32_us": 221.73
+  },
+  "r15_causal_experiment": {
+    "cells_executed_with_optv2_r32": {
+      "cellA_L3_16k_Cstage4": {
+        "formal_gate_passed": true,
+        "applied_k_per_layer": {
+          "3": 16384,
+          "7": 16384,
+          "11": 16384,
+          "15": 8192,
+          "19": 8192,
+          "23": 8192,
+          "27": 8192,
+          "31": 8192
+        },
+        "applied_c_per_leader": {
+          "3": 16384,
+          "7": 16384,
+          "15": 8192,
+          "27": 8192
+        },
+        "mean_k": 11264.0,
+        "mean_delta_nll": -0.009401,
+        "boot_ci95": [
+          -0.037105,
+          0.020542
+        ],
+        "book001_delta_nll": -0.017293,
+        "retrieval_correct": 15,
+        "retrieval_trials": 15,
+        "hhsa_tpot_ms": 10.8168,
+        "dense_tpot_ms": 10.6619,
+        "delta_tpot_us": 154.9,
+        "peak_alloc_mib": 26784.29,
+        "dense_peak_alloc_mib": 27834.41,
+        "peak_reserved_mib": 30578.0,
+        "dense_peak_reserved_mib": 30542.0,
+        "kv_cache_mib": 890.06,
+        "dense_kv_cache_mib": 2102.25
+      },
+      "cellB_L11_16k_Cstage4": {
+        "formal_gate_passed": true,
+        "applied_k_per_layer": {
+          "3": 8192,
+          "7": 16384,
+          "11": 16384,
+          "15": 8192,
+          "19": 8192,
+          "23": 8192,
+          "27": 8192,
+          "31": 8192
+        },
+        "applied_c_per_leader": {
+          "3": 16384,
+          "7": 16384,
+          "15": 8192,
+          "27": 8192
+        },
+        "mean_k": 10240.0,
+        "mean_delta_nll": -0.007228,
+        "boot_ci95": [
+          -0.036237,
+          0.022827
+        ],
+        "book001_delta_nll": -0.012213,
+        "retrieval_correct": 15,
+        "retrieval_trials": 15,
+        "hhsa_tpot_ms": 10.7389,
+        "dense_tpot_ms": 10.6626,
+        "delta_tpot_us": 76.3,
+        "peak_alloc_mib": 26784.23,
+        "dense_peak_alloc_mib": 27834.41,
+        "peak_reserved_mib": 30578.0,
+        "dense_peak_reserved_mib": 30542.0,
+        "kv_cache_mib": 890.06,
+        "dense_kv_cache_mib": 2102.25
+      },
+      "cellC_L3_16k_C32k": {
+        "formal_gate_passed": true,
+        "applied_k_per_layer": {
+          "3": 16384,
+          "7": 16384,
+          "11": 16384,
+          "15": 8192,
+          "19": 8192,
+          "23": 8192,
+          "27": 8192,
+          "31": 8192
+        },
+        "applied_c_per_leader": {
+          "3": 32768,
+          "7": 32768,
+          "15": 32768,
+          "27": 32768
+        },
+        "mean_k": 11264.0,
+        "mean_delta_nll": -0.009401,
+        "boot_ci95": [
+          -0.037105,
+          0.020542
+        ],
+        "book001_delta_nll": -0.017293,
+        "retrieval_correct": 15,
+        "retrieval_trials": 15,
+        "hhsa_tpot_ms": 11.0463,
+        "dense_tpot_ms": 10.6667,
+        "delta_tpot_us": 379.6,
+        "peak_alloc_mib": 26784.37,
+        "dense_peak_alloc_mib": 27834.41,
+        "peak_reserved_mib": 30578.0,
+        "dense_peak_reserved_mib": 30542.0,
+        "kv_cache_mib": 890.06,
+        "dense_kv_cache_mib": 2102.25
+      },
+      "cellD_L11_16k_C32k": {
+        "formal_gate_passed": true,
+        "applied_k_per_layer": {
+          "3": 8192,
+          "7": 16384,
+          "11": 16384,
+          "15": 8192,
+          "19": 8192,
+          "23": 8192,
+          "27": 8192,
+          "31": 8192
+        },
+        "applied_c_per_leader": {
+          "3": 32768,
+          "7": 32768,
+          "15": 32768,
+          "27": 32768
+        },
+        "mean_k": 10240.0,
+        "mean_delta_nll": -0.007228,
+        "boot_ci95": [
+          -0.036237,
+          0.022827
+        ],
+        "book001_delta_nll": -0.012213,
+        "retrieval_correct": 15,
+        "retrieval_trials": 15,
+        "hhsa_tpot_ms": 10.9618,
+        "dense_tpot_ms": 10.6595,
+        "delta_tpot_us": 302.3,
+        "peak_alloc_mib": 26784.3,
+        "dense_peak_alloc_mib": 27834.41,
+        "peak_reserved_mib": 30578.0,
+        "dense_peak_reserved_mib": 30542.0,
+        "kv_cache_mib": 890.06,
+        "dense_kv_cache_mib": 2102.25
+      }
+    },
+    "r7_stage4_explicit_L11_8k_ref": {
+      "applied_k_per_layer": {
+        "3": 16384,
+        "7": 16384,
+        "11": 8192,
+        "15": 8192,
+        "19": 8192,
+        "23": 8192,
+        "27": 8192,
+        "31": 8192
+      },
+      "applied_c_per_leader": {
+        "3": 16384,
+        "7": 16384,
+        "15": 8192,
+        "27": 8192
+      },
+      "mean_k": 10240.0,
+      "mean_delta_nll": 0.032187,
+      "boot_ci95": [
+        -0.029897,
+        0.117431
+      ],
+      "book001_delta_nll": 0.299008,
+      "hhsa_tpot_ms": 11.0506,
+      "dense_tpot_ms": 10.6695
+    },
+    "leader_inheritance_audit_finding": "StaticCandidateBuffer inherits unspecified follower K from leader K (L7=16384 -> L11=16384 in Cells A & C), giving Cells A/C mean K=11,264 while Cells B/D had exact mean K=10,240. Comparing Cell B vs Cell D (and Cell A vs Cell C) proves C has EXACTLY 0.00000 \u0394NLL impact when rerank_followers=[] while adding +222.9 to +229.5 us latency. Comparing R7 Stage 4 (L11=8K, C=Stage4, \u0394NLL=+0.0322, book001=+0.2990) vs Cell B (L11=16K, C=Stage4, \u0394NLL=-0.00723, book001=-0.0122) proves L11: 8K->16K caused 100% of the Stage 4 -> 4b quality recovery."
+  },
+  "r16_frozen_gradient_calibration": {
+    "frozen_backbone_verified": true,
+    "runtime_s": 77.62,
+    "peak_alloc_mib": 48204.75,
+    "mean_pairwise_doc_spearman_rho": 0.873,
+    "mean_weights": {
+      "3": 0.57939202,
+      "7": 0.49939539,
+      "11": 0.46454165,
+      "15": 0.36292122,
+      "19": 0.37455985,
+      "23": 0.3138218,
+      "27": 0.41223699,
+      "31": 0.73262009
+    },
+    "cv_across_docs": {
+      "3": 0.2677,
+      "7": 0.242,
+      "11": 0.2234,
+      "15": 0.2181,
+      "19": 0.2064,
+      "23": 0.3152,
+      "27": 0.2645,
+      "31": 0.0941
+    },
+    "unseen_cal_val_comparison": {
+      "uniform": {
+        "k_per_layer_scaled": {
+          "3": 2560,
+          "7": 2560,
+          "11": 2560,
+          "15": 2560,
+          "19": 2560,
+          "23": 2560,
+          "27": 2560,
+          "31": 2560
+        },
+        "total_k_scaled": 20480,
+        "mean_delta_nll_unseen_cal_val": -0.004397,
+        "per_doc_delta_nll": {
+          "packed_train_en_00015_808798758dc1_n2": -0.012776,
+          "packed_train_en_00161_383bc5f026df_n3": 0.003224,
+          "train_en_00043_ce29b79e726f": -0.002788,
+          "packed_train_en_00264_a2bdd48967be_n6": -0.005246
+        }
+      },
+      "unweighted_rel_l2": {
+        "k_per_layer_scaled": {
+          "3": 4096,
+          "7": 4096,
+          "11": 2048,
+          "15": 2048,
+          "19": 2048,
+          "23": 2048,
+          "27": 2048,
+          "31": 2048
+        },
+        "total_k_scaled": 20480,
+        "mean_delta_nll_unseen_cal_val": 0.001879,
+        "per_doc_delta_nll": {
+          "packed_train_en_00015_808798758dc1_n2": -0.008799,
+          "packed_train_en_00161_383bc5f026df_n3": -0.001506,
+          "train_en_00043_ce29b79e726f": 0.029854,
+          "packed_train_en_00264_a2bdd48967be_n6": -0.012034
+        }
+      },
+      "gradient_weighted_rel_l2": {
+        "k_per_layer_scaled": {
+          "3": 4096,
+          "7": 4096,
+          "11": 2048,
+          "15": 2048,
+          "19": 2048,
+          "23": 2048,
+          "27": 2048,
+          "31": 2048
+        },
+        "total_k_scaled": 20480,
+        "mean_delta_nll_unseen_cal_val": 0.001879,
+        "per_doc_delta_nll": {
+          "packed_train_en_00015_808798758dc1_n2": -0.008799,
+          "packed_train_en_00161_383bc5f026df_n3": -0.001506,
+          "train_en_00043_ce29b79e726f": 0.029854,
+          "packed_train_en_00264_a2bdd48967be_n6": -0.012034
+        }
+      },
+      "manual_L7_L11": {
+        "k_per_layer_scaled": {
+          "3": 2048,
+          "7": 4096,
+          "11": 4096,
+          "15": 2048,
+          "19": 2048,
+          "23": 2048,
+          "27": 2048,
+          "31": 2048
+        },
+        "total_k_scaled": 20480,
+        "mean_delta_nll_unseen_cal_val": 0.003473,
+        "per_doc_delta_nll": {
+          "packed_train_en_00015_808798758dc1_n2": -0.011214,
+          "packed_train_en_00161_383bc5f026df_n3": 3.2e-05,
+          "train_en_00043_ce29b79e726f": 0.032421,
+          "packed_train_en_00264_a2bdd48967be_n6": -0.007349
+        }
+      }
+    }
+  },
+  "r17_128k_formal_validation": {
+    "nll_eval_tokens": 64,
+    "paired_nll_vs_armA_dense_bf16": {
+      "armB_dense_k8v4": {
+        "n_books": 8,
+        "mean_delta_nll": 0.001677,
+        "boot_ci95_lo": -0.001081,
+        "boot_ci95_hi": 0.004522,
+        "per_book_delta": {
+          "pg19_validation_001_bfb98bc955": -0.003074,
+          "pg19_validation_002_03927e9d14": 0.004721,
+          "pg19_validation_003_daeac7e052": -0.004475,
+          "pg19_validation_004_bc2797f46e": 0.003091,
+          "pg19_validation_005_1dc64c7249": 0.009145,
+          "pg19_validation_006_de32b3713d": 0.000891,
+          "pg19_validation_007_05ff17da7b": 0.000694,
+          "pg19_validation_008_ce6b7e1629": 0.002427
+        }
+      },
+      "armD_hhsa_k8v4_stage3": {
+        "n_books": 8,
+        "mean_delta_nll": 0.007373,
+        "boot_ci95_lo": -0.010726,
+        "boot_ci95_hi": 0.030466,
+        "per_book_delta": {
+          "pg19_validation_001_bfb98bc955": -0.006803,
+          "pg19_validation_002_03927e9d14": 0.079053,
+          "pg19_validation_003_daeac7e052": 0.017369,
+          "pg19_validation_004_bc2797f46e": -0.020134,
+          "pg19_validation_005_1dc64c7249": 0.005705,
+          "pg19_validation_006_de32b3713d": 0.014598,
+          "pg19_validation_007_05ff17da7b": -0.019864,
+          "pg19_validation_008_ce6b7e1629": -0.010937
+        }
+      },
+      "armE_hhsa_k8v4_r16grad": {
+        "n_books": 8,
+        "mean_delta_nll": 0.003362,
+        "boot_ci95_lo": -0.014474,
+        "boot_ci95_hi": 0.025619,
+        "per_book_delta": {
+          "pg19_validation_001_bfb98bc955": -0.004114,
+          "pg19_validation_002_03927e9d14": 0.071793,
+          "pg19_validation_003_daeac7e052": 0.015238,
+          "pg19_validation_004_bc2797f46e": -0.021868,
+          "pg19_validation_005_1dc64c7249": 0.000347,
+          "pg19_validation_006_de32b3713d": 0.00821,
+          "pg19_validation_007_05ff17da7b": -0.030117,
+          "pg19_validation_008_ce6b7e1629": -0.012595
+        }
+      }
+    },
+    "pure_sparsity_vs_armB_dense_k8v4": {
+      "armD_minus_armB": {
+        "n_books": 8,
+        "mean_delta_nll": 0.005696,
+        "boot_ci95_lo": -0.01232,
+        "boot_ci95_hi": 0.028332,
+        "per_book_delta": {
+          "pg19_validation_001_bfb98bc955": -0.003729,
+          "pg19_validation_002_03927e9d14": 0.074332,
+          "pg19_validation_003_daeac7e052": 0.021844,
+          "pg19_validation_004_bc2797f46e": -0.023225,
+          "pg19_validation_005_1dc64c7249": -0.00344,
+          "pg19_validation_006_de32b3713d": 0.013707,
+          "pg19_validation_007_05ff17da7b": -0.020558,
+          "pg19_validation_008_ce6b7e1629": -0.013364
+        }
+      },
+      "armE_minus_armB": {
+        "n_books": 8,
+        "mean_delta_nll": 0.001684,
+        "boot_ci95_lo": -0.016335,
+        "boot_ci95_hi": 0.023405,
+        "per_book_delta": {
+          "pg19_validation_001_bfb98bc955": -0.00104,
+          "pg19_validation_002_03927e9d14": 0.067072,
+          "pg19_validation_003_daeac7e052": 0.019713,
+          "pg19_validation_004_bc2797f46e": -0.024959,
+          "pg19_validation_005_1dc64c7249": -0.008798,
+          "pg19_validation_006_de32b3713d": 0.007319,
+          "pg19_validation_007_05ff17da7b": -0.030811,
+          "pg19_validation_008_ce6b7e1629": -0.015022
+        }
+      }
+    },
+    "r16_grad_vs_stage3_unweighted": {
+      "n_books": 8,
+      "mean_delta_nll": -0.004012,
+      "boot_ci95_lo": -0.006586,
+      "boot_ci95_hi": -0.001269,
+      "per_book_delta": {
+        "pg19_validation_001_bfb98bc955": 0.002689,
+        "pg19_validation_002_03927e9d14": -0.00726,
+        "pg19_validation_003_daeac7e052": -0.002131,
+        "pg19_validation_004_bc2797f46e": -0.001734,
+        "pg19_validation_005_1dc64c7249": -0.005358,
+        "pg19_validation_006_de32b3713d": -0.006388,
+        "pg19_validation_007_05ff17da7b": -0.010253,
+        "pg19_validation_008_ce6b7e1629": -0.001658
+      }
+    },
+    "speed_and_memory": {
+      "armA_dense_bf16": {
+        "tpot_median_ms": 12.3341,
+        "tpot_std_ms": 0.0042,
+        "prefill_median_ms": 6507.5566,
+        "kv_cache_mib": 4150.25,
+        "peak_alloc_mib": 37605.05,
+        "peak_reserved_mib": 39996.0,
+        "nvml_process_used_mib": 27314.0,
+        "nvml_device_used_mib": 27322.81
+      },
+      "armB_dense_k8v4": {
+        "tpot_median_ms": 16.66,
+        "tpot_std_ms": 0.0227,
+        "prefill_median_ms": 6632.3223,
+        "kv_cache_mib": 1722.06,
+        "peak_alloc_mib": 35481.14,
+        "peak_reserved_mib": 36924.0,
+        "nvml_process_used_mib": 22284.0,
+        "nvml_device_used_mib": 22292.81,
+        "dispatch_counts": {
+          "kivi_decode_calls": 160,
+          "silent_fallbacks": 0,
+          "indexer_calls": 0
+        }
+      },
+      "armD_hhsa_k8v4_stage3": {
+        "tpot_median_ms": 11.835,
+        "tpot_std_ms": 0.0246,
+        "prefill_median_ms": 6744.2668,
+        "kv_cache_mib": 1722.06,
+        "peak_alloc_mib": 35501.17,
+        "peak_reserved_mib": 37012.0,
+        "nvml_process_used_mib": 22360.0,
+        "nvml_device_used_mib": 22368.81,
+        "memory_breakdown": {
+          "reserved_kv_bytes": 1753809024,
+          "reserved_payload_bytes": 1612972032,
+          "reserved_metadata_bytes": 134414336,
+          "reserved_sink_ring_bytes": 6422656,
+          "active_kv_bytes": 1750269952,
+          "active_payload_bytes": 1609826304,
+          "active_metadata_bytes": 134152192,
+          "active_sink_ring_bytes": 6291456,
+          "bf16_reserved_kv_bytes": 4299948032,
+          "bf16_active_kv_bytes": 4299161600,
+          "gdn_state_bytes": 51904512,
+          "swa_state_bytes": 0,
+          "sliding_window_bytes": 0,
+          "reserved_total_cache_bytes": 1805713536,
+          "active_total_cache_bytes": 1802174464,
+          "reserved_kv_compression_ratio": 2.4518,
+          "active_kv_compression_ratio": 2.4563,
+          "indexer_bf16_cache_bytes": 4096,
+          "indexer_int8_cache_bytes": 18970960,
+          "kivi_splitk_workspace_bytes": 528384,
+          "bf16_splitk_workspace_bytes": 264192,
+          "split_k_workspace_bytes": 792576,
+          "indexer_cache_bytes": 18975056,
+          "kv_cache_bytes_reserved": 1805713536
+        },
+        "dispatch_counts": {
+          "prefill_calls": 8,
+          "decode_calls": 32,
+          "int8_leader_calls": 16,
+          "int8_triton_tc_calls": 16,
+          "int8_ref_fallback_calls": 0,
+          "bf16_leader_calls": 0,
+          "rerank_follower_calls": 0,
+          "reuse_follower_calls": 16,
+          "kivi_decode_calls": 32,
+          "bf16_splitk_decode_calls": 0,
+          "bf16_unsplit_decode_calls": 0,
+          "silent_fallbacks": 0
+        }
+      }
+    },
+    "unexecuted_items": [
+      "Arm C (HHSA BF16 at 128K with nll_eval_tokens=64)",
+      "Arm E (R16 Grad-Weighted 128K) retrieval trials 4-15 and formal speed/VRAM run (hit 185s wall-time guard at 3/3 EM)",
+      "Strictly independent-process VRAM re-confirmation (Arm D ran after Arm A in same process, though expandable_segments=True freed prefill spikes)",
+      "R15 Cell A_true & C_true explicit L11=8192 re-runs with opt_v2 + Split-K=32 (Cells A & C inherited L11=16384 from leader L7 via StaticCandidateBuffer default)"
+    ]
+  }
+}
