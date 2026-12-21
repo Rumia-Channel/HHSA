@@ -43,7 +43,9 @@ def _backbone_checksum(model: torch.nn.Module) -> str:
     for name, p in sorted(model.named_parameters()):
         if p.numel() > 0:
             flat = p.detach().float().reshape(-1)
-            idx = torch.linspace(0, flat.numel() - 1, steps=min(16, flat.numel()), device=flat.device).long()
+            idx = torch.linspace(
+                0, flat.numel() - 1, steps=min(16, flat.numel()), dtype=torch.float64, device=flat.device
+            ).long().clamp(max=flat.numel() - 1)
             h.update(name.encode("utf-8"))
             h.update(flat[idx].cpu().numpy().tobytes())
     return h.hexdigest()
@@ -121,6 +123,8 @@ def _eval_nll_with_policy(
         max_cache_len=max_cache_len,
         device=device,
         kv_mode="bf16",
+        expect_int8_indexer=(k_map is not None),
+        is_hhsa_arm=(k_map is not None),
     )
     return float(res["mean_nll"])
 
@@ -366,11 +370,11 @@ def main(argv: list[str] | None = None) -> int:
             }
             policies_64k: dict[str, dict[int, int]] = {
                 "uniform": {l: 10240 for l in QWEN_LAYERS},
-                "manual_adaptive_L7_L11": {l: (16384 if l in (7, 11) else 8192) for l in QWEN_LAYERS},
+                "manual_adaptive": {l: (16384 if l in (7, 11) else 8192) for l in QWEN_LAYERS},
             }
             policies_128k: dict[str, dict[int, int]] = {
                 "uniform": {l: 24576 for l in QWEN_LAYERS},
-                "manual_adaptive_L3_L7_L11_L31": {l: (32768 if l in (3, 7, 11, 31) else 16384) for l in QWEN_LAYERS},
+                "manual_adaptive": {l: (32768 if l in (3, 7, 11, 31) else 16384) for l in QWEN_LAYERS},
             }
             for mname, sc in methods_scores.items():
                 policies_64k[mname] = allocate_top_m_policy(sc, n_high=2, k_high=16384, k_low=8192)

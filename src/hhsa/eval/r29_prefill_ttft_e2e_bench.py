@@ -134,7 +134,8 @@ def _run_worker(args: argparse.Namespace) -> int:
             for rep in range(1 + int(args.warm_repeats)):
                 torch.cuda.synchronize(device)
                 t_init0 = time.perf_counter()
-                backend.reset_state()
+                if hasattr(backend, "reset_state"):
+                    backend.reset_state()
                 cache = _make_eval_cache(model.config, max_cache_len, kv_mode=str(spec["kv_mode"]))
                 torch.cuda.synchronize(device)
                 init_ms = (time.perf_counter() - t_init0) * 1000.0

@@ -41,8 +41,8 @@ VALID_TOPK_MODES: tuple[str, ...] = (
     "approx_blockwise_topm",
 )
 
-RADIX_BINS = 2048
-RADIX_TIE_CAP = 2048
+RADIX_BINS = 4096
+RADIX_TIE_CAP = 8192
 
 
 @dataclass
@@ -94,9 +94,9 @@ if TRITON_AVAILABLE:
         offs = pid * BLOCK_N + tl.arange(0, BLOCK_N)
         mask = offs < N
         vals = tl.load(PACKED_ptr + offs, mask=mask, other=0)
-        # Convert signed int64 to order-preserving uint64 by flipping sign bit, take top 11 bits [0..2047]
+        # Convert signed int64 to order-preserving uint64 by flipping sign bit, take top 12 bits [0..4095]
         u = vals.to(tl.uint64) ^ tl.full([BLOCK_N], 0x8000000000000000, tl.uint64)
-        bins = ((u >> 53) & 0x7FF).to(tl.int32)
+        bins = ((u >> 52) & 0xFFF).to(tl.int32)
         tl.atomic_add(HIST_ptr + bins, 1, mask=mask)
 
     @triton.jit
@@ -147,7 +147,7 @@ if TRITON_AVAILABLE:
             return
         vals = tl.load(PACKED_ptr + offs, mask=mask, other=0)
         u = vals.to(tl.uint64) ^ tl.full([BLOCK_N], 0x8000000000000000, tl.uint64)
-        bins = ((u >> 53) & 0x7FF).to(tl.int32)
+        bins = ((u >> 52) & 0xFFF).to(tl.int32)
 
         is_above = mask & (bins > crit_bin)
         is_tie = mask & (bins == crit_bin)
