@@ -340,6 +340,12 @@ class KiviSharedProjectionKVCache:
         expected = (self.batch_size, c.h_kv, 1, c.head_dim)
         if tuple(int(x) for x in p_tok.shape) != expected:
             raise ValueError(f"p_tok shape {tuple(p_tok.shape)} != expected {expected}")
+        if not (self.device.type == "cuda" and torch.cuda.is_current_stream_capturing()):
+            cur_total = int(self.total_len_buf.item())
+            if cur_total >= self.max_seq_len:
+                raise IndexError(
+                    f"KiviSharedProjectionKVCache capacity exceeded: total_len={cur_total} >= max_seq_len={self.max_seq_len}"
+                )
 
         tok_cast = p_tok.to(device=self.device, dtype=self.dtype)
         pos = self.total_len_buf  # [1] int64

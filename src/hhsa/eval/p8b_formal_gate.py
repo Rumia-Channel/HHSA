@@ -1756,10 +1756,15 @@ def build_summary_payload(
         gates_by_length[k]["length_complete"] for k in length_keys
     )
     criteria_passed = bool(length_keys) and all(gates_by_length[k]["passed"] for k in length_keys)
-    # Shortened / non-formal runs can NEVER emit formal_gate_passed=True.
-    formal_gate_passed = bool(criteria_passed and eval_tier == "formal")
+    quality_only_gate_passed = bool(criteria_passed and all_gate_data_complete)
+    # Formal pass requires formal tier + ALL planned work (incl. speed) complete + quality criteria passed!
+    formal_gate_passed = bool(criteria_passed and eval_tier == "formal" and planned_work_complete and not skip_speed)
     if formal_gate_passed:
         gate_outcome = "passed"
+    elif criteria_passed and eval_tier == "formal" and skip_speed:
+        gate_outcome = "quality_only_skip_speed"
+    elif criteria_passed and eval_tier == "formal" and not planned_work_complete:
+        gate_outcome = "incomplete_planned_work"
     elif criteria_passed and eval_tier != "formal":
         gate_outcome = "non_formal_passed"
     elif all_gate_data_complete:
@@ -2224,6 +2229,8 @@ def run_paired_nll_for_book(
     max_cache_len: int,
     device: Any,
     kv_mode: str = "bf16",
+    expect_int8_indexer: bool = False,
+    is_hhsa_arm: bool = True,
 ) -> dict[str, Any]:
     import torch
     import torch.nn.functional as F
@@ -2271,7 +2278,7 @@ def run_paired_nll_for_book(
                     f"Non-finite NLL at continuation index {idx} for prompt len={seq_len}"
                 )
             nlls.append(nll)
-        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="paired_nll"); del cache, out, prompt_t
+        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="paired_nll", expect_int8_indexer=expect_int8_indexer, is_hhsa_arm=is_hhsa_arm); del cache, out, prompt_t
     return {
         "per_token_nll": [round(x, 6) for x in nlls],
         "mean_nll": round(statistics.fmean(nlls), 6),
@@ -2291,6 +2298,8 @@ def run_retrieval_trial(
     device: Any,
     capture_indexer_diagnostics: bool = False,
     kv_mode: str = "bf16",
+    expect_int8_indexer: bool = False,
+    is_hhsa_arm: bool = True,
 ) -> dict[str, Any]:
     import torch
     from hhsa.eval.s2_long_quality_eval import score_retrieval_sample
@@ -2334,7 +2343,7 @@ def run_retrieval_trial(
                         backend.candidate_buf.pool_slots_buf(lid).view(-1).detach().to("cpu").tolist()
                     )
             gen_ids.append(int(nxt.item()))
-        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="retrieval"); del cache, out, prompt_t
+        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="retrieval", expect_int8_indexer=expect_int8_indexer, is_hhsa_arm=is_hhsa_arm); del cache, out, prompt_t
     gen_text = tokenizer.decode(gen_ids, skip_special_tokens=True)
     return {
         "generated_token_ids": gen_ids,
@@ -2386,9 +2395,9 @@ def resolve_and_validate_effective_budget_policy(
         if model_revision is not None:
             conds = prov.get("conditions") or {}
             prov_rev = conds.get("model_revision")
-            if prov_rev is not None and str(prov_rev) != str(model_revision):
+            if not prov_rev or str(prov_rev) != str(model_revision):
                 raise ValueError(
-                    f"budget policy model_revision {prov_rev!r} does not match loaded model_revision {model_revision!r}"
+                    f"budget policy model_revision {prov_rev!r} missing or does not match loaded model_revision {model_revision!r}"
                 )
 
         has_cli_override = bool(cli_k or cli_c)
@@ -2450,16 +2459,28 @@ def resolve_and_validate_effective_budget_policy(
     return effective_k, effective_c, policy_meta
 
 
-def _check_runtime_dispatch(backend: Any, cache: Any, kv_mode: str = "bf16", *, stage: str = "") -> dict[str, Any]:
-    """Shared runtime checks for NLL/retrieval/speed; independent of `skip_speed`."""
+def _check_runtime_dispatch(
+    backend: Any,
+    cache: Any,
+    kv_mode: str = "bf16",
+    *,
+    stage: str = "",
+    expect_int8_indexer: bool = False,
+    is_hhsa_arm: bool = True,
+) -> dict[str, Any]:
+    """Shared runtime checks for NLL/retrieval/speed; fail-closed on requested INT8/KIVI/HHSA dispatch."""
     if kv_mode != "bf16": _check_kivi_zero_dual_retention(cache, kv_mode)
     if not hasattr(backend, "runtime_audit"):
-        if kv_mode == "bf16": return {}  # native Dense has no HHSA dispatch to check
-        raise RuntimeError("backend.runtime_audit missing; cannot verify KIVI/INT8 no silent fallbacks")
+        if not is_hhsa_arm and kv_mode == "bf16" and not expect_int8_indexer:
+            return {}  # native Dense has no HHSA dispatch to check
+        raise RuntimeError(f"backend.runtime_audit missing on HHSA/KIVI/INT8 path (stage={stage})")
     audit = backend.runtime_audit(cache=cache); counts = audit.get("dispatch_counts", {}) or {}; where = f" stage={stage}" if stage else ""
     if int(counts.get("silent_fallbacks", 0) or 0) != 0: raise RuntimeError(f"silent_fallbacks{where}: {counts}")
     if kv_mode != "bf16" and int(counts.get("kivi_decode_calls", 0) or 0) <= 0: raise RuntimeError(f"KIVI kernel did not fire{where}: {counts}")
-    if bool(audit.get("use_int8_indexer")):
+    check_int8 = bool(expect_int8_indexer or audit.get("use_int8_indexer"))
+    if check_int8:
+        if expect_int8_indexer and not bool(audit.get("use_int8_indexer")):
+            raise RuntimeError(f"Requested INT8 Indexer was silently disabled in backend{where}: {audit}")
         if int(counts.get("int8_leader_calls", 0) or 0) <= 0:
             raise RuntimeError(f"INT8 Indexer did not fire{where}: {counts}")
         if int(counts.get("bf16_leader_calls", 0) or 0) != 0:
@@ -2840,13 +2861,17 @@ def run_evaluation(args: argparse.Namespace) -> int:
     books_by_length: dict[int, list[dict[str, Any]]] = {}
     trials_by_length: dict[int, list[dict[str, Any]]] = {}
     needle_samples_by_length: dict[int, dict[str, NeedleSample]] = {}
+    # Select books eligible for the MAXIMUM requested length so multi-length runs
+    # (e.g. 64K & 128K, or R1 16K..128K) always evaluate the EXACT same book IDs!
+    max_req_len = max(lengths)
+    common_books = select_eligible_books(
+        tokenized_docs,
+        seq_len=max_req_len,
+        nll_eval_tokens=int(args.nll_eval_tokens),
+        n_books=int(args.n_books),
+    )
     for length in lengths:
-        books = select_eligible_books(
-            tokenized_docs,
-            seq_len=length,
-            nll_eval_tokens=int(args.nll_eval_tokens),
-            n_books=int(args.n_books),
-        )
+        books = list(common_books)
         books_by_length[length] = books
         trial_specs = build_retrieval_trial_specs(
             seq_len=length,
@@ -3148,6 +3173,8 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                 max_cache_len=max_cache_len,
                                 device=device,
                                 kv_mode=kv_mode,
+                                expect_int8_indexer=bool(args.use_int8_indexer and arm.kind != "dense"),
+                                is_hhsa_arm=(arm.kind != "dense"),
                             )
                             rec = {
                                 "record_type": "paired_nll",
@@ -3207,6 +3234,8 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                     device=device,
                                     capture_indexer_diagnostics=(arm.kind == "hhsa"),
                                     kv_mode=kv_mode,
+                                    expect_int8_indexer=bool(args.use_int8_indexer and arm.kind != "dense"),
+                                    is_hhsa_arm=(arm.kind != "dense"),
                                 )
                                 score = score_retrieval_sample(
                                     res["generated_text"], sample.expected_values, []

@@ -223,9 +223,11 @@ def fit_scaling_models(
         sse = float(np.sum(resid**2))
         rmse = math.sqrt(sse / n)
         r2 = 1.0 - sse / max(ss_tot, 1e-12)
-        # Small-sample AIC (note: with n=4 and p=2, n-p-1=1 so AICc penalty is huge — reported transparently)
-        aic = n * math.log(max(sse / n, 1e-12)) + 2 * n_params
-        aicc = aic + (2 * n_params * (n_params + 1)) / max(1, n - n_params - 1) if n > n_params + 1 else float("inf")
+        # Small-sample Gaussian AICc includes residual variance parameter (k_eff = n_params + 1).
+        # With n=4 and n_params=2, k_eff=3 => n - k_eff - 1 = 0, so AICc is undefined (None).
+        k_eff = n_params + 1
+        aic = n * math.log(max(sse / n, 1e-12)) + 2 * k_eff
+        aicc = aic + (2 * k_eff * (k_eff + 1)) / (n - k_eff - 1) if n > k_eff + 1 else float("inf")
 
         # Leave-One-Out Cross-Validation (LOOCV) + forward-extrapolation error (hold out largest S)
         loocv_errs = []

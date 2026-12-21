@@ -383,6 +383,8 @@ def calibrate_from_curves_json(
         and bool(eff_provenance)
     )
     policy = result.to_policy()
+    if follower_to_leader:
+        policy["follower_to_leader"] = {str(int(k)): int(v) for k, v in sorted(follower_to_leader.items())}
     policy["calibration_source"] = TRAIN_CORPUS_V2
     policy["split"] = SPLIT_TRAIN
     policy["source_corpus"] = TRAIN_CORPUS_V2

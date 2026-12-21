@@ -265,3 +265,128 @@ def test_r6_pipeline_cli_validation_sealed_guard_and_staged_runner_contracts(tmp
     with pytest.raises(StageError, match="simulated OOM"):
         fail_runner.run(dry_run=False, executor=bad_exec, setup=mock_setup, teardown=count_td)
     assert td_on_fail == 1
+
+
+def test_astra_audit_reconciliations_qwen_topology_roundtrip_p0_gate_semantic_gate_and_d512_cap(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import json
+    from types import SimpleNamespace
+    import hhsa.eval.p1_auto_budget_calibrate as p1_cal
+    import hhsa.eval.p1_collect_train_corpus_v2_curves as p1_col
+    from hhsa.core.calibration_provenance import validate_formal_train_calibration_policy
+    from hhsa.eval import p8b_formal_gate as fg
+    from hhsa.eval.p0_gpu_gate import run_p0_gate
+    from hhsa.eval.p8b_gpu_pipeline import validate_stage_semantic_gate
+    from hhsa.eval.staged_runner import Stage
+    from hhsa.kernels.triton_d512_kivi_shared_kv import KiviSharedKVConfig, KiviSharedProjectionKVCache
+
+    # 1) Full 8-layer Qwen follower topology {11:7, 19:15, 23:15, 31:27} round-trip
+    corpus = tmp_path / "train_corpus_v2"
+    corpus.mkdir()
+    (corpus / "train.jsonl").write_text("{}\n", encoding="utf-8")
+    ckpt = tmp_path / "arm8a.pt"
+    ckpt.write_bytes(b"qwen-arm8a-indexer-bytes")
+    monkeypatch.setattr(p1_col, "validate_train_corpus_v2", lambda p, **kw: Path(p))
+    monkeypatch.setattr(p1_cal, "validate_train_corpus_v2", lambda p, **kw: Path(p))
+
+    qwen_fa = [3, 7, 11, 15, 19, 23, 27, 31]
+    qwen_f2l = {11: 7, 19: 15, 23: 15, 31: 27}
+    bundle_path = tmp_path / "qwen_curves.json"
+    bundle = p1_col.collect_curves_bundle_with_callback(
+        corpus_dir=corpus,
+        checkpoint_path=ckpt,
+        out_json=bundle_path,
+        layer_indices=qwen_fa,
+        k_grid=[4096, 8192, 16384],
+        c_grid=[16384, 32768],
+        measure_output_rel_l2=lambda lid, k, c: 0.4 / (k / 4096.0) + 0.01 * lid,
+        sample_ids=["doc_01", "doc_02"],
+        model_revision="rev_qwen_68c",
+        follower_to_leader=qwen_f2l,
+        verify_corpus_sha256=True,
+    )
+    pol_path = tmp_path / "qwen_formal_policy.json"
+    pol = p1_cal.calibrate_from_curves_json(
+        bundle_path,
+        total_token_budget=65536,
+        corpus_dir=corpus,
+        verify_corpus_sha256=True,
+        formal=True,
+        output_path=pol_path,
+    )
+    assert set(int(k) for k in pol["c_per_leader"]) == {3, 7, 15, 27}
+    assert validate_formal_train_calibration_policy(pol) == pol
+
+    ckpt_sha = bundle["measurement_provenance"]["checkpoint_sha256"]
+    eff_k, eff_c, meta = fg.resolve_and_validate_effective_budget_policy(
+        budget_policy_json=pol_path,
+        cli_k_overrides={},
+        cli_c_overrides={},
+        full_attention_layers=qwen_fa,
+        follower_to_leader=qwen_f2l,
+        block_size=4,
+        checkpoint_sha256=ckpt_sha,
+        model_revision="rev_qwen_68c",
+    )
+    assert meta is not None and meta["policy_classification"] == "formal_auto_calibrated"
+    assert set(eff_k) == set(qwen_fa) and set(eff_c) == {3, 7, 15, 27}
+
+    # Missing model_revision in provenance rejected fail-closed!
+    pol_no_rev = json.loads(pol_path.read_text(encoding="utf-8"))
+    del pol_no_rev["measurement_provenance"]["conditions"]["model_revision"]
+    pol_no_rev_path = tmp_path / "no_rev.json"
+    pol_no_rev_path.write_text(json.dumps(pol_no_rev), encoding="utf-8")
+    with pytest.raises(ValueError, match="model_revision"):
+        fg.resolve_and_validate_effective_budget_policy(
+            budget_policy_json=pol_no_rev_path,
+            cli_k_overrides={},
+            cli_c_overrides={},
+            full_attention_layers=qwen_fa,
+            follower_to_leader=qwen_f2l,
+            block_size=4,
+            checkpoint_sha256=ckpt_sha,
+            model_revision="rev_qwen_68c",
+        )
+
+    # Record-level checkpoint_sha256 mismatch rejected fail-closed!
+    pol_bad_rec = json.loads(pol_path.read_text(encoding="utf-8"))
+    pol_bad_rec["measurement_provenance"]["measurement_records"][0]["checkpoint_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="checkpoint_sha256 contradicts"):
+        validate_formal_train_calibration_policy(pol_bad_rec)
+
+    # 2) P0 executable gate producer
+    p0_rep_path = tmp_path / "p0_gate_report.json"
+    rep = run_p0_gate(p0_rep_path, mode="cpu-self-check")
+    assert p0_rep_path.is_file() and rep["passed"] is True and rep["gpu_verified"] is False
+    if not torch.cuda.is_available():
+        with pytest.raises(RuntimeError, match="requires CUDA"):
+            run_p0_gate(tmp_path / "p0_gpu.json", mode="gpu")
+
+    # 3) Semantic gate blocks downstream P3b when P3a failed or incomplete
+    st_p3a = Stage("P3a", ("echo", "hi"), artifacts=("p8b_formal_gate_summary.json",), metadata={"eval_tier": "formal"})
+    sdir = tmp_path / "s_p3a"
+    sdir.mkdir()
+    (sdir / "p8b_formal_gate_summary.json").write_text(
+        json.dumps({"status": "ok", "formal_gate_passed": False, "gate_outcome": "failed"}), encoding="utf-8"
+    )
+    with pytest.raises(RuntimeError, match="did not pass formal gate"):
+        validate_stage_semantic_gate(st_p3a, sdir)
+
+    # 4) D512 eager capacity guard raises IndexError past max_seq_len
+    d512 = KiviSharedProjectionKVCache(batch_size=1, max_seq_len=8, config=KiviSharedKVConfig(head_dim=512, h_kv=1, sink_tokens=2, recent_window=2, group_size=4, bits=4), device="cpu", dtype=torch.float32)
+    tok = torch.zeros(1, 1, 1, 512)
+    for _ in range(8):
+        d512.append_shared_proj_token_graph_safe(tok)
+    with pytest.raises(IndexError, match="capacity exceeded"):
+        d512.append_shared_proj_token_graph_safe(tok)
+
+    # 5) _check_runtime_dispatch fail-closed on missing audit (HHSA BF16) & silently disabled INT8
+    with pytest.raises(RuntimeError, match="runtime_audit missing"):
+        fg._check_runtime_dispatch(object(), None, "bf16", stage="test", is_hhsa_arm=True)
+    fake_disabled_int8 = SimpleNamespace(
+        runtime_audit=lambda cache=None: {"use_int8_indexer": False, "dispatch_counts": {"silent_fallbacks": 0, "int8_leader_calls": 0, "bf16_leader_calls": 4}}
+    )
+    with pytest.raises(RuntimeError, match="silently disabled"):
+        fg._check_runtime_dispatch(fake_disabled_int8, None, "bf16", stage="test", expect_int8_indexer=True, is_hhsa_arm=True)
+

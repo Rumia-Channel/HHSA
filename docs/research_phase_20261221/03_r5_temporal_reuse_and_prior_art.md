@@ -44,14 +44,14 @@ Tested across 64 decode steps ($S_0=1024 \to 1088$, $r=4$, $K=32$ blocks [12.5%]
 | # | Policy | Scenarios Passed | Net Selection FLOP Saving (after trigger!) | Worst-Case AMR Loss vs Fresh | Worst-Case Rel-L2 vs Fresh | Failed Adversarial Scenarios |
 |---|---|---:|---:|---:|---:|---|
 | 0 | `fresh_baseline` | 7/7 | `0.00%` | `0.0000` | `0.0000` | None |
-| 1 | `previous_reuse` | **1/7** | `+98.48%` | **`1.0000`** | **`1.5433`** | All 6 non-steady scenarios (**FALSIFIED**) |
-| 2 | `periodic_full` ($\tau=4$) | **3/7** | `+56.57%` | **`1.0000`** | **`1.6792`** | Topic shift, needle, early re-ref, entropy collapse (**FALSIFIED**) |
-| 3 | `partial_candidate_refresh` ($\tau=4$) | **3/7** | `+56.57%` | **`1.0000`** | **`1.6792`** | Same 4 abrupt off-boundary scenarios (**FALSIFIED**) |
+| 1 | `previous_reuse` | **1/7** | `+98.48%` | **`1.0000`** | **`1.5505`** | All 6 non-steady scenarios (**FALSIFIED**) |
+| 2 | `periodic_full` ($\tau=4$, zero rerank) | **2/7** | `+75.02%` | **`1.0000`** | **`1.9923`** | Topic shift, needle, early re-ref, slow drift, entropy collapse (**FALSIFIED**) |
+| 3 | `partial_candidate_refresh` ($\tau=4$, pool rerank) | **3/7** | `+56.57%` | **`1.0000`** | **`1.6792`** | Topic shift, needle, early re-ref, entropy collapse (**FALSIFIED**) |
 | 4a | `confidence_refresh_pool` ($O(C/r)$) | **6/7** | `+61.85%` | **`0.7392`** | **`1.6792`** | **Long-range needle retrieval** (needle outside pool $C$!) |
 | 4b | `confidence_refresh_full_scan` (neg ctrl) | 7/7 | **`0.00%`** | `0.0000` | `0.0000` | None, but **ZERO savings / NET SLOWDOWN on H100** |
-| **5** | **`query_drift_refresh` ($O(D)$, $\delta=0.08$)** | **7/7** | **`+64.17%`** | **`0.0008`** | **`0.0023`** | **NONE (WINNER)** |
-| **6** | **`adaptive_interval` (AIMD + $O(D)$ drift)** | **7/7** | **`+61.20%`** | **`0.0001`** | **`0.0012`** | **NONE (WINNER)** |
-| 7 | `layer_dependent_refresh` (stable tier) | **3/7** | `+56.57%` | **`1.0000`** | **`1.6792`** | Unsafe if layer experiences unexpected shift |
+| **5** | **`query_drift_refresh` ($O(D)$, $\delta=0.08$)** | **7/7** | **`+64.17%`** | **`0.0008`** | **`0.0023`** | **NONE (WINNER on synthetic suite; real-LLM drift unverified)** |
+| **6** | **`adaptive_interval` (AIMD + $O(D)$ drift)** | **7/7** | **`+61.20%`** | **`0.0001`** | **`0.0012`** | **NONE (WINNER on synthetic suite; real-LLM drift unverified)** |
+| 7 | `layer_dependent_refresh` ($\tau/2$ pool rerank) | **4/7** | `+37.74%` | **`1.0000`** | **`1.6398`** | Topic shift, needle, entropy collapse |
 | 8 | `leader_follower_temporal_ema` ($\alpha=0.7$) | **5/7** | `+64.17%` | `0.0208` | **`0.3907`** | Long-horizon drift, entropy collapse (**EMA lag hurts lossy skip!**) |
 
 **Key Structural Discovery:** During development, omitting sink-pinning on the reuse path caused silent sink eviction, and `include_newly_completed_blocks=True` proved strictly mandatory to pass `newly_added_critical_token` — both are now enforced by unit tests (`test_r5_feature_flag_off_zero_regression_and_sink_preservation`).

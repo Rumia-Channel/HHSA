@@ -240,7 +240,7 @@ def plot_all(data_dir: Path) -> list[Path]:
     scens = r4["answers_8_questions"]["Q6_Q7_Q8_amdahl_and_vram_scenarios"]
     slbls = [
         "Primary B=1\nBF16 64K", "Primary B=1\nBF16 128K", "Chunked B=1\nBF16 128K",
-        "W4A16+Chunk\nB=1 128K", "Batched B=8\nChunk 128K", "Batched B=32\nChunk 64K",
+        "W4A16+Chunk\nB=1 128K", "Batched B=8\nChunk 128K", "Batched B=16\nChunk 64K",
         "Long 256K\nChunk B=1", "Gemma4 12B\nQ4 128K",
     ]
     xx = np.arange(len(scens))
@@ -251,13 +251,13 @@ def plot_all(data_dir: Path) -> list[Path]:
     ax2.set_ylabel("Estimated Total Peak VRAM Reduction via K8V4 (%)")
     ax2.set_xticks(xx)
     ax2.set_xticklabels(slbls, fontsize=7.5)
-    ax2.set_ylim(0, 44)
+    ax2.set_ylim(0, 46)
     ax2.grid(True, axis="y", alpha=0.3)
     ax2r = ax2.twinx()
     ax2r.plot(xx, amdahl_x, "o-", color="#ff7f0e", lw=2.2, label="Amdahl Theoretical Max TPOT Speedup (x)")
     ax2r.set_ylabel("Amdahl Max Decode TPOT Speedup (x, infinite attn speedup)")
     ax2r.set_ylim(0.8, 4.9)
-    ax2.set_title("R4-B: Amdahl TPOT Ceiling & Peak VRAM Floor Across Regimes\n(Primary B=1 unchunked BF16 caps VRAM cut at 2.3–3.4%; B>=8/W4A16 unlocks 15–37%)")
+    ax2.set_title("R4-B: Amdahl TPOT Ceiling & Peak VRAM Floor (Verified H_kv=4)\n(Primary B=1 unchunked BF16 caps VRAM cut at 4.6–6.8%; B>=8/W4A16 unlocks 23–38%)")
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2r.get_legend_handles_labels()
     ax2.legend(h1 + h2, l1 + l2, fontsize=7.3, loc="upper left")

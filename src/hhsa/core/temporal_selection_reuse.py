@@ -428,14 +428,17 @@ class TemporalSelectionReuser:
         need_full = False
         reason = "reuse"
 
-        # Policy 1: previous_reuse (never full-refresh after step 0; keep ref_topk + latest newly completed block)
+        # Policy 1: previous_reuse (reuses ref_topk + mandatory sinks + newly completed blocks, never truncating sinks/new!)
         if pol == "previous_reuse":
-            cand = self._pool_union_with_new(self._ref_topk, n_blocks)
-            # Keep previous topk blocks (replacing lowest-priority non-sink with newly completed block if enabled)
-            topk = cand[:k_eff] if cand.numel() >= k_eff else cand
-            if self.config.include_newly_completed_blocks and n_blocks > 0 and (n_blocks - 1) not in set(topk.tolist()):
-                topk = topk.clone()
-                topk[-1] = n_blocks - 1
+            sinks = list(range(min(self.config.mandatory_sink_blocks, n_blocks)))
+            new_blks = list(range(self._ref_n_blocks, n_blocks)) if (self.config.include_newly_completed_blocks and n_blocks > self._ref_n_blocks) else []
+            if n_blocks > 0 and (n_blocks - 1) not in new_blks:
+                new_blks.append(n_blocks - 1)
+            protected = list(dict.fromkeys(sinks + new_blks))[:k_eff]
+            prot_set = set(protected)
+            rest = [int(x) for x in self._ref_topk.tolist() if int(x) not in prot_set and int(x) < n_blocks]
+            chosen = (protected + rest)[:k_eff]
+            topk = torch.tensor(chosen, dtype=torch.long)
             eff_scores = torch.zeros(n_blocks, dtype=torch.float32)
             eff_scores[: min(n_blocks, self._ref_scores.numel())] = self._ref_scores[: min(n_blocks, self._ref_scores.numel())]
             return (
@@ -455,12 +458,45 @@ class TemporalSelectionReuser:
                 ),
             )
 
-        # Policy 2 & 7 (non-volatile): periodic_full
-        if pol in ("periodic_full", "layer_dependent_refresh"):
+        # Policy 2: periodic_full (pure fixed-interval reuse of ref_topk + new tail, ZERO pool rerank between refreshes!)
+        if pol == "periodic_full":
             if staleness >= self.config.refresh_interval:
                 need_full, reason = True, "periodic_interval"
+            else:
+                sinks = list(range(min(self.config.mandatory_sink_blocks, n_blocks)))
+                new_blks = list(range(self._ref_n_blocks, n_blocks)) if (self.config.include_newly_completed_blocks and n_blocks > self._ref_n_blocks) else []
+                if n_blocks > 0 and (n_blocks - 1) not in new_blks:
+                    new_blks.append(n_blocks - 1)
+                protected = list(dict.fromkeys(sinks + new_blks))[:k_eff]
+                prot_set = set(protected)
+                rest = [int(x) for x in self._ref_topk.tolist() if int(x) not in prot_set and int(x) < n_blocks]
+                topk = torch.tensor((protected + rest)[:k_eff], dtype=torch.long)
+                eff_scores = torch.zeros(n_blocks, dtype=torch.float32)
+                eff_scores[: min(n_blocks, self._ref_scores.numel())] = self._ref_scores[: min(n_blocks, self._ref_scores.numel())]
+                return (
+                    topk,
+                    self._ref_pool,
+                    eff_scores,
+                    StepCostAccounting(
+                        full_scan_blocks=0,
+                        pool_rescore_blocks=0,
+                        trigger_check_flops=0,
+                        selection_flops=0,
+                        indexer_read_bytes=0,
+                        trigger_read_bytes=0,
+                        did_full_refresh=False,
+                        trigger_reason="periodic_zero_rerank_reuse",
+                        staleness_steps=staleness,
+                    ),
+                )
 
-        # Policy 3: partial_candidate_refresh (rerank cached pool + new blocks every step, full scan every tau)
+        # Policy 7 (non-volatile): layer_dependent_refresh (shorter refresh interval tau//2 with pool rerank on stable layers)
+        if pol == "layer_dependent_refresh":
+            eff_tau = max(2, self.config.refresh_interval // 2)
+            if staleness >= eff_tau:
+                need_full, reason = True, "layer_dependent_interval"
+
+        # Policy 3: partial_candidate_refresh (reranks cached pool C + new blocks every step, full scan every tau)
         elif pol == "partial_candidate_refresh":
             if staleness >= self.config.refresh_interval:
                 need_full, reason = True, "periodic_interval"

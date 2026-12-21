@@ -136,6 +136,10 @@ def validate_formal_train_calibration_policy(policy: object) -> Mapping[str, obj
         if not isinstance(record_conditions,Mapping) or not record_conditions: raise ValueError(f"{name}.conditions mapping required")
         if type(record_checkpoint) is not str or not record_checkpoint: raise ValueError(f"{name}.checkpoint must be nonempty string")
         if record_checkpoint != checkpoint: raise ValueError(f"{name}.checkpoint contradicts measurement checkpoint")
+        record_ckpt_sha = record.get("checkpoint_sha256", record.get("checkpoint_hash"))
+        _sha(record_ckpt_sha, f"{name}.checkpoint_sha256")
+        if str(record_ckpt_sha).lower() != str(checkpoint_sha).lower():
+            raise ValueError(f"{name}.checkpoint_sha256 contradicts measurement_provenance.checkpoint_sha256")
         _str(record_metric,f"{name}.metric",provenance["metric"]); _str(record_source,f"{name}.source",TRAIN_CORPUS_V2); _str(record_split,f"{name}.split",SPLIT); _str(record_cal,f"{name}.calibration_source",TRAIN_CORPUS_V2)
         key=(record_id_str,sample_str,str(record_layer),str(record_k),str(record_c)); measurement_key=(str(record_layer),str(record_k),str(record_c),sample_str); 
         if measurement_key in seen_measurement_keys: raise ValueError(f"duplicate measurement target {measurement_key}")
@@ -144,11 +148,35 @@ def validate_formal_train_calibration_policy(policy: object) -> Mapping[str, obj
     # per-layer records; no synthetic source, test source, or missing data hidden.
     k_per_layer,_cleaned_k=_int_keys(dict(p.get("k_per_layer") or {}),"k_per_layer"); c_per_leader,_cleaned_c=_int_keys(dict(p.get("c_per_leader") or {}),"c_per_leader"); 
     if not k_per_layer or not c_per_leader: raise ValueError("k_per_layer/c_per_leader required nonempty")
-    for leader,k_value in k_per_layer.items():
-        if leader not in c_per_leader: raise ValueError(f"C per leader missing for layer {leader}")
+    raw_f2l = p.get("follower_to_leader") or {}
+    f2l: dict[int, int] = {}
+    if isinstance(raw_f2l, Mapping) and raw_f2l:
+        for fk, lv in raw_f2l.items():
+            f2l[int(str(fk))] = int(str(lv))
+    expected_leaders = set(k_per_layer.keys()) - set(f2l.keys())
+    if f2l:
+        if set(c_per_leader.keys()) != expected_leaders:
+            raise ValueError(
+                f"c_per_leader keys {sorted(c_per_leader)} must match leaders {sorted(expected_leaders)} "
+                f"(followers={sorted(f2l)})"
+            )
+        for fid, lid in f2l.items():
+            if lid not in c_per_leader:
+                raise ValueError(f"Follower {fid} maps to non-leader {lid} absent from c_per_leader")
+            if fid in k_per_layer and k_per_layer[fid] > c_per_leader[lid]:
+                raise ValueError(f"Follower {fid} K={k_per_layer[fid]} exceeds leader {lid} C={c_per_leader[lid]}")
+    else:
+        for leader,k_value in k_per_layer.items():
+            if leader not in c_per_leader: raise ValueError(f"C per leader missing for layer {leader}")
     for leader,c_value in c_per_leader.items():
         if leader in k_per_layer and k_per_layer[leader] > c_value: raise ValueError(f"C<K at leader {leader}")
-    measured_layers={int(r.get("layer_idx",r.get("layer",-1))) for r in records if isinstance(r,Mapping)}; k_layers=set(k_per_layer); sample_ids=_ids(provenance["sample_ids"],"sample_ids"); _=sample_ids; _=measured_layers; _=k_layers
+    measured_layers={int(r.get("layer_idx",r.get("layer",-1))) for r in records if isinstance(r,Mapping)}
+    k_layers=set(k_per_layer)
+    if not k_layers.issubset(measured_layers):
+        raise ValueError(f"Policy k_per_layer layers {sorted(k_layers - measured_layers)} absent from measurement_records")
+    sample_ids=set(_ids(provenance["sample_ids"],"sample_ids"))
+    if not seen_samples.issubset(sample_ids):
+        raise ValueError(f"measurement_records sample_ids {sorted(seen_samples - sample_ids)} not listed in provenance.sample_ids")
     return p
 
 

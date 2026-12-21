@@ -109,12 +109,12 @@ def run_r4_analysis(repo_root: Path, out_dir: Path) -> dict[str, Any]:
     slope_dense_us_per_tok = (slope_dense_ms_per_64k * 1000.0) / 65536.0  # ~0.02521 µs/token (all 8 layers combined)
     t_non_attn_h100_ms = t_dense_64 - slope_dense_ms_per_64k  # ~9.051 ms (backbone floor at B=1 BF16!)
 
-    # Cross-check against H100 SXM5 HBM3 Roofline bandwidth (3,350 GB/s peak, ~2,200-2,600 GB/s achieved on 8-layer Split-K):
-    # Qwen3.5-9B 8 full-attn layers, H_kv=2, D=256, BF16 (2B) * 2 (K+V) = 16,384 bytes/token across 8 layers!
-    # For +65,536 tokens -> +1,073,741,824 bytes = 1.0737 GB!
-    # Effective achieved HBM bandwidth of Dense Split-K=16 attention: 1.0737 GB / 1.6521 ms = 650 GB/s (NOT 3.35 TB/s!
-    # Why? Because B=1, H_kv=2, 8 layers has small wave occupancy & Triton launch/reduction overhead, ~19-24% of peak HBM3!).
-    bytes_per_tok_8layers_bf16 = 8 * 2 * 2 * 256 * 2  # 16,384 B/tok (2 KiB/layer * 8 layers)
+    # Cross-check against H100 SXM5 HBM3 Roofline bandwidth (3,350 GB/s peak):
+    # VERIFIED Qwen3.5-9B geometry: 8 full-attention layers, H_kv = 4 (NOT 2!), D = 256, BF16 (2B) * 2 (K+V)
+    # = 8 * 4 * 2 * 256 * 2 = 32,768 bytes/token across 8 layers!
+    # Check against measured `kv_cache_mib`: +65,536 tokens = 2,147,483,648 bytes = EXACTLY 2,048.0 MiB (+ 51.2 MiB GDN = 2,099.2 MiB)!
+    # Effective achieved HBM bandwidth of Dense Split-K=16 attention: 2.1475 GB / 1.6521 ms = ~1,300 GB/s (~39% of H100 3.35 TB/s peak).
+    bytes_per_tok_8layers_bf16 = 8 * 4 * 2 * 256 * 2  # 32,768 B/tok (4 KiB/layer * 8 layers, H_kv=4!)
     achieved_dense_bw_gbs = (bytes_per_tok_8layers_bf16 * 65536 / 1e9) / (slope_dense_ms_per_64k / 1e3)
 
     # Calibrate HHSA Split-K=16 linear model from ALL 5 measured H100 points:
@@ -227,48 +227,41 @@ def run_r4_analysis(repo_root: Path, out_dir: Path) -> dict[str, Any]:
     k_max_128k_bf16 = (dense_attn_128_us - fixed_128_us) / a_k_est
 
     # Q3: Optimal Split-K count R* (analytical occupancy vs workspace/reduction model anchored on H100 132 SMs)
-    # On Qwen3.5-9B B=1, H_kv=2, GQA group=8 -> only 2 KV heads per layer -> 2 threadblocks at R=1 (1.5% SM util!)
-    # With R splits -> 2*R threadblocks. At R=16 -> 32 blocks (24% SMs), R=32 -> 64 blocks (48% SMs), R=64 -> 128 blocks (~97% SMs)
-    # while reduction cost grows ~ 8*R µs (across 8 layers) and workspace grows 8*2*8*R*D*4 B!
+    # On Qwen3.5-9B B=1, H_kv=4 (verified!) -> 4 threadblocks at R=1 (3.0% SM util!)
+    # With R splits -> 4*R threadblocks. At R=16 -> 64 blocks (48.5% SMs), R=32 -> 128 blocks (97% SMs)!
     splitk_sweep = []
     for R in (1, 2, 4, 8, 16, 32, 64):
-        # Measured anchor from h100_splitk_bf16_ab_bench: R=1 @ 128K K=24K -> ~25ms; R=16 -> 11.55ms!
-        waves_penalty = 1.0 + 12.0 / float(R)  # wave under-occupancy factor on 132-SM H100 with H_kv=2
+        waves_penalty = 1.0 + 10.0 / float(R)  # wave under-occupancy factor on 132-SM H100 with H_kv=4
         attn_us_64k = 10240 * 0.021 * waves_penalty
         reduce_us = 18.0 * math.log2(max(2, R)) * 8.0 / 2.0 + 3.5 * R
         ws_kib = (8 * 16 * R * (256 + 1) * 4) / 1024.0
         splitk_sweep.append({
             "num_splits_R": R,
-            "active_blocks_per_layer": 2 * R,
-            "sm_utilization_pct_h100_132sm": round(min(100.0, 100.0 * (2 * R) / 132.0), 1),
+            "active_blocks_per_layer": 4 * R,
+            "sm_utilization_pct_h100_132sm": round(min(100.0, 100.0 * (4 * R) / 132.0), 1),
             "est_8layer_attn_plus_reduce_us_64k": round(attn_us_64k + reduce_us, 1),
             "workspace_kib_8layers": round(ws_kib, 1),
         })
 
     # Q4: KIVI Bandwidth Savings vs Dequantization Break-Even (K_breakeven where K8V4 beats BF16!)
-    # K8V4 saves (1 - 0.58) * a_k_est * K µs, costs ~85 µs dequant/meta -> break-even K_mean = 85 / (0.42 * 0.03615) ~ 5,600 tok!
     k_breakeven_k8v4 = 85.0 / ((1.0 - 0.58) * a_k_est)
 
-    # Q5: Indexer Bottleneck Threshold (where S-scan overtakes sparse attention, and where total HHSA loses to Dense)
-    # Indexer O(S) scan overtakes sparse attention O(K) when a_s * S >= a_k * K -> S / K >= a_k / a_s (~29x!)
-    # For constant K/S = 0.156, Indexer is ~3.4% of sparse attention; for constant K=8192, Indexer overtakes attention at S ~ 236K!
+    # Q5: Indexer Bottleneck Threshold
     s_indexer_overtakes_k8k = (a_k_est * 8192.0) / a_s_us_per_tok
 
     # Q6 & Q7: Amdahl TPOT Ceiling & Peak VRAM Weight/Activation Floor (Primary B=1 vs Independent Scenarios!)
-    # Measured Qwen3.5-9B Peak VRAM at B=1 BF16:
-    #   Weights (9B * 2B) ~ 17,200 MiB (16.8 GiB)
-    #   Main Full-Attn KV (8 layers, H_kv=2, D=256, BF16): 1,024 MiB @ 64K; 2,048 MiB @ 128K; 4,096 MiB @ 256K
-    #   Note: measured `kv_cache_mib` in formal gate includes 24 GDN recurrent state (~51 MiB) + 8 full-attn static KV (2,099.2 MiB @ 64K because static cache preallocated max_len or double-buffered -> exact measured values preserved!)
-    #   Unchunked prefill activation peak: ~9,600 MiB @ 64K, ~18,300 MiB @ 128K!
+    # Verified Qwen3.5-9B (H_kv=4, D=256, 8 full-attn layers) BF16 Full-Attn KV:
+    #   64K = 2,048 MiB (measured kv_cache_mib = 2,099.2 MiB incl. 51.2 MiB GDN) -> 7.4% of 27.8 GiB Peak VRAM
+    #  128K = 4,096 MiB (measured kv_cache_mib = 4,147.2 MiB incl. 51.2 MiB GDN) -> 10.9% of 37.6 GiB Peak VRAM
     scenarios = []
     scenario_specs = [
-        ("Primary_B1_BF16_Unchunked_64K", 1, 65536, 17200.0, 9600.0, 1024.0, 9.05, 1.65),
-        ("Primary_B1_BF16_Unchunked_128K", 1, 131072, 17200.0, 18300.0, 2048.0, 9.05, 3.30),
-        ("Scenario_ChunkedPrefill_B1_BF16_128K", 1, 131072, 17200.0, 1800.0, 2048.0, 9.05, 3.30),
-        ("Scenario_W4A16_Chunked_B1_128K", 1, 131072, 5200.0, 1500.0, 2048.0, 3.10, 3.30),
-        ("Scenario_Batched_B8_Chunked_BF16_128K", 8, 131072, 17200.0, 3200.0, 16384.0, 11.50, 26.40),
-        ("Scenario_Batched_B32_Chunked_BF16_64K", 32, 65536, 17200.0, 4800.0, 32768.0, 16.00, 52.80),
-        ("Scenario_LongCtx_B1_Chunked_BF16_256K", 1, 262144, 17200.0, 1800.0, 4096.0, 9.05, 6.60),
+        ("Primary_B1_BF16_Unchunked_64K", 1, 65536, 17200.0, 9200.0, 2048.0, 9.05, 1.65),
+        ("Primary_B1_BF16_Unchunked_128K", 1, 131072, 17200.0, 17200.0, 4096.0, 9.05, 3.30),
+        ("Scenario_ChunkedPrefill_B1_BF16_128K", 1, 131072, 17200.0, 1800.0, 4096.0, 9.05, 3.30),
+        ("Scenario_W4A16_Chunked_B1_128K", 1, 131072, 5200.0, 1500.0, 4096.0, 3.10, 3.30),
+        ("Scenario_Batched_B8_Chunked_BF16_128K", 8, 131072, 17200.0, 3200.0, 32768.0, 11.50, 26.40),
+        ("Scenario_Batched_B16_Chunked_BF16_64K", 16, 65536, 17200.0, 3600.0, 32768.0, 13.50, 26.40),
+        ("Scenario_LongCtx_B1_Chunked_BF16_256K", 1, 262144, 17200.0, 1800.0, 8192.0, 9.05, 6.60),
         ("Scenario_Gemma4_12B_Q4_Chunked_B1_128K", 1, 131072, 7200.0, 1600.0, 1600.0, 4.20, 2.60),
     ]
     for name, B, S_sc, w_mib, act_mib, kv_bf16_mib, bb_ms, attn_dense_ms in scenario_specs:

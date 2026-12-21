@@ -139,6 +139,8 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
         policy_json: Path | None = None,
         k_overrides: Sequence[str] = (),
         eval_tier: str = "formal",
+        n_books: int = 8,
+        max_wall_s: int = 3300,
     ) -> tuple[str, ...]:
         stage_out = stages_root / stage_id
         cmd = [
@@ -150,6 +152,8 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
             "--corpus-dir", str(paths.dev_corpus_dir),
             "--lengths", *[str(int(L)) for L in lengths],
             "--budget-specs", *list(budget_specs),
+            "--n-books", str(int(n_books)),
+            "--max-wall-s", str(int(max_wall_s)),
             "--kv-mode", kv_mode,
             "--bf16-num-splits", str(bf16_splits),
             "--kivi-num-splits", str(kivi_splits),
@@ -165,15 +169,14 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
             cmd.extend(["--layer-k-override", *list(k_overrides)])
         return tuple(cmd)
 
+    p0_report_path = stages_root / "P0_gpu_kernel_and_graph_gate" / "p0_gate_report.json"
     stages: list[Stage] = [
         Stage(
             stage_id="P0_gpu_kernel_and_graph_gate",
             command=(
-                py, "-m", "pytest", "-q",
-                "tests/test_p0_runtime_audit_and_int8_kivi.py",
-                "tests/test_d512_int4_packing.py",
-                "tests/test_graph_state_snapshot.py",
-                "tests/test_p0_research_phase_hardening.py",
+                py, "-m", "hhsa.eval.p0_gpu_gate",
+                "--mode", "gpu",
+                "--out-json", str(p0_report_path),
             ),
             artifacts=("p0_gate_report.json",),
             timeout_s=900.0,
@@ -356,10 +359,12 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
                     "R1_matched_scaling_16k_128k",
                     paths.arm8a_checkpoint,
                     lengths=(16384, 32768, 65536, 98304, 131072),
-                    budget_specs=("4096:16384", "8192:32768", "16384:65536"),
+                    budget_specs=("8192:32768", "16384:65536", "32768:131072"),
                     kv_mode="kivi_k8v4",
                     use_int8=True,
                     kivi_splits=16,
+                    n_books=8,
+                    max_wall_s=6600,
                 ),
                 artifacts=("p8b_formal_gate_summary.json",),
                 depends_on=("P3a_formal_k8v4_int8_arm8a",),
@@ -373,9 +378,10 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
 
 def validate_pipeline_cli_flags(stages: Sequence[Stage]) -> list[dict[str, Any]]:
     """Parse EVERY stage's CLI flags against the ACTUAL module `argparse.ArgumentParser` (CPU-only)."""
-    from hhsa.eval import p1_auto_budget_calibrate, p1_collect_train_corpus_v2_curves, p8b_formal_gate
+    from hhsa.eval import p0_gpu_gate, p1_auto_budget_calibrate, p1_collect_train_corpus_v2_curves, p8b_formal_gate
 
     parsers = {
+        "hhsa.eval.p0_gpu_gate": p0_gpu_gate.build_arg_parser(),
         "hhsa.eval.p1_collect_train_corpus_v2_curves": p1_collect_train_corpus_v2_curves.build_arg_parser(),
         "hhsa.eval.p1_auto_budget_calibrate": p1_auto_budget_calibrate.build_arg_parser(),
         "hhsa.eval.p8b_formal_gate": p8b_formal_gate.build_arg_parser(),
@@ -396,13 +402,34 @@ def validate_pipeline_cli_flags(stages: Sequence[Stage]) -> list[dict[str, Any]]
     return validated
 
 
+def validate_stage_semantic_gate(stage: Stage, stage_dir: Path) -> None:
+    """Fail closed if a completed stage artifact reports semantic gate failure or incompleteness.
+
+    Prevents a failed/incomplete P0 or P3a run from silently unlocking downstream stages (e.g. P3b).
+    """
+    if "p0_gate_report.json" in stage.artifacts:
+        rep = json.loads((stage_dir / "p0_gate_report.json").read_text(encoding="utf-8"))
+        if rep.get("passed") is not True or rep.get("gpu_verified") is not True:
+            raise RuntimeError(f"Stage {stage.stage_id} failed P0 GPU verification: {rep}")
+    if "p8b_formal_gate_summary.json" in stage.artifacts:
+        summ = json.loads((stage_dir / "p8b_formal_gate_summary.json").read_text(encoding="utf-8"))
+        if summ.get("status") != "ok":
+            raise RuntimeError(f"Stage {stage.stage_id} incomplete (status={summ.get('status')!r})")
+        if stage.metadata.get("eval_tier") == "formal" and summ.get("formal_gate_passed") is not True:
+            raise RuntimeError(
+                f"Stage {stage.stage_id} did not pass formal gate "
+                f"(formal_gate_passed={summ.get('formal_gate_passed')}, gate_outcome={summ.get('gate_outcome')!r}); "
+                "blocking downstream stages"
+            )
+
+
 def run_r6_cpu_readiness_audit(out_dir: Path) -> dict[str, Any]:
     """Run complete CPU-only R6 readiness check (zero GPU/Compute) and emit readiness JSON."""
     out_dir.mkdir(parents=True, exist_ok=True)
     art_root = Path.home() / "HHSA_artifacts"
     base_paths = PipelinePaths(
         run_dir=out_dir / "dry_run_base",
-        model_root=Path("/vol/models/Qwen3.5-9B-Base"),
+        model_root=Path("/vol/models"),  # parent root; p8b_formal_gate appends repo/revision
         arm8a_checkpoint=art_root / "runs_c1_c3" / "arm8a_64k128k_ranking_h100" / "indexer.pt",
         arm8c_checkpoint=art_root / "runs_c4" / "arm8c_64k128k_output_h100" / "indexer.pt",
         train_corpus_dir=art_root / "datasets" / "train_corpus_v2",
@@ -412,7 +439,7 @@ def run_r6_cpu_readiness_audit(out_dir: Path) -> dict[str, Any]:
 
     tier_summaries = {}
     for tier, cap in (("tier_10_usd", 10.0), ("tier_20_usd", 20.0), ("tier_40_usd", 40.0), ("tier_60_usd", 60.0)):
-        t_paths = PipelinePaths(**{**base_paths.__dict__, "run_dir": out_dir / f"dry_run_{tier}"})
+        t_paths = PipelinePaths(**{**base_paths.__dict__, "run_dir": out_dir / f"dry_run_v2_{tier}"})
         stages = build_p0_p3_stages(t_paths, tier=tier)
         cli_check = validate_pipeline_cli_flags(stages)
         est_total = round(sum(s.estimated_cost_usd for s in stages), 2)

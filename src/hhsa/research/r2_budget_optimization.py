@@ -677,31 +677,34 @@ def run_r2_analysis(repo_root: Path, out_dir: Path, train_jsonl: Path | None = N
         for kv in k_grid_tiny:
             nll_t, m_t = model.eval_config(cal_train, k_per_layer={lid: kv})
             nll_v, m_v = model.eval_config(cal_val, k_per_layer={lid: kv})
-            per_layer_tr[lid]["true_dnll"].append(max(0.0, nll_t - dense_nll_tr))
-            per_layer_va[lid]["true_dnll"].append(max(0.0, nll_v - dense_nll_va))
+            per_layer_tr[lid]["true_dnll"].append(float(nll_t - dense_nll_tr))
+            per_layer_va[lid]["true_dnll"].append(float(nll_v - dense_nll_va))
             for p in proxy_names:
                 per_layer_tr[lid][p].append(float(m_t[lid][p]))
                 per_layer_va[lid][p].append(float(m_v[lid][p]))
 
-    # Compute rank correlations (across all 8 * 5 non-dense points) between cal_train proxy and cal_val true ΔNLL
+    # Compute rank correlations (across all 8 * 5 non-dense points; note clustered layer/K structure!)
+    # between cal_train proxy and unseen cal_val true ΔNLL
     proxy_eval: dict[str, dict[str, Any]] = {}
     y_val_all = np.array([per_layer_va[l]["true_dnll"][ki] for l in range(8) for ki in range(len(k_grid_tiny) - 1)])
+    y_tr_all = np.array([per_layer_tr[l]["true_dnll"][ki] for l in range(8) for ki in range(len(k_grid_tiny) - 1)])
     for p in proxy_names + ["true_dnll"]:
         x_tr_all = np.array([per_layer_tr[l][p][ki] for l in range(8) for ki in range(len(k_grid_tiny) - 1)])
         rho, p_rho = spearmanr(x_tr_all, y_val_all)
         tau, p_tau = kendalltau(x_tr_all, y_val_all)
         r_lin, _ = pearsonr(x_tr_all, y_val_all)
-        # Fit simple linear predictor on cal_train -> measure out-of-sample MAE on cal_val ΔNLL
-        y_tr_all = np.array([per_layer_tr[l]["true_dnll"][ki] for l in range(8) for ki in range(len(k_grid_tiny) - 1)])
-        slope, intercept = np.polyfit(x_tr_all, y_tr_all, 1)
-        x_va_all = np.array([per_layer_va[l][p][ki] for l in range(8) for ki in range(len(k_grid_tiny) - 1)])
-        oos_mae = float(np.mean(np.abs((slope * x_va_all + intercept) - y_val_all)))
+        # Predict unseen cal_val ΔNLL strictly from cal_train features (never self-predicting cal_val from cal_val!)
+        if p == "true_dnll":
+            oos_mae = float(np.mean(np.abs(x_tr_all - y_val_all)))
+        else:
+            slope, intercept = np.polyfit(x_tr_all, y_tr_all, 1)
+            oos_mae = float(np.mean(np.abs((slope * x_tr_all + intercept) - y_val_all)))
         proxy_eval[p] = {
             "spearman_rho_vs_unseen_val_dnll": round(float(rho), 4),
-            "spearman_p": round(float(p_rho), 6),
+            "spearman_p_descriptive_clustered": round(float(p_rho), 6),
             "kendall_tau_vs_unseen_val_dnll": round(float(tau), 4),
             "pearson_r_vs_unseen_val_dnll": round(float(r_lin), 4),
-            "oos_dnll_linear_mae": round(oos_mae, 6),
+            "oos_dnll_mae_from_cal_train": round(oos_mae, 6),
         }
 
     # Test actual end-to-end joint multi-layer ΔNLL when optimizing a total budget B_K = 256 (mean K=32, 25% of 128)

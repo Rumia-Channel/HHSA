@@ -473,10 +473,14 @@ class AuditedFullModelGraphRunner:
             self.reset_cursor(first_token, int(start_pos))
             self._graph = g; self.audit = GraphExecutionAudit(mode="full_model_graph",captured=True,fallback_to_eager=False,graph_replay_count=0,capture_error=None)
         except Exception as exc:
-            restore_capture_state()
+            if not restore_capture_state():
+                raise RuntimeError(
+                    f"CUDA Graph capture failed ({type(exc).__name__}: {exc}) AND state rollback failed "
+                    f"({restore_failed[-1] if restore_failed else 'unknown'}); refusing eager fallback on mutated cache"
+                ) from exc
             if self._static_tok is not None and self._static_cp is not None:
                 self.reset_cursor(first_token, int(start_pos))
-            self._graph=None; self.audit=GraphExecutionAudit(mode="full_model_graph",captured=False,fallback_to_eager=True,graph_replay_count=0,capture_error=f"{type(exc).__name__}: {exc}" + (f"; {restore_failed[-1]}" if restore_failed else ""))
+            self._graph=None; self.audit=GraphExecutionAudit(mode="full_model_graph",captured=False,fallback_to_eager=True,graph_replay_count=0,capture_error=f"{type(exc).__name__}: {exc}")
         return self.audit
 
     @torch.inference_mode()

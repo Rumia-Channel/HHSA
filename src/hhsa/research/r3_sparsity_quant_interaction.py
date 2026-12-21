@@ -319,16 +319,17 @@ def run_r3_analysis(out_dir: Path) -> dict[str, Any]:
             inter_k8v4_int8.append(e_f - sum_8)
             inter_k4v4_int8.append(e_h - sum_4)
 
-            # Analytical theoretical upper bound (triangle inequality + Lipschitz softmax bound 2*||Δlogits||_inf * ||V||_max):
-            # Compare empirical E_joint vs worst-case analytical bound to test bound tightness!
+            # Analytical theoretical upper bound using EXACT swapped attention mass (symmetric difference of masks!)
+            # + Lipschitz softmax bound 2*||Δlogits||_inf * ||V||_max:
             dropped_mass = float((p_dense * (~mask_bf16).view(1, 1, -1).float()).sum(dim=-1).mean().item())
+            swapped_mask = mask_bf16 ^ mask_int8
+            swapped_mass = float((p_dense * swapped_mask.view(1, 1, -1).float()).sum(dim=-1).mean().item())
             vmax_ratio = float((v.norm(dim=-1).amax() / out_fp32.norm(dim=-1).mean().clamp_min(1e-8)).item())
             dk8_inf = float((torch.matmul(q, (k_k8 - k).transpose(-2, -1)).abs().amax() / math.sqrt(D)).item())
             dk4_inf = float((torch.matmul(q, (k_k4 - k).transpose(-2, -1)).abs().amax() / math.sqrt(D)).item())
             dv4_ratio = float(((v_v4 - v).norm(dim=-1).amax() / out_fp32.norm(dim=-1).mean().clamp_min(1e-8)).item())
-            # Exact triangle upper bound: 2 * dropped_mass * vmax_ratio + 2 * dk_inf * vmax_ratio + dv4_ratio + 2 * swap * vmax_ratio
-            bound_8 = max(1e-8, 2.0 * dropped_mass * vmax_ratio + 2.0 * dk8_inf * vmax_ratio + dv4_ratio + 2.0 * swap * vmax_ratio)
-            bound_4 = max(1e-8, 2.0 * dropped_mass * vmax_ratio + 2.0 * dk4_inf * vmax_ratio + dv4_ratio + 2.0 * swap * vmax_ratio)
+            bound_8 = max(1e-8, 2.0 * dropped_mass * vmax_ratio + 2.0 * dk8_inf * vmax_ratio + dv4_ratio + 2.0 * swapped_mass * vmax_ratio)
+            bound_4 = max(1e-8, 2.0 * dropped_mass * vmax_ratio + 2.0 * dk4_inf * vmax_ratio + dv4_ratio + 2.0 * swapped_mass * vmax_ratio)
             tightness_k8v4_int8.append(e_f / bound_8)
             tightness_k4v4_int8.append(e_h / bound_4)
 

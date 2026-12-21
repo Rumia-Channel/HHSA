@@ -155,9 +155,105 @@ def build_arg_parser():
     p.add_argument("--k-grid", type=str, default="4096,8192,12288,16384,32768")
     p.add_argument("--c-grid", type=str, default="16384,32768,65536")
     p.add_argument("--n-samples", type=int, default=8)
+    p.add_argument("--model-revision", type=str, default="68c46c4b3498877f3ef123c856ecfde50c39f404")
+    p.add_argument("--follower-to-leader", type=str, default="11:7,19:15,23:15,31:27")
     p.add_argument("--verify-corpus-sha256", action="store_true", default=False)
     p.add_argument("--dry-run-validate", action="store_true", default=False, help="Validate CLI args & corpus/checkpoint paths only; never emit fake curves")
     return p
+
+
+def collect_curves_bundle_with_callback(
+    *,
+    corpus_dir: Path,
+    checkpoint_path: Path,
+    out_json: Path,
+    layer_indices: Sequence[int],
+    k_grid: Sequence[int],
+    c_grid: Sequence[int],
+    measure_output_rel_l2: OutputMeasure,
+    sample_ids: Sequence[str],
+    model_revision: str,
+    follower_to_leader: Mapping[int, int],
+    verify_corpus_sha256: bool = True,
+    measurement_kind: str = "measured",
+    measurement_verified: bool = True,
+) -> dict[str, object]:
+    """Orchestrate full provenance-linked curve bundle serialization for `p1_auto_budget_calibrate --formal`."""
+    from hhsa.core.calibration_provenance import sha256_file as _sha256_file
+
+    validate_train_corpus_v2(corpus_dir, verify_sha256=verify_corpus_sha256)
+    ckpt_sha = _sha256_file(checkpoint_path)
+    conditions = {
+        "split": "train",
+        "model_revision": str(model_revision),
+        "checkpoint_sha256": ckpt_sha,
+        "n_samples": len(sample_ids),
+    }
+    curves, _ = collect_layer_curves(
+        layer_indices=layer_indices,
+        k_candidates=list(k_grid),
+        measure_output_rel_l2=measure_output_rel_l2,
+        corpus_dir=corpus_dir,
+        verify_corpus_sha256=verify_corpus_sha256,
+        measurement_kind=measurement_kind,
+        measurement_verified=measurement_verified,
+    )
+    records = []
+    rec_idx = 0
+    for curve in curves:
+        for kv, err in zip(curve.k_candidates, curve.output_rel_l2):
+            c_use = max(kv, min(c for c in c_grid if c >= kv))
+            for sid in sample_ids:
+                rec_idx += 1
+                records.append({
+                    "record_id": f"rec-{rec_idx:05d}",
+                    "sha256": ckpt_sha,
+                    "sample_id": str(sid),
+                    "layer_idx": int(curve.layer_idx),
+                    "k": int(kv),
+                    "c": int(c_use),
+                    "output_rel_l2": float(err),
+                    "checkpoint": str(checkpoint_path),
+                    "checkpoint_sha256": ckpt_sha,
+                    "conditions": conditions,
+                    "metric": "output_rel_l2",
+                    "source": TRAIN_CORPUS_V2,
+                    "split": "train",
+                    "calibration_source": TRAIN_CORPUS_V2,
+                })
+    bundle: dict[str, object] = {
+        "calibration_source": TRAIN_CORPUS_V2,
+        "split": "train",
+        "measurement_kind": measurement_kind,
+        "measurement_verified": bool(measurement_verified),
+        "follower_to_leader": {str(int(k)): int(v) for k, v in sorted(follower_to_leader.items())},
+        "measurement_provenance": {
+            "source_corpus": TRAIN_CORPUS_V2,
+            "source_sha256": TRAIN_CORPUS_SHA256,
+            "train_jsonl_sha256": TRAIN_JSONL_SHA256,
+            "sample_ids": [str(s) for s in sample_ids],
+            "measurement_records": records,
+            "checkpoint": str(checkpoint_path),
+            "checkpoint_sha256": ckpt_sha,
+            "conditions": conditions,
+            "k": {"k_candidates": [int(x) for x in k_grid]},
+            "c": {"c_candidates": [int(x) for x in c_grid]},
+            "metric": "output_rel_l2",
+            "split": "train",
+            "calibration_source": TRAIN_CORPUS_V2,
+        },
+        "curves": [
+            {
+                "layer_idx": int(c.layer_idx),
+                "k_candidates": [int(x) for x in c.k_candidates],
+                "output_rel_l2": [float(x) for x in c.output_rel_l2],
+            }
+            for c in curves
+        ],
+    }
+    out_json.parent.mkdir(parents=True, exist_ok=True)
+    out_json.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
+    return bundle
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -173,8 +269,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         raise RuntimeError(
             "Real train_corpus_v2 curve collection requires CUDA GPU (refusing to fabricate synthetic curves under formal CLI)."
         )
-    raise RuntimeError(
-        "GPU forward-pass measurement harness must be invoked with a loaded model/adapter callback via collect_layer_curves()."
+    raise NotImplementedError(
+        "GPU-side frozen-backbone forward-pass measurement loop is NOT yet wired into main(); "
+        "wire HuggingFace model loader -> collect_curves_bundle_with_callback() before launching P1a/P1c on GPU."
     )
 
 
