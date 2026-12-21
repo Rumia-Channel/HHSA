@@ -345,11 +345,12 @@ class Gemma4Adapter(_HybridAdapter):
         self._kv_slice_overrides: list[tuple[nn.Module, str, Any, bool]] = []
 
     def _decoder(self, model: nn.Module) -> nn.Module:
-        if model.config.model_type == self.model_family:
+        model_type = str(getattr(model.config, "model_type", ""))
+        if model_type in (self.model_family, "gemma4_unified"):
             return model.model.language_model
-        if model.config.model_type == "gemma4_text":
+        if model_type in ("gemma4_text", "gemma4_unified_text"):
             return model.model
-        raise ValueError(f"Expected a Gemma4 model, got {model.config.model_type!r}")
+        raise ValueError(f"Expected a Gemma4 model, got {model_type!r}")
 
     def install(self, model: nn.Module) -> nn.Module:
         model = super().install(model)
