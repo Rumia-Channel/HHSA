@@ -788,9 +788,7 @@ class StaticFusedSparseBackend:
         if tq > 1:
             self._audit_counts["prefill_calls"] += 1
             if lid in self.indexer_cache_layers:
-                layer_idx_mod = self.indexer_bank.get_layer(lid)
-                raw_k = layer_idx_mod.project_k_raw(inputs.hidden_states)
-                self.indexer_cache.prefill_layer(
+                layer_idx_mod = self.indexer_bank.get_layer(lid); raw_k = layer_idx_mod.project_k_raw(inputs.hidden_states); prefill_blocks = self.indexer_cache.prefill_layer(
                     lid,
                     raw_k,
                     k_norm=layer_idx_mod.k_norm,
@@ -802,9 +800,12 @@ class StaticFusedSparseBackend:
                 if lid in self.int8_caches:
                     n_blks = tq // self.block_size
                     if n_blks > 0:
-                        self.int8_caches[lid].prefill_from_float(
-                            self.indexer_cache.block_keys(lid)[0, 0, :n_blks]
-                        )
+                        if self.indexer_cache.has_bf16_block_cache(lid):
+                            k_prefill = self.indexer_cache.block_keys(lid)[0, 0, :n_blks]
+                        else:
+                            k_prefill = prefill_blocks[0, 0, :n_blks]
+                        if k_prefill is None: raise RuntimeError("INT8 prefill blocks unavailable; refusing silent fallback")
+                        self.int8_caches[lid].prefill_from_float(k_prefill)
             k_act = k[:, :, :tq, :]
             v_act = v[:, :, :tq, :]
             n_rep = int(q.shape[1]) // int(k_act.shape[1])

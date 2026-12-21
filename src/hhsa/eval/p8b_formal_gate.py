@@ -263,6 +263,28 @@ def parse_layer_int_map(specs: Sequence[str] | None) -> dict[int, int]:
     return out
 
 
+def parse_follower_to_leader(specs: str | Sequence[str] | Mapping[int, int] | None) -> dict[int, int]:
+    """Parse shared-KV F=L, F:L, comma/space lists; F=leader,F=leader; preserves empty."""
+    if not specs: return {}
+    if isinstance(specs, Mapping): return {int(k): int(v) for k, v in specs.items()}
+    if isinstance(specs, str): raw_items = [x for x in re.split(r"[,\s]+", specs.strip()) if x]
+    else:
+        raw_items=[]
+        for raw in specs:
+            raw_items.extend(x for x in re.split(r"[,\s]+", str(raw).strip()) if x)
+    out: dict[int,int]={}
+    for raw in raw_items:
+        if "=" in raw: left,right=raw.split("=",1)
+        elif ":" in raw: left,right=raw.split(":",1)
+        else: raise ValueError(f"follower:leader spec must be F=L or F:L, got {raw!r}")
+        try: follower=int(left.strip()); leader=int(right.strip())
+        except ValueError as exc: raise ValueError(f"integer follower/leader expected, got {raw!r}") from exc
+        if follower <0 or leader <0 or follower==leader: raise ValueError(f"invalid follower/leader {raw!r}")
+        if follower in out and out[follower]!=leader: raise ValueError(f"duplicate follower {follower}")
+        out[follower]=leader
+    return out
+
+
 def parse_budget_specs(
     budget_specs: Sequence[str] | None = None,
     k_tokens: Sequence[int] | None = None,
@@ -1979,28 +2001,21 @@ def extract_model_facts(model: Any) -> dict[str, Any]:
     if layer_types is None:
         raise ValueError("Model text config has no layer_types; cannot derive full_attention_layers dynamically")
     full_attn_layers = [int(i) for i, lt in enumerate(layer_types) if str(lt) == "full_attention"]
-    if not full_attn_layers:
-        raise ValueError("Model config contains no full_attention layers")
-    num_q_heads = int(text_cfg.num_attention_heads)
-    head_dim = int(getattr(text_cfg, "head_dim", int(text_cfg.hidden_size) // num_q_heads))
-    invalid_f2l = sorted(
-        lid
-        for lid in set(DEFAULT_F2L.keys()) | set(DEFAULT_F2L.values())
-        if lid not in full_attn_layers
-    )
-    if invalid_f2l:
-        raise ValueError(
-            f"Dynamic full_attention_layers={full_attn_layers} is incompatible with proven "
-            f"Selective g4 mapping {DEFAULT_F2L} (unexpected layers {invalid_f2l})"
-        )
+    if not full_attn_layers: raise ValueError("Model config contains no full_attention layers")
+    num_q_heads = int(text_cfg.num_attention_heads); per_layer = getattr(text_cfg, "per_layer_config", None) or []
+    if isinstance(per_layer, Mapping):
+        full_per = [per_layer.get(i, per_layer.get(str(i))) for i in full_attn_layers if i in per_layer or str(i) in per_layer]
+    elif isinstance(per_layer, Sequence):
+        full_per = [per_layer[i] for i in full_attn_layers if i < len(per_layer)]
+    else:
+        full_per = []
+    full_per = [x for x in full_per if x is not None]; full_cfg = full_per[0] if full_per else text_cfg
+    head_dim = int(getattr(text_cfg, "global_head_dim", None) or getattr(full_cfg, "head_dim", None) or getattr(text_cfg, "head_dim", int(text_cfg.hidden_size) // num_q_heads))
+    num_kv_heads = int(getattr(text_cfg, "num_global_key_value_heads", None) or getattr(full_cfg, "num_key_value_heads", None) or getattr(text_cfg, "num_key_value_heads", 1) or 1)
     return {
-        "vocab_size": int(text_cfg.vocab_size),
-        "num_q_heads": num_q_heads,
-        "head_dim": head_dim,
-        "hidden_size": int(text_cfg.hidden_size),
-        "num_hidden_layers": int(text_cfg.num_hidden_layers),
-        "full_attention_layers": full_attn_layers,
-        "follower_to_leader": {str(k): int(v) for k, v in sorted(DEFAULT_F2L.items())},
+        "vocab_size": int(text_cfg.vocab_size), "num_q_heads": num_q_heads, "num_kv_heads": num_kv_heads, "head_dim": head_dim,
+        "hidden_size": int(text_cfg.hidden_size), "num_hidden_layers": int(text_cfg.num_hidden_layers), "full_attention_layers": full_attn_layers,
+        "follower_to_leader": {}, "follower_to_leader_native": {}, "layer_types": [str(x) for x in (layer_types or [])],
     }
 
 
@@ -2281,7 +2296,9 @@ def run_retrieval_trial(
 def _check_runtime_dispatch(backend: Any, cache: Any, kv_mode: str = "bf16", *, stage: str = "") -> dict[str, Any]:
     """Shared runtime checks for NLL/retrieval/speed; independent of `skip_speed`."""
     if kv_mode != "bf16": _check_kivi_zero_dual_retention(cache, kv_mode)
-    if not hasattr(backend, "runtime_audit"): raise RuntimeError("backend.runtime_audit missing; cannot verify no silent fallbacks")
+    if not hasattr(backend, "runtime_audit"):
+        if kv_mode == "bf16": return {}  # native Dense has no HHSA dispatch to check
+        raise RuntimeError("backend.runtime_audit missing; cannot verify KIVI/INT8 no silent fallbacks")
     audit = backend.runtime_audit(cache=cache); counts = audit.get("dispatch_counts", {}) or {}; where = f" stage={stage}" if stage else ""
     if int(counts.get("silent_fallbacks", 0) or 0) != 0: raise RuntimeError(f"silent_fallbacks{where}: {counts}")
     if kv_mode != "bf16" and int(counts.get("kivi_decode_calls", 0) or 0) <= 0: raise RuntimeError(f"KIVI kernel did not fire{where}: {counts}")
@@ -2627,7 +2644,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
     checkpoint_sha = str(env["checkpoint_sha256"])
     model_key = str(env.get("model_key", getattr(args, "model_key", DEFAULT_MODEL_KEY)) or DEFAULT_MODEL_KEY)
     follower_arg = getattr(args, "follower_to_leader", None)
-    explicit_follower = parse_layer_int_map(follower_arg or "")
+    explicit_follower = parse_follower_to_leader(follower_arg or "")
     if follower_arg is not None:
         follower_to_leader = explicit_follower
     else:

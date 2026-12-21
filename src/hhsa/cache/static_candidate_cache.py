@@ -107,7 +107,7 @@ class StaticIndexerKVCache:
 
     def reset(self) -> None:
         for lid in self.active_layers:
-            self._block_keys[lid].zero_()
+            if lid in self._block_keys: self._block_keys[lid].zero_()
             self._pending_raw[lid].zero_()
         for lid in self._unrot_block_keys:
             self._unrot_block_keys[lid].zero_()
@@ -125,37 +125,25 @@ class StaticIndexerKVCache:
         rms_norm_eps: float = 1e-6,
     ) -> torch.Tensor:
         """Populate static buffers from a contiguous prefill sequence `[1, Hk, T, D]`."""
-        lid = int(layer_idx)
-        bk = self._block_keys[lid]
-        pr = self._pending_raw[lid]
-        bk.zero_()
-        pr.zero_()
-
-        r = self.block_size
-        b, hk, t_len, d = raw_keys.shape
+        lid = int(layer_idx); bk = self._block_keys.get(lid); pr = self._pending_raw[lid]
+        if bk is not None: bk.zero_()
+        pr.zero_(); r = self.block_size; b, hk, t_len, d = raw_keys.shape
         if b != 1 or hk != self.num_k_heads or d != self.head_dim:
-            raise ValueError(
-                f"Expected raw_keys [1, {self.num_k_heads}, T, {self.head_dim}], got {tuple(raw_keys.shape)}"
-            )
-        n_full = t_len // r
-        used = n_full * r
+            raise ValueError(f"Expected raw_keys [1, {self.num_k_heads}, T, {self.head_dim}], got {tuple(raw_keys.shape)}")
+        n_full = t_len // r; used = n_full * r; roped: torch.Tensor | None = None
         if n_full > 0:
             blk_slice = raw_keys[:, :, :used, :].view(1, hk, n_full, r, d).to(torch.float32)
-            if pre_pool_k_norm:
-                blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
-            pooled = blk_slice.mean(dim=3).to(self.dtype)
-            normed = k_norm(pooled) if k_norm is not None else pooled
-            if lid in self._unrot_block_keys:
-                self._unrot_block_keys[lid][:, :, :n_full, :].copy_(normed.detach())
-            blk_start_pos = torch.arange(0, used, r, device=self.device, dtype=torch.long).view(1, n_full)
-            roped = apply_rope_from_positions(
-                normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
-            ).detach()
-            bk[:, :, :n_full, :].copy_(roped)
+            if pre_pool_k_norm: blk_slice = rms_normalize_no_weight(blk_slice, eps=rms_norm_eps)
+            pooled = blk_slice.mean(dim=3).to(self.dtype); normed = k_norm(pooled) if k_norm is not None else pooled
+            if lid in self._unrot_block_keys: self._unrot_block_keys[lid][:, :, :n_full, :].copy_(normed.detach())
+            blk_start_pos = torch.arange(0, used, r, device=self.device, dtype=torch.long).view(1, n_full); roped = apply_rope_from_positions(normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim).detach()
+            if bk is not None:
+                bk[:, :, :n_full, :].copy_(roped);
         rem = t_len - used
-        if rem > 0:
-            pr[:, :, :rem, :].copy_(raw_keys[:, :, used:, :].to(self.dtype))
-        return bk
+        if rem > 0: pr[:, :, :rem, :].copy_(raw_keys[:, :, used:, :].to(self.dtype))
+        if bk is not None: return bk
+        if roped is not None: return roped
+        return raw_keys.new_empty((1, hk, 0, d))
 
     @torch.no_grad()
     def decode_update_inplace(
