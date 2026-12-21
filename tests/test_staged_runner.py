@@ -58,14 +58,14 @@ def test_success_artifacts_checkpoint_and_resume_without_duplicate_execution(tmp
     first_artifacts = runner.state.stages["P0"]["artifacts"]; name = next(iter(first_artifacts)); info = first_artifacts[name]; assert len(info["sha256"]) == 64; assert info["bytes"] == len(b"alpha")
     original = (run_dir / "stages" / "P0" / "a.txt").read_bytes(); assert original == b"alpha"
 
-    calls.clear(); torn_down.clear(); resumed = StagedRunner(stages, run_dir, run_id="r1"); resumed.run(dry_run=False, resume=True, executor=executor, setup=setup, teardown=teardown); assert calls == []; assert torn_down == [(True, None)]; assert (run_dir / "stages" / "P0" / "a.txt").read_bytes() == original
+    calls.clear(); torn_down.clear(); resumed = StagedRunner(stages, run_dir, run_id="r1"); resumed.run(dry_run=False, resume=True, executor=executor, setup=setup, teardown=teardown); assert calls == []; assert torn_down == []; assert (run_dir / "stages" / "P0" / "a.txt").read_bytes() == original
     calls.clear(); torn_down.clear(); partial = StagedRunner(stages, run_dir, run_id="r1")
     # Same completed run cannot be re-run with `resume=False`, but it must not delete
     # previous outputs; a fresh run_dir or verified resume is required.
     with pytest.raises(StageError):
         partial.run(dry_run=False, resume=False, executor=executor, setup=setup, teardown=teardown)
     assert (run_dir / "stages" / "P0" / "a.txt").read_bytes() == original
-    assert torn_down[-1][0] is False  # or inspect saved `teardown`, but no output rewritten
+    assert torn_down == []  # preflight rejection before setup needs no teardown; no output rewritten
 
 
 def test_failed_stage_stops_downstream_preserves_log_and_artifacts_then_resume(tmp_path: Path):
@@ -159,3 +159,25 @@ def test_runner_owned_state_json_and_events_do_not_overwrite_research_artifacts(
     run_dir = tmp_path / "run"; run_dir.mkdir(); external = tmp_path / "existing.json"; external.write_text("original", encoding="utf-8"); runner = StagedRunner([Stage("P0", ("x",))], run_dir); runner.run(dry_run=True); assert external.read_text() == "original"
     raw_state = json.loads((run_dir / "runner_state.json").read_text()); assert raw_state["run_fingerprint"] == runner.run_fingerprint
     events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]; assert events and events[0]["event"] == "dry_run"
+
+
+def test_preflight_checkpoint_artifacts_collision_cost_before_setup_and_verified_resume(tmp_path: Path):
+    stages = [Stage("P0", ("x",), artifacts=("a",))]
+    setup_calls: list[str] = []; executor_calls: list[str] = []
+    def setup(): setup_calls.append("setup"); return None
+    def executor(_s: Stage, _d: Path): executor_calls.append("executor"); return None
+    def writer(_s: Stage, out: Path): (out / "a").write_text("ok", encoding="utf-8"); return None
+    def rejected(runner: StagedRunner, **kwargs):
+        before_setup = len(setup_calls); before_executor = len(executor_calls); params = dict(dry_run=False, resume=True, executor=executor, setup=setup, teardown=lambda _r, _s, _e: None); params.update(kwargs)
+        with pytest.raises(Exception): runner.run(**params);  # type: ignore[arg-type]
+        assert len(setup_calls) == before_setup and len(executor_calls) == before_executor
+
+    verified_dir = tmp_path / "verified"; runner = StagedRunner(stages, verified_dir, run_id="x"); runner.run(dry_run=False, executor=writer, setup=lambda: None, teardown=lambda _r, _s, _e: None); artifact = verified_dir / "stages" / "P0" / "a"
+    completed = StagedRunner(stages, verified_dir, run_id="x"); setup_calls.clear(); executor_calls.clear(); result = completed.run(dry_run=False, resume=True, executor=executor, setup=setup, teardown=setup); assert result["success"] is True and result["already_completed_verified"] is True; assert setup_calls == executor_calls == []
+    artifact.write_text("tampered", encoding="utf-8"); rejected(completed); artifact.write_text("ok", encoding="utf-8")
+    artifact.write_text("tampered", encoding="utf-8"); rejected(StagedRunner(stages, verified_dir, run_id="x"), executor=writer); artifact.write_text("ok", encoding="utf-8")
+    output_root = tmp_path / "output_collision"; (output_root / "stages" / "P0").mkdir(parents=True); (output_root / "stages" / "P0" / "a").write_text("existing", encoding="utf-8"); rejected(StagedRunner(stages, output_root, run_id="x"), resume=False, executor=writer)
+    with pytest.raises(StageError, match="fingerprint"):
+        StagedRunner([Stage("P0", ("x",), metadata={"changed": True})], verified_dir, run_id="x").run(dry_run=False, executor=writer, setup=setup, teardown=lambda _r, _s, _e: None); raise AssertionError
+    paid_pre = tmp_path / "pre"; paid_pre.write_text("frozen", encoding="utf-8"); paid = StagedRunner([Stage("P0", ("x",), estimated_cost_usd=11.0)], tmp_path / "paid")
+    rejected(paid, resume=False, execute_paid_compute=True, user_approval=True, cost_ceiling_usd=10.0, checkpoint_sha256_verified=True, full_tests_passed=True, pre_registration_path=paid_pre, spend_probe=lambda: 0.0, remaining_balance_probe=lambda: 100.0, minimum_reserve_usd=350.0)

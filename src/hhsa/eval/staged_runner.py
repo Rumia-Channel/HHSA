@@ -243,10 +243,22 @@ class StagedRunner:
             total_estimated = sum(s.estimated_cost_usd for s in self.stages)
             return {**self.plan(), "dry_run": True, "executed": False, "total_estimated_cost_usd": total_estimated, "state_path": str(self.state_path)}
         if executor is None: raise ValueError("non-dry run requires explicit executor; no cloud default")
-        total_estimated = sum(s.estimated_cost_usd for s in self.stages)
+        verified_completed: set[str] = set(); recorded_completed: set[str] = set()
+        if resume:
+            for stage in self.stages:
+                key = stage.stage_id; stage_dir = self.run_dir / "stages" / key
+                recorded = self.state.stages.get(key, {})
+                if recorded.get("status") == "completed":
+                    recorded_completed.add(key)
+                    if _artifacts_ok(recorded, stage.fingerprint(), stage, stage_dir): verified_completed.add(key)
+        pending_stages = [s for s in self.stages if resume is False or s.stage_id not in verified_completed] if resume else list(self.stages)
+        total_estimated = sum(s.estimated_cost_usd for s in pending_stages)
         paid = bool(execute_paid_compute or total_estimated > 0.0)
         if paid:
             if not user_approval: raise PaidExecutionRejected("paid execution requires explicit user_approval")
+            if spend_probe is None: raise BudgetRejected("paid execution requires live spend_probe; no assumed $0")
+            if remaining_balance_probe is None: raise BudgetRejected("paid execution requires live remaining_balance_probe; no assumed available credit")
+            if teardown is None: raise PaidExecutionRejected("paid execution requires verified teardown/release callback")
             if cost_ceiling_usd <= 0 or not cost_ceiling_usd < float("inf"): raise BudgetRejected("positive finite cost_ceiling_usd required")
             if approved_cost_ceiling_usd is not None and cost_ceiling_usd > float(approved_cost_ceiling_usd): raise BudgetRejected("requested ceiling exceeds approved ceiling")
             if total_estimated + observed_spend_usd > cost_ceiling_usd + 1e-12: raise BudgetRejected("observed + in-flight + estimated run cost exceeds ceiling")
@@ -255,25 +267,45 @@ class StagedRunner:
             if pre_registration_path is None or not Path(pre_registration_path).is_file(): raise PaidExecutionRejected("existing pre-registration required")
             if not checkpoint_sha256_verified: raise PaidExecutionRejected("checkpoint_sha256_verified required")
             if not full_tests_passed: raise PaidExecutionRejected("full tests + short verification must pass before paid execution")
-            try: current_spend = float(spend_probe()) if spend_probe is not None else observed_spend_usd
+            try:
+                if spend_probe is None: raise ValueError("missing spend probe")
+                current_spend = float(spend_probe())
             except Exception as exc: raise BudgetRejected("spend tracking unavailable; halt paid execution") from exc
             if not current_spend < float("inf") or current_spend < 0: raise BudgetRejected("invalid live spend")
             if current_spend + total_estimated > cost_ceiling_usd + 1e-12: raise BudgetRejected("live observed + in-flight + estimated > ceiling")
             if session_compute_cap_usd is not None and current_spend + total_estimated > float(session_compute_cap_usd): raise BudgetRejected("live session Compute cap exceeded")
-            if remaining_balance_probe is not None:
-                try: remaining = float(remaining_balance_probe())
-                except Exception as exc: raise BudgetRejected("live balance unavailable; halt paid execution") from exc
-                if not remaining < float("inf") or remaining < 0 or remaining - total_estimated < minimum_reserve_usd: raise BudgetRejected("live remaining balance reserve check failed")
+            try:
+                if remaining_balance_probe is None: raise ValueError("missing remaining probe")
+                remaining = float(remaining_balance_probe())
+            except Exception as exc: raise BudgetRejected("live balance unavailable; halt paid execution") from exc
+            if not remaining < float("inf") or remaining < 0 or remaining - total_estimated < minimum_reserve_usd: raise BudgetRejected("live remaining balance reserve check failed")
 
+        if resume and len(verified_completed) == len(self.stages):
+            return {"dry_run": False, "executed": False, "success": True, "already_completed_verified": True, "setup_called": False, "teardown_called": False, "run_id": self.run_id, "run_fingerprint": self.run_fingerprint, "state_path": str(self.state_path), "stages": self.state.stages}
+        if resume:
+            invalid_completed = sorted(recorded_completed - verified_completed)
+            if invalid_completed:
+                raise StageError(f"completed stage checkpoint/artifact mismatch; preserve + inspect, don't duplicate: {invalid_completed}")
+        for stage in self.stages:
+            key = stage.stage_id; stage_dir = self.run_dir / "stages" / key
+            if resume and key in verified_completed: continue
+            for name in stage.artifacts:
+                output = stage_dir / name
+                if output.exists(): raise StageError(f"stage {key}: output name collision; preserve + inspect existing {output}, never overwrite")
+        if resume and verified_completed:
+            # Events are append-only; verified stage outputs are not re-run.
+            self._event("stage_skipped_verified_completed", stage_ids=sorted(verified_completed))
         self.state.status = "running"; self.state.failed_stage = None; self.state.error = None; self._save(); started = time.monotonic()
-        prior_completed = {k for k, v in self.state.stages.items() if v.get("status") == "completed"} if resume else set()
+        prior_completed = recorded_completed if resume else set()
         if not resume:
             # Keep files + history; do not reuse checkpoint records. Refuse output
             # name collisions instead of overwriting any existing research output.
             self.state.stages = {}; self.state.attempts = {}; self._save(); prior_completed = set()
         completed_this_run: set[str] = set(); resource: object | None = None; resource_acquired = False; success = False; error_msg: str | None = None
         try:
-            if setup is not None: resource = setup(); resource_acquired = True; self._event("setup_complete")
+            if setup is not None:
+                resource_acquired = True  # allow caller teardown after partial setup failure
+                resource = setup(); self._event("setup_complete")
             for stage in self.stages:
                 key = stage.stage_id; stage_dir = self.run_dir / "stages" / key; stage_dir.mkdir(parents=True, exist_ok=True); stage_fp = stage.fingerprint(); previous = self.state.stages.get(key, {})
                 if resume and key in prior_completed:
@@ -293,16 +325,22 @@ class StagedRunner:
                 self.state.current_stage = key; self.state.attempts[key] = int(self.state.attempts.get(key, 0)) + 1; attempt = self.state.attempts[key]
                 self.state.stages[key] = {"status": "running", "stage_fingerprint": stage_fp, "started_at": utc_now(), "attempt": attempt}; self._save(); self._event("stage_started", stage_id=key, attempt=attempt)
                 if paid:
-                    try: current_spend = float(spend_probe()) if spend_probe is not None else observed_spend_usd
+                    try:
+                        if spend_probe is None: raise ValueError("missing spend probe")
+                        current_spend = float(spend_probe())
                     except Exception as exc: raise BudgetRejected("spend tracking failed; halt paid execution") from exc
+                    if not current_spend < float("inf") or current_spend < 0: raise BudgetRejected("invalid live spend or in-flight; halt paid execution")
                     if current_spend + stage.estimated_cost_usd > cost_ceiling_usd + 1e-12: raise BudgetRejected(f"spend ceiling before {key}")
                     if session_compute_cap_usd is not None and current_spend + stage.estimated_cost_usd > float(session_compute_cap_usd): raise BudgetRejected(f"session Compute cap before {key}")
                     if remaining_balance_probe is not None:
                         try: remaining = float(remaining_balance_probe())
                         except Exception as exc: raise BudgetRejected("billing check failed") from exc
+                        if not remaining < float("inf") or remaining < 0: raise BudgetRejected("invalid live remaining balance")
                         if remaining - total_estimated < minimum_reserve_usd: raise BudgetRejected("minimum reserve check failed")
                 explicit = list(executor(stage_for_exec, stage_dir) or []); artifacts = _artifact_manifest(stage_dir, stage, explicit)
                 self.state.stages[key] = {"status": "completed", "stage_fingerprint": stage_fp, "started_at": previous.get("started_at", utc_now()), "completed_at": utc_now(), "artifacts": artifacts, "attempt": attempt}; self.state.current_stage = None; self._save(); self._event("stage_completed", stage_id=key, artifact_count=len(artifacts)); completed_this_run.add(key)
+            elapsed_total = time.monotonic() - started
+            if elapsed_total > float(global_timeout_s): raise StageTimeout(f"global timeout after final stage; elapsed={elapsed_total:.1f}s")
             self.state.status = "completed"; self.state.current_stage = None; self.state.error = None; self._save(); success = True; self._event("run_completed")
             return {"dry_run": False, "executed": True, "success": True, "run_id": self.run_id, "run_fingerprint": self.run_fingerprint, "state_path": str(self.state_path), "stages": self.state.stages}
         except Exception as exc:
