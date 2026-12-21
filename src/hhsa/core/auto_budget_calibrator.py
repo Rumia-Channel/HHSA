@@ -34,10 +34,9 @@ callers must measure curves only from ``train_corpus_v2`` (never dev/sealed test
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from math import isfinite
-from typing import Mapping, Sequence
-
 
 TRAIN_CORPUS_V2 = "train_corpus_v2"
 
@@ -377,7 +376,6 @@ def _optimize_1d_discrete(
                 order_gain = float(ordering_values[i]) if i < len(ordering_values) else output_gain
             else:
                 order_gain = output_gain
-            k_cost = cost
             lat_cost = 0.0
             if latency is not None:
                 lat_vals = list(latency.get(lid, [0.0] * len(vals)))
@@ -455,9 +453,9 @@ def calibrate_layerwise_budget(
     if len(layers) != len(set(layers)):
         raise ValueError("duplicate layer_idx values")
     f2l = {int(f): int(l) for f, l in (follower_to_leader or {}).items() if int(f) in layers}
-    for f in f2l:
-        if int(f2l[f]) not in layers:
-            raise ValueError(f"leader {f2l[f]} for follower {f} not present")
+    for f, leader in f2l.items():
+        if int(leader) not in layers:
+            raise ValueError(f"leader {leader} for follower {f} not present")
     leaders = sorted(set(layers) - set(f2l))
     if not leaders:
         raise ValueError("no leader layers")
