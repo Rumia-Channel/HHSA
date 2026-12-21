@@ -1,0 +1,120 @@
+{
+  "schema": "hhsa_r8_adaptive_value_precision_v1",
+  "setup": {
+    "H": 4,
+    "S": 1024,
+    "D": 256,
+    "n_trials": 6
+  },
+  "mean_rel_l2_by_regime": {
+    "R_diffuse": {
+      "1_uniform_v4": 0.111472,
+      "2_uniform_v8": 0.006511,
+      "3_layer_adaptive_v4_v8_2of8": 0.111472,
+      "4_block_adaptive_range_25pct": 0.095093,
+      "5_value_outlier_fp16_1pct": 0.091869,
+      "6_importance_mixed_25pct_prefill": 0.097114,
+      "7_gear_lowrank_residual_r8": 0.107269
+    },
+    "R_prefill_needle": {
+      "1_uniform_v4": 0.10777,
+      "2_uniform_v8": 0.006339,
+      "3_layer_adaptive_v4_v8_2of8": 0.006339,
+      "4_block_adaptive_range_25pct": 0.091159,
+      "5_value_outlier_fp16_1pct": 0.091434,
+      "6_importance_mixed_25pct_prefill": 0.006339,
+      "7_gear_lowrank_residual_r8": 0.104053
+    },
+    "R_delayed_needle": {
+      "1_uniform_v4": 0.11157,
+      "2_uniform_v8": 0.006501,
+      "3_layer_adaptive_v4_v8_2of8": 0.006501,
+      "4_block_adaptive_range_25pct": 0.094291,
+      "5_value_outlier_fp16_1pct": 0.09362,
+      "6_importance_mixed_25pct_prefill": 0.11157,
+      "7_gear_lowrank_residual_r8": 0.107755
+    },
+    "R_outlier_needle": {
+      "1_uniform_v4": 0.368804,
+      "2_uniform_v8": 0.022382,
+      "3_layer_adaptive_v4_v8_2of8": 0.022382,
+      "4_block_adaptive_range_25pct": 0.022382,
+      "5_value_outlier_fp16_1pct": 0.030216,
+      "6_importance_mixed_25pct_prefill": 0.368804,
+      "7_gear_lowrank_residual_r8": 0.011824
+    }
+  },
+  "gear_rank8_svd_energy_captured_on_delayed_needle_error": 0.067,
+  "systems_cost_qwen9b_128k_hkv4": {
+    "1_uniform_v4": {
+      "v_effective_bytes_per_elem": 0.5156,
+      "v_cache_mib_128k": 528.0,
+      "total_k8_plus_v_mib_128k": 1584.0,
+      "kv_vram_reduction_vs_bf16_pct": 61.3,
+      "estimated_kernel_overhead_vs_v4_pct": 0.0,
+      "estimated_prefill_extra_ms_128k": 2.0,
+      "cuda_graph_friendly": true,
+      "immune_to_delayed_irreversibility": false
+    },
+    "2_uniform_v8": {
+      "v_effective_bytes_per_elem": 1.0156,
+      "v_cache_mib_128k": 1040.0,
+      "total_k8_plus_v_mib_128k": 2096.0,
+      "kv_vram_reduction_vs_bf16_pct": 48.8,
+      "estimated_kernel_overhead_vs_v4_pct": 0.0,
+      "estimated_prefill_extra_ms_128k": 2.0,
+      "cuda_graph_friendly": true,
+      "immune_to_delayed_irreversibility": true
+    },
+    "3_layer_adaptive_v4_v8_2of8": {
+      "v_effective_bytes_per_elem": 0.6406,
+      "v_cache_mib_128k": 656.0,
+      "total_k8_plus_v_mib_128k": 1712.0,
+      "kv_vram_reduction_vs_bf16_pct": 58.2,
+      "estimated_kernel_overhead_vs_v4_pct": 0.0,
+      "estimated_prefill_extra_ms_128k": 2.0,
+      "cuda_graph_friendly": true,
+      "immune_to_delayed_irreversibility": true
+    },
+    "4_block_adaptive_range_25pct": {
+      "v_effective_bytes_per_elem": 0.6445,
+      "v_cache_mib_128k": 660.0,
+      "total_k8_plus_v_mib_128k": 1716.0,
+      "kv_vram_reduction_vs_bf16_pct": 58.1,
+      "estimated_kernel_overhead_vs_v4_pct": 22.0,
+      "estimated_prefill_extra_ms_128k": 8.0,
+      "cuda_graph_friendly": false,
+      "immune_to_delayed_irreversibility": false
+    },
+    "5_value_outlier_fp16_1pct": {
+      "v_effective_bytes_per_elem": 0.5556,
+      "v_cache_mib_128k": 569.0,
+      "total_k8_plus_v_mib_128k": 1625.0,
+      "kv_vram_reduction_vs_bf16_pct": 60.3,
+      "estimated_kernel_overhead_vs_v4_pct": 35.0,
+      "estimated_prefill_extra_ms_128k": 18.0,
+      "cuda_graph_friendly": false,
+      "immune_to_delayed_irreversibility": false
+    },
+    "6_importance_mixed_25pct_prefill": {
+      "v_effective_bytes_per_elem": 0.6562,
+      "v_cache_mib_128k": 672.0,
+      "total_k8_plus_v_mib_128k": 1728.0,
+      "kv_vram_reduction_vs_bf16_pct": 57.8,
+      "estimated_kernel_overhead_vs_v4_pct": 25.0,
+      "estimated_prefill_extra_ms_128k": 15.0,
+      "cuda_graph_friendly": false,
+      "immune_to_delayed_irreversibility": false
+    },
+    "7_gear_lowrank_residual_r8": {
+      "v_effective_bytes_per_elem": 0.5781,
+      "v_cache_mib_128k": 592.0,
+      "total_k8_plus_v_mib_128k": 1648.0,
+      "kv_vram_reduction_vs_bf16_pct": 59.8,
+      "estimated_kernel_overhead_vs_v4_pct": 18.0,
+      "estimated_prefill_extra_ms_128k": 140.0,
+      "cuda_graph_friendly": true,
+      "immune_to_delayed_irreversibility": false
+    }
+  }
+}
