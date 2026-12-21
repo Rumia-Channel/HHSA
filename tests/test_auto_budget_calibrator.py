@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Mapping
 
 import pytest
 
@@ -9,9 +10,17 @@ from hhsa.core.auto_budget_calibrator import (
     CANDIDATE_SIGNALS,
     TRAIN_CORPUS_V2,
     CCurve,
+    JointKCCurve,
     LayerCurve,
+    ParetoPoint,
     calibrate_layerwise_budget,
+    dynamic_programming_reference,
+    exhaustive_joint_kc_reference,
+    exhaustive_search_reference,
+    fair_ablation_protocol,
+    integer_optimization_reference,
     marginal_gains,
+    pareto_frontier,
     score_layers,
     validate_leader_follower_consistency,
 )
@@ -57,6 +66,98 @@ def test_total_token_budget_and_negative_marginal_gains():
     assert result.total_k <= result.total_k_budget
     result_full = calibrate_layerwise_budget(curves, total_token_budget=8, total_k_budget=4)
     assert sum(result_full.k_per_layer.values()) == 4 if any(g > 0 for g in marginal_gains(curves[0])) else 2
+
+
+def test_verified_nonconvex_counterexample_greedy_not_globally_optimal():
+    k = (1, 2, 3, 4)
+    curves = [
+        LayerCurve(0, k, (1.0, 0.6199850780992884, 0.0, 0.0)),
+        LayerCurve(1, k, (1.0, 0.43948963897350113, 0.20336623185843905, 0.17950815271765685)),
+    ]
+    total_budget = 4
+    greedy = calibrate_layerwise_budget(curves, total_token_budget=total_budget).k_per_layer
+
+    def objective(allocation: Mapping[int, int]) -> float:
+        return sum(
+            c.output_rel_l2[c.k_candidates.index(allocation[int(c.layer_idx)])]
+            for c in curves
+        )
+
+    assert greedy == {0: 2, 1: 2}
+    assert objective(greedy) > 1.05
+    exhaustive = exhaustive_search_reference(curves, total_budget)
+    dynamic_programming = dynamic_programming_reference(curves, total_budget)
+    integer_opt = integer_optimization_reference(curves, total_budget)
+    assert exhaustive == dynamic_programming == integer_opt == {0: 3, 1: 1}
+    assert objective(exhaustive) == pytest.approx(1.0)
+    assert objective(exhaustive) < objective(greedy)
+
+
+def test_convex_separable_total_k_greedy_matches_exact_references():
+    curves = [
+        LayerCurve(3, (1, 2, 4, 8), (1.0, 0.75, 0.5625, 0.421875)),
+        LayerCurve(47, (1, 2, 4, 8), (1.0, 0.9, 0.8, 0.7)),
+    ]
+    budget = 8
+    greedy = calibrate_layerwise_budget(curves, budget).k_per_layer
+    exhaustive = exhaustive_search_reference(curves, budget)
+    dp = dynamic_programming_reference(curves, budget)
+    milp = integer_optimization_reference(curves, budget)
+    assert greedy == exhaustive == dp == milp
+
+
+def test_pareto_frontier_quality_latency_memory_tradeoffs_and_provenance():
+    points = [
+        ParetoPoint("slow_better", quality=0.9, latency_ms=20, memory_bytes=100),
+        ParetoPoint("fast_worse", quality=0.8, latency_ms=10, memory_bytes=100),
+        ParetoPoint("dominated", quality=0.7, latency_ms=20, memory_bytes=100),
+        ParetoPoint("memory_tradeoff", quality=0.99, latency_ms=20, memory_bytes=110),
+    ]
+    frontier = pareto_frontier(points)
+    names = {p.name for p in frontier}
+    assert "dominated" not in names
+    assert {"fast_worse", "slow_better", "memory_tradeoff"} <= names
+    unmeasured = ParetoPoint("estimated", quality=1.0, latency_ms=1, memory_bytes=1, latency_source="estimated")
+    assert unmeasured.latency_measured is False
+    measured = [ParetoPoint("measured", quality=0.9, latency_ms=1, memory_bytes=1, quality_measured=True, latency_measured=True, memory_measured=True)]
+    assert pareto_frontier(measured + [unmeasured], require_measured=True) == measured
+
+
+def test_fair_ablation_protocol_fixed_baselines_and_metrics():
+    protocol = fair_ablation_protocol(shared_config={"total_token_budget": 4096, "eval_documents": 9})
+    names = {arm["name"] for arm in protocol["arms"]}
+    assert {"uniform", "manual_adaptive", "auto_output_rel_l2", "auto_marginal_per_k", "auto_marginal_per_latency"} <= names
+    assert protocol["shared_config"]["frozen_backbone"] is True
+    assert protocol["shared_config"]["gen_tokens"] == 128
+    assert protocol["shared_config"]["repeats"] == 5
+    assert protocol["shared_config"]["same_dense_reference"] is True
+    with pytest.raises(ValueError):
+        fair_ablation_protocol(calibration_source="dev")
+
+
+def test_joint_kc_exhaustive_reference_k_c_cross_dependency_latency_memory():
+    curve = JointKCCurve(
+        layer_idx=3,
+        k_candidates=(1, 2, 4),
+        c_candidates=(4, 8),
+        output_rel_l2=((0.9, 0.88), (0.8, 0.75), (0.7, 0.72)),
+    )
+    k, c = exhaustive_joint_kc_reference([curve], total_token_budget=4, total_c_budget=8)
+    assert k[3] == 4 and c[3] == 4
+    # Block only K=4,C=4 on memory while leaving K=4,C=8 feasible.
+    memory_grid = [[0.0, 0.0] for _k in curve.k_candidates]
+    k4_row = curve.k_candidates.index(4)
+    c4_col = curve.c_candidates.index(4)
+    c8_col = curve.c_candidates.index(8)
+    memory_grid[k4_row][c4_col] = 100.0
+    memory_grid[k4_row][c8_col] = 1.0
+    with_memory = exhaustive_joint_kc_reference(
+        [curve], total_token_budget=4, total_c_budget=8,
+        memory_bytes={3: tuple(tuple(row) for row in memory_grid)}, memory_budget_bytes=50.0,
+    )
+    mk, mc = with_memory
+    # K=4,C=4 blocked; exact reference selects another feasible K/C cell.
+    assert not (mk[3] == 4 and mc[3] == 4)
 
 
 def test_optional_measured_latency_constraint():
