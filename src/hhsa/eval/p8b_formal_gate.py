@@ -511,6 +511,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="Bounded Split-K splits for KIVI static sparse decode (default 16)",
     )
     parser.add_argument(
+        "--kivi-kernel-variant",
+        choices=["ref", "opt_v1", "opt_v2"],
+        default="ref",
+        help="KIVI K8V4 Split-K kernel variant (ref=untouched reference, opt_v1=quant fastpath, opt_v2=GQA 2-head)",
+    )
+    parser.add_argument(
+        "--dense-kv-mode",
+        choices=["bf16", "kivi_k8v4"],
+        default="bf16",
+        help="KV cache mode for the Dense arm (bf16=native Dense BF16; kivi_k8v4=100%% dense K8V4 control with zero sparse selection)",
+    )
+    parser.add_argument(
         "--use-int8-indexer",
         action="store_true",
         default=False,
@@ -2183,13 +2195,27 @@ def build_runtime_arm_backend(
     candidate_budget_per_leader: Mapping[int, int] | None = None,
     bf16_num_splits: int = 16,
     kivi_num_splits: int = 16,
+    kivi_kernel_variant: str = "ref",
+    dense_kv_mode: str = "bf16",
     use_int8_indexer: bool = False,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
-    from hhsa.kernels.triton_dense_static_decode import StaticDenseTritonGraphBackend
+    from hhsa.kernels.triton_dense_static_decode import (
+        StaticDenseKiviGraphBackend,
+        StaticDenseTritonGraphBackend,
+    )
 
     if arm.kind == "dense":
+        if str(dense_kv_mode) != "bf16":
+            return StaticDenseKiviGraphBackend(
+                num_q_heads=int(num_q_heads),
+                head_dim=int(head_dim),
+                max_cache_len=int(max_cache_len),
+                device=device,
+                num_splits=int(kivi_num_splits),
+                kivi_kernel_variant=str(kivi_kernel_variant),
+            )
         return StaticDenseTritonGraphBackend(
             num_q_heads=int(num_q_heads),
             head_dim=int(head_dim),
@@ -2208,6 +2234,7 @@ def build_runtime_arm_backend(
         device=device,
         enable_partial_graph=False,
         kivi_num_splits=int(kivi_num_splits),
+        kivi_kernel_variant=str(kivi_kernel_variant),
         bf16_num_splits=int(bf16_num_splits),
         use_int8_indexer=bool(use_int8_indexer),
         num_q_heads=int(num_q_heads),
@@ -2481,6 +2508,27 @@ def resolve_and_validate_effective_budget_policy(
             raise ValueError(f"Effective follower {fid} K={effective_k[fid]} exceeds leader {lid} C={effective_c[lid]}")
 
     return effective_k, effective_c, policy_meta
+
+
+def _query_nvml_process_used_mib() -> float | None:
+    """Read live NVML per-process GPU memory (MiB) for current PID via nvidia-smi."""
+    import os
+    import subprocess
+
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"],
+            text=True,
+            timeout=5,
+        )
+        pid_str = str(os.getpid())
+        for line in out.strip().splitlines():
+            parts = [x.strip() for x in line.split(",")]
+            if len(parts) == 2 and parts[0] == pid_str:
+                return float(parts[1])
+    except Exception:
+        pass
+    return None
 
 
 def _check_runtime_dispatch(
@@ -2796,6 +2844,7 @@ def run_speed_measurement_for_arm(
         "cuda_graph_mem_delta_mib": _summarize_samples(graph_mem_delta_mib_samples),
         "peak_vram_mib": round(peak_alloc, 2),
         "peak_vram_reserved_mib": round(peak_reserved, 2),
+        "nvml_process_used_mib": _query_nvml_process_used_mib() if device.type == "cuda" else None,
         "kv_cache_mib": round(float(last_cache_mib), 2),
         "kv_cache_bytes": int(kv_cache_bytes),
         "main_kv_cache_bytes": int(main_kv_cache_bytes),
@@ -3038,6 +3087,8 @@ def run_evaluation(args: argparse.Namespace) -> int:
     fingerprint_config["speed_warmup_steps"] = int(speed_warmup_steps)
     fingerprint_config["kv_mode"] = str(args.kv_mode)
     fingerprint_config["kivi_num_splits"] = int(args.kivi_num_splits)
+    fingerprint_config["kivi_kernel_variant"] = str(getattr(args, "kivi_kernel_variant", "ref"))
+    fingerprint_config["dense_kv_mode"] = str(getattr(args, "dense_kv_mode", "bf16"))
     fingerprint_config["bf16_num_splits"] = int(args.bf16_num_splits)
     fingerprint_config["use_int8_indexer"] = bool(args.use_int8_indexer)
     if budget_policy_meta is not None:
@@ -3167,10 +3218,12 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         candidate_budget_per_leader=layer_c_overrides or None,
                         bf16_num_splits=int(args.bf16_num_splits),
                         kivi_num_splits=int(args.kivi_num_splits),
+                        kivi_kernel_variant=str(getattr(args, "kivi_kernel_variant", "ref")),
+                        dense_kv_mode=str(getattr(args, "dense_kv_mode", "bf16")),
                         use_int8_indexer=bool(args.use_int8_indexer),
                     )
                     adapter.set_attention_backend(backend)
-                    kv_mode = str(args.kv_mode) if arm.kind == "hhsa" else "bf16"
+                    kv_mode = str(args.kv_mode) if arm.kind == "hhsa" else str(getattr(args, "dense_kv_mode", "bf16"))
                     lkey = str(length)
                     try:
                         # 1) Paired NLL per book

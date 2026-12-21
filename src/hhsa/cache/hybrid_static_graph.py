@@ -321,6 +321,7 @@ class StaticFusedSparseBackend:
         enable_partial_graph: bool = False,
         partial_graph_warmup: int = 2,
         kivi_num_splits: int = 1,
+        kivi_kernel_variant: str = "ref",
         bf16_num_splits: int = DEFAULT_BF16_NUM_SPLITS,
         use_int8_indexer: bool = False,
         num_q_heads: int | None = None,
@@ -373,6 +374,7 @@ class StaticFusedSparseBackend:
         self.enable_partial_graph = bool(enable_partial_graph)
         self.partial_graph_warmup = max(1, int(partial_graph_warmup))
         self.kivi_num_splits = max(1, int(kivi_num_splits))
+        self.kivi_kernel_variant = str(kivi_kernel_variant or "ref")
         self.bf16_num_splits = (
             1 << (max(1, int(bf16_num_splits)) - 1).bit_length()
             if int(bf16_num_splits) > 1
@@ -686,7 +688,10 @@ class StaticFusedSparseBackend:
                 self._kivi_splitk_ws = allocate_kivi_splitk_workspace(
                     int(q.shape[1]), int(q.shape[3]), self.kivi_num_splits, q.device
                 )
-            return triton_kivi_static_sparse_attention(
+            from hhsa.kernels.triton_kivi_static_graph_opt import dispatch_kivi_k8v4_attention
+
+            return dispatch_kivi_k8v4_attention(
+                self.kivi_kernel_variant,
                 q,
                 kivi_cache.get_kivi_layer(lid),
                 tok_slots,

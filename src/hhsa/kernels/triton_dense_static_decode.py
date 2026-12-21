@@ -513,3 +513,93 @@ class StaticDenseTritonGraphBackend:
             scratch_l=self._scratch_l,
         )
         return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+
+class StaticDenseKiviGraphBackend:
+    """True Dense + KIVI K8V4 control AttentionBackend (attends to 100% of [0..total_len-1] tokens).
+
+    ZERO Indexer, ZERO candidate selection, ZERO sparsity — strictly isolates KIVI KV compression
+    from HHSA sparse selection under identical CUDA Graph & Split-K execution conditions.
+    """
+
+    def __init__(
+        self,
+        *,
+        num_q_heads: int,
+        head_dim: int,
+        max_cache_len: int,
+        device: torch.device,
+        num_splits: int = DEFAULT_NUM_SPLITS,
+        kivi_kernel_variant: str = "ref",
+    ) -> None:
+        from hhsa.kernels.triton_kivi_static_graph import allocate_kivi_splitk_workspace
+
+        self.num_q_heads = int(num_q_heads)
+        self.head_dim = int(head_dim)
+        self.max_cache_len = int(max_cache_len)
+        self.num_splits = max(1, int(num_splits))
+        self.kivi_kernel_variant = str(kivi_kernel_variant or "ref")
+        self.device = device
+        self._dense_slots = torch.arange(self.max_cache_len, device=device, dtype=torch.int32).view(1, 1, self.max_cache_len)
+        _mark_static(self._dense_slots)
+        self._kivi_ws = allocate_kivi_splitk_workspace(self.num_q_heads, self.head_dim, self.num_splits, device)
+        self._audit_counts: dict[str, int] = {"kivi_decode_calls": 0, "silent_fallbacks": 0, "indexer_calls": 0}
+
+    def reset_state(self) -> None:
+        pass
+
+    def runtime_audit(self, cache: Any = None) -> dict[str, Any]:
+        return {
+            "backend": "StaticDenseKiviGraphBackend",
+            "sparse_selection_bypassed": True,
+            "dense_kivi_all_tokens_attended": True,
+            "use_int8_indexer": False,
+            "kivi_kernel_variant": self.kivi_kernel_variant,
+            "kivi_num_splits": self.num_splits,
+            "dispatch_counts": dict(self._audit_counts),
+        }
+
+    def __call__(
+        self,
+        inputs: AttentionInputs,
+        query_chunk_size: int | None = None,
+        observer: Any = None,
+    ) -> AttentionOutput:
+        return self.forward(inputs)
+
+    @torch.no_grad()
+    def forward(self, inputs: AttentionInputs) -> AttentionOutput:
+        from hhsa.kernels.triton_kivi_static_graph_opt import dispatch_kivi_k8v4_attention
+
+        q, k, v = inputs.query, inputs.key, inputs.value
+        tq = int(q.shape[2])
+        scaling = float(inputs.scaling)
+        if tq > 1:
+            k_act = k[:, :, :tq, :]
+            v_act = v[:, :, :tq, :]
+            n_rep = int(q.shape[1]) // int(k_act.shape[1])
+            if n_rep > 1:
+                k_act = k_act.repeat_interleave(n_rep, dim=1)
+                v_act = v_act.repeat_interleave(n_rep, dim=1)
+            out = F.scaled_dot_product_attention(
+                q, k_act, v_act, attn_mask=None, dropout_p=0.0, is_causal=True, scale=scaling
+            )
+            return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
+
+        kivi_cache = inputs.past_key_values
+        if kivi_cache is None or not getattr(kivi_cache, "is_static_kivi", False):
+            raise RuntimeError("StaticDenseKiviGraphBackend requires HybridKiviStaticCache (refusing silent BF16 fallback)")
+        self._audit_counts["kivi_decode_calls"] += 1
+        if not (TRITON_AVAILABLE and q.is_cuda):
+            self._audit_counts["silent_fallbacks"] += 1
+        layer = kivi_cache.get_kivi_layer(int(inputs.layer_idx))
+        out = dispatch_kivi_k8v4_attention(
+            self.kivi_kernel_variant,
+            q,
+            layer,
+            self._dense_slots,
+            scaling=scaling,
+            num_splits=self.num_splits,
+            splitk_workspace=self._kivi_ws,
+        )
+        return AttentionOutput(output=out, selected_positions=None, diagnostics={"attn_weights": None})
