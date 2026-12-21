@@ -50,6 +50,8 @@ __all__ = [
     "KiviSharedProjectionKVCache",
     "KiviSplitKWorkspace",
     "allocate_kivi_splitk_workspace",
+    "pack_int4_pairs",
+    "unpack_int4_pairs",
     "resolve_d512_splitk_num_splits",
     "merge_splitk_online_softmax",
     "compute_proportional_rope_inv_freq",
@@ -57,6 +59,23 @@ __all__ = [
     "apply_proportional_rope",
     "d512_kivi_shared_kv_sparse_decode",
 ]
+
+
+def pack_int4_pairs(q_signed: torch.Tensor) -> torch.Tensor:
+    """Pack signed `[-7,7]` INT4 pairs along time; `[...,G,D]→[...,G/2,D] uint8`.
+
+    Low nibble=even time, high nibble=odd time. Signed q offset +8; G even.
+    """
+    if q_signed.shape[-2] % 2 != 0: raise ValueError("INT4 pack requires even group time length")
+    q_u4 = (q_signed.to(torch.int32).clamp(-7, 7) + 8).to(torch.uint8)
+    q_pairs = q_u4.reshape(*q_u4.shape[:-2], q_u4.shape[-2] // 2, 2, q_u4.shape[-1])
+    return (q_pairs[..., 0, :] | (q_pairs[..., 1, :] << 4)).contiguous()
+
+
+def unpack_int4_pairs(packed: torch.Tensor) -> torch.Tensor:
+    """Invert `pack_int4_pairs`, restoring signed symmetric INT4 `[...,G,D]`."""
+    p = packed.to(torch.int32); lo = p & 0xF; hi = (p >> 4) & 0xF; leading = p.shape[:-2]; D = p.shape[-1]; G = p.shape[-2] * 2
+    both = torch.stack((lo - 8, hi - 8), dim=-2); return both.reshape(*leading, G, D).to(torch.int32)
 
 
 @dataclass(frozen=True)
@@ -188,13 +207,16 @@ class KiviSharedProjectionKVCache:
         n_ring_blocks = (c.recent_window + c.group_size - 1) // c.group_size + 1
         self.ring_cap = max(c.group_size, n_ring_blocks * c.group_size)
         self.max_groups = max(1, (self.max_seq_len + c.group_size - 1) // c.group_size)
+        if int(c.bits) == 4 and (c.group_size < 2 or c.group_size % 2 != 0):
+            raise ValueError(f"INT4 requires even group_size >=2, got {c.group_size}")
+        quant_time_dim = (c.group_size // 2) if int(c.bits) == 4 else c.group_size
 
         self.sink_p = torch.zeros(
             (self.batch_size, c.h_kv, c.sink_tokens, c.head_dim), dtype=dtype, device=self.device
         )
         self.quant_p_q = torch.zeros(
-            (self.batch_size, c.h_kv, self.max_groups, c.group_size, c.head_dim),
-            dtype=torch.int8,
+            (self.batch_size, c.h_kv, self.max_groups, quant_time_dim, c.head_dim),
+            dtype=torch.uint8 if int(c.bits) == 4 else torch.int8,
             device=self.device,
         )
         self.quant_p_scale = torch.ones(
@@ -232,7 +254,8 @@ class KiviSharedProjectionKVCache:
             amax = q_slice.abs().amax(dim=3)
             scale = (amax / float(self.qmax)).clamp_min(1e-8)
             q_int = torch.round(q_slice / scale.unsqueeze(3)).clamp(-self.qmax, self.qmax).to(torch.int8)
-            self.quant_p_q[:, :, :n_groups, :, :].copy_(q_int)
+            q_store = pack_int4_pairs(q_int) if int(c.bits) == 4 else q_int
+            self.quant_p_q[:, :, :n_groups, :, :].copy_(q_store)
             self.quant_p_scale[:, :, :n_groups, :].copy_(scale)
 
         res_start = c.sink_tokens + quant_tokens
@@ -295,7 +318,8 @@ class KiviSharedProjectionKVCache:
             amax = q_slice.abs().amax(dim=2)  # [B, H_kv, D]
             scale = (amax / float(self.qmax)).clamp_min(1e-8)
             q_int = torch.round(q_slice / scale.unsqueeze(2)).clamp(-self.qmax, self.qmax).to(torch.int8)
-            self.quant_p_q[:, :, grp_idx, :, :].copy_(q_int)
+            q_store = pack_int4_pairs(q_int) if int(c.bits) == 4 else q_int
+            self.quant_p_q[:, :, grp_idx, :, :].copy_(q_store)
             self.quant_p_scale[:, :, grp_idx, :].copy_(scale)
             self.quant_len += c.group_size
 
@@ -318,11 +342,13 @@ class KiviSharedProjectionKVCache:
         sink_idx = safe.clamp(max=max(0, c.sink_tokens - 1))
         p_sink = self.sink_p[:, :, sink_idx, :].to(torch.float32)
 
-        grp_idx = (rel // c.group_size).clamp(max=self.max_groups - 1)
-        in_grp = rel % c.group_size
-        q_vals = self.quant_p_q[:, :, grp_idx, in_grp, :].to(torch.float32)
-        q_scales = self.quant_p_scale[:, :, grp_idx, :]
-        p_quant = q_vals * q_scales
+        grp_idx = (rel // c.group_size).clamp(max=self.max_groups - 1); in_grp = rel % c.group_size
+        if int(c.bits) == 4:
+            packed = self.quant_p_q[:, :, grp_idx, in_grp // 2, :].to(torch.int32)
+            nibble_shift = ((in_grp & 1) * 4).view(1, 1, -1, 1); nibble = (packed >> nibble_shift) & 0xF; q_vals = (nibble - 8).to(torch.float32)
+        else:
+            q_vals = self.quant_p_q[:, :, grp_idx, in_grp, :].to(torch.float32)
+        q_scales = self.quant_p_scale[:, :, grp_idx, :]; p_quant = q_vals * q_scales
 
         ring_idx = rel % self.ring_cap
         p_ring = self.ring_p[:, :, ring_idx, :].to(torch.float32)
@@ -345,7 +371,7 @@ class KiviSharedProjectionKVCache:
         n_groups = self.quant_len // c.group_size
         quant_bytes = int(
             self.batch_size * c.h_kv * self.quant_len * c.head_dim * quant_elem_bytes
-            + self.batch_size * c.h_kv * n_groups * c.head_dim * 2
+            + self.batch_size * c.h_kv * n_groups * c.head_dim * 4  # FP32 per-channel scales, no zero-point
         )
         res_tokens = max(0, self.total_len - min(self.total_len, c.sink_tokens) - self.quant_len)
         res_bytes = self.batch_size * c.h_kv * res_tokens * c.head_dim * el_bytes
@@ -393,6 +419,7 @@ if TRITON_AVAILABLE:
         NORM_EPS: tl.constexpr,
         SCALE: tl.constexpr,
         HALF_D: tl.constexpr,  # 256
+        QUANT_BITS: tl.constexpr = 8,
     ):
         """Fused D=512 Split-D (2x256) KIVI + Shared-Projection KV + Gemma 4 Proportional RoPE.
 
@@ -430,14 +457,20 @@ if TRITON_AVAILABLE:
                     if rel < quant_len:
                         g_id = rel // GROUP_SIZE
                         g_off = rel - g_id * GROUP_SIZE
-                        q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
                         s_base = hkv_id * stride_qsh + g_id * stride_qsg
-                        p_lo = tl.load(quant_q_ptr + q_base + offs_h).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + offs_h
-                        )
-                        p_hi = tl.load(quant_q_ptr + q_base + HALF_D + offs_h).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + HALF_D + offs_h
-                        )
+                        if QUANT_BITS == 4:
+                            q_base4 = hkv_id * stride_qgh + g_id * stride_qgg + (g_off // 2) * stride_qgt
+                            nibble_shift = (g_off & 1) * 4
+                            packed_lo = tl.load(quant_q_ptr + q_base4 + offs_h).to(tl.int32)
+                            packed_hi = tl.load(quant_q_ptr + q_base4 + HALF_D + offs_h).to(tl.int32)
+                            q_lo_i = ((packed_lo >> nibble_shift) & 0xF) - 8
+                            q_hi_i = ((packed_hi >> nibble_shift) & 0xF) - 8
+                            p_lo = q_lo_i.to(tl.float32) * tl.load(quant_s_ptr + s_base + offs_h)
+                            p_hi = q_hi_i.to(tl.float32) * tl.load(quant_s_ptr + s_base + HALF_D + offs_h)
+                        else:
+                            q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
+                            p_lo = tl.load(quant_q_ptr + q_base + offs_h).to(tl.float32) * tl.load(quant_s_ptr + s_base + offs_h)
+                            p_hi = tl.load(quant_q_ptr + q_base + HALF_D + offs_h).to(tl.float32) * tl.load(quant_s_ptr + s_base + HALF_D + offs_h)
                     else:
                         r_idx = rel % RING_CAP
                         r_base = hkv_id * stride_rh + r_idx * stride_rt
@@ -518,6 +551,7 @@ if TRITON_AVAILABLE:
         NORM_EPS: tl.constexpr,
         SCALE: tl.constexpr,
         HALF_D: tl.constexpr,  # 256
+        QUANT_BITS: tl.constexpr = 8,
     ):
         """Split-K Stage 1 for D=512 Split-D (2x256) KIVI + Shared-Projection KV + Proportional RoPE.
 
@@ -559,14 +593,20 @@ if TRITON_AVAILABLE:
                     if rel < quant_len:
                         g_id = rel // GROUP_SIZE
                         g_off = rel - g_id * GROUP_SIZE
-                        q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
                         s_base = hkv_id * stride_qsh + g_id * stride_qsg
-                        p_lo = tl.load(quant_q_ptr + q_base + offs_h).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + offs_h
-                        )
-                        p_hi = tl.load(quant_q_ptr + q_base + HALF_D + offs_h).to(tl.float32) * tl.load(
-                            quant_s_ptr + s_base + HALF_D + offs_h
-                        )
+                        if QUANT_BITS == 4:
+                            q_base4 = hkv_id * stride_qgh + g_id * stride_qgg + (g_off // 2) * stride_qgt
+                            nibble_shift = (g_off & 1) * 4
+                            packed_lo = tl.load(quant_q_ptr + q_base4 + offs_h).to(tl.int32)
+                            packed_hi = tl.load(quant_q_ptr + q_base4 + HALF_D + offs_h).to(tl.int32)
+                            q_lo_i = ((packed_lo >> nibble_shift) & 0xF) - 8
+                            q_hi_i = ((packed_hi >> nibble_shift) & 0xF) - 8
+                            p_lo = q_lo_i.to(tl.float32) * tl.load(quant_s_ptr + s_base + offs_h)
+                            p_hi = q_hi_i.to(tl.float32) * tl.load(quant_s_ptr + s_base + HALF_D + offs_h)
+                        else:
+                            q_base = hkv_id * stride_qgh + g_id * stride_qgg + g_off * stride_qgt
+                            p_lo = tl.load(quant_q_ptr + q_base + offs_h).to(tl.float32) * tl.load(quant_s_ptr + s_base + offs_h)
+                            p_hi = tl.load(quant_q_ptr + q_base + HALF_D + offs_h).to(tl.float32) * tl.load(quant_s_ptr + s_base + HALF_D + offs_h)
                     else:
                         r_idx = rel % RING_CAP
                         r_base = hkv_id * stride_rh + r_idx * stride_rt
@@ -721,6 +761,7 @@ def d512_kivi_shared_kv_sparse_decode(
                 NORM_EPS=c.norm_eps,
                 SCALE=scale,
                 HALF_D=256,
+                QUANT_BITS=int(c.bits),
             )
             return out_4d
 
@@ -774,6 +815,7 @@ def d512_kivi_shared_kv_sparse_decode(
             NORM_EPS=c.norm_eps,
             SCALE=scale,
             HALF_D=256,
+            QUANT_BITS=int(c.bits),
         )
         # Directly reuse D=256 Stage-2 Split-K online-softmax merge kernel
         _static_kivi_sparse_attn_splitk_reduce_kernel[(h_q,)](
