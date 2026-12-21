@@ -215,17 +215,40 @@ class StaticCandidateBuffer:
         follower_to_leader: Mapping[int, int] | None = None,
         token_budget_per_layer: Mapping[int, int] | None = None,
         candidate_budget_per_leader: Mapping[int, int] | None = None,
+        strict_explicit_layer_budgets: bool = False,
     ) -> None:
         self.leader_layers: tuple[int, ...] = tuple(int(x) for x in leader_layers)
         self.rerank_followers: tuple[int, ...] = tuple(int(x) for x in rerank_followers)
         self.follower_to_leader: dict[int, int] = {
             int(f): int(l) for f, l in (follower_to_leader or {}).items()
         }
+        self.strict_explicit_layer_budgets: bool = bool(strict_explicit_layer_budgets)
+        self.inherited_follower_budgets: dict[int, int] = {}
         self.token_budget = int(token_budget)
         self.block_size = max(1, int(block_size))
         self.c_blks = max(1, int(candidate_budget) // self.block_size)
         self.max_blocks = int(max_blocks)
         self.device = device
+
+        if self.strict_explicit_layer_budgets:
+            all_layers = sorted(set(self.leader_layers) | set(self.follower_to_leader.keys()))
+            k_map_in = {int(k): int(v) for k, v in (token_budget_per_layer or {}).items()}
+            c_map_in = {int(k): int(v) for k, v in (candidate_budget_per_leader or {}).items()}
+            missing_k = [lid for lid in all_layers if lid not in k_map_in]
+            missing_c = [lid for lid in self.leader_layers if lid not in c_map_in]
+            if missing_k:
+                raise ValueError(
+                    f"strict_explicit_layer_budgets=True requires explicit K for ALL layers {all_layers}; missing={missing_k}"
+                )
+            if missing_c:
+                raise ValueError(
+                    f"strict_explicit_layer_budgets=True requires explicit C for ALL leaders {list(self.leader_layers)}; missing={missing_c}"
+                )
+            for fid, lid in sorted(self.follower_to_leader.items()):
+                if k_map_in[fid] > c_map_in[lid]:
+                    raise ValueError(
+                        f"Follower layer {fid} K={k_map_in[fid]} exceeds leader {lid} C={c_map_in[lid]}"
+                    )
 
         self._token_budget_map: dict[int, int] = {}
         self._c_blks_map: dict[int, int] = {}
@@ -274,16 +297,20 @@ class StaticCandidateBuffer:
             self._rerank_packed_scratch[fid] = rpk
 
         # Non-rerank shared followers with custom K != leader K get their own fixed-shape slot buffer
+        k_override_int = {int(k): int(v) for k, v in (token_budget_per_layer or {}).items()}
+        for fid, lid in sorted(self.follower_to_leader.items()):
+            if fid not in rerank_set and fid not in k_override_int:
+                self.inherited_follower_budgets[fid] = int(self._token_budget_map[lid])
         self._custom_k_shared_followers: tuple[int, ...] = tuple(
             fid
             for fid, lid in self.follower_to_leader.items()
             if fid not in rerank_set
-            and int((token_budget_per_layer or {}).get(fid, self._token_budget_map[lid]))
+            and int(k_override_int.get(fid, self._token_budget_map[lid]))
             != self._token_budget_map[lid]
         )
         for fid in self._custom_k_shared_followers:
             lid = self.follower_to_leader[fid]
-            k_fid = int((token_budget_per_layer or {})[fid])
+            k_fid = int(k_override_int[fid])
             c_l_tokens = self._c_blks_map[lid] * self.block_size
             if k_fid > c_l_tokens:
                 raise ValueError(

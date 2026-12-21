@@ -330,6 +330,7 @@ class StaticFusedSparseBackend:
         leader_rel_dist_clamp: Mapping[int, int] | None = None,
         token_budget_per_layer: Mapping[int, int] | None = None,
         candidate_budget_per_leader: Mapping[int, int] | None = None,
+        strict_explicit_layer_budgets: bool = False,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -447,6 +448,7 @@ class StaticFusedSparseBackend:
             follower_to_leader=self.follower_to_leader,
             token_budget_per_layer=token_budget_per_layer,
             candidate_budget_per_leader=candidate_budget_per_leader,
+            strict_explicit_layer_budgets=bool(strict_explicit_layer_budgets),
         )
         self.token_budget_per_layer: dict[int, int] = {
             lid: self.candidate_buf.layer_token_budget(lid) for lid in self.full_attention_layers
@@ -784,6 +786,11 @@ class StaticFusedSparseBackend:
                 int(lid) for lid in self.int8_caches.keys() if int(lid) in getattr(self.indexer_cache, "_block_keys", {})
             ),
             "kivi_num_splits": int(self.kivi_num_splits),
+            "kivi_kernel_variant": str(self.kivi_kernel_variant),
+            "strict_explicit_layer_budgets": bool(self.candidate_buf.strict_explicit_layer_budgets),
+            "inherited_follower_budgets": {
+                str(k): int(v) for k, v in sorted(self.candidate_buf.inherited_follower_budgets.items())
+            },
             "bf16_num_splits": int(self.bf16_num_splits),
             "cache_dtype": str(self.dtype),
             "dispatch_counts": dict(self._audit_counts),

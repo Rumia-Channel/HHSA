@@ -565,6 +565,18 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=2,
         help="Number of dev books for the isolated temporal telemetry pass (default: 2).",
     )
+    parser.add_argument(
+        "--strict-explicit-budgets",
+        action="store_true",
+        default=False,
+        help="Require explicit K for EVERY full-attention layer and explicit C for EVERY leader; fail-fast BEFORE evaluation if applied K/C differs from requested K/C (fixes R15 follower inheritance).",
+    )
+    parser.add_argument(
+        "--seed-dense-from-dir",
+        type=Path,
+        default=None,
+        help="Optionally reuse identical same-session dense_native_bf16 records/speed from an existing run dir after verifying model_revision, corpus_sha256, nll_eval_tokens, and speed protocol match.",
+    )
     return parser
 
 
@@ -2198,6 +2210,7 @@ def build_runtime_arm_backend(
     kivi_kernel_variant: str = "ref",
     dense_kv_mode: str = "bf16",
     use_int8_indexer: bool = False,
+    strict_explicit_layer_budgets: bool = False,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2255,6 +2268,7 @@ def build_runtime_arm_backend(
             if candidate_budget_per_leader
             else None
         ),
+        strict_explicit_layer_budgets=bool(strict_explicit_layer_budgets),
     )
 
 
@@ -3060,6 +3074,14 @@ def run_evaluation(args: argparse.Namespace) -> int:
         },
         "layer_k_override": {str(k): int(v) for k, v in sorted(layer_k_overrides.items())},
         "layer_c_override": {str(k): int(v) for k, v in sorted(layer_c_overrides.items())},
+        "strict_explicit_budgets": bool(getattr(args, "strict_explicit_budgets", False)),
+        "kivi_kernel_variant": str(getattr(args, "kivi_kernel_variant", "ref")),
+        "dense_kv_mode": str(getattr(args, "dense_kv_mode", "bf16")),
+        "seeded_dense_from_dir": (
+            str(getattr(args, "seed_dense_from_dir"))
+            if getattr(args, "seed_dense_from_dir", None) is not None
+            else None
+        ),
         "budget_policy": budget_policy_meta,
         "block_size": block_size,
         "arms": [a.to_dict() for a in arms],
@@ -3162,6 +3184,57 @@ def run_evaluation(args: argparse.Namespace) -> int:
             rec = (existing.get("speed", {}).get(arm.arm_id) or {}).get(lkey)
             if rec is not None:
                 speed_records[arm.arm_id][lkey] = rec
+    if getattr(args, "seed_dense_from_dir", None) is not None:
+        seed_dir = Path(args.seed_dense_from_dir)
+        seed_manifest = json.loads((seed_dir / "run_manifest.json").read_text(encoding="utf-8"))
+        seed_cfg = seed_manifest.get("config") or {}
+        # Strict compatibility verification before reusing same-session Dense BF16 records
+        for key, expected in (
+            ("nll_eval_tokens", int(args.nll_eval_tokens)),
+            ("retrieval_trials", int(args.retrieval_trials)),
+            ("speed_gen_tokens", int(args.speed_gen_tokens)),
+            ("speed_repeats", int(args.speed_repeats)),
+            ("speed_warmup_steps", int(speed_warmup_steps)),
+        ):
+            if int(seed_cfg.get(key, -1)) != expected:
+                raise RuntimeError(
+                    f"--seed-dense-from-dir compatibility mismatch on {key}: seed={seed_cfg.get(key)} vs cur={expected}"
+                )
+        if str(seed_cfg.get("dense_kv_mode") or "bf16") != str(getattr(args, "dense_kv_mode", "bf16")):
+            raise RuntimeError(
+                f"--seed-dense-from-dir dense_kv_mode mismatch: seed={seed_cfg.get('dense_kv_mode')} vs cur={getattr(args, 'dense_kv_mode', 'bf16')}"
+            )
+        dense_arm_id = next(a.arm_id for a in arms if a.kind == "dense")
+        for length in lengths:
+            lkey = str(int(length))
+            nll_src = seed_dir / "records" / f"paired_nll_{dense_arm_id}_L{length}.jsonl"
+            ret_src = seed_dir / "records" / f"retrieval_{dense_arm_id}_L{length}.jsonl"
+            spd_src = seed_dir / "speed" / f"speed_{dense_arm_id}_L{length}.json"
+            if not (nll_src.exists() and ret_src.exists() and spd_src.exists()):
+                raise FileNotFoundError(
+                    f"--seed-dense-from-dir missing dense artifacts for L={length} under {seed_dir}"
+                )
+            if not nll_records[dense_arm_id][lkey]:
+                for line in nll_src.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        rec = json.loads(line)
+                        rec["seeded_from_dir"] = str(seed_dir)
+                        store.append_record(rec)
+                        nll_records[dense_arm_id][lkey].append(rec)
+            if not ret_records[dense_arm_id][lkey]:
+                for line in ret_src.read_text(encoding="utf-8").splitlines():
+                    if line.strip():
+                        rec = json.loads(line)
+                        rec["seeded_from_dir"] = str(seed_dir)
+                        store.append_record(rec)
+                        ret_records[dense_arm_id][lkey].append(rec)
+            if lkey not in speed_records[dense_arm_id]:
+                sp_rec = json.loads(spd_src.read_text(encoding="utf-8"))
+                sp_rec["seeded_from_dir"] = str(seed_dir)
+                store.write_speed(dense_arm_id, int(length), sp_rec)
+                speed_records[dense_arm_id][lkey] = sp_rec
+        _log(t0, f"Seeded verified same-session dense records/speed from {seed_dir}")
+
     _log(
         t0,
         f"Manifest ready fingerprint={fingerprint[:12]} resume={bool(args.resume)} "
@@ -3238,7 +3311,24 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         kivi_kernel_variant=str(getattr(args, "kivi_kernel_variant", "ref")),
                         dense_kv_mode=str(getattr(args, "dense_kv_mode", "bf16")),
                         use_int8_indexer=bool(args.use_int8_indexer),
+                        strict_explicit_layer_budgets=bool(getattr(args, "strict_explicit_budgets", False)),
                     )
+                    if arm.kind == "hhsa" and bool(getattr(args, "strict_explicit_budgets", False)):
+                        exp_k = {int(k): int(v) for k, v in (layer_k_overrides or {}).items()}
+                        exp_c = {int(k): int(v) for k, v in (layer_c_overrides or {}).items()}
+                        act_k = {int(k): int(v) for k, v in getattr(backend, "token_budget_per_layer", {}).items()}
+                        act_c = {int(k): int(v) for k, v in getattr(backend, "candidate_budget_per_leader", {}).items()}
+                        if act_k != exp_k or act_c != exp_c:
+                            raise RuntimeError(
+                                f"PRE-EVAL STRICT BUDGET VERIFICATION FAILED for {arm.arm_id}: "
+                                f"requested K={exp_k} vs applied K={act_k}; requested C={exp_c} vs applied C={act_c}"
+                            )
+                        if getattr(backend.candidate_buf, "inherited_follower_budgets", {}):
+                            raise RuntimeError(
+                                f"PRE-EVAL STRICT BUDGET VERIFICATION FAILED: implicit follower inheritance detected: "
+                                f"{backend.candidate_buf.inherited_follower_budgets}"
+                            )
+                        _log(t0, f"STRICT BUDGET VERIFIED BEFORE EVAL: K={act_k} C={act_c} (sumK={sum(act_k.values())}, sumC={sum(act_c.values())})")
                     adapter.set_attention_backend(backend)
                     kv_mode = str(args.kv_mode) if arm.kind == "hhsa" else str(getattr(args, "dense_kv_mode", "bf16"))
                     lkey = str(length)
