@@ -32,7 +32,9 @@ from pathlib import Path
 from typing import Callable, Mapping, Sequence
 
 from hhsa.core.auto_budget_calibrator import CCurve, LayerCurve, calibrate_layerwise_budget
-from hhsa.eval.p1_auto_budget_calibrate import TRAIN_CORPUS_V2, validate_train_corpus_v2
+from hhsa.eval.p1_auto_budget_calibrate import (
+    TRAIN_CORPUS_SHA256, TRAIN_CORPUS_V2, TRAIN_JSONL_SHA256, validate_train_corpus_v2,
+)
 
 OutputMeasure = Callable[[int, int, int], float]  # layer,K,C
 LatencyMeasure = Callable[[int, int, int], float]
@@ -125,7 +127,9 @@ def collect_and_calibrate(
 ) -> dict[str,object]:
     """Collect measured train-only curves → unchanged discrete optimizer → policy JSON."""
     curves,c_curves=collect_layer_curves(layer_indices=layer_indices,k_candidates=k_candidates,measure_output_rel_l2=measure_output_rel_l2,measure_latency_ms=measure_latency_ms,aux_measures=aux_measures,corpus_dir=corpus_dir,verify_corpus_sha256=verify_corpus_sha256,**collector_kwargs)  # type: ignore[arg-type]
-    result=calibrate_layerwise_budget(curves,total_token_budget=int(total_token_budget),signal=signal,total_latency_budget=total_latency_budget,total_c_budget=total_c_budget,c_curves=c_curves,follower_to_leader=follower_to_leader,rerank_followers=rerank_followers,calibration_source=TRAIN_CORPUS_V2); policy=result.to_policy(); kind=str(collector_kwargs.get("measurement_kind","unverified")).lower(); verified=bool(collector_kwargs.get("measurement_verified",False)); provenance=collector_kwargs.get("measurement_provenance"); source_verified=bool(corpus_dir is not None and verify_corpus_sha256); formal=bool(source_verified and kind in {"measured","verified"} and verified and provenance); policy.update({"calibration_source":TRAIN_CORPUS_V2,"split":"train","source_corpus":TRAIN_CORPUS_V2,"measurement_kind":kind,"measurement_verified":verified,"source_verified":source_verified,"measurement_provenance":provenance or {},"formal_train_corpus_v2":formal,"provenance_status":"formal_train_corpus_v2_verified" if formal else kind if kind in {"synthetic","mock","measured","verified"} else "unverified"})
+    result=calibrate_layerwise_budget(curves,total_token_budget=int(total_token_budget),signal=signal,total_latency_budget=total_latency_budget,total_c_budget=total_c_budget,c_curves=c_curves,follower_to_leader=follower_to_leader,rerank_followers=rerank_followers,calibration_source=TRAIN_CORPUS_V2); policy=result.to_policy(); kind=str(collector_kwargs.get("measurement_kind","unverified")).lower(); verified=collector_kwargs.get("measurement_verified",False) is True; provenance=collector_kwargs.get("measurement_provenance"); source_verified=bool(corpus_dir is not None and verify_corpus_sha256); formal=bool(source_verified and kind in {"measured","verified"} and verified and provenance); policy.update({"calibration_source":TRAIN_CORPUS_V2,"split":"train","source_corpus":TRAIN_CORPUS_V2,"measurement_kind":kind,"measurement_verified":verified,"source_verified":source_verified,"measurement_provenance":provenance or {},"formal_train_corpus_v2":formal,"provenance_status":"formal_train_corpus_v2_verified" if formal else kind if kind in {"synthetic","mock","measured","verified"} else "unverified"})
+    if formal:
+        policy["corpus_train_jsonl_sha256"]=TRAIN_JSONL_SHA256; policy["corpus_train_sha256"]=TRAIN_CORPUS_SHA256; policy["train_jsonl_sha256"]=TRAIN_JSONL_SHA256; policy["train_dataset_sha"]=TRAIN_CORPUS_SHA256; policy["source_corpus_sha256"]=TRAIN_CORPUS_SHA256; policy["corpus_hash_verification"]="sha256_verified"
     if output_path is not None:
         out=Path(output_path); out.parent.mkdir(parents=True,exist_ok=True)
         with out.open("x",encoding="utf-8") as f:f.write(json.dumps(policy,indent=2,sort_keys=True)+"\n")
