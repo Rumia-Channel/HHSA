@@ -2272,6 +2272,24 @@ def run_retrieval_trial(
     }
 
 
+def _check_kivi_zero_dual_retention(cache: Any, kv_mode: str = "kivi_k8v4") -> bool | None:
+    """Inspect actual retained K/V, not KIVI `bf16_*` counterfactual-byte fields."""
+    if kv_mode == "bf16" and not getattr(cache, "is_static_kivi", False):
+        return None
+    if not getattr(cache, "is_static_kivi", False):
+        raise RuntimeError(f"expected KIVI cache for kv_mode={kv_mode}")
+    full_attention_layers = tuple(int(x) for x in getattr(cache, "full_attention_layers", ()))
+    if not full_attention_layers:
+        raise RuntimeError("KIVI cache has no full-attention layers; zero dual retention cannot be verified")
+    for lid in full_attention_layers:
+        layer = cache.get_kivi_layer(lid)
+        if getattr(layer, "keys", None) is not None or getattr(layer, "values", None) is not None:
+            raise RuntimeError(
+                f"KIVI dual-retention violation at layer {lid}: uncompressed BF16 keys/values retained"
+            )
+    return True
+
+
 def run_speed_measurement_for_arm(
     *,
     model: Any,
@@ -2301,6 +2319,8 @@ def run_speed_measurement_for_arm(
     prefill_ms_samples: list[float] = []
     tpot_ms_samples: list[float] = []
     capture_ms_samples: list[float] = []
+    warmup_ms_samples: list[float] = []
+    graph_capture_ms_samples: list[float] = []
     graph_mem_delta_mib_samples: list[float] = []
     graph_audits: list[dict[str, Any]] = []
     measured_modes: list[str] = []
@@ -2326,13 +2346,8 @@ def run_speed_measurement_for_arm(
         prefill_ms = (time.perf_counter() - t_p0) * 1000.0 if timed else None
         first_tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
         if getattr(cache, "is_static_kivi", False):
+            _check_kivi_zero_dual_retention(cache, kv_mode)
             cache_mib = float(cache.total_live_bytes()) / (1024.0**2)
-            for lid in getattr(cache, "full_attention_layers", ()):
-                kl = cache.get_kivi_layer(lid)
-                if kl.keys is not None or kl.values is not None:
-                    raise RuntimeError(
-                        f"KIVI dual-retention violation at layer {lid}: uncompressed BF16 keys/values retained"
-                    )
         else:
             cache_mib = float(_measure_static_cache_mib(cache))
         del out, prompt_t
@@ -2362,6 +2377,10 @@ def run_speed_measurement_for_arm(
                 elapsed_ms = (time.perf_counter() - t_d0) * 1000.0
                 tpot_ms_samples.append(elapsed_ms / max(1, int(gen_tokens)))
                 measured_modes.append("eager_decode")
+                if kv_mode != "bf16":
+                    _check_kivi_zero_dual_retention(cache, kv_mode)
+                if hasattr(backend, "runtime_audit"):
+                    last_runtime_audit = backend.runtime_audit(cache=cache)
                 del cache, out
                 continue
 
@@ -2386,7 +2405,8 @@ def run_speed_measurement_for_arm(
             mem_after_cap = float(torch.cuda.memory_allocated(device)) / (1024.0**2)
             graph_mem_delta_mib_samples.append(max(0.0, mem_after_cap - mem_before_cap))
             capture_ms_samples.append(capture_ms)
-            graph_audits.append(audit.as_dict())
+            warmup_ms_samples.append(float(getattr(runner, "jit_warmup_ms", 0.0)))
+            graph_capture_ms_samples.append(float(getattr(runner, "graph_capture_ms", 0.0)))
             if audit.captured and not audit.fallback_to_eager:
                 synchronize(device)
                 t_d0 = time.perf_counter()
@@ -2396,10 +2416,15 @@ def run_speed_measurement_for_arm(
                 elapsed_ms = (time.perf_counter() - t_d0) * 1000.0
                 tpot_ms_samples.append(elapsed_ms / max(1, int(gen_tokens)))
                 measured_modes.append("full_model_cuda_graph")
+                audit.graph_replay_count = int(gen_tokens)
+                if kv_mode != "bf16":
+                    _check_kivi_zero_dual_retention(cache, kv_mode)
                 if hasattr(backend, "runtime_audit"):
                     last_runtime_audit = backend.runtime_audit(cache=cache)
+                graph_audits.append(audit.as_dict())
                 del runner, cache
             else:
+                graph_audits.append(audit.as_dict())
                 del runner, cache
                 use_graph = False
                 cache, first_tok, _unused, cache_mib = _fresh_prefill(timed=False)
@@ -2421,6 +2446,10 @@ def run_speed_measurement_for_arm(
                 elapsed_ms = (time.perf_counter() - t_d0) * 1000.0
                 tpot_ms_samples.append(elapsed_ms / max(1, int(gen_tokens)))
                 measured_modes.append("eager_fallback_after_graph_capture_failure")
+                if kv_mode != "bf16":
+                    _check_kivi_zero_dual_retention(cache, kv_mode)
+                if hasattr(backend, "runtime_audit"):
+                    last_runtime_audit = backend.runtime_audit(cache=cache)
                 del cache, out
 
     peak_alloc = (
@@ -2465,9 +2494,23 @@ def run_speed_measurement_for_arm(
         or 0
     )
     kv_cache_bytes = int(round(float(last_cache_mib) * (1024.0**2)))
+    gdn_state_bytes = int(kivi_memory_breakdown.get("gdn_state_bytes", 0) or 0)
+    if kv_mode != "bf16":
+        main_kv_cache_bytes = int(kivi_memory_breakdown.get("reserved_kv_bytes", kv_cache_bytes) or 0)
+    else:
+        main_kv_cache_bytes = int(kv_cache_bytes - gdn_state_bytes)
     zero_bf16_dual_retention = kivi_cache_audit.get("zero_bf16_dual_retention") if kv_mode != "bf16" else None
-    if kv_mode != "bf16" and zero_bf16_dual_retention is not True:
-        raise RuntimeError(f"KIVI zero_bf16_dual_retention verification failed for kv_mode={kv_mode}")
+    if kv_mode != "bf16":
+        if zero_bf16_dual_retention is not True:
+            raise RuntimeError(f"KIVI zero_bf16_dual_retention verification failed for kv_mode={kv_mode}")
+    dispatch_counts: dict[str, Any] = last_runtime_audit.get("dispatch_counts", {}) or {}
+    if last_runtime_audit:
+        if int(dispatch_counts.get("silent_fallbacks", 0) or 0) != 0:
+            raise RuntimeError(f"silent_fallbacks detected; dispatch audit failed: {dispatch_counts}")
+        if kv_mode != "bf16" and int(dispatch_counts.get("kivi_decode_calls", 0) or 0) <= 0:
+            raise RuntimeError(f"KIVI kernel did not fire; dispatch audit failed: {dispatch_counts}")
+        if bool(last_runtime_audit.get("use_int8_indexer")) and int(dispatch_counts.get("int8_leader_calls", 0) or 0) <= 0:
+            raise RuntimeError(f"INT8 Indexer did not fire; dispatch audit failed: {dispatch_counts}")
     mode_summary = (
         measured_modes[0]
         if measured_modes and all(m == measured_modes[0] for m in measured_modes)
@@ -2492,6 +2535,8 @@ def run_speed_measurement_for_arm(
             and decode_mode == "graph"
             and "full_model_cuda_graph" in measured_modes
         ),
+        "graph_captured_all": bool(measured_modes and all(m == "full_model_cuda_graph" for m in measured_modes)),
+        "measurement_mode_mixed": bool(len(set(measured_modes)) > 1),
         "graph_audits": graph_audits,
         "capture_time_excluded_from_tpot": True,
         "prefill_prompt_tokens": int(seq_len),
@@ -2501,13 +2546,16 @@ def run_speed_measurement_for_arm(
         "tpot_ms": tpot_sum,
         "tokens_per_sec": tok_per_s,
         "e2e_ms_median": e2e_med_ms,
-        "capture_ms": _summarize_samples(capture_ms_samples),
+        "capture_ms": _summarize_samples(capture_ms_samples),  # warmup + capture; see separate fields
+        "warmup_ms": _summarize_samples(warmup_ms_samples),
+        "graph_capture_ms": _summarize_samples(graph_capture_ms_samples),
         "cuda_graph_mem_delta_mib": _summarize_samples(graph_mem_delta_mib_samples),
         "peak_vram_mib": round(peak_alloc, 2),
         "peak_vram_reserved_mib": round(peak_reserved, 2),
         "kv_cache_mib": round(float(last_cache_mib), 2),
         "kv_cache_bytes": int(kv_cache_bytes),
-        "main_kv_cache_bytes": int(kv_cache_bytes - quant_metadata_bytes - kivi_memory_breakdown.get("reserved_sink_ring_bytes", 0)),
+        "main_kv_cache_bytes": int(main_kv_cache_bytes),
+        "gdn_state_bytes": int(gdn_state_bytes),
         "quant_metadata_bytes": int(quant_metadata_bytes),
         "indexer_cache_mib": indexer_mib,
         "indexer_cache_bytes": int(indexer_cache_bytes),
