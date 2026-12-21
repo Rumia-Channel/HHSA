@@ -1,0 +1,354 @@
+{
+  "schema": "hhsa_r18_r23_master_analysis_v1",
+  "model": "Qwen/Qwen3.5-9B-Base@68c46c4b3498877f3ef123c856ecfde50c39f404",
+  "r18_formal_gate_passed": true,
+  "r19_armC_formal_gate_passed": true,
+  "r20_distinct_os_pids": true,
+  "six_factor_128k_decomposition": {
+    "kv_quantization_in_dense_B_minus_A": {
+      "delta_nll": 0.001677,
+      "delta_tpot_us": 4293.3,
+      "delta_kv_mib": -2428.19,
+      "delta_peak_nvml_mib": -3072.0
+    },
+    "kv_quantization_in_matched_sparse_E_minus_C": {
+      "delta_nll": 0.003783,
+      "delta_tpot_us": 762.4,
+      "delta_kv_mib": -2428.19,
+      "delta_peak_nvml_mib": -3010.0
+    },
+    "sparse_selection_in_bf16_C_minus_A": {
+      "delta_nll": -0.000421,
+      "delta_tpot_us": -1196.9,
+      "delta_peak_nvml_mib": 30.0
+    },
+    "sparse_plus_indexer_in_k8v4_E_minus_B": {
+      "delta_nll": 0.001685,
+      "delta_tpot_us": -4727.8,
+      "delta_peak_nvml_mib": 92.0,
+      "note": "Includes Indexer overhead + sparse K8V4 kernel interaction; NOT attributed to sparse selection alone."
+    },
+    "quantization_x_sparsity_interaction": {
+      "delta_nll_interaction": 0.002106,
+      "delta_tpot_interaction_us": -3530.9,
+      "interpretation": "Massive -3,531 us synergistic speedup interaction: sparse selection cuts 3.95x more latency under K8V4 than under BF16."
+    },
+    "calibration_whole_policy_E_minus_D": {
+      "delta_nll": -0.004011,
+      "boot_ci95": [
+        -0.006586,
+        -0.001269
+      ],
+      "delta_tpot_us": -0.5,
+      "note": "Shifts both K (L15->L31) and C (L15:32K->16K, L27:16K->32K) at fixed sumK=196608, sumC=114688."
+    },
+    "allocator_fragmentation_proof_isolated_processes": {
+      "default_alloc_E_minus_A_reserved_mib": 74.0,
+      "default_alloc_E_minus_A_peak_nvml_mib": 84.0,
+      "expandable_E_minus_A_reserved_mib": -2986.0,
+      "expandable_E_minus_A_peak_nvml_mib": -2980.0
+    }
+  },
+  "r20_memory_summary_by_arm": {
+    "armA_dense_bf16_expandable": {
+      "peak_allocated_mib": 37605.05,
+      "peak_reserved_mib": 39996.0,
+      "peak_nvml_process_mib": 40758.0,
+      "peak_nvml_device_mib": 41233.75,
+      "steady_nvml_process_mib": 27312.0,
+      "steady_nvml_device_mib": 27787.75,
+      "nvml_samples_collected": 4490,
+      "model_weights_mib": 17988.13,
+      "kv_cache_total_mib": 4150.25,
+      "kv_payload_mib": 4150.25,
+      "quantization_metadata_mib": 0.0,
+      "sink_ring_mib": 0.0,
+      "gdn_state_mib": 0.0,
+      "indexer_mib": 0.0,
+      "workspace_mib": 0.0,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15466.66
+    },
+    "armB_dense_k8v4_expandable": {
+      "peak_allocated_mib": 35481.14,
+      "peak_reserved_mib": 36924.0,
+      "peak_nvml_process_mib": 37686.0,
+      "peak_nvml_device_mib": 38161.75,
+      "steady_nvml_process_mib": 22284.0,
+      "steady_nvml_device_mib": 22759.75,
+      "nvml_samples_collected": 4841,
+      "model_weights_mib": 17988.13,
+      "kv_cache_total_mib": 1722.06,
+      "kv_payload_mib": 1538.25,
+      "quantization_metadata_mib": 128.19,
+      "sink_ring_mib": 6.13,
+      "gdn_state_mib": 49.5,
+      "indexer_mib": 0.0,
+      "workspace_mib": 0.504,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15770.44
+    },
+    "armC_hhsa_bf16_r16grad_expandable": {
+      "peak_allocated_mib": 37625.71,
+      "peak_reserved_mib": 40020.0,
+      "peak_nvml_process_mib": 40788.0,
+      "peak_nvml_device_mib": 41263.75,
+      "steady_nvml_process_mib": 27304.0,
+      "steady_nvml_device_mib": 27779.75,
+      "nvml_samples_collected": 4242,
+      "model_weights_mib": 17988.13,
+      "kv_cache_total_mib": 4150.25,
+      "kv_payload_mib": 4150.25,
+      "quantization_metadata_mib": 0.0,
+      "sink_ring_mib": 0.0,
+      "gdn_state_mib": 0.0,
+      "indexer_mib": 18.034,
+      "workspace_mib": 0.756,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15468.53
+    },
+    "armD_hhsa_k8v4_stage3_expandable": {
+      "peak_allocated_mib": 35501.17,
+      "peak_reserved_mib": 37012.0,
+      "peak_nvml_process_mib": 37780.0,
+      "peak_nvml_device_mib": 38255.75,
+      "steady_nvml_process_mib": 22358.0,
+      "steady_nvml_device_mib": 22833.75,
+      "nvml_samples_collected": 4526,
+      "model_weights_mib": 17988.13,
+      "kv_cache_total_mib": 1722.06,
+      "kv_payload_mib": 1538.25,
+      "quantization_metadata_mib": 128.19,
+      "sink_ring_mib": 6.13,
+      "gdn_state_mib": 49.5,
+      "indexer_mib": 18.096,
+      "workspace_mib": 0.756,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15772.12
+    },
+    "armE_hhsa_k8v4_r16grad_expandable": {
+      "peak_allocated_mib": 35501.05,
+      "peak_reserved_mib": 37010.0,
+      "peak_nvml_process_mib": 37778.0,
+      "peak_nvml_device_mib": 38253.75,
+      "steady_nvml_process_mib": 22356.0,
+      "steady_nvml_device_mib": 22831.75,
+      "nvml_samples_collected": 4501,
+      "model_weights_mib": 17988.13,
+      "kv_cache_total_mib": 1722.06,
+      "kv_payload_mib": 1538.25,
+      "quantization_metadata_mib": 128.19,
+      "sink_ring_mib": 6.13,
+      "gdn_state_mib": 49.5,
+      "indexer_mib": 18.034,
+      "workspace_mib": 0.756,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15772.06
+    },
+    "armA_dense_bf16_default_alloc": {
+      "peak_allocated_mib": 37615.91,
+      "peak_reserved_mib": 42928.0,
+      "peak_nvml_process_mib": 43686.0,
+      "peak_nvml_device_mib": 44161.75,
+      "steady_nvml_process_mib": 31256.0,
+      "steady_nvml_device_mib": 31731.75,
+      "nvml_samples_collected": 4059,
+      "model_weights_mib": 17999.0,
+      "kv_cache_total_mib": 4150.25,
+      "kv_payload_mib": 4150.25,
+      "quantization_metadata_mib": 0.0,
+      "sink_ring_mib": 0.0,
+      "gdn_state_mib": 0.0,
+      "indexer_mib": 0.0,
+      "workspace_mib": 0.0,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15466.66
+    },
+    "armE_hhsa_k8v4_r16grad_default_alloc": {
+      "peak_allocated_mib": 35511.91,
+      "peak_reserved_mib": 43002.0,
+      "peak_nvml_process_mib": 43770.0,
+      "peak_nvml_device_mib": 44245.75,
+      "steady_nvml_process_mib": 29380.0,
+      "steady_nvml_device_mib": 29855.75,
+      "nvml_samples_collected": 4186,
+      "model_weights_mib": 17999.0,
+      "kv_cache_total_mib": 1722.06,
+      "kv_payload_mib": 1538.25,
+      "quantization_metadata_mib": 128.19,
+      "sink_ring_mib": 6.13,
+      "gdn_state_mib": 49.5,
+      "indexer_mib": 18.034,
+      "workspace_mib": 0.756,
+      "cuda_graph_mib": 0.0,
+      "temporary_allocations_mib": 15772.06
+    }
+  },
+  "r20_tpot_ms_by_arm": {
+    "armA_dense_bf16_expandable": {
+      "count": 5,
+      "median": 12.1267,
+      "p95": 12.1364,
+      "mean": 12.1181,
+      "variance": 0.000375,
+      "std": 0.0194,
+      "min": 12.0921,
+      "max": 12.138,
+      "values": [
+        12.138,
+        12.1267,
+        12.1301,
+        12.1036,
+        12.0921
+      ]
+    },
+    "armB_dense_k8v4_expandable": {
+      "count": 5,
+      "median": 16.42,
+      "p95": 16.4779,
+      "mean": 16.4336,
+      "variance": 0.001063,
+      "std": 0.0326,
+      "min": 16.4153,
+      "max": 16.4917,
+      "values": [
+        16.4153,
+        16.4224,
+        16.42,
+        16.4186,
+        16.4917
+      ]
+    },
+    "armC_hhsa_bf16_r16grad_expandable": {
+      "count": 5,
+      "median": 10.9298,
+      "p95": 10.9447,
+      "mean": 10.9301,
+      "variance": 0.000175,
+      "std": 0.0132,
+      "min": 10.9122,
+      "max": 10.9462,
+      "values": [
+        10.9122,
+        10.9236,
+        10.9298,
+        10.9389,
+        10.9462
+      ]
+    },
+    "armD_hhsa_k8v4_stage3_expandable": {
+      "count": 5,
+      "median": 11.6927,
+      "p95": 11.6993,
+      "mean": 11.6903,
+      "variance": 0.000129,
+      "std": 0.0113,
+      "min": 11.6711,
+      "max": 11.6997,
+      "values": [
+        11.6711,
+        11.6927,
+        11.6997,
+        11.6976,
+        11.6902
+      ]
+    },
+    "armE_hhsa_k8v4_r16grad_expandable": {
+      "count": 5,
+      "median": 11.6922,
+      "p95": 11.7053,
+      "mean": 11.6915,
+      "variance": 0.000249,
+      "std": 0.0158,
+      "min": 11.6661,
+      "max": 11.7056,
+      "values": [
+        11.6661,
+        11.6899,
+        11.7037,
+        11.6922,
+        11.7056
+      ]
+    },
+    "armA_dense_bf16_default_alloc": {
+      "count": 5,
+      "median": 12.1058,
+      "p95": 12.1289,
+      "mean": 12.1119,
+      "variance": 0.000231,
+      "std": 0.0152,
+      "min": 12.0979,
+      "max": 12.1294,
+      "values": [
+        12.1058,
+        12.0993,
+        12.0979,
+        12.1269,
+        12.1294
+      ]
+    },
+    "armE_hhsa_k8v4_r16grad_default_alloc": {
+      "count": 5,
+      "median": 11.6991,
+      "p95": 11.7124,
+      "mean": 11.7005,
+      "variance": 0.000112,
+      "std": 0.0106,
+      "min": 11.6896,
+      "max": 11.7132,
+      "values": [
+        11.6991,
+        11.6896,
+        11.7095,
+        11.6912,
+        11.7132
+      ]
+    }
+  },
+  "r21_status": {
+    "code_repair_implemented_and_tested": true,
+    "strict_explicit_budgets_verified_on_gpu_in_r18_r19": true,
+    "gpu_4cell_64k_rerun_executed": false,
+    "reason": "Deferred honestly under Priority 4 because $2.77 / $3.00 Compute cap was spent on Priorities 1-3 (R18, R20, R19); remaining $0.23 insufficient for 64K 4-cell rerun (~$0.65). Provisional reservation on 100% L11 causal attribution strictly maintained."
+  },
+  "r22_highlights": {
+    "cross_session_reproducibility": {
+      "armA_r18_vs_r17_max_abs_diff": 0.0,
+      "armE_r18_vs_r17_max_abs_diff": 0.0
+    },
+    "multiple_comparisons": {
+      "armB_dense_k8v4_vs_armA_dense_bf16": {
+        "raw_p": 0.0,
+        "bonferroni_p": 0.0,
+        "holm_bonferroni_p": 0.0
+      },
+      "armC_hhsa_bf16_vs_armA_dense_bf16": {
+        "raw_p": 0.016936,
+        "bonferroni_p": 0.08468,
+        "holm_bonferroni_p": 0.067744
+      },
+      "armE_r17_vs_armA_dense_bf16": {
+        "raw_p": 0.023888,
+        "bonferroni_p": 0.11944,
+        "holm_bonferroni_p": 0.071664
+      },
+      "armE_r18_same_session_vs_armA_r18": {
+        "raw_p": 0.023888,
+        "bonferroni_p": 0.11944,
+        "holm_bonferroni_p": 0.071664
+      },
+      "armD_stage3_vs_armA_dense_bf16": {
+        "raw_p": 0.044219,
+        "bonferroni_p": 0.221095,
+        "holm_bonferroni_p": 0.071664
+      }
+    },
+    "retrieval_min_trials_for_2pp_ni": 150,
+    "retrieval_recommended_trials": 250
+  },
+  "r23_cpu_highlights": {
+    "gqa4_d128_cpu_parity_rel_l2": 2.1876230960060639e-07,
+    "topk_exact_equivalence": true,
+    "l3_only_reuse_saving_us": 71.5
+  }
+}

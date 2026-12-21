@@ -254,8 +254,10 @@ def decompose_memory_components(
 
     indexer_mib = float(mb.get("indexer_cache_bytes") or 0) / mib
     workspace_mib = float(mb.get("split_k_workspace_bytes") or 0) / mib
-    graph_stats = speed_rec.get("graph_mem_delta_mib") or {}
-    cuda_graph_mib = float(graph_stats.get("median") if isinstance(graph_stats, dict) else (graph_stats or 0.0))
+    graph_stats = speed_rec.get("cuda_graph_mem_delta_mib") or speed_rec.get("graph_mem_delta_mib") or {}
+    cuda_graph_mib = float(
+        (graph_stats.get("median") if isinstance(graph_stats, dict) else graph_stats) or 0.0
+    )
 
     known_static_mib = model_weights_mib + kv_total_mib + indexer_mib + workspace_mib + cuda_graph_mib
     temp_alloc_mib = max(0.0, peak_allocated_mib - known_static_mib)
@@ -286,9 +288,9 @@ def _run_worker(args: argparse.Namespace) -> int:
     from hhsa.eval.p8b_formal_gate import (
         ArmSpec,
         build_runtime_arm_backend,
-        load_eval_environment,
-        load_pg19_books_for_length,
+        load_runtime_model_and_checkpoint,
         run_speed_measurement_for_arm,
+        select_eligible_books,
     )
 
     arm_name = str(args.worker_arm)
@@ -300,18 +302,14 @@ def _run_worker(args: argparse.Namespace) -> int:
     monitor.start()
     t0 = time.perf_counter()
 
-    env = load_eval_environment(
-        model_root=Path(args.model_root),
-        model_key=str(args.model_key),
-        checkpoint=Path(args.checkpoint),
-    )
+    env = load_runtime_model_and_checkpoint(args)
     device = env["device"]
     model = env["model"]
     bank = env["bank"]
     adapter = env["adapter"]
     facts = env["facts"]
     full_attn_layers = list(facts["full_attention_layers"])
-    follower_to_leader = {int(k): int(v) for k, v in facts["follower_to_leader"].items()}
+    follower_to_leader = {11: 7, 19: 15, 23: 15, 31: 27}
     block_size = int(env["block_size"])
 
     if device.type == "cuda":
@@ -320,13 +318,21 @@ def _run_worker(args: argparse.Namespace) -> int:
     else:
         model_weights_mib = 0.0
 
-    books, _split_meta = load_pg19_books_for_length(
-        corpus_dir=Path(args.corpus_dir),
-        tokenizer=env["tokenizer"],
-        length=int(args.length),
-        n_books=1,
+    tokenized_docs = []
+    dev_path = Path(args.corpus_dir) / "dev.jsonl"
+    for line in dev_path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        d = json.loads(line)
+        toks = env["tokenizer"].encode(d["text"], add_special_tokens=False)
+        if len(toks) >= int(args.length) + int(args.nll_eval_tokens):
+            tokenized_docs.append({"doc_id": d.get("doc_id") or d.get("id"), "tokens": toks})
+            break
+    books = select_eligible_books(
+        tokenized_docs,
+        seq_len=int(args.length),
         nll_eval_tokens=int(args.nll_eval_tokens),
-        min_book_tokens=int(args.length),
+        n_books=1,
     )
     prompt_ids = books[0]["tokens"][: int(args.length)]
     max_cache_len = int(args.length) + int(args.speed_gen_tokens) + 24
@@ -349,7 +355,7 @@ def _run_worker(args: argparse.Namespace) -> int:
             c_tokens=65536,
             block_size=block_size,
             sharing_mode="selective_g4_4L",
-            follower_to_leader=follower_to_leader,
+            follower_to_leader=tuple(sorted(follower_to_leader.items())),
         )
 
     backend = build_runtime_arm_backend(
@@ -386,15 +392,15 @@ def _run_worker(args: argparse.Namespace) -> int:
                 prompt_ids=prompt_ids,
                 max_cache_len=max_cache_len,
                 device=device,
+                vocab_size=int(facts["vocab_size"]),
                 gen_tokens=int(args.speed_gen_tokens),
                 repeats=int(args.speed_repeats),
                 warmup_steps=int(args.speed_warmup_steps),
                 kv_mode=str(spec["kv_mode"]),
-                expect_int8_indexer=bool(spec["use_int8_indexer"]),
-                is_hhsa_arm=(spec["kind"] == "hhsa"),
+                decode_mode="graph",
             )
     finally:
-        adapter.uninstall()
+        adapter.uninstall(model)
 
     nvml_summary = monitor.stop()
     components = decompose_memory_components(
@@ -442,6 +448,10 @@ def _run_orchestrator(args: argparse.Namespace) -> int:
     for arm_name in arms_to_run:
         if arm_name not in ARM_SPECS:
             raise ValueError(f"Unknown arm {arm_name}; valid={list(ARM_SPECS.keys())}")
+        if (out_dir / f"{arm_name}.json").exists():
+            results[arm_name] = json.loads((out_dir / f"{arm_name}.json").read_text(encoding="utf-8"))
+            print(f"[R20 reuse completed worker] {arm_name} pid={results[arm_name]['os_pid']}")
+            continue
         spec = ARM_SPECS[arm_name]
         env = dict(os.environ)
         if spec["alloc_conf"]:

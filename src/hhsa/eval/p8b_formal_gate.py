@@ -3219,19 +3219,19 @@ def run_evaluation(args: argparse.Namespace) -> int:
                     if line.strip():
                         rec = json.loads(line)
                         rec["seeded_from_dir"] = str(seed_dir)
-                        store.append_record(rec)
+                        store.append_record("paired_nll", dense_arm_id, int(length), rec)
                         nll_records[dense_arm_id][lkey].append(rec)
             if not ret_records[dense_arm_id][lkey]:
                 for line in ret_src.read_text(encoding="utf-8").splitlines():
                     if line.strip():
                         rec = json.loads(line)
                         rec["seeded_from_dir"] = str(seed_dir)
-                        store.append_record(rec)
+                        store.append_record("retrieval", dense_arm_id, int(length), rec)
                         ret_records[dense_arm_id][lkey].append(rec)
             if lkey not in speed_records[dense_arm_id]:
                 sp_rec = json.loads(spd_src.read_text(encoding="utf-8"))
                 sp_rec["seeded_from_dir"] = str(seed_dir)
-                store.write_speed(dense_arm_id, int(length), sp_rec)
+                store.save_speed_record(dense_arm_id, int(length), sp_rec)
                 speed_records[dense_arm_id][lkey] = sp_rec
         _log(t0, f"Seeded verified same-session dense records/speed from {seed_dir}")
 

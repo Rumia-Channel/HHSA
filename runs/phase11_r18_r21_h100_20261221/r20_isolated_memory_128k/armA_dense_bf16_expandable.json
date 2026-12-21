@@ -1,0 +1,112 @@
+{
+  "schema": "hhsa_r20_isolated_process_worker_v1",
+  "arm_name": "armA_dense_bf16_expandable",
+  "os_pid": 802,
+  "pytorch_cuda_alloc_conf": "expandable_segments:True",
+  "length": 131072,
+  "prompt_doc_id": "pg19_validation_001_bfb98bc955",
+  "spec": {
+    "kind": "dense",
+    "kv_mode": "bf16",
+    "alloc_conf": "expandable_segments:True",
+    "k_map": null,
+    "c_map": null,
+    "kivi_kernel_variant": "ref",
+    "kivi_num_splits": 32,
+    "bf16_num_splits": 16,
+    "use_int8_indexer": false
+  },
+  "elapsed_s": 59.98,
+  "measurement_mode": "full_model_cuda_graph",
+  "tpot_ms": {
+    "count": 5,
+    "median": 12.1267,
+    "p95": 12.1364,
+    "mean": 12.1181,
+    "variance": 0.000375,
+    "std": 0.0194,
+    "min": 12.0921,
+    "max": 12.138,
+    "values": [
+      12.138,
+      12.1267,
+      12.1301,
+      12.1036,
+      12.0921
+    ]
+  },
+  "prefill_ms": {
+    "count": 5,
+    "median": 6515.2062,
+    "p95": 7587.8088,
+    "mean": 6814.9155,
+    "variance": 311733.12152,
+    "std": 558.3307,
+    "min": 6486.0273,
+    "max": 7790.9558,
+    "values": [
+      7790.9558,
+      6486.0273,
+      6507.167,
+      6775.2211,
+      6515.2062
+    ]
+  },
+  "memory_components": {
+    "peak_allocated_mib": 37605.05,
+    "peak_reserved_mib": 39996.0,
+    "peak_nvml_process_mib": 40758.0,
+    "peak_nvml_device_mib": 41233.75,
+    "steady_nvml_process_mib": 27312.0,
+    "steady_nvml_device_mib": 27787.75,
+    "nvml_samples_collected": 4490,
+    "model_weights_mib": 17988.13,
+    "kv_cache_total_mib": 4150.25,
+    "kv_payload_mib": 4150.25,
+    "quantization_metadata_mib": 0.0,
+    "sink_ring_mib": 0.0,
+    "gdn_state_mib": 0.0,
+    "indexer_mib": 0.0,
+    "workspace_mib": 0.0,
+    "cuda_graph_mib": 0.0,
+    "temporary_allocations_mib": 15466.66
+  },
+  "runtime_audit": {},
+  "graph_audits": [
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    }
+  ]
+}

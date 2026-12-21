@@ -1,0 +1,78 @@
+{
+  "schema": "hhsa_r23_next_kernel_and_algo_research_cpu_v1",
+  "gpu_executed": false,
+  "formal_baseline_preserved": "opt_v2_gqa2_bk16_w4_s2 @ Split-K=32",
+  "gqa4_d128_tiled_kernel_research": {
+    "cpu_numerical_parity_pass": true,
+    "rel_l2_vs_full_d_ref": 2.1876230960060639e-07,
+    "max_abs_vs_full_d_ref": 1.1175870895385742e-08,
+    "register_and_grid_model": {
+      "baseline_opt_v2_measured_h100": {
+        "gqa_heads_per_cta": 2,
+        "d_tile": 256,
+        "bk": 16,
+        "measured_n_regs": 255,
+        "measured_n_spills": 6,
+        "measured_eff_bw_gbs_128k": 163.4,
+        "kv_hbm_reads_per_kv_head": 2
+      },
+      "proposed_gqa4_d128_tiled_hypothesis": {
+        "gqa_heads_per_cta": 4,
+        "d_tile": "2 x 128 sequential",
+        "kv_hbm_reads_per_kv_head": 1,
+        "kv_traffic_reduction_vs_opt_v2": "2.0x fewer HBM KV loads per layer",
+        "target_n_regs_per_thread": "<= 128 (target 0 spills, 2x warp occupancy)",
+        "required_split_k_for_h100_132sm": "R=64 (4 KV heads x 64 = 256 CTAs ~= 2 waves on 132 SMs)",
+        "research_target_note": "1.15x+ end-to-end speedup is an UNVERIFIED research target; GPU Nsight Compute profiling is required to confirm whether register spills vs integer unpack instructions dominate."
+      }
+    }
+  },
+  "partial_and_hierarchical_topk_equivalence": {
+    "n_trials": 25,
+    "n_blocks_128k": 32768,
+    "k_blocks": 4096,
+    "exact_linear_threshold_matches": "25/25",
+    "exact_hierarchical_2stage_matches": "25/25",
+    "selection_equivalence_verified": true,
+    "eliminated_work_note": "R15 proved raising C from {16K,16K,8K,8K} to 32K added +226 us with 0.00000 dNLL impact. Replacing global O(N log C) torch.topk + pack/unpack with fused INT8-score 128-bin histogram threshold + single-pass compaction avoids materializing the packed int64 array and sorting C items."
+  },
+  "layer_selective_temporal_reuse_model": {
+    "r7_stage6_measured_reuse_rates_delta008": {
+      "L3": 0.755,
+      "L7": 0.25,
+      "L15": 0.016,
+      "L27": 0.21
+    },
+    "uniform_reuse_rejected_preserved": true,
+    "l3_only_expected_net_saving_us_per_token": 71.5,
+    "l3_l7_l27_upper_bound_saving_us_per_token": 109.5,
+    "recommendation": "Deploy ONLY on L3 first (75.5% observed reuse -> ~71.5 us/token net savings with zero risk to L15's 1.6% volatile selection). Must be gated on real H100 CUDA Graph conditional/predicated launch verification (no host-device sync!)."
+  },
+  "hybrid_grad_plus_cliff_calibration_prototype": {
+    "real_r16_qwen9b_grad_weights": {
+      "3": 0.5794,
+      "7": 0.4994,
+      "11": 0.4645,
+      "15": 0.3629,
+      "19": 0.3746,
+      "23": 0.3138,
+      "27": 0.4122,
+      "31": 0.7326
+    },
+    "grad_only_top2_64k": [
+      3,
+      7
+    ],
+    "hybrid_top2_64k_with_synthetic_cliff_probe": [
+      11,
+      7
+    ],
+    "hybrid_top4_128k_with_synthetic_cliff_probe": [
+      11,
+      7,
+      3,
+      31
+    ],
+    "honest_caveat": "cliff_margin_probe_toy uses illustrative induction-head margin drops to formalize the objective; actual per-layer synthetic-needle margin drops on frozen Qwen3.5-9B require a future ~15s GPU calibration pass (NOT executed in R23)."
+  }
+}

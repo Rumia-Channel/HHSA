@@ -1,0 +1,151 @@
+{
+  "schema": "hhsa_r20_isolated_process_worker_v1",
+  "arm_name": "armB_dense_k8v4_expandable",
+  "os_pid": 836,
+  "pytorch_cuda_alloc_conf": "expandable_segments:True",
+  "length": 131072,
+  "prompt_doc_id": "pg19_validation_001_bfb98bc955",
+  "spec": {
+    "kind": "dense",
+    "kv_mode": "kivi_k8v4",
+    "alloc_conf": "expandable_segments:True",
+    "k_map": null,
+    "c_map": null,
+    "kivi_kernel_variant": "opt_v2",
+    "kivi_num_splits": 32,
+    "bf16_num_splits": 16,
+    "use_int8_indexer": false
+  },
+  "elapsed_s": 62.9,
+  "measurement_mode": "full_model_cuda_graph",
+  "tpot_ms": {
+    "count": 5,
+    "median": 16.42,
+    "p95": 16.4779,
+    "mean": 16.4336,
+    "variance": 0.001063,
+    "std": 0.0326,
+    "min": 16.4153,
+    "max": 16.4917,
+    "values": [
+      16.4153,
+      16.4224,
+      16.42,
+      16.4186,
+      16.4917
+    ]
+  },
+  "prefill_ms": {
+    "count": 5,
+    "median": 6645.6412,
+    "p95": 7447.3155,
+    "mean": 6836.8179,
+    "variance": 203711.83653,
+    "std": 451.3445,
+    "min": 6600.159,
+    "max": 7643.1225,
+    "values": [
+      7643.1225,
+      6664.0873,
+      6600.159,
+      6645.6412,
+      6631.0792
+    ]
+  },
+  "memory_components": {
+    "peak_allocated_mib": 35481.14,
+    "peak_reserved_mib": 36924.0,
+    "peak_nvml_process_mib": 37686.0,
+    "peak_nvml_device_mib": 38161.75,
+    "steady_nvml_process_mib": 22284.0,
+    "steady_nvml_device_mib": 22759.75,
+    "nvml_samples_collected": 4841,
+    "model_weights_mib": 17988.13,
+    "kv_cache_total_mib": 1722.06,
+    "kv_payload_mib": 1538.25,
+    "quantization_metadata_mib": 128.19,
+    "sink_ring_mib": 6.13,
+    "gdn_state_mib": 49.5,
+    "indexer_mib": 0.0,
+    "workspace_mib": 0.504,
+    "cuda_graph_mib": 0.0,
+    "temporary_allocations_mib": 15770.44
+  },
+  "runtime_audit": {
+    "backend": "StaticDenseKiviGraphBackend",
+    "sparse_selection_bypassed": true,
+    "dense_kivi_all_tokens_attended": true,
+    "use_int8_indexer": false,
+    "kivi_kernel_variant": "opt_v2",
+    "kivi_num_splits": 32,
+    "dispatch_counts": {
+      "kivi_decode_calls": 160,
+      "silent_fallbacks": 0,
+      "indexer_calls": 0
+    },
+    "memory_bytes": {
+      "kivi_splitk_workspace_bytes": 528384
+    },
+    "kivi_cache_audit": {
+      "is_static_kivi": true,
+      "zero_bf16_dual_retention": true,
+      "mode": "kivi_static_k8v4",
+      "memory_breakdown": {
+        "reserved_kv_bytes": 1753809024,
+        "reserved_payload_bytes": 1612972032,
+        "reserved_metadata_bytes": 134414336,
+        "reserved_sink_ring_bytes": 6422656,
+        "active_kv_bytes": 1750269952,
+        "active_payload_bytes": 1609826304,
+        "active_metadata_bytes": 134152192,
+        "active_sink_ring_bytes": 6291456,
+        "bf16_reserved_kv_bytes": 4299948032,
+        "bf16_active_kv_bytes": 4299161600,
+        "gdn_state_bytes": 51904512,
+        "swa_state_bytes": 0,
+        "sliding_window_bytes": 0,
+        "reserved_total_cache_bytes": 1805713536,
+        "active_total_cache_bytes": 1802174464,
+        "reserved_kv_compression_ratio": 2.4518,
+        "active_kv_compression_ratio": 2.4563
+      }
+    }
+  },
+  "graph_audits": [
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    }
+  ]
+}
