@@ -331,6 +331,10 @@ class StaticFusedSparseBackend:
         token_budget_per_layer: Mapping[int, int] | None = None,
         candidate_budget_per_leader: Mapping[int, int] | None = None,
         strict_explicit_layer_budgets: bool = False,
+        topk_mode: str = "torch_topk",
+        l3_temporal_reuse: bool = False,
+        l3_drift_threshold: float = 0.08,
+        l3_max_reuse_interval: int = 8,
     ) -> None:
         self.indexer_bank = indexer_bank
         self.full_attention_layers = tuple(int(x) for x in full_attention_layers)
@@ -457,7 +461,11 @@ class StaticFusedSparseBackend:
             lid: self.candidate_buf.leader_c_blks(lid) * self.block_size for lid in self.leader_layers
         }
         self.int8_caches: dict[int, StaticPrePaddedInt8KeyCache] = {}
+        self.topk_mode: str = str(topk_mode or "torch_topk")
+        self._radix_workspaces: dict[int, Any] = {}
         if self.use_int8_indexer:
+            from hhsa.kernels.triton_exact_topk import allocate_exact_topk_workspace
+
             for lid in self.leader_layers:
                 c_obj = StaticPrePaddedInt8KeyCache(
                     max_blocks=self.indexer_cache.max_blocks,
@@ -472,6 +480,36 @@ class StaticFusedSparseBackend:
                 _mark_static(c_obj.q_scale_pad)
                 _mark_static(c_obj.w_pad)
                 self.int8_caches[lid] = c_obj
+                if self.topk_mode == "exact_triton_radix_hist":
+                    rws = allocate_exact_topk_workspace(
+                        self.indexer_cache.max_blocks,
+                        max(1, self.candidate_budget_per_leader[lid] // self.block_size),
+                        device,
+                    )
+                    _mark_static(rws.hist)
+                    _mark_static(rws.meta)
+                    _mark_static(rws.counters)
+                    _mark_static(rws.out_buf)
+                    _mark_static(rws.tie_buf)
+                    self._radix_workspaces[lid] = rws
+        from hhsa.kernels.triton_l3_temporal_reuse import L3TemporalReuseConfig, L3TemporalReuseState
+
+        self._l3_reuse_cfg = L3TemporalReuseConfig(
+            enabled=bool(l3_temporal_reuse),
+            target_layer=3,
+            cosine_drift_threshold=float(l3_drift_threshold),
+            max_reuse_interval=int(l3_max_reuse_interval),
+        )
+        self._l3_reuse_state: L3TemporalReuseState | None = (
+            L3TemporalReuseState(
+                h_idx=int(indexer_bank.config.num_q_heads),
+                d_idx=int(indexer_bank.config.head_dim),
+                device=device,
+                cfg=self._l3_reuse_cfg,
+            )
+            if self._l3_reuse_cfg.enabled
+            else None
+        )
         self._audit_counts: dict[str, int] = {
             "prefill_calls": 0,
             "decode_calls": 0,
@@ -497,6 +535,8 @@ class StaticFusedSparseBackend:
     def reset_state(self) -> None:
         self.indexer_cache.reset()
         self.candidate_buf.reset()
+        if self._l3_reuse_state is not None:
+            self._l3_reuse_state.reset()
         for c_obj in self.int8_caches.values():
             c_obj.reset()
         self.gpu_q_pos.zero_()
@@ -631,30 +671,54 @@ class StaticFusedSparseBackend:
                         device=q.device,
                     )
                 )
-                sel, int8_spec = fused_int8_tc_indexer_select(
-                    q_idx=q_idx[0, :, 0, :],
-                    w_idx=w_vec,
-                    k_i8=None,
-                    k_scale=None,
-                    q_pos_buf=q_pos,
-                    k_blocks=max(1, k_l // self.block_size),
-                    c_blocks=max(1, c_l // self.block_size),
-                    token_budget=k_l,
-                    block_size=self.block_size,
-                    mandatory_sink_blocks=self.mandatory_sink_blocks,
-                    selection_mode="exact",
-                    pre_padded_cache=int8_cache,
-                    use_triton=True,
-                )
-                if getattr(int8_spec, "used_triton_kernel", False):
-                    self._audit_counts["int8_triton_tc_calls"] += 1
+                # R28: Strictly L3-only temporal reuse (eager skips INT8 selection; graph-safe recent-token patch)
+                l3_skip_eager = False
+                if self._l3_reuse_state is not None and lid == 3:
+                    skip_flag = self._l3_reuse_state.evaluate_step_device(q_idx[0, :, 0, :])
+                    if not (q.is_cuda and torch.cuda.is_current_stream_capturing()):
+                        l3_skip_eager = bool(int(skip_flag.item()) != 0)
+
+                if l3_skip_eager:
+                    self._l3_reuse_state.patch_recent_tokens_inplace(
+                        self.candidate_buf.token_slots_buf(lid), q_pos, self.block_size
+                    )
+                    tok_slots = self.candidate_buf.token_slots_buf(lid)
                 else:
-                    self._audit_counts["int8_ref_fallback_calls"] += 1
-                    if q.is_cuda:
-                        self._audit_counts["silent_fallbacks"] += 1
-                self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
-                self.candidate_buf.token_slots_buf(lid).view(-1).copy_(sel.token_slots.view(-1))
-                tok_slots = self.candidate_buf.token_slots_buf(lid)
+                    sel, int8_spec = fused_int8_tc_indexer_select(
+                        q_idx=q_idx[0, :, 0, :],
+                        w_idx=w_vec,
+                        k_i8=None,
+                        k_scale=None,
+                        q_pos_buf=q_pos,
+                        k_blocks=max(1, k_l // self.block_size),
+                        c_blocks=max(1, c_l // self.block_size),
+                        token_budget=k_l,
+                        block_size=self.block_size,
+                        mandatory_sink_blocks=self.mandatory_sink_blocks,
+                        selection_mode="exact",
+                        pre_padded_cache=int8_cache,
+                        use_triton=True,
+                        topk_mode=self.topk_mode,
+                        radix_workspace=self._radix_workspaces.get(lid),
+                    )
+                    if getattr(int8_spec, "used_triton_kernel", False):
+                        self._audit_counts["int8_triton_tc_calls"] += 1
+                    else:
+                        self._audit_counts["int8_ref_fallback_calls"] += 1
+                        if q.is_cuda:
+                            self._audit_counts["silent_fallbacks"] += 1
+                    if self._l3_reuse_state is not None and lid == 3 and q.is_cuda and torch.cuda.is_current_stream_capturing():
+                        # Inside CUDA Graph: branchless merge preserving cached slots + recent coverage on skip
+                        skip_b = self._l3_reuse_state.skip_flag.view(1, 1, 1) != 0
+                        prev_pool = self.candidate_buf.pool_slots_buf(lid)
+                        prev_tok = self.candidate_buf.token_slots_buf(lid)
+                        prev_pool.copy_(torch.where(skip_b, prev_pool, sel.pool_block_slots))
+                        prev_tok.copy_(torch.where(skip_b, prev_tok, sel.token_slots.view_as(prev_tok)))
+                        self._l3_reuse_state.patch_recent_tokens_inplace(prev_tok, q_pos, self.block_size)
+                    else:
+                        self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
+                        self.candidate_buf.token_slots_buf(lid).view(-1).copy_(sel.token_slots.view(-1))
+                    tok_slots = self.candidate_buf.token_slots_buf(lid)
             else:
                 self._audit_counts["bf16_leader_calls"] += 1
                 max_rel_dist = self.leader_rel_dist_clamp.get(lid)
@@ -787,6 +851,11 @@ class StaticFusedSparseBackend:
             ),
             "kivi_num_splits": int(self.kivi_num_splits),
             "kivi_kernel_variant": str(self.kivi_kernel_variant),
+            "topk_mode": str(self.topk_mode),
+            "radix_topk_workspace_bytes": int(sum(w.allocated_bytes() for w in self._radix_workspaces.values())),
+            "l3_temporal_reuse": (
+                self._l3_reuse_state.telemetry_summary() if self._l3_reuse_state is not None else {"enabled": False}
+            ),
             "strict_explicit_layer_budgets": bool(self.candidate_buf.strict_explicit_layer_budgets),
             "inherited_follower_budgets": {
                 str(k): int(v) for k, v in sorted(self.candidate_buf.inherited_follower_budgets.items())

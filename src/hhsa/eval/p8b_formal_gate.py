@@ -512,10 +512,24 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--kivi-kernel-variant",
-        choices=["ref", "opt_v1", "opt_v2"],
+        choices=["ref", "opt_v1", "opt_v2", "r25_gqa1_d128", "r25_gqa2_d128", "r25_gqa4_d128"],
         default="ref",
-        help="KIVI K8V4 Split-K kernel variant (ref=untouched reference, opt_v1=quant fastpath, opt_v2=GQA 2-head)",
+        help="KIVI K8V4 Split-K kernel variant (ref=untouched reference, opt_v2=b8834d1 baseline, r25_gqa{1,2,4}_d128=R25 2x128 tiled)",
     )
+    parser.add_argument(
+        "--topk-mode",
+        choices=["torch_topk", "torch_topk_unsorted", "exact_triton_radix_hist", "exact_hierarchical_2stage", "approx_blockwise_topm"],
+        default="torch_topk",
+        help="R26 Top-K selection mode for INT8 leaders (default: torch_topk b8834d1 baseline).",
+    )
+    parser.add_argument(
+        "--l3-temporal-reuse",
+        action="store_true",
+        default=False,
+        help="R28: Enable strictly L3-only temporal reuse (forbids L7/L15/L27; default False).",
+    )
+    parser.add_argument("--l3-drift-threshold", type=float, default=0.08)
+    parser.add_argument("--l3-max-reuse-interval", type=int, default=8)
     parser.add_argument(
         "--dense-kv-mode",
         choices=["bf16", "kivi_k8v4"],
@@ -2211,6 +2225,10 @@ def build_runtime_arm_backend(
     dense_kv_mode: str = "bf16",
     use_int8_indexer: bool = False,
     strict_explicit_layer_budgets: bool = False,
+    topk_mode: str = "torch_topk",
+    l3_temporal_reuse: bool = False,
+    l3_drift_threshold: float = 0.08,
+    l3_max_reuse_interval: int = 8,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2269,6 +2287,10 @@ def build_runtime_arm_backend(
             else None
         ),
         strict_explicit_layer_budgets=bool(strict_explicit_layer_budgets),
+        topk_mode=str(topk_mode or "torch_topk"),
+        l3_temporal_reuse=bool(l3_temporal_reuse),
+        l3_drift_threshold=float(l3_drift_threshold),
+        l3_max_reuse_interval=int(l3_max_reuse_interval),
     )
 
 
@@ -3076,6 +3098,8 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "layer_c_override": {str(k): int(v) for k, v in sorted(layer_c_overrides.items())},
         "strict_explicit_budgets": bool(getattr(args, "strict_explicit_budgets", False)),
         "kivi_kernel_variant": str(getattr(args, "kivi_kernel_variant", "ref")),
+        "topk_mode": str(getattr(args, "topk_mode", "torch_topk")),
+        "l3_temporal_reuse": bool(getattr(args, "l3_temporal_reuse", False)),
         "dense_kv_mode": str(getattr(args, "dense_kv_mode", "bf16")),
         "seeded_dense_from_dir": (
             str(getattr(args, "seed_dense_from_dir"))
@@ -3312,6 +3336,10 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         dense_kv_mode=str(getattr(args, "dense_kv_mode", "bf16")),
                         use_int8_indexer=bool(args.use_int8_indexer),
                         strict_explicit_layer_budgets=bool(getattr(args, "strict_explicit_budgets", False)),
+                        topk_mode=str(getattr(args, "topk_mode", "torch_topk")),
+                        l3_temporal_reuse=bool(getattr(args, "l3_temporal_reuse", False)),
+                        l3_drift_threshold=float(getattr(args, "l3_drift_threshold", 0.08)),
+                        l3_max_reuse_interval=int(getattr(args, "l3_max_reuse_interval", 8)),
                     )
                     if arm.kind == "hhsa" and bool(getattr(args, "strict_explicit_budgets", False)):
                         exp_k = {int(k): int(v) for k, v in (layer_k_overrides or {}).items()}

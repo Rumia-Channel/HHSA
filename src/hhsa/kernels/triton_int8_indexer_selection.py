@@ -489,6 +489,8 @@ def fused_int8_tc_indexer_select(
     workspace: CommonSelectionWorkspace | None = None,
     eps: float = 1e-8,
     use_triton: bool = True,
+    topk_mode: str = "torch_topk",
+    radix_workspace: Any = None,
 ) -> tuple[FusedSelectionOutput, Int8TensorCoreSpec]:
     """Execute INT8 TC Indexer scoring + common fused Top-C/Top-K/Token-Slot selection.
 
@@ -572,20 +574,40 @@ def fused_int8_tc_indexer_select(
             out_packed=packed_buf,
         )
 
-    out = common_fused_selection_from_packed(
-        packed_buf,
-        q_pos_buf.to(torch.int64),
-        k_blks=int(k_blocks),
-        c_blks=int(c_blocks),
-        token_budget=int(token_budget),
-        block_size=int(block_size),
-        selection_mode=selection_mode,
-        tile_size=int(tile_size),
-        tile_m_local=int(tile_m_local),
-        mandatory_sink_blocks=int(mandatory_sink_blocks),
-        workspace=ws,
-        use_triton=use_triton,
-    )
+    if str(topk_mode) != "torch_topk":
+        from hhsa.kernels.triton_exact_topk import r26_select_from_packed
+
+        tok_buf = (
+            ws.token_slots_buf[: int(token_budget)]
+            if (ws is not None and int(ws.token_slots_buf.numel()) >= int(token_budget))
+            else None
+        )
+        out = r26_select_from_packed(
+            packed_buf,
+            q_pos_buf.to(torch.int64),
+            k_blks=int(k_blocks),
+            c_blks=int(c_blocks),
+            token_budget=int(token_budget),
+            block_size=int(block_size),
+            topk_mode=topk_mode,  # type: ignore[arg-type]
+            radix_workspace=radix_workspace,
+            token_buf=tok_buf,
+        )
+    else:
+        out = common_fused_selection_from_packed(
+            packed_buf,
+            q_pos_buf.to(torch.int64),
+            k_blks=int(k_blocks),
+            c_blks=int(c_blocks),
+            token_budget=int(token_budget),
+            block_size=int(block_size),
+            selection_mode=selection_mode,
+            tile_size=int(tile_size),
+            tile_m_local=int(tile_m_local),
+            mandatory_sink_blocks=int(mandatory_sink_blocks),
+            workspace=ws,
+            use_triton=use_triton,
+        )
     runtime_spec = Int8TensorCoreSpec(
         block_m=spec.block_m,
         block_n=spec.block_n,

@@ -546,4 +546,12 @@ def dispatch_kivi_k8v4_attention(
         return triton_kivi_k8v4_opt_v2_gqa_2head(
             q, kivi_layer, token_slots, scaling=scaling, num_splits=num_splits, splitk_workspace=splitk_workspace, out=out
         )
-    raise ValueError(f"Unknown kivi_kernel_variant {variant!r}; expected one of ('ref', 'opt_v1', 'opt_v2')")
+    if v in ("r25_gqa1_d128", "r25_gqa2_d128", "r25_gqa4_d128"):
+        from hhsa.kernels.triton_kivi_static_graph_r25 import launch_r25_k8v4
+
+        return launch_r25_k8v4(
+            v, q, kivi_layer, token_slots, scaling=scaling, num_splits=num_splits, splitk_workspace=splitk_workspace, out=out
+        )
+    raise ValueError(
+        f"Unknown kivi_kernel_variant {variant!r}; expected one of ('ref', 'opt_v1', 'opt_v2', 'r25_gqa1_d128', 'r25_gqa2_d128', 'r25_gqa4_d128')"
+    )
