@@ -230,6 +230,7 @@ class StagedRunner:
     def run(
         self, *, dry_run: bool = True, resume: bool = True, global_timeout_s: float = 3600.0,
         executor: Executor | None = None, setup: SetupFn | None = None, teardown: TeardownFn | None = None,
+        stage_validator: Callable[[Stage, Path], None] | None = None,
         execute_paid_compute: bool = False, user_approval: bool = False,
         cost_ceiling_usd: float = 0.0, approved_cost_ceiling_usd: float | None = None,
         observed_spend_usd: float = 0.0, minimum_reserve_usd: float = 0.0,
@@ -244,13 +245,21 @@ class StagedRunner:
             return {**self.plan(), "dry_run": True, "executed": False, "total_estimated_cost_usd": total_estimated, "state_path": str(self.state_path)}
         if executor is None: raise ValueError("non-dry run requires explicit executor; no cloud default")
         verified_completed: set[str] = set(); recorded_completed: set[str] = set()
+        semantic_resume_errors: dict[str, str] = {}
         if resume:
             for stage in self.stages:
                 key = stage.stage_id; stage_dir = self.run_dir / "stages" / key
                 recorded = self.state.stages.get(key, {})
                 if recorded.get("status") == "completed":
                     recorded_completed.add(key)
-                    if _artifacts_ok(recorded, stage.fingerprint(), stage, stage_dir): verified_completed.add(key)
+                    if _artifacts_ok(recorded, stage.fingerprint(), stage, stage_dir):
+                        if stage_validator is not None:
+                            try:
+                                stage_validator(stage, stage_dir)
+                            except Exception as val_exc:
+                                semantic_resume_errors[key] = f"{type(val_exc).__name__}: {val_exc}"
+                                continue
+                        verified_completed.add(key)
         pending_stages = [s for s in self.stages if resume is False or s.stage_id not in verified_completed] if resume else list(self.stages)
         total_estimated = sum(s.estimated_cost_usd for s in pending_stages)
         paid = bool(execute_paid_compute or total_estimated > 0.0)
@@ -285,7 +294,8 @@ class StagedRunner:
         if resume:
             invalid_completed = sorted(recorded_completed - verified_completed)
             if invalid_completed:
-                raise StageError(f"completed stage checkpoint/artifact mismatch; preserve + inspect, don't duplicate: {invalid_completed}")
+                detail = f" (semantic errors: {semantic_resume_errors})" if semantic_resume_errors else ""
+                raise StageError(f"completed stage checkpoint/artifact/semantic mismatch; preserve + inspect, don't duplicate: {invalid_completed}{detail}")
         for stage in self.stages:
             key = stage.stage_id; stage_dir = self.run_dir / "stages" / key
             if resume and key in verified_completed: continue
@@ -338,6 +348,11 @@ class StagedRunner:
                         if not remaining < float("inf") or remaining < 0: raise BudgetRejected("invalid live remaining balance")
                         if remaining - total_estimated < minimum_reserve_usd: raise BudgetRejected("minimum reserve check failed")
                 explicit = list(executor(stage_for_exec, stage_dir) or []); artifacts = _artifact_manifest(stage_dir, stage, explicit)
+                if stage_validator is not None:
+                    try:
+                        stage_validator(stage, stage_dir)
+                    except Exception as val_exc:
+                        raise StageError(f"stage {key}: semantic gate validation failed: {val_exc}") from val_exc
                 self.state.stages[key] = {"status": "completed", "stage_fingerprint": stage_fp, "started_at": previous.get("started_at", utc_now()), "completed_at": utc_now(), "artifacts": artifacts, "attempt": attempt}; self.state.current_stage = None; self._save(); self._event("stage_completed", stage_id=key, artifact_count=len(artifacts)); completed_this_run.add(key)
             elapsed_total = time.monotonic() - started
             if elapsed_total > float(global_timeout_s): raise StageTimeout(f"global timeout after final stage; elapsed={elapsed_total:.1f}s")

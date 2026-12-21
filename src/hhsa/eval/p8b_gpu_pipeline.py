@@ -423,6 +423,19 @@ def validate_stage_semantic_gate(stage: Stage, stage_dir: Path) -> None:
             )
 
 
+def run_pipeline_with_semantic_gates(
+    stages: Sequence[Stage],
+    run_dir: Path,
+    *,
+    run_id: str = "hhsa_gpu_pipeline",
+    **runner_kwargs: Any,
+) -> dict[str, object]:
+    """Execute `StagedRunner` with `validate_stage_semantic_gate` wired directly into both execution and resume."""
+    runner = StagedRunner(stages, run_dir, run_id=run_id)
+    runner_kwargs.setdefault("stage_validator", validate_stage_semantic_gate)
+    return runner.run(**runner_kwargs)
+
+
 def run_r6_cpu_readiness_audit(out_dir: Path) -> dict[str, Any]:
     """Run complete CPU-only R6 readiness check (zero GPU/Compute) and emit readiness JSON."""
     out_dir.mkdir(parents=True, exist_ok=True)

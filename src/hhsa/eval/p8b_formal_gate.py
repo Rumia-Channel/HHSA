@@ -529,6 +529,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=False,
         help="Resume an existing out-dir after verifying the immutable run fingerprint",
     )
+    parser.add_argument(
+        "--min-book-tokens",
+        type=int,
+        default=0,
+        help="Optional minimum tokenized book length for book selection (e.g. 131072 to enforce identical 8 books across separate 64K and 128K runs).",
+    )
+    parser.add_argument(
+        "--temporal-telemetry",
+        action="store_true",
+        default=False,
+        help="Run a dedicated measurement-only R5 temporal selection telemetry pass AFTER formal speed (zero speed contamination, zero selection mutation).",
+    )
+    parser.add_argument(
+        "--temporal-telemetry-steps",
+        type=int,
+        default=32,
+        help="Autoregressive decode steps for the isolated temporal telemetry pass (default: 32).",
+    )
+    parser.add_argument(
+        "--temporal-telemetry-books",
+        type=int,
+        default=2,
+        help="Number of dev books for the isolated temporal telemetry pass (default: 2).",
+    )
     return parser
 
 
@@ -2861,9 +2885,9 @@ def run_evaluation(args: argparse.Namespace) -> int:
     books_by_length: dict[int, list[dict[str, Any]]] = {}
     trials_by_length: dict[int, list[dict[str, Any]]] = {}
     needle_samples_by_length: dict[int, dict[str, NeedleSample]] = {}
-    # Select books eligible for the MAXIMUM requested length so multi-length runs
-    # (e.g. 64K & 128K, or R1 16K..128K) always evaluate the EXACT same book IDs!
-    max_req_len = max(lengths)
+    # Select books eligible for the MAXIMUM requested length (or --min-book-tokens) so
+    # 64K and 128K runs always evaluate the EXACT same 8 book IDs (001..008)!
+    max_req_len = max(max(lengths), int(getattr(args, "min_book_tokens", 0) or 0))
     common_books = select_eligible_books(
         tokenized_docs,
         seq_len=max_req_len,
@@ -3340,6 +3364,35 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                     gc.collect()
                                     if device.type == "cuda":
                                         torch.cuda.empty_cache()
+                        # 4) Dedicated, speed-isolated R5 Temporal Selection Telemetry Pass (measurement-only!)
+                        if bool(getattr(args, "temporal_telemetry", False)) and arm.kind == "hhsa" and not budget_exhausted:
+                            from hhsa.eval.temporal_telemetry_harness import run_temporal_telemetry_for_book
+
+                            tel_dir = out_dir / "temporal_telemetry"
+                            tel_dir.mkdir(parents=True, exist_ok=True)
+                            n_tel_books = max(1, min(int(getattr(args, "temporal_telemetry_books", 2)), len(books)))
+                            tel_steps = max(2, int(getattr(args, "temporal_telemetry_steps", 32)))
+                            tel_reports = []
+                            for b_tel in books[:n_tel_books]:
+                                tel_rep = run_temporal_telemetry_for_book(
+                                    model=model,
+                                    backend=backend,
+                                    cache_argument=env["host"].cache_argument,
+                                    prompt_ids=b_tel["tokens"][: int(length)],
+                                    decode_steps=tel_steps,
+                                    max_cache_len=int(length) + tel_steps + 16,
+                                    device=device,
+                                    kv_mode=kv_mode,
+                                    block_size=block_size,
+                                    doc_id=str(b_tel["doc_id"]),
+                                )
+                                tel_reports.append(tel_rep)
+                            tel_path = tel_dir / f"{arm.arm_id}_L{length}_temporal_telemetry.json"
+                            tel_path.write_text(
+                                json.dumps({"arm_id": arm.arm_id, "length": int(length), "books": tel_reports}, indent=2) + "\n",
+                                encoding="utf-8",
+                            )
+                            _log(t0, f"TEMPORAL TELEMETRY L={length} {arm.arm_id}: saved {tel_path} ({n_tel_books} books x {tel_steps} steps)")
                         # Save per-arm per-length aggregate snapshot
                         summary_now = _write_summary()
                         len_res = summary_now["results_by_length"].get(lkey, {})
