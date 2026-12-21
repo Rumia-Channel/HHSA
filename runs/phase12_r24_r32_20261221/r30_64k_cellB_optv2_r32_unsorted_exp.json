@@ -1,0 +1,152 @@
+{
+  "name": "64k_cellB_optv2_r32_unsorted_exp",
+  "os_pid": 554,
+  "alloc_conf": "expandable_segments:True",
+  "seq_len": 65536,
+  "tpot_ms": {
+    "count": 5,
+    "median": 10.9457,
+    "p95": 10.9619,
+    "mean": 10.9415,
+    "variance": 0.000455,
+    "std": 0.0213,
+    "min": 10.9086,
+    "max": 10.9636,
+    "values": [
+      10.9086,
+      10.9457,
+      10.9636,
+      10.9345,
+      10.955
+    ]
+  },
+  "prefill_ms": {
+    "count": 5,
+    "median": 2721.9472,
+    "p95": 3486.4476,
+    "mean": 2932.1551,
+    "variance": 160226.967638,
+    "std": 400.2836,
+    "min": 2696.0138,
+    "max": 3629.6485,
+    "values": [
+      3629.6485,
+      2913.6439,
+      2696.0138,
+      2721.9472,
+      2699.5221
+    ]
+  },
+  "memory": {
+    "peak_allocated_mib": 26773.36,
+    "peak_reserved_mib": 27288.0,
+    "peak_nvml_process_mib": 28054.0,
+    "peak_nvml_device_mib": 28529.75,
+    "steady_nvml_process_mib": 20652.0,
+    "steady_nvml_device_mib": 21127.75,
+    "nvml_samples_collected": 2759,
+    "model_weights_mib": 17988.13,
+    "kv_cache_total_mib": 890.06,
+    "kv_payload_mib": 770.25,
+    "quantization_metadata_mib": 64.19,
+    "sink_ring_mib": 6.13,
+    "gdn_state_mib": 49.5,
+    "indexer_mib": 9.002,
+    "workspace_mib": 0.756,
+    "cuda_graph_mib": 0.0,
+    "temporary_allocations_mib": 7885.41
+  },
+  "audit": {
+    "backend_class": "StaticFusedSparseBackend",
+    "applied_token_budget_per_layer": {
+      "3": 8192,
+      "7": 16384,
+      "11": 16384,
+      "15": 8192,
+      "19": 8192,
+      "23": 8192,
+      "27": 8192,
+      "31": 8192
+    },
+    "applied_candidate_budget_per_leader": {
+      "3": 16384,
+      "7": 16384,
+      "15": 8192,
+      "27": 8192
+    },
+    "mean_token_budget": 10240.0,
+    "rerank_followers": [],
+    "leader_layers": [
+      3,
+      7,
+      15,
+      27
+    ],
+    "use_int8_indexer": true,
+    "int8_leader_layers": [
+      3,
+      7,
+      15,
+      27
+    ],
+    "bf16_leader_calls": 0,
+    "bf16_indexer_block_cache_layers": [],
+    "bf16_indexer_block_cache_bytes": 0,
+    "bf16_indexer_dual_retention_int8_leaders": [],
+    "kivi_num_splits": 32,
+    "kivi_kernel_variant": "opt_v2",
+    "topk_mode": "torch_topk_unsorted",
+    "radix_topk_workspace_bytes": 0,
+    "l3_temporal_reuse": {
+      "enabled": false
+    },
+    "strict_explicit_layer_budgets": true,
+    "inherited_follower_budgets": {},
+    "bf16_num_splits": 16,
+    "cache_dtype": "torch.bfloat16",
+    "dispatch_counts": {
+      "prefill_calls": 8,
+      "decode_calls": 32,
+      "int8_leader_calls": 16,
+      "int8_triton_tc_calls": 16,
+      "int8_ref_fallback_calls": 0,
+      "bf16_leader_calls": 0,
+      "rerank_follower_calls": 0,
+      "reuse_follower_calls": 16,
+      "kivi_decode_calls": 32,
+      "bf16_splitk_decode_calls": 0,
+      "bf16_unsplit_decode_calls": 0,
+      "silent_fallbacks": 0
+    },
+    "memory_bytes": {
+      "indexer_bf16_cache_bytes": 4096,
+      "indexer_int8_cache_bytes": 9435472,
+      "kivi_splitk_workspace_bytes": 528384,
+      "bf16_splitk_workspace_bytes": 264192
+    },
+    "kivi_cache_audit": {
+      "is_static_kivi": true,
+      "zero_bf16_dual_retention": true,
+      "mode": "kivi_static_k8v4",
+      "memory_breakdown": {
+        "reserved_kv_bytes": 881393792,
+        "reserved_payload_bytes": 807665664,
+        "reserved_metadata_bytes": 67305472,
+        "reserved_sink_ring_bytes": 6422656,
+        "active_kv_bytes": 877854720,
+        "active_payload_bytes": 804519936,
+        "active_metadata_bytes": 67043328,
+        "active_sink_ring_bytes": 6291456,
+        "bf16_reserved_kv_bytes": 2152464384,
+        "bf16_active_kv_bytes": 2151677952,
+        "gdn_state_bytes": 51904512,
+        "swa_state_bytes": 0,
+        "sliding_window_bytes": 0,
+        "reserved_total_cache_bytes": 933298304,
+        "active_total_cache_bytes": 929759232,
+        "reserved_kv_compression_ratio": 2.4421,
+        "active_kv_compression_ratio": 2.4511
+      }
+    }
+  }
+}

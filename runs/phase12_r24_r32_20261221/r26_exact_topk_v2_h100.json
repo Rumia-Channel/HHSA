@@ -1,0 +1,414 @@
+{
+  "schema": "hhsa_r26_exact_topk_bench_v1",
+  "device": "NVIDIA H100 80GB HBM3",
+  "elapsed_s": 2.66,
+  "correctness_checks": {
+    "all_exact_passed": true,
+    "device": "cuda",
+    "checks": {
+      "1_standard_gaussian_N16384_C4096_K4096": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 114712
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "2_tie_breaking_all_equal_N4096_C512_K512": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 86040
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "3_heavy_duplicate_quantized_N16384_C4096_K2048": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 114712
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "4_all_negative_scores_N8192_C2048_K2048": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 98328
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "5_boundary_valid_lt_C_N4096_C2048_K1024": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 98328
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "6_variable_C_gt_K_leader_follower_N32768_C8192_K4096": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 147480
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "7_invalid_and_padded_slots_N8192_C2048_K2048": {
+        "passed": true,
+        "modes": {
+          "torch_topk_unsorted": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          },
+          "exact_triton_radix_hist": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 98328
+          },
+          "exact_hierarchical_2stage": {
+            "passed": true,
+            "pool_set_exact": true,
+            "sel_set_exact": true,
+            "tok_set_exact": true,
+            "leader_follower_slice_exact": true,
+            "workspace_bytes": 0
+          }
+        }
+      },
+      "8_segregated_approx_recall_audit": {
+        "is_exact": false,
+        "recall_vs_exact": 1.0
+      },
+      "9_10_cuda_graph_capture_and_replay_parity": {
+        "torch_topk": {
+          "cuda_graph_captured": true,
+          "replay_exact_match": true
+        },
+        "torch_topk_unsorted": {
+          "cuda_graph_captured": true,
+          "replay_exact_match": true
+        },
+        "exact_triton_radix_hist": {
+          "cuda_graph_captured": true,
+          "replay_exact_match": true
+        }
+      }
+    }
+  },
+  "gpu_latency_benchmarks": {
+    "64K_K16K_C16K_eq": {
+      "torch_topk": {
+        "median_us": 135.92,
+        "mean_us": 136.4,
+        "std_us": 3.31,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 111.01,
+        "mean_us": 111.66,
+        "std_us": 4.75,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.224
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 130.46,
+        "mean_us": 130.66,
+        "std_us": 2.2,
+        "workspace_bytes": 114712,
+        "speedup_vs_torch_topk_x": 1.042
+      },
+      "approx_blockwise_topm": {
+        "median_us": 60.74,
+        "mean_us": 61.15,
+        "std_us": 2.97,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 2.238
+      }
+    },
+    "64K_K8K_C8K_eq": {
+      "torch_topk": {
+        "median_us": 113.06,
+        "mean_us": 115.27,
+        "std_us": 19.48,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 94.88,
+        "mean_us": 95.42,
+        "std_us": 4.32,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.192
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 129.39,
+        "mean_us": 130.19,
+        "std_us": 4.29,
+        "workspace_bytes": 98328,
+        "speedup_vs_torch_topk_x": 0.874
+      },
+      "approx_blockwise_topm": {
+        "median_us": 47.52,
+        "mean_us": 48.24,
+        "std_us": 3.26,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 2.379
+      }
+    },
+    "64K_K8K_C32K_lt": {
+      "torch_topk": {
+        "median_us": 172.11,
+        "mean_us": 173.03,
+        "std_us": 5.46,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 164.42,
+        "mean_us": 164.79,
+        "std_us": 2.0,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.047
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 206.22,
+        "mean_us": 206.6,
+        "std_us": 2.4,
+        "workspace_bytes": 147480,
+        "speedup_vs_torch_topk_x": 0.835
+      },
+      "approx_blockwise_topm": {
+        "median_us": 151.87,
+        "mean_us": 152.3,
+        "std_us": 2.27,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.133
+      }
+    },
+    "128K_K32K_C32K_eq": {
+      "torch_topk": {
+        "median_us": 180.42,
+        "mean_us": 180.83,
+        "std_us": 3.88,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 96.58,
+        "mean_us": 97.33,
+        "std_us": 5.56,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.868
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 133.41,
+        "mean_us": 133.82,
+        "std_us": 2.11,
+        "workspace_bytes": 147480,
+        "speedup_vs_torch_topk_x": 1.352
+      },
+      "approx_blockwise_topm": {
+        "median_us": 79.36,
+        "mean_us": 79.69,
+        "std_us": 2.34,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 2.273
+      }
+    },
+    "128K_K16K_C16K_eq": {
+      "torch_topk": {
+        "median_us": 120.45,
+        "mean_us": 121.22,
+        "std_us": 4.55,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 95.07,
+        "mean_us": 95.78,
+        "std_us": 4.69,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.267
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 132.48,
+        "mean_us": 132.83,
+        "std_us": 1.9,
+        "workspace_bytes": 114712,
+        "speedup_vs_torch_topk_x": 0.909
+      },
+      "approx_blockwise_topm": {
+        "median_us": 62.61,
+        "mean_us": 63.09,
+        "std_us": 2.51,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.924
+      }
+    },
+    "128K_K16K_C32K_lt": {
+      "torch_topk": {
+        "median_us": 180.21,
+        "mean_us": 180.63,
+        "std_us": 3.19,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.0
+      },
+      "torch_topk_unsorted": {
+        "median_us": 171.65,
+        "mean_us": 172.05,
+        "std_us": 3.31,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.05
+      },
+      "exact_triton_radix_hist": {
+        "median_us": 209.98,
+        "mean_us": 209.99,
+        "std_us": 1.27,
+        "workspace_bytes": 147480,
+        "speedup_vs_torch_topk_x": 0.858
+      },
+      "approx_blockwise_topm": {
+        "median_us": 163.54,
+        "mean_us": 163.9,
+        "std_us": 1.74,
+        "workspace_bytes": 0,
+        "speedup_vs_torch_topk_x": 1.102
+      }
+    }
+  }
+}

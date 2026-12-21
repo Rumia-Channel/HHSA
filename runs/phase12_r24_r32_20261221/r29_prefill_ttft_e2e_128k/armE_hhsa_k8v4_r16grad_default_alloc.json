@@ -1,0 +1,150 @@
+{
+  "schema": "hhsa_r29_prefill_ttft_e2e_worker_v1",
+  "arm_name": "armE_hhsa_k8v4_r16grad_default_alloc",
+  "os_pid": 1472,
+  "pytorch_cuda_alloc_conf": "",
+  "length": 131072,
+  "spec": {
+    "kind": "hhsa",
+    "kv_mode": "kivi_k8v4",
+    "alloc_conf": "",
+    "k_map": {
+      "3": 32768,
+      "7": 32768,
+      "11": 32768,
+      "15": 16384,
+      "19": 16384,
+      "23": 16384,
+      "27": 16384,
+      "31": 32768
+    },
+    "c_map": {
+      "3": 32768,
+      "7": 32768,
+      "15": 16384,
+      "27": 32768
+    },
+    "kivi_kernel_variant": "opt_v2",
+    "kivi_num_splits": 32,
+    "bf16_num_splits": 16,
+    "use_int8_indexer": true,
+    "topk_mode": "torch_topk"
+  },
+  "cold_start": {
+    "cache_init_ms": 1.878,
+    "prefill_forward_pack_ms": 5931.122,
+    "ttft_ms": 5945.793,
+    "tpot_ms_128": 11.702,
+    "direct_e2e_ms": {
+      "32": 6314.229,
+      "128": 7430.855,
+      "512": 11892.613
+    }
+  },
+  "warm_start": {
+    "cache_init_ms": {
+      "n": 2,
+      "median": 0.896,
+      "mean": 0.896,
+      "std": 0.013,
+      "ci95": [
+        0.777,
+        1.014
+      ],
+      "values": [
+        0.886,
+        0.905
+      ]
+    },
+    "prefill_forward_pack_ms": {
+      "n": 2,
+      "median": 4910.001,
+      "mean": 4910.001,
+      "std": 14.366,
+      "ci95": [
+        4780.932,
+        5039.071
+      ],
+      "values": [
+        4920.159,
+        4899.843
+      ]
+    },
+    "ttft_ms": {
+      "n": 2,
+      "median": 4923.687,
+      "mean": 4923.687,
+      "std": 14.338,
+      "ci95": [
+        4794.87,
+        5052.504
+      ],
+      "values": [
+        4933.826,
+        4913.549
+      ]
+    },
+    "tpot_ms": {
+      "n": 2,
+      "median": 11.683,
+      "mean": 11.683,
+      "std": 0.001,
+      "ci95": [
+        11.675,
+        11.691
+      ],
+      "values": [
+        11.683,
+        11.682
+      ]
+    }
+  },
+  "e2e_directly_measured_ms": {
+    "32": {
+      "n": 2,
+      "median": 5291.713,
+      "mean": 5291.713,
+      "std": 14.371,
+      "ci95": [
+        5162.599,
+        5420.828
+      ],
+      "values": [
+        5301.875,
+        5281.552
+      ]
+    },
+    "128": {
+      "n": 2,
+      "median": 6406.28,
+      "mean": 6406.28,
+      "std": 14.467,
+      "ci95": [
+        6276.298,
+        6536.262
+      ],
+      "values": [
+        6416.51,
+        6396.05
+      ]
+    },
+    "512": {
+      "n": 2,
+      "median": 10861.359,
+      "mean": 10861.359,
+      "std": 11.656,
+      "ci95": [
+        10756.637,
+        10966.081
+      ],
+      "values": [
+        10869.601,
+        10853.117
+      ]
+    }
+  },
+  "e2e_extrapolated_ms_clearly_separated": {
+    "1024": 16873.961,
+    "2048": 28837.024
+  }
+}

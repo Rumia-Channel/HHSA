@@ -1,0 +1,192 @@
+{
+  "measurement_mode": "full_model_cuda_graph",
+  "kv_mode": "bf16",
+  "graph_requested": true,
+  "graph_captured": true,
+  "graph_captured_all": true,
+  "measurement_mode_mixed": false,
+  "graph_audits": [
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 128,
+      "capture_error": null
+    }
+  ],
+  "capture_time_excluded_from_tpot": true,
+  "prefill_prompt_tokens": 65536,
+  "gen_tokens": 128,
+  "repeats": 5,
+  "prefill_ms": {
+    "count": 5,
+    "median": 3346.687,
+    "p95": 11454.9563,
+    "mean": 6355.6448,
+    "variance": 19943043.409563,
+    "std": 4465.7635,
+    "min": 2680.1649,
+    "max": 11604.4805,
+    "values": [
+      10856.8598,
+      2680.1649,
+      3346.687,
+      11604.4805,
+      3290.032
+    ]
+  },
+  "tpot_ms": {
+    "count": 5,
+    "median": 10.4963,
+    "p95": 10.5119,
+    "mean": 10.5013,
+    "variance": 8.9e-05,
+    "std": 0.0094,
+    "min": 10.4916,
+    "max": 10.5122,
+    "values": [
+      10.5107,
+      10.5122,
+      10.4963,
+      10.4957,
+      10.4916
+    ]
+  },
+  "tokens_per_sec": 95.27,
+  "e2e_ms_median": 4690.213,
+  "capture_ms": {
+    "count": 5,
+    "median": 668.7016,
+    "p95": 1810.6831,
+    "mean": 959.4822,
+    "variance": 386195.050852,
+    "std": 621.4459,
+    "min": 445.9747,
+    "max": 2010.4816,
+    "values": [
+      668.7016,
+      2010.4816,
+      660.7641,
+      1011.4893,
+      445.9747
+    ]
+  },
+  "warmup_ms": {
+    "count": 5,
+    "median": 131.4421,
+    "p95": 237.0222,
+    "mean": 155.6273,
+    "variance": 3802.521148,
+    "std": 61.6646,
+    "min": 106.1737,
+    "max": 250.3469,
+    "values": [
+      131.4421,
+      250.3469,
+      183.723,
+      106.1737,
+      106.4509
+    ]
+  },
+  "graph_capture_ms": {
+    "count": 5,
+    "median": 46.2657,
+    "p95": 58.0792,
+    "mean": 48.1861,
+    "variance": 56.598525,
+    "std": 7.5232,
+    "min": 41.7819,
+    "max": 59.8518,
+    "values": [
+      50.9888,
+      59.8518,
+      42.0422,
+      46.2657,
+      41.7819
+    ]
+  },
+  "cuda_graph_mem_delta_mib": {
+    "count": 5,
+    "median": 0.0015,
+    "p95": 0.0015,
+    "mean": 0.0015,
+    "variance": 0.0,
+    "std": 0.0,
+    "min": 0.0015,
+    "max": 0.0015,
+    "values": [
+      0.0015,
+      0.0015,
+      0.0015,
+      0.0015,
+      0.0015
+    ]
+  },
+  "peak_vram_mib": 27823.55,
+  "peak_vram_reserved_mib": 29034.0,
+  "nvml_process_used_mib": 23254.0,
+  "nvml_device_used_mib": 23262.81,
+  "kv_cache_mib": 2102.25,
+  "kv_cache_bytes": 2204368896,
+  "main_kv_cache_bytes": 2204368896,
+  "gdn_state_bytes": 0,
+  "quant_metadata_bytes": 0,
+  "indexer_cache_mib": 0.0,
+  "indexer_cache_bytes": 0,
+  "split_k_workspace_bytes": 0,
+  "memory_breakdown": {
+    "indexer_bf16_cache_bytes": 0,
+    "indexer_int8_cache_bytes": 0,
+    "kivi_splitk_workspace_bytes": 0,
+    "bf16_splitk_workspace_bytes": 0,
+    "split_k_workspace_bytes": 0,
+    "indexer_cache_bytes": 0,
+    "kv_cache_bytes_reserved": 2204368896
+  },
+  "memory_bytes": {
+    "split_k_workspace_bytes": 0,
+    "indexer_cache_bytes": 0
+  },
+  "zero_bf16_dual_retention": null,
+  "runtime_audit": {},
+  "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+  "record_type": "speed",
+  "schema_version": "1.0",
+  "fingerprint": "2b715b5fbc0c839f9b5b63175139b2bc7918bbbe150a4bfc64516b64b32761e2",
+  "arm_id": "dense_native_bf16",
+  "kind": "dense",
+  "length": 65536,
+  "seq_len": 65536,
+  "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+  "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+  "timestamp_utc": "2026-12-21T22:59:45Z",
+  "estimated_cost_usd": null
+}

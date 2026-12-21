@@ -1,0 +1,136 @@
+{
+  "schema": "hhsa_r29_prefill_ttft_e2e_worker_v1",
+  "arm_name": "armB_dense_k8v4_expandable",
+  "os_pid": 1346,
+  "pytorch_cuda_alloc_conf": "expandable_segments:True",
+  "length": 131072,
+  "spec": {
+    "kind": "dense",
+    "kv_mode": "kivi_k8v4",
+    "alloc_conf": "expandable_segments:True",
+    "k_map": null,
+    "c_map": null,
+    "kivi_kernel_variant": "opt_v2",
+    "kivi_num_splits": 32,
+    "bf16_num_splits": 16,
+    "use_int8_indexer": false,
+    "topk_mode": "torch_topk"
+  },
+  "cold_start": {
+    "cache_init_ms": 5.17,
+    "prefill_forward_pack_ms": 5908.932,
+    "ttft_ms": 5932.36,
+    "tpot_ms_128": 16.1672,
+    "direct_e2e_ms": {
+      "32": 6437.473,
+      "128": 7983.498,
+      "512": 14014.587
+    }
+  },
+  "warm_start": {
+    "cache_init_ms": {
+      "n": 2,
+      "median": 0.573,
+      "mean": 0.573,
+      "std": 0.068,
+      "ci95": [
+        -0.037,
+        1.183
+      ],
+      "values": [
+        0.525,
+        0.621
+      ]
+    },
+    "prefill_forward_pack_ms": {
+      "n": 2,
+      "median": 4889.736,
+      "mean": 4889.736,
+      "std": 12.615,
+      "ci95": [
+        4776.395,
+        5003.078
+      ],
+      "values": [
+        4880.816,
+        4898.657
+      ]
+    },
+    "ttft_ms": {
+      "n": 2,
+      "median": 4908.978,
+      "mean": 4908.978,
+      "std": 12.833,
+      "ci95": [
+        4793.68,
+        5024.275
+      ],
+      "values": [
+        4899.903,
+        4918.052
+      ]
+    },
+    "tpot_ms": {
+      "n": 2,
+      "median": 16.248,
+      "mean": 16.248,
+      "std": 0.009,
+      "ci95": [
+        16.166,
+        16.329
+      ],
+      "values": [
+        16.241,
+        16.254
+      ]
+    }
+  },
+  "e2e_directly_measured_ms": {
+    "32": {
+      "n": 2,
+      "median": 5416.573,
+      "mean": 5416.573,
+      "std": 13.117,
+      "ci95": [
+        5298.723,
+        5534.422
+      ],
+      "values": [
+        5407.297,
+        5425.848
+      ]
+    },
+    "128": {
+      "n": 2,
+      "median": 6969.997,
+      "mean": 6969.997,
+      "std": 13.841,
+      "ci95": [
+        6845.641,
+        7094.353
+      ],
+      "values": [
+        6960.21,
+        6979.784
+      ]
+    },
+    "512": {
+      "n": 2,
+      "median": 13027.445,
+      "mean": 13027.445,
+      "std": 14.566,
+      "ci95": [
+        12896.576,
+        13158.314
+      ],
+      "values": [
+        13017.145,
+        13037.745
+      ]
+    }
+  },
+  "e2e_extrapolated_ms_clearly_separated": {
+    "1024": 21527.811,
+    "2048": 38165.312
+  }
+}
