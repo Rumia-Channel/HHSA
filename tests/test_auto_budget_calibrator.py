@@ -121,6 +121,10 @@ def test_pareto_frontier_quality_latency_memory_tradeoffs_and_provenance():
     assert unmeasured.latency_measured is False
     measured = [ParetoPoint("measured", quality=0.9, latency_ms=1, memory_bytes=1, quality_measured=True, latency_measured=True, memory_measured=True)]
     assert pareto_frontier(measured + [unmeasured], require_measured=True) == measured
+    # Missing objective is inconclusive, not +inf / unconditional dominance.
+    has_latency = ParetoPoint("has_latency", quality=0.8, latency_ms=999, memory_bytes=1)
+    missing_latency = ParetoPoint("missing_latency", quality=0.8, latency_ms=None, memory_bytes=1)
+    retained = pareto_frontier([has_latency, missing_latency], objectives=("quality", "latency")); assert has_latency in retained and missing_latency in retained
 
 
 def test_fair_ablation_protocol_fixed_baselines_and_metrics():
@@ -158,6 +162,33 @@ def test_joint_kc_exhaustive_reference_k_c_cross_dependency_latency_memory():
     mk, mc = with_memory
     # K=4,C=4 blocked; exact reference selects another feasible K/C cell.
     assert not (mk[3] == 4 and mc[3] == 4)
+
+
+def test_hard_latency_rejects_baseline_missing_observation_and_infeasible_minima():
+    c = LayerCurve(0, (4, 8), (0.5, 0.2), latency_ms=(5.0, 10.0))
+    with pytest.raises(ValueError, match="minimum latency"):
+        calibrate_layerwise_budget([c], total_token_budget=8, total_latency_budget=1.0)
+    no_latency = LayerCurve(0, (4, 8), (0.5, 0.2))
+    with pytest.raises(ValueError, match="complete measured latency"):
+        calibrate_layerwise_budget([no_latency], total_token_budget=8, total_latency_budget=100.0)
+    with pytest.raises(ValueError, match="unmeasured costs are not zero"):
+        calibrate_layerwise_budget([no_latency], total_token_budget=8, total_latency_budget=100.0)
+
+
+def test_leader_c_requires_c_k_and_total_c_minima_and_ccurve_latency_is_applied():
+    k_only = LayerCurve(0, (4, 8), (0.5, 0.2))
+    with pytest.raises(ValueError, match="C budget 2 below required minimum 4"):
+        calibrate_layerwise_budget([k_only], total_token_budget=4, total_c_budget=2)
+    curve = LayerCurve(0, (1, 2, 4), (1.0, 0.8, 0.7), latency_ms=(1.0, 1.2, 1.4)); c_curve = CCurve(0, (4, 8, 16), (1.0, 0.9, 0.8), latency_ms=(1.0, 1.5, 2.0))
+    result = calibrate_layerwise_budget([curve], total_token_budget=4, c_curves=[c_curve], signal="marginal_quality_per_latency")
+    assert result.signal == "marginal_quality_per_latency"; assert result.predicted_output_rel_l2_per_layer[0] == pytest.approx(0.7)
+
+
+def test_named_candidate_signal_never_silently_uses_output_rel_l2_proxy():
+    curve = LayerCurve(3, (1, 4), (1.0, 0.8));
+    for signal in ("attention_mass_recall", "attention_entropy", "kl_divergence", "value_aware_output_error", "leader_follower_drop", "cross_layer_propagation"):
+        with pytest.raises(ValueError, match="measured series"):
+            calibrate_layerwise_budget([curve], total_token_budget=4, signal=signal)
 
 
 def test_optional_measured_latency_constraint():

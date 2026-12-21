@@ -256,7 +256,7 @@ def marginal_gains(
             recall_gain = _step_gain(curve, i, "attention_mass_recall", lower_is_better=False)
             gain = recall_gain if curve.attention_mass_recall else output_gain
         elif sig == ATTENTION_ENTROPY:
-            entropy_gain = _step_gain(curve, i, "attention_entropy", lower_is_better=False)
+            entropy_gain = _step_gain(curve, i, "attention_entropy", lower_is_better=True)
             gain = entropy_gain if curve.attention_entropy else output_gain
         elif sig == KL_DIVERGENCE:
             kl_gain = _step_gain(curve, i, "kl_divergence", lower_is_better=True)
@@ -265,7 +265,7 @@ def marginal_gains(
             value_gain = _step_gain(curve, i, "value_aware_output_error", lower_is_better=True)
             gain = value_gain if curve.value_aware_output_error else output_gain
         elif sig == LEADER_FOLLOWER_DROP:
-            drop_gain = _step_gain(curve, i, "leader_follower_drop", lower_is_better=False)
+            drop_gain = _step_gain(curve, i, "leader_follower_drop", lower_is_better=True)
             gain = output_gain + (drop_gain if curve.leader_follower_drop else 0.0)
         elif sig == CROSS_LAYER_PROPAGATION:
             cross_gain = _step_gain(curve, i, "cross_layer_output_rel_l2", lower_is_better=True)
@@ -298,13 +298,13 @@ def score_layers(curves: Sequence[LayerCurve], *, signal: str = OUTPUT_REL_L2) -
         elif sig == ATTENTION_MASS_RECALL:
             score = max(c.attention_mass_recall) if c.attention_mass_recall else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
         elif sig == ATTENTION_ENTROPY:
-            score = max(c.attention_entropy) if c.attention_entropy else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+            score = max(0.0, c.attention_entropy[0] - c.attention_entropy[-1]) if c.attention_entropy else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
         elif sig == KL_DIVERGENCE:
             score = max(0.0, c.kl_divergence[0] - c.kl_divergence[-1]) if c.kl_divergence else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
         elif sig == VALUE_AWARE_OUTPUT_ERROR:
             score = max(0.0, c.value_aware_output_error[0] - c.value_aware_output_error[-1]) if c.value_aware_output_error else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
         elif sig == LEADER_FOLLOWER_DROP:
-            score = max(c.leader_follower_drop) if c.leader_follower_drop else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+            score = max(0.0, c.leader_follower_drop[0] - c.leader_follower_drop[-1]) if c.leader_follower_drop else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
         elif sig == CROSS_LAYER_PROPAGATION:
             if c.cross_layer_output_rel_l2:
                 score = max(0.0, c.cross_layer_output_rel_l2[0] - c.cross_layer_output_rel_l2[-1])
@@ -482,7 +482,27 @@ def calibrate_layerwise_budget(
     # Cross-layer propagation adjusts measured per-layer marginal errors without
     # introducing model-specific weights.  Values are additive measured/estimated
     # reductions in *other* layers attributable to improving this layer.
-    k_gains_per_layer = {int(c.layer_idx): marginal_gains(c, signal=sig) for c in layer_curves}
+    signal_required_field = {
+        ATTENTION_MASS_RECALL: "attention_mass_recall",
+        ATTENTION_ENTROPY: "attention_entropy",
+        KL_DIVERGENCE: "kl_divergence",
+        VALUE_AWARE_OUTPUT_ERROR: "value_aware_output_error",
+        LEADER_FOLLOWER_DROP: "leader_follower_drop",
+        CROSS_LAYER_PROPAGATION: "cross_layer_output_rel_l2",
+    }.get(sig)
+    if signal_required_field is not None:
+        for c in layer_curves:
+            if not getattr(c, signal_required_field):
+                raise ValueError(
+                    f"signal {sig} requires measured series {signal_required_field} for layer {int(c.layer_idx)}; "
+                    "refusing silent output_rel_l2 proxy"
+                )
+    if sig == MARGINAL_QUALITY_PER_LATENCY:
+        for c in layer_curves:
+            if len(c.latency_ms) != len(c.k_candidates):
+                raise ValueError(f"marginal_quality_per_latency requires complete measured latency for layer {int(c.layer_idx)}")
+    marginal_input_signal = MARGINAL_QUALITY_PER_K if sig == OUTPUT_REL_L2 else sig
+    k_gains_per_layer = {int(c.layer_idx): marginal_gains(c, signal=marginal_input_signal) for c in layer_curves}
     if sig == CROSS_LAYER_PROPAGATION:
         for i, lid in enumerate(layers):
             own = k_gains_per_layer[lid]
@@ -492,17 +512,23 @@ def calibrate_layerwise_budget(
                 prop = list(cross_layer_coupling[i])
                 # Convert coupling coefficients into marginal gains on other layers.
                 if len(prop) == len(layers):
-                    prop = [sum(float(prop[j]) * k_gains_per_layer[other][min(len(k_gains_per_layer[other]) - 1, 0)] for j, other in enumerate(layers) if j != i) for _ in prop]
+                    prop = [
+                        sum(
+                            float(prop[j]) * (
+                                k_gains_per_layer[other][min(step_idx, len(k_gains_per_layer[other]) - 1)]
+                                if k_gains_per_layer[other]
+                                else 0.0
+                            )
+                            for j, other in enumerate(layers)
+                            if j != i
+                        )
+                        for step_idx in range(len(prop))
+                    ]
             else:
                 prop = []
             if prop:
                 own_len = len(own)
                 k_gains_per_layer[lid] = [own[j] + float(prop[min(j, len(prop) - 1)]) for j in range(own_len)]
-
-    if sig == CROSS_LAYER_PROPAGATION:
-        # Optimize against measured coupled output curves when supplied; otherwise
-        # the marginal_gains() candidate signal above remains exact.
-        pass
 
     latency_total_budget = (
         total_latency_budget
@@ -516,6 +542,16 @@ def calibrate_layerwise_budget(
         lat_vals = k_latency.get(lid) or []
         if lat_vals:
             initial_latency += float(lat_vals[0])
+    if latency_total_budget is not None:
+        for c in layer_curves:
+            if len(c.latency_ms) != len(c.k_candidates):
+                raise ValueError(
+                    f"hard total latency budget requires complete measured latency for layer {int(c.layer_idx)}; unmeasured costs are not zero"
+                )
+        if initial_latency > float(latency_total_budget) + 1e-9:
+            raise ValueError(
+                f"minimum latency {initial_latency}ms exceeds total latency budget {latency_total_budget}ms"
+            )
 
     # Keep measured output-error curves intact; candidate signals provide only
     # marginal ordering scores.  They never fabricate a replacement output curve.
@@ -555,6 +591,11 @@ def calibrate_layerwise_budget(
             l = int(f2l[rf])
             required_c[l] = max(required_c.get(l, 0), int(k_per_layer[rf]))
 
+    if total_c_budget is not None and sum(required_c.values()) > int(total_c_budget):
+        raise ValueError(
+            f"C budget {int(total_c_budget)} below required minimum {sum(required_c.values())}"
+        )
+
     c_per_leader: dict[int, int]
     if c_curves:
         c_layers = sorted(int(x.leader_idx) for x in c_curves)
@@ -562,6 +603,7 @@ def calibrate_layerwise_budget(
             raise ValueError(f"c_curves leaders {c_layers} do not match inferred leaders {leaders}")
         c_grids = {int(x.leader_idx): list(x.c_candidates) for x in c_curves}
         c_errors = {int(x.leader_idx): list(x.output_rel_l2) for x in c_curves}
+        c_latency = {int(x.leader_idx): list(x.latency_ms) for x in c_curves}
         # Conservative minima: C cannot be smaller than K sharing requirements.
         for lid, req in required_c.items():
             vals = list(c_grids[lid])
@@ -578,7 +620,23 @@ def calibrate_layerwise_budget(
         c_budget = int(total_c_budget) if total_c_budget is not None else sum(c_min.values())
         if c_budget < sum(c_min.values()):
             raise ValueError(f"C budget {c_budget} below required minimum {sum(c_min.values())}")
-        c_per_leader, _c_trace = _optimize_1d_discrete(c_grids, c_errors, c_budget, start=c_min, required_min=c_min)
+        c_gain_overrides: dict[int, Sequence[float]] | None = None
+        if sig == MARGINAL_QUALITY_PER_LATENCY:
+            for lid in leaders:
+                if len(c_latency.get(lid, [])) != len(c_grids[lid]):
+                    raise ValueError(f"marginal_quality_per_latency requires complete measured C latency for leader {lid}")
+        if sig == MARGINAL_QUALITY_PER_LATENCY:
+            c_gain_overrides = {}
+            for lid in leaders:
+                lat_vals = list(c_latency[lid]); errs = list(c_errors[lid]); vals = list(c_grids[lid])
+                output_gains = [float(errs[i] - errs[i + 1]) for i in range(len(vals) - 1)]
+                latency_gains = [max(1e-12, float(lat_vals[i + 1] - lat_vals[i])) for i in range(len(vals) - 1)]
+                c_gain_overrides[lid] = [gain / latency_gains[i] for i, gain in enumerate(output_gains)]
+        c_per_leader, _c_trace = _optimize_1d_discrete(
+            c_grids, c_errors, c_budget, start=c_min, required_min=c_min,
+            latency=c_latency if any(c_latency.values()) else None,
+            signal=sig, gain_overrides=c_gain_overrides,
+        )
     else:
         c_per_leader = {lid: int(required_c.get(lid, k_per_layer[lid])) for lid in leaders}
 
@@ -703,6 +761,10 @@ def _pareto_dominates(
             return False
         if include_memory and not a.memory_measured:
             return False
+    if include_latency and (a.latency_ms is None or b.latency_ms is None):
+        return False
+    if include_memory and (a.memory_bytes is None or b.memory_bytes is None):
+        return False
     a_lat = _point_latency(a)
     b_lat = _point_latency(b)
     a_mem = _point_memory(a)
@@ -1016,6 +1078,14 @@ def exhaustive_joint_kc_reference(
     layers = [int(c.layer_idx) for c in curves]
     if len(layers) != len(set(layers)):
         raise ValueError("duplicate layer ids")
+    for c in curves:
+        max_c = max(int(v) for v in c.c_candidates)
+        if max_c < max(int(k) for k in c.k_candidates):
+            kmax = max(int(k) for k in c.k_candidates)
+            raise ValueError(f"layer {int(c.layer_idx)}: no C candidate >= own K maximum {kmax}")
+        for k in c.k_candidates:
+            if not any(int(candidate_c) >= int(k) for candidate_c in c.c_candidates):
+                raise ValueError(f"layer {int(c.layer_idx)}: K={int(k)} has no feasible C >= K")
     k_budget = int(total_k_budget if total_k_budget is not None else total_token_budget)
     per_layer_choices: list[list[tuple[int, int, float, float, float, int, int]]] = []
     # Each choice tuple = K,C,output_error,latency,memory,k_idx,c_idx.
@@ -1037,6 +1107,8 @@ def exhaustive_joint_kc_reference(
     for combo in itertools.product(*per_layer_choices):
         sum_k = sum(x[0] for x in combo)
         sum_c = sum(x[1] for x in combo)
+        if any(int(x[1]) < int(x[0]) for x in combo):
+            continue
         if sum_k > k_budget:
             continue
         if total_c_budget is not None and sum_c > int(total_c_budget):

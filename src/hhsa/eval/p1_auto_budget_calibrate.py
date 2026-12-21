@@ -88,40 +88,30 @@ def _lower_components(path: Path) -> list[str]:
 
 
 def _reject_forbidden_source_references(obj: Any, *, where: str = "input") -> None:
-    if not isinstance(obj, Mapping):
-        return
-    for key, value in obj.items():
-        lkey = str(key).lower()
-        if lkey in _PROVENANCE_SOURCE_KEYS:
-            if lkey == "calibration_source":
-                if value != TRAIN_CORPUS_V2:
-                    raise ValueError(
-                        f"{where}: calibration_source must be {TRAIN_CORPUS_V2!r}, got {value!r}"
-                    )
-                continue
-            if value is None:
-                continue
-            svalue = str(value)
-            spath = Path(svalue)
-            comps = _lower_components(spath)
-            if comps and comps[-1] in {"train.jsonl", "train_corpus_v2", "train_corpus_v2.jsonl"}:
-                if "train_corpus_v2" not in comps and comps[-1] != "train_corpus_v2":
-                    raise ValueError(f"{where}: source must be train_corpus_v2, got {svalue!r}")
-            for comp in comps:
-                if comp in _FORBIDDEN_CORPUS_COMPONENTS or comp in {"train_corpus_v2.jsonl"}:
-                    raise ValueError(f"{where}: forbidden source reference {svalue!r}")
-                if comp == TRAIN_CORPUS_V2:
-                    break
-            else:
-                # A bare string such as "train_corpus_v2" is accepted; a bare
-                # arbitrary name is rejected rather than assumed train-only.
-                if svalue.lower() != TRAIN_CORPUS_V2 and len(comps) == 1:
-                    raise ValueError(f"{where}: source must be train_corpus_v2, got {svalue!r}")
-            if any(comp in {"dev", "test", "sealed_test"} for comp in comps):
-                raise ValueError(f"{where}: dev/test source references are forbidden: {svalue!r}")
-        elif lkey in _SOURCE_SPLIT_KEYS:
-            if str(value).lower() != SPLIT_TRAIN:
+    if isinstance(obj, Mapping):
+        for key, value in obj.items():
+            lkey = str(key).lower()
+            if lkey in _PROVENANCE_SOURCE_KEYS:
+                if lkey == "calibration_source":
+                    if value != TRAIN_CORPUS_V2:
+                        raise ValueError(f"{where}: calibration_source must be {TRAIN_CORPUS_V2!r}, got {value!r}")
+                elif value is not None:
+                    svalue = str(value); comps = _lower_components(Path(svalue))
+                    if any(comp in _FORBIDDEN_CORPUS_COMPONENTS for comp in comps):
+                        raise ValueError(f"{where}: forbidden source reference {svalue!r}")
+                    source_components = comps[:-1] if comps and comps[-1] == "train.jsonl" else comps
+                    if TRAIN_CORPUS_V2 not in source_components:
+                        raise ValueError(f"{where}: source must be train_corpus_v2, got {svalue!r}")
+                    if comps and comps[-1] == "train.jsonl" and (not source_components or source_components[-1] != TRAIN_CORPUS_V2):
+                        raise ValueError(f"{where}: train.jsonl must be inside train_corpus_v2, got {svalue!r}")
+                    if any(comp in {"dev", "test", "sealed_test"} for comp in comps):
+                        raise ValueError(f"{where}: dev/test source references are forbidden: {svalue!r}")
+            elif lkey in _SOURCE_SPLIT_KEYS and str(value).lower() != SPLIT_TRAIN:
                 raise ValueError(f"{where}: only split='train' is allowed, got {value!r}")
+            _reject_forbidden_source_references(value, where=where)
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            _reject_forbidden_source_references(value, where=where)
 
 
 def validate_train_corpus_v2(
@@ -150,6 +140,8 @@ def validate_train_corpus_v2(
         raise ValueError(
             f"calibration corpus must be {TRAIN_CORPUS_V2!r}, got {str(corpus_dir)!r}; dev/test are forbidden"
         )
+    if not p.is_dir():
+        raise FileNotFoundError(f"train_corpus_v2 directory does not exist: {p}")
     lower_comps = _lower_components(p)
     for comp in lower_comps:
         if comp in _FORBIDDEN_CORPUS_COMPONENTS and comp != TRAIN_CORPUS_V2:
@@ -363,12 +355,15 @@ def calibrate_from_curves_json(
     policy["calibration_source"] = TRAIN_CORPUS_V2
     policy["split"] = SPLIT_TRAIN
     policy["source_corpus"] = TRAIN_CORPUS_V2
-    policy["corpus_train_jsonl_sha256"] = TRAIN_JSONL_SHA256
-    policy["corpus_train_sha256"] = TRAIN_CORPUS_SHA256
+    policy["corpus_hash_verification"] = "sha256_verified" if verify_corpus_sha256 else "source_name_checked_not_sha256"
+    if verify_corpus_sha256:
+        policy["corpus_train_jsonl_sha256"] = TRAIN_JSONL_SHA256
+        policy["corpus_train_sha256"] = TRAIN_CORPUS_SHA256
     if output_path is not None:
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(policy, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        with out.open("x", encoding="utf-8") as f:  # never overwrite prior policy/artifact
+            f.write(json.dumps(policy, indent=2, sort_keys=True) + "\n")
     return policy
 
 
