@@ -1561,7 +1561,7 @@ def validate_summary_schema(summary: Mapping[str, Any]) -> bool:
         raise ValueError("formal_gate_passed must be bool")
     if str(summary.get("eval_tier", "formal")) != "formal" and summary["formal_gate_passed"]:
         raise ValueError("Non-formal (screening/smoke) run cannot emit formal_gate_passed=True")
-    if summary["gate_outcome"] not in ("passed", "failed", "incomplete", "non_formal_passed"):
+    if summary["gate_outcome"] not in ("passed", "failed", "incomplete", "non_formal_passed", "incomplete_planned_work", "quality_only_skip_speed"):
         raise ValueError(f"invalid gate_outcome: {summary['gate_outcome']!r}")
     if not isinstance(summary["arms"], list) or not summary["arms"]:
         raise ValueError("arms must be a non-empty list")

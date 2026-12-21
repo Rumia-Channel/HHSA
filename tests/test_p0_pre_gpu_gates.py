@@ -209,7 +209,9 @@ def test_p0_3_semantic_gate_blocks_downstream_on_initial_run_and_forged_resume(t
                 payload = {"status": "ok", "formal_gate_passed": False, "gate_outcome": "failed"}
             else:
                 payload = {"ok": True}
-            (stage_dir / art).write_text(json.dumps(payload), encoding="utf-8")
+            out_p = stage_dir / art
+            out_p.parent.mkdir(parents=True, exist_ok=True)
+            out_p.write_text(json.dumps(payload), encoding="utf-8")
         return []
 
     with pytest.raises(StageError, match="did not pass formal gate"):

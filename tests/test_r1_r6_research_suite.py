@@ -398,11 +398,12 @@ def test_r8_adaptive_value_precision_irreversibility_and_layer_adaptive_advantag
     reg = res["mean_rel_l2_by_regime"]
     # Prefill-salience mixed precision MUST fail on delayed-surprise needles (irreversibility == Uniform V4!)
     assert abs(reg["R_delayed_needle"]["6_importance_mixed_25pct_prefill"] - reg["R_delayed_needle"]["1_uniform_v4"]) < 1e-4
-    # Layer-Adaptive V4/V8 (2/8) MUST achieve >10x lower error than V4 on delayed needles with zero kernel overhead!
-    assert reg["R_delayed_needle"]["3_layer_adaptive_v4_v8_2of8"] < reg["R_delayed_needle"]["1_uniform_v4"] / 10.0
+    # Oracle upper bound MUST achieve >10x lower error than V4 on delayed needles, while non-oracle 8-layer
+    # controls explicitly expose distribution-shift vulnerability!
+    assert reg["R_delayed_needle"]["3_oracle_protected_layer_upper_bound"] < reg["R_delayed_needle"]["1_uniform_v4"] / 10.0
     cost = res["systems_cost_qwen9b_128k_hkv4"]
-    assert cost["3_layer_adaptive_v4_v8_2of8"]["cuda_graph_friendly"] is True
-    assert cost["3_layer_adaptive_v4_v8_2of8"]["estimated_kernel_overhead_vs_v4_pct"] == 0.0
+    assert cost["3_oracle_protected_layer_upper_bound"]["cuda_graph_friendly"] is True
+    assert cost["3_oracle_protected_layer_upper_bound"]["estimated_kernel_overhead_vs_v4_pct"] == 0.0
     # GEAR rank-8 SVD captures < 15% of white-noise V4 rounding error energy on delayed normal needles
     assert res["gear_rank8_svd_energy_captured_on_delayed_needle_error"] < 0.15
 

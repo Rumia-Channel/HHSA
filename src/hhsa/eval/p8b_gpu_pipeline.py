@@ -141,6 +141,10 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
         eval_tier: str = "formal",
         n_books: int = 8,
         max_wall_s: int = 3300,
+        min_book_tokens: int = 131072,
+        enable_temporal_telemetry: bool = False,
+        telemetry_books: int = 2,
+        telemetry_steps: int = 32,
     ) -> tuple[str, ...]:
         stage_out = stages_root / stage_id
         cmd = [
@@ -153,6 +157,7 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
             "--lengths", *[str(int(L)) for L in lengths],
             "--budget-specs", *list(budget_specs),
             "--n-books", str(int(n_books)),
+            "--min-book-tokens", str(int(min_book_tokens)),
             "--max-wall-s", str(int(max_wall_s)),
             "--kv-mode", kv_mode,
             "--bf16-num-splits", str(bf16_splits),
@@ -167,6 +172,12 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
             cmd.extend(["--budget-policy-json", str(policy_json)])
         if k_overrides:
             cmd.extend(["--layer-k-override", *list(k_overrides)])
+        if enable_temporal_telemetry:
+            cmd.extend([
+                "--temporal-telemetry",
+                "--temporal-telemetry-books", str(int(telemetry_books)),
+                "--temporal-telemetry-steps", str(int(telemetry_steps)),
+            ])
         return tuple(cmd)
 
     p0_report_path = stages_root / "P0_gpu_kernel_and_graph_gate" / "p0_gate_report.json"
@@ -230,12 +241,26 @@ def build_p0_p3_stages(paths: PipelinePaths, *, tier: str = "tier_40_usd") -> li
                 use_int8=True,
                 kivi_splits=16,
                 policy_json=p1b_policy,
+                enable_temporal_telemetry=True,
+                telemetry_books=2,
+                telemetry_steps=32,
             ),
-            artifacts=("p8b_formal_gate_summary.json",),
+            artifacts=(
+                "p8b_formal_gate_summary.json",
+                "temporal_telemetry/hhsa_g4_k10240_c32768_L65536_temporal_telemetry.json",
+                "temporal_telemetry/hhsa_g4_k10240_c32768_L131072_temporal_telemetry.json",
+            ),
             depends_on=("P1b_calibrate_arm8a_formal",),
-            timeout_s=3600.0,
-            estimated_cost_usd=round(h100_rate * (50.0 / 60.0), 2),
-            metadata={"eval_tier": "formal", "kv_mode": "kivi_k8v4", "use_int8_indexer": True},
+            timeout_s=3900.0,
+            # Includes +4 min (~$0.33) budgeted explicitly for the speed-isolated temporal telemetry pass!
+            estimated_cost_usd=round(h100_rate * (54.0 / 60.0), 2),
+            metadata={
+                "eval_tier": "formal",
+                "kv_mode": "kivi_k8v4",
+                "use_int8_indexer": True,
+                "require_temporal_telemetry": True,
+                "telemetry_budget_usd": round(h100_rate * (4.0 / 60.0), 2),
+            },
         ),
     ]
 
@@ -403,14 +428,21 @@ def validate_pipeline_cli_flags(stages: Sequence[Stage]) -> list[dict[str, Any]]
 
 
 def validate_stage_semantic_gate(stage: Stage, stage_dir: Path) -> None:
-    """Fail closed if a completed stage artifact reports semantic gate failure or incompleteness.
-
-    Prevents a failed/incomplete P0 or P3a run from silently unlocking downstream stages (e.g. P3b).
+    """Fail closed if a completed stage artifact reports semantic gate failure, incomplete P0 checks,
+    or missing/corrupt temporal telemetry. Prevents failed/partial stages from unlocking downstream work
+    on BOTH initial execution AND verified resume.
     """
     if "p0_gate_report.json" in stage.artifacts:
         rep = json.loads((stage_dir / "p0_gate_report.json").read_text(encoding="utf-8"))
         if rep.get("passed") is not True or rep.get("gpu_verified") is not True:
             raise RuntimeError(f"Stage {stage.stage_id} failed P0 GPU verification: {rep}")
+        # Enforce full 9-check v2 contract when counts/schema present (fail closed on unexecuted checks!)
+        counts = rep.get("counts")
+        if isinstance(counts, dict):
+            if int(counts.get("total", 0)) < 9 or int(counts.get("passed", 0)) < 9:
+                raise RuntimeError(f"Stage {stage.stage_id} P0 report incomplete (<9/9 checks passed): {counts}")
+            if int(counts.get("failed", 0)) != 0 or int(counts.get("not_executed_requires_cuda", 0)) != 0:
+                raise RuntimeError(f"Stage {stage.stage_id} P0 report has failed or unexecuted checks: {counts}")
     if "p8b_formal_gate_summary.json" in stage.artifacts:
         summ = json.loads((stage_dir / "p8b_formal_gate_summary.json").read_text(encoding="utf-8"))
         if summ.get("status") != "ok":
@@ -421,6 +453,23 @@ def validate_stage_semantic_gate(stage: Stage, stage_dir: Path) -> None:
                 f"(formal_gate_passed={summ.get('formal_gate_passed')}, gate_outcome={summ.get('gate_outcome')!r}); "
                 "blocking downstream stages"
             )
+    if stage.metadata.get("require_temporal_telemetry"):
+        tel_arts = [a for a in stage.artifacts if "temporal_telemetry" in a]
+        if not tel_arts:
+            raise RuntimeError(f"Stage {stage.stage_id} requires temporal telemetry but declares no telemetry artifacts")
+        for rel in tel_arts:
+            tpath = stage_dir / rel
+            if not tpath.is_file():
+                raise RuntimeError(f"Stage {stage.stage_id} missing required temporal telemetry artifact: {tpath}")
+            td = json.loads(tpath.read_text(encoding="utf-8"))
+            books = td.get("books")
+            if not isinstance(books, list) or not books:
+                raise RuntimeError(f"Stage {stage.stage_id} temporal telemetry artifact has no recorded books: {tpath}")
+            for b in books:
+                if b.get("measurement_only") is not True or b.get("selection_mutated") is not False or b.get("isolated_from_formal_speed") is not True:
+                    raise RuntimeError(f"Stage {stage.stage_id} temporal telemetry violates isolation/measurement-only contract: {tpath}")
+                if not b.get("by_leader_layer"):
+                    raise RuntimeError(f"Stage {stage.stage_id} temporal telemetry missing by_leader_layer data: {tpath}")
 
 
 def run_pipeline_with_semantic_gates(

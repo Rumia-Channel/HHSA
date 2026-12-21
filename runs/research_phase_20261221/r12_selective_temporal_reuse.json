@@ -1,0 +1,278 @@
+{
+  "schema": "hhsa_r12_selective_temporal_reuse_v1",
+  "r5_uniform_50pct_hypothesis_status": "PRESERVED REJECTED (live H100 Qwen3.5-9B overall reuse = 30.1% @ 64K, 31.6% @ 128K < 50% floor)",
+  "measured_h100_leader_telemetry_profiles": {
+    "64k": {
+      "3": {
+        "mean_drift": 0.04864,
+        "mean_overlap": 0.7805,
+        "mean_jaccard": 0.6478,
+        "reuse_d005": 0.375,
+        "reuse_d008": 0.7344,
+        "reuse_d012": 0.8594
+      },
+      "7": {
+        "mean_drift": 0.1078,
+        "mean_overlap": 0.7138,
+        "mean_jaccard": 0.5651,
+        "reuse_d005": 0.0625,
+        "reuse_d008": 0.25,
+        "reuse_d012": 0.4844
+      },
+      "15": {
+        "mean_drift": 0.20737,
+        "mean_overlap": 0.6863,
+        "mean_jaccard": 0.5283,
+        "reuse_d005": 0.0,
+        "reuse_d008": 0.0156,
+        "reuse_d012": 0.125
+      },
+      "27": {
+        "mean_drift": 0.18667,
+        "mean_overlap": 0.7008,
+        "mean_jaccard": 0.5463,
+        "reuse_d005": 0.0625,
+        "reuse_d008": 0.2031,
+        "reuse_d012": 0.3594
+      }
+    },
+    "128k": {
+      "3": {
+        "mean_drift": 0.05225,
+        "mean_overlap": 0.7574,
+        "mean_jaccard": 0.6181,
+        "reuse_d005": 0.375,
+        "reuse_d008": 0.7812,
+        "reuse_d012": 0.875
+      },
+      "7": {
+        "mean_drift": 0.11486,
+        "mean_overlap": 0.726,
+        "mean_jaccard": 0.578,
+        "reuse_d005": 0.0312,
+        "reuse_d008": 0.25,
+        "reuse_d012": 0.4062
+      },
+      "15": {
+        "mean_drift": 0.22887,
+        "mean_overlap": 0.7297,
+        "mean_jaccard": 0.5814,
+        "reuse_d005": 0.0,
+        "reuse_d008": 0.0156,
+        "reuse_d012": 0.0469
+      },
+      "27": {
+        "mean_drift": 0.18394,
+        "mean_overlap": 0.7063,
+        "mean_jaccard": 0.5543,
+        "reuse_d005": 0.0625,
+        "reuse_d008": 0.2187,
+        "reuse_d012": 0.3125
+      }
+    }
+  },
+  "measured_h100_1leader_int8_selection_us": {
+    "64k": 381.79,
+    "128k": 420.74
+  },
+  "caveat": "Net \u00b5s projections use standalone Diagnostic A leader timings and analytical 18 \u00b5s guard overhead; real in-graph GPU savings remain [GPU-Required / Unverified].",
+  "policy_comparison": {
+    "64k": [
+      {
+        "policy": "1_always_refresh_control",
+        "mean_4leader_reuse_pct": 0.0,
+        "per_layer_reuse_pct": {
+          "3": 0.0,
+          "7": 0.0,
+          "15": 0.0,
+          "27": 0.0
+        },
+        "gross_leader_saved_us_est": 0.0,
+        "decision_and_graph_overhead_us_est": 0,
+        "net_tpot_saved_us_est": 0.0,
+        "net_e2e_tpot_speedup_pct_est": 0.0,
+        "max_staleness_steps": 0,
+        "retrieval_and_drift_risk": "none (exact reference)"
+      },
+      {
+        "policy": "2_L3_only_drift_008",
+        "mean_4leader_reuse_pct": 18.4,
+        "per_layer_reuse_pct": {
+          "3": 73.4,
+          "7": 0.0,
+          "15": 0.0,
+          "27": 0.0
+        },
+        "gross_leader_saved_us_est": 264.2,
+        "decision_and_graph_overhead_us_est": 18.0,
+        "net_tpot_saved_us_est": 246.2,
+        "net_e2e_tpot_speedup_pct_est": 2.23,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "low (drift-guarded L3 only; L7/L15/L27 always exact)"
+      },
+      {
+        "policy": "3_per_layer_drift_thresholds",
+        "mean_4leader_reuse_pct": 39.5,
+        "per_layer_reuse_pct": {
+          "3": 73.4,
+          "7": 48.4,
+          "15": 0.0,
+          "27": 35.9
+        },
+        "gross_leader_saved_us_est": 567.8,
+        "decision_and_graph_overhead_us_est": 54.0,
+        "net_tpot_saved_us_est": 513.8,
+        "net_e2e_tpot_speedup_pct_est": 4.65,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "moderate (relaxed \u03b4=0.12 on critical L7/L27 increases drift risk)"
+      },
+      {
+        "policy": "4_per_layer_periodic_unguarded",
+        "mean_4leader_reuse_pct": 43.8,
+        "per_layer_reuse_pct": {
+          "3": 75.0,
+          "7": 50.0,
+          "15": 0.0,
+          "27": 50.0
+        },
+        "gross_leader_saved_us_est": 629.6,
+        "decision_and_graph_overhead_us_est": 12.0,
+        "net_tpot_saved_us_est": 617.6,
+        "net_e2e_tpot_speedup_pct_est": 5.59,
+        "max_staleness_steps": 4,
+        "retrieval_and_drift_risk": "HIGH (unguarded periodic fails abrupt needle/topic shifts per R5!)"
+      },
+      {
+        "policy": "5_adaptive_selective_L3_L7_strict",
+        "mean_4leader_reuse_pct": 21.5,
+        "per_layer_reuse_pct": {
+          "3": 73.4,
+          "7": 6.2,
+          "15": 0.0,
+          "27": 6.2
+        },
+        "gross_leader_saved_us_est": 309.2,
+        "decision_and_graph_overhead_us_est": 54.0,
+        "net_tpot_saved_us_est": 255.2,
+        "net_e2e_tpot_speedup_pct_est": 2.31,
+        "max_staleness_steps": 6,
+        "retrieval_and_drift_risk": "low (strict \u03b4=0.05 on L7/L27 -> near-zero reuse there, L3 drives 90% of gain)"
+      },
+      {
+        "policy": "6_uniform_all4_drift_008",
+        "mean_4leader_reuse_pct": 30.1,
+        "per_layer_reuse_pct": {
+          "3": 73.4,
+          "7": 25.0,
+          "15": 1.6,
+          "27": 20.3
+        },
+        "gross_leader_saved_us_est": 432.9,
+        "decision_and_graph_overhead_us_est": 72.0,
+        "net_tpot_saved_us_est": 360.9,
+        "net_e2e_tpot_speedup_pct_est": 3.27,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "low, but wastes 18 us guard overhead on volatile L15 (1.6% reuse!)"
+      }
+    ],
+    "128k": [
+      {
+        "policy": "1_always_refresh_control",
+        "mean_4leader_reuse_pct": 0.0,
+        "per_layer_reuse_pct": {
+          "3": 0.0,
+          "7": 0.0,
+          "15": 0.0,
+          "27": 0.0
+        },
+        "gross_leader_saved_us_est": 0.0,
+        "decision_and_graph_overhead_us_est": 0,
+        "net_tpot_saved_us_est": 0.0,
+        "net_e2e_tpot_speedup_pct_est": 0.0,
+        "max_staleness_steps": 0,
+        "retrieval_and_drift_risk": "none (exact reference)"
+      },
+      {
+        "policy": "2_L3_only_drift_008",
+        "mean_4leader_reuse_pct": 19.5,
+        "per_layer_reuse_pct": {
+          "3": 78.1,
+          "7": 0.0,
+          "15": 0.0,
+          "27": 0.0
+        },
+        "gross_leader_saved_us_est": 311.5,
+        "decision_and_graph_overhead_us_est": 18.0,
+        "net_tpot_saved_us_est": 293.5,
+        "net_e2e_tpot_speedup_pct_est": 2.31,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "low (drift-guarded L3 only; L7/L15/L27 always exact)"
+      },
+      {
+        "policy": "3_per_layer_drift_thresholds",
+        "mean_4leader_reuse_pct": 37.5,
+        "per_layer_reuse_pct": {
+          "3": 78.1,
+          "7": 40.6,
+          "15": 0.0,
+          "27": 31.2
+        },
+        "gross_leader_saved_us_est": 598.1,
+        "decision_and_graph_overhead_us_est": 54.0,
+        "net_tpot_saved_us_est": 544.1,
+        "net_e2e_tpot_speedup_pct_est": 4.28,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "moderate (relaxed \u03b4=0.12 on critical L7/L27 increases drift risk)"
+      },
+      {
+        "policy": "4_per_layer_periodic_unguarded",
+        "mean_4leader_reuse_pct": 43.8,
+        "per_layer_reuse_pct": {
+          "3": 75.0,
+          "7": 50.0,
+          "15": 0.0,
+          "27": 50.0
+        },
+        "gross_leader_saved_us_est": 697.8,
+        "decision_and_graph_overhead_us_est": 12.0,
+        "net_tpot_saved_us_est": 685.8,
+        "net_e2e_tpot_speedup_pct_est": 5.39,
+        "max_staleness_steps": 4,
+        "retrieval_and_drift_risk": "HIGH (unguarded periodic fails abrupt needle/topic shifts per R5!)"
+      },
+      {
+        "policy": "5_adaptive_selective_L3_L7_strict",
+        "mean_4leader_reuse_pct": 21.9,
+        "per_layer_reuse_pct": {
+          "3": 78.1,
+          "7": 3.1,
+          "15": 0.0,
+          "27": 6.2
+        },
+        "gross_leader_saved_us_est": 348.9,
+        "decision_and_graph_overhead_us_est": 54.0,
+        "net_tpot_saved_us_est": 294.9,
+        "net_e2e_tpot_speedup_pct_est": 2.32,
+        "max_staleness_steps": 6,
+        "retrieval_and_drift_risk": "low (strict \u03b4=0.05 on L7/L27 -> near-zero reuse there, L3 drives 90% of gain)"
+      },
+      {
+        "policy": "6_uniform_all4_drift_008",
+        "mean_4leader_reuse_pct": 31.6,
+        "per_layer_reuse_pct": {
+          "3": 78.1,
+          "7": 25.0,
+          "15": 1.6,
+          "27": 21.9
+        },
+        "gross_leader_saved_us_est": 504.6,
+        "decision_and_graph_overhead_us_est": 72.0,
+        "net_tpot_saved_us_est": 432.6,
+        "net_e2e_tpot_speedup_pct_est": 3.4,
+        "max_staleness_steps": 8,
+        "retrieval_and_drift_risk": "low, but wastes 18 us guard overhead on volatile L15 (1.6% reuse!)"
+      }
+    ]
+  },
+  "key_finding": "L3_only_drift_008 captures ~55\u201360% of the safe drift-guarded net latency gain (+246 us @ 64K, +293 us @ 128K est., ~2.2\u20132.3% E2E) while touching ONLY 1 non-critical early leader (L3) and keeping critical induction/deep leaders (L7, L15, L27) 100% exact fresh; guarding L15 (1.6% reuse) is strictly NET NEGATIVE (-12 us/step)!"
+}

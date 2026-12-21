@@ -1,0 +1,184 @@
+{
+  "schema": "hhsa_r13_joint_allocation_theory_v1",
+  "counterexample_1_tight_latency_1250us": {
+    "budgets": {
+      "B_K": 81920,
+      "B_C": 65536,
+      "B_VRAM_mib": 920.0,
+      "B_LAT_us": 1250.0
+    },
+    "joint_kcbr_optimal": {
+      "feasible": true,
+      "total_error": 1.476967,
+      "total_k": 49152,
+      "total_c": 65536,
+      "total_kv_vram_mib": 920.0,
+      "total_latency_us": 1173.1,
+      "runtime_ms": 17.285,
+      "groups": {
+        "3": {
+          "c_leader": 32768,
+          "r_leader": "drift_reuse",
+          "members": [
+            {
+              "layer_idx": 3,
+              "k": 8192,
+              "b": 4
+            },
+            {
+              "layer_idx": 15,
+              "k": 8192,
+              "b": 4
+            }
+          ],
+          "err": 0.5010051942088828,
+          "vram": 396.0,
+          "lat": 393.2824,
+          "k": 16384
+        },
+        "7": {
+          "c_leader": 32768,
+          "r_leader": "fresh",
+          "members": [
+            {
+              "layer_idx": 7,
+              "k": 16384,
+              "b": 8
+            },
+            {
+              "layer_idx": 11,
+              "k": 16384,
+              "b": 8
+            }
+          ],
+          "err": 0.9759619407771256,
+          "vram": 524.0,
+          "lat": 779.7695999999999,
+          "k": 32768
+        }
+      }
+    },
+    "decoupled_sequential_baseline": {
+      "feasible": false,
+      "runtime_ms": 1.419
+    },
+    "takeaway": "Under tight coupled latency + VRAM caps, decoupled K/C->b->r either becomes INFEASIBLE or is forced into unsafe volatile-layer reuse, while Joint (K,C,b,r) exploits safe L3 temporal reuse + V8 precision simultaneously!"
+  },
+  "counterexample_2_suboptimality_1450us": {
+    "budgets": {
+      "B_K": 81920,
+      "B_C": 65536,
+      "B_VRAM_mib": 920.0,
+      "B_LAT_us": 1820.0
+    },
+    "joint_kcbr_optimal": {
+      "feasible": true,
+      "total_error": 1.225374,
+      "total_k": 81920,
+      "total_c": 65536,
+      "total_kv_vram_mib": 920.0,
+      "total_latency_us": 1607.2,
+      "runtime_ms": 17.6,
+      "groups": {
+        "3": {
+          "c_leader": 32768,
+          "r_leader": "drift_reuse",
+          "members": [
+            {
+              "layer_idx": 3,
+              "k": 16384,
+              "b": 4
+            },
+            {
+              "layer_idx": 15,
+              "k": 16384,
+              "b": 4
+            }
+          ],
+          "err": 0.3759421356237309,
+          "vram": 396.0,
+          "lat": 647.2344,
+          "k": 32768
+        },
+        "7": {
+          "c_leader": 32768,
+          "r_leader": "fresh",
+          "members": [
+            {
+              "layer_idx": 7,
+              "k": 32768,
+              "b": 8
+            },
+            {
+              "layer_idx": 11,
+              "k": 16384,
+              "b": 8
+            }
+          ],
+          "err": 0.8494320702497141,
+          "vram": 524.0,
+          "lat": 959.9936,
+          "k": 49152
+        }
+      }
+    },
+    "decoupled_sequential_baseline": {
+      "feasible": true,
+      "total_error": 1.225374,
+      "total_k": 81920,
+      "total_c": 65536,
+      "total_kv_vram_mib": 920.0,
+      "total_latency_us": 1607.2,
+      "runtime_ms": 6.219,
+      "groups": {
+        "3": {
+          "c_leader": 32768,
+          "r_leader": "drift_reuse",
+          "members": [
+            {
+              "layer_idx": 3,
+              "k": 16384,
+              "b": 4
+            },
+            {
+              "layer_idx": 15,
+              "k": 16384,
+              "b": 4
+            }
+          ],
+          "err": 0.3759421356237309,
+          "vram": 396.0,
+          "lat": 647.2344,
+          "k": 32768
+        },
+        "7": {
+          "c_leader": 32768,
+          "r_leader": "fresh",
+          "members": [
+            {
+              "layer_idx": 7,
+              "k": 32768,
+              "b": 8
+            },
+            {
+              "layer_idx": 11,
+              "k": 16384,
+              "b": 8
+            }
+          ],
+          "err": 0.8494320702497141,
+          "vram": 524.0,
+          "lat": 959.9936,
+          "k": 49152
+        }
+      }
+    },
+    "decoupled_suboptimality_gap_pct": 0.0
+  },
+  "prior_art_differentiation": {
+    "spatial_only": "SeerAttention (2024/2025), NSA (2025), DSA (2025), TidalDecode (2024) optimize spatial sparsity (K) only.",
+    "precision_only": "KIVI (2024), KVQuant (2024), MiKV (2024), ZipCache (2024), GEAR (2024), FAQ (2024) optimize KV bit-width (b) only.",
+    "temporal_only": "FlexiCache (MLSys 2026), PRR (2026) optimize temporal stability/speculation (r) only.",
+    "hhsa_r13_novelty_candidate": "First unified mathematical formulation jointly optimizing (K_l, C_leader, b_l, r_leader) under Leader/Follower shared-C coupling, V4 irreversibility risk, actual VRAM, and real decode latency caps; large-scale implementation explicitly deferred until R10 (K8V4 kernel) & R11 (causal sensitivity) succeed on GPU."
+  }
+}

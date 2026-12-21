@@ -167,4 +167,25 @@ We explicitly document **6 major negative findings** so future work never wastes
 3. **Worst-case triangle + Lipschitz softmax error bounds are VACUOUSLY LOOSE (`4.5×–244×`)** (`HYP-R3-2`) and should not be used to size KV bit-widths or sparse budgets.
 4. **In sharp-needle regimes, V4 quantization (`0.101`) is 24× larger than sparse error (`0.004`)** (`HYP-R3-1`), meaning K8 vs K4 is secondary to protecting V4 accuracy on retrieval heads.
 5. **Total Peak VRAM reduction at Primary `B=1` BF16 unchunked prefill is physically capped at `~4.5–6.6%` (`1.24–2.48 GiB`)** (`HYP-R4-2`) because weights + unchunked prefill activations comprise `89–93%` of peak VRAM; large (`19–38%`) Peak VRAM wins require chunked prefill + W4A16/Q4_0 or `B >= 8`.
-6. **Unguarded periodic reuse, blind previous-step reuse, pool-only confidence, lossy EMA skipping, and full-scan confidence checks ALL FAIL** (`HYP-R5-1`, `HYP-R5-2`), and even the surviving $O(D)$ Query-Drift policy yields only **modest (`1.4–2.3%`) E2E H100 TPOT gain** at `B=1` — and MUST fix the CPU host-sync bug in existing `TemporalDecodePoolCache.query_drift` before GPU use.
+---
+
+## 4. Live H100 R7 & R9–R13 Hypothesis Updates (Reconciled with Opus 5.5 & Astra Reviews, 2026-12-21)
+
+- **`HYP-R1-1` (Qualified Scope):** Constant-$K$ sparsity ($K \le 4096$) is disproven **on Qwen3.5-9B PG-19 dev across tested checkpoints (`16K→128K`)** — NOT claimed as a universal law across all models or tasks.
+- **`HYP-R2-1` (Updated with R7 Confound & R11 Breakthrough):** Unweighted `output_rel_l2` proxy ≠ downstream quality (`R2`'s `-46.69%` is proxy-objective only). In R7, Stage 4 (Auto `L3=16K, L11=8K, C={8K,16K}`) failed (`+0.0322`) while post-hoc Stage 4b (`L7/L11=16K, C=32K`) passed (`-0.0097`), **but K and C changed together** (confounded; clean `2×2` GPU test designed in R11). On CPU (`r11_causal_sensitivity_calibration.py`), **gradient-weighted `output_rel_l2`** ($w_\ell = \|\nabla_{o_\ell}\mathcal{L}\|_2\|o_\ell\|_2$, 1 dense backward pass) raised layer rank correlation $\rho = 0.167 \to 0.881$ and cut unseen `cal_val` ΔNLL **15.8× (`+0.3340 → +0.0212`)**.
+- **`HYP-R4-1` (`K8V4 + INT8` Beats Dense at 64K on H100): REJECTED / FALSIFIED ON LIVE H100.** Measured `+381 µs` slower at 64K (`11.051 vs 10.670 ms`) and `+395 µs` slower at 128K (`12.713 vs 12.318 ms`). Diagnostic A proved `triton_kivi_static_sparse_attention` ran **`2.21×–2.65×` slower than BF16** (`184.8/410.1 µs` vs `83.7/154.8 µs`), while `Split-K R* = 16` was confirmed.
+- **`HYP-R4-2` (Total Peak VRAM Floor): DIRECTIONALLY CONFIRMED ON ALLOCATED / FAIL ON RESERVED.** Live H100 Peak `allocated` VRAM dropped `-3.77%` (`-1,050 MiB` @ 64K) and `-5.59%` (`-2,104 MiB` @ 128K), whereas Peak `reserved` VRAM rose `+36 / +86 MiB` → **Goal #4 marked `INCONCLUSIVE`** until reserved/NVML peak also drops.
+- **`HYP-R5-3` (Uniform `>= 50%` Temporal Reuse): REJECTED ON LIVE H100 (`Stage 6`).** Real Qwen3.5-9B overall 4-leader reuse at `δ=0.08` was **`30.1%` (64K) / `31.6%` (128K)** (`L3: 73–78%`, `L7: 25%`, `L15: 1.6%`, `L27: 20–22%`), failing our pre-registered `50%` uniform Go/No-Go gate.
+- **NEW `HYP-R7-1` (R10 Kernel Parity Makes 128K Faster than Dense Simultaneously with KV Compression):**
+  1. *Hypothesis:* Optimizing `triton_kivi_static_graph_opt.py` (V1 quantized fast-path + V2 GQA-2 head sharing) to match BF16 sparse decode speed (`~155 µs/layer` @ 128K) makes 128K `HHSA K8V4 + INT8` beat Dense BF16 (`< 12.32 ms`, targeting historical BF16 anchor `~11.5 ms`) simultaneously with `-58%` KV compression.
+  2. *Rationale:* Diagnostic A + Astra audit identified `BLOCK_K=16`, 3-way sink/ring/quant loads, `lane//2` double V4 loads, and 4× repeated GQA dequant as the line-level causes of KIVI's `2.65×` slowdown.
+  3. *Supporting evidence:* Historical BF16 HHSA already achieved `11.55 vs 12.34 ms` (`-6.5%`) at 128K; V1 & V2 match reference parity on CPU.
+  4. *Falsifying evidence:* In-graph INT8 selection overhead (`torch.topk`) or register spills at `BLOCK_K=32` could cap net recovery below `395 µs`.
+  5. *Evaluation method:* Plan A (`$3`) H100 micro-benchmark + `nsys` in-graph profile → Plan B (`$5`) 128K confirmatory formal gate.
+  6. *Pass criteria:* `HHSA K8V4+INT8 TPOT < Dense BF16 TPOT` at 128K (`gen128/rep5/warmup3`) with numerical parity and zero silent fallbacks.
+  7. *Rejection criteria:* Optimized kernels remain `>= 12.32 ms` on H100 after `nsys` tuning.
+  8. *Current confidence:* **60%** (unverified on H100 silicon).
+  9. *Additional cost required:* `$3–$5` (Plan A / B, requires new user GPU approval).
+- **NEW `HYP-R12-1` (L3-Only Selective Temporal Reuse):** Guarding ONLY stable leader `L3` (`73–78%` reuse) saves an estimated `~246–294 µs` (`~2.2–2.3%` E2E, pending in-graph H100 check) while keeping critical leaders `L7/L15/L27` 100% fresh (`$0` priority ahead of R10/R11; test in Plan C `$10`).
+- **NEW `HYP-R13-1` (Joint `(K, C, b, r)` Allocation Beats Decoupled Sequential Pipeline):** Verified via exact MILP counterexample on 4-layer 2-group reference (`r13_joint_allocation_theory.py`: decoupled infeasible at `B_LAT=1250 µs` where Joint MILP finds feasible optimum in `17.3 ms`); large-scale implementation explicitly deferred behind R10 & R11.
+

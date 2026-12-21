@@ -61,7 +61,8 @@ def _finite_nonnegative(value: float, name: str) -> float:
 def _k_grid(lid: int, k_candidates: Mapping[int, Sequence[int]] | Sequence[int]) -> Sequence[int]:
     return k_candidates[lid] if isinstance(k_candidates, Mapping) else k_candidates
 
-def _k_c(lid: int, k: int, c_for_k: Mapping[int, int] | int | None) -> int:
+def _k_c(lid: int, k: int, c_for_k: Mapping[int, int] | int | Callable[[int, int], int] | None) -> int:
+    if callable(c_for_k): return int(c_for_k(lid, k))
     if isinstance(c_for_k, Mapping): return int(c_for_k.get(lid, k))
     if c_for_k is not None: return int(c_for_k)
     return int(k)
@@ -149,13 +150,25 @@ def build_arg_parser():
     p = argparse.ArgumentParser(description="Collect measured train_corpus_v2 K/C error curves from a Frozen Backbone.")
     p.add_argument("--checkpoint", type=Path, required=True, help="Trained Indexer checkpoint (.pt)")
     p.add_argument("--model-root", type=Path, required=True, help="Parent directory holding pinned HF model repo/revision")
-    p.add_argument("--model-key", type=str, default="qwen35_9b", help="Host key from hhsa.eval.phase7_portability.HOSTS")
+    p.add_argument("--model-key", type=str, default="qwen35-9b", help="Host key from hhsa.eval.phase7_portability.HOSTS")
     p.add_argument("--corpus-dir", type=Path, required=True, help="Canonical train_corpus_v2 directory (contains train.jsonl)")
     p.add_argument("--out-json", type=Path, required=True, help="Output curve bundle JSON path")
     p.add_argument("--seq-len", type=int, default=65536)
     p.add_argument("--eval-tokens", type=int, default=16, help="Number of decode continuation tokens per sample")
     p.add_argument("--k-grid", type=str, default="4096,8192,12288,16384,32768")
     p.add_argument("--c-grid", type=str, default="16384,32768,65536")
+    p.add_argument(
+        "--measurement-mode",
+        choices=["k_only", "joint_kc"],
+        default="k_only",
+        help="k_only: smallest feasible C>=K (explicitly labeled K-only baseline); joint_kc: measure ALL feasible (K,C) pairs with C>=K (or --explicit-kc-pairs).",
+    )
+    p.add_argument(
+        "--explicit-kc-pairs",
+        type=str,
+        default="",
+        help="Optional sparse Joint K/C design CSV of K:C pairs (e.g. '4096:16384,8192:16384,8192:32768,16384:32768').",
+    )
     p.add_argument("--n-samples", type=int, default=4)
     p.add_argument("--kv-mode", choices=["bf16", "kivi_k8v4", "kivi_k4v4"], default="bf16")
     p.add_argument("--use-int8-indexer", action="store_true", default=False)
@@ -187,6 +200,123 @@ def _parse_f2l_csv(raw: str) -> dict[int, int]:
         fk, lv = part.split(sep, 1)
         out[int(fk.strip())] = int(lv.strip())
     return out
+
+
+def _parse_kc_pairs_csv(raw: str) -> list[tuple[int, int]]:
+    pairs: list[tuple[int, int]] = []
+    if not str(raw).strip():
+        return pairs
+    for part in str(raw).split(","):
+        part = part.strip()
+        if not part:
+            continue
+        ks, cs = part.split(":", 1)
+        kv, cv = int(ks.strip()), int(cs.strip())
+        if kv <= 0 or cv < kv:
+            raise ValueError(f"Invalid K:C pair {part!r}; require 0 < K <= C")
+        pairs.append((kv, cv))
+    return pairs
+
+
+def resolve_kc_measurement_pairs(
+    k_grid: Sequence[int],
+    c_grid: Sequence[int],
+    *,
+    measurement_mode: str = "k_only",
+    explicit_kc_pairs: Sequence[tuple[int, int]] | None = None,
+) -> tuple[list[tuple[int, int]], str]:
+    """Resolve exact (K, C) pairs to measure, never silently dropping C variation in `joint_kc` mode."""
+    ks = sorted(set(int(x) for x in k_grid))
+    cs = sorted(set(int(x) for x in c_grid))
+    if explicit_kc_pairs:
+        pairs = sorted(set((int(k), int(c)) for k, c in explicit_kc_pairs))
+        for k, c in pairs:
+            if k <= 0 or c < k:
+                raise ValueError(f"Infeasible explicit pair (K={k}, C={c}); require 0 < K <= C")
+        return pairs, "joint_kc_sparse_explicit"
+    if measurement_mode == "joint_kc":
+        pairs = [(kv, cv) for kv in ks for cv in cs if cv >= kv]
+        if not pairs:
+            raise ValueError(f"No feasible (K, C) pairs with C >= K from k_grid={ks}, c_grid={cs}")
+        return pairs, "joint_kc_full_feasible_grid"
+    if measurement_mode == "k_only":
+        pairs = []
+        for kv in ks:
+            valid_cs = [cv for cv in cs if cv >= kv]
+            if not valid_cs:
+                raise ValueError(f"No feasible C >= K={kv} in c_grid={cs}")
+            pairs.append((kv, valid_cs[0]))
+        return pairs, "k_only_smallest_feasible_c"
+    raise ValueError(f"Unknown measurement_mode {measurement_mode!r}; expected 'k_only' or 'joint_kc'")
+
+
+def calibrate_joint_kc_from_bundle(
+    bundle_or_path: Mapping[str, object] | Path | str,
+    *,
+    total_k_budget: int,
+    total_c_budget: int | None = None,
+    max_latency_us: float | None = None,
+) -> dict[str, object]:
+    """Connect a measured `joint_kc` bundle directly to Exact Coupled Leader/Follower Joint (K, C) DP."""
+    from dataclasses import asdict
+    from hhsa.research.r2_budget_optimization import CoupledLayerSurface, solve_coupled_leader_follower_dp
+
+    raw = (
+        json.loads(Path(bundle_or_path).read_text(encoding="utf-8"))
+        if isinstance(bundle_or_path, (Path, str))
+        else dict(bundle_or_path)
+    )
+    joint = raw.get("joint_kc_surfaces")
+    if not isinstance(joint, list) or not joint:
+        raise ValueError(
+            "Bundle lacks `joint_kc_surfaces` (was likely collected in `k_only` mode); "
+            "re-collect with `--measurement-mode joint_kc` for true Joint (K, C) optimization."
+        )
+    f2l = {int(k): int(v) for k, v in dict(raw.get("follower_to_leader") or {}).items()}
+    surfaces: list[CoupledLayerSurface] = []
+    for entry in joint:
+        lid = int(entry["layer_idx"])
+        leader_id = f2l.get(lid, lid)
+        k_g = tuple(int(x) for x in entry["k_grid"])
+        c_g = tuple(int(x) for x in entry["c_grid"])
+        err_mat = tuple(
+            tuple(float("inf") if v is None else float(v) for v in row)
+            for row in entry["output_rel_l2_kc"]
+        )
+        # Estimate incremental analytical H100 latency (µs) strictly labeled as estimated
+        lat_mat = tuple(
+            tuple(
+                float("inf") if kv > cv else (18.0 + 0.0052 * kv + (0.0014 * cv if lid == leader_id else 0.0005 * cv))
+                for cv in c_g
+            )
+            for kv in k_g
+        )
+        surfaces.append(
+            CoupledLayerSurface(
+                layer_idx=lid,
+                leader_idx=leader_id,
+                k_grid=k_g,
+                c_grid=c_g,
+                err_kc=err_mat,
+                lat_kc_us=lat_mat,
+            )
+        )
+    sol = solve_coupled_leader_follower_dp(
+        surfaces,
+        total_k_budget=int(total_k_budget),
+        total_c_budget=int(total_c_budget) if total_c_budget is not None else None,
+        max_latency_us=max_latency_us,
+    )
+    if not sol.feasible:
+        raise ValueError(f"No feasible Joint (K, C) allocation under B_K={total_k_budget}, B_C={total_c_budget}")
+    return {
+        "method": "coupled_joint_kc_dp_from_measured_bundle",
+        "measurement_mode": (raw.get("measurement_provenance") or {}).get("conditions", {}).get("measurement_mode"),
+        "solution": asdict(sol),
+        "k_per_layer": {str(k): int(v) for k, v in sorted(sol.k_per_layer.items())},
+        "c_per_leader": {str(k): int(v) for k, v in sorted(sol.c_per_leader.items())},
+        "follower_to_leader": {str(k): int(v) for k, v in sorted(f2l.items())},
+    }
 
 
 def _find_decoder_layers(model: object) -> Sequence[object]:
@@ -281,6 +411,8 @@ def collect_curves_from_frozen_model(
     use_int8_indexer: bool = False,
     bf16_num_splits: int = 16,
     kivi_num_splits: int = 16,
+    measurement_mode: str = "k_only",
+    explicit_kc_pairs: Sequence[tuple[int, int]] | None = None,
     verify_corpus_sha256: bool = True,
     measurement_kind: str = "measured",
     measurement_verified: bool = True,
@@ -386,15 +518,12 @@ def collect_curves_from_frozen_model(
         for s in samples:
             dense_outputs[str(s["sample_id"])] = _run_one_sample(dense_backend, s, "bf16")
 
-        # 2) Sweep each valid (K, C) budget pair and record exact per-sample output_rel_l2!
-        # Map each K to its smallest feasible C in c_grid for K-curves (and sweep all valid C >= K for C-curves)
+        # 2) Sweep EVERY exact (K, C) pair dictated by `measurement_mode` / `explicit_kc_pairs`
+        #    (ZERO silent C substitution; exact (lid, K, C, sample_id) measurement storage!).
         measured_per_sample: dict[tuple[int, int, int, str], float] = {}
-        kc_pairs: list[tuple[int, int]] = []
-        for kv in ks:
-            valid_cs = [cv for cv in cs if cv >= kv]
-            if not valid_cs:
-                valid_cs = [kv]
-            kc_pairs.append((kv, valid_cs[0]))
+        kc_pairs, design_label = resolve_kc_measurement_pairs(
+            ks, cs, measurement_mode=measurement_mode, explicit_kc_pairs=explicit_kc_pairs
+        )
 
         f2l_tuple = tuple(sorted(f2l.items()))
         for kv, cv in kc_pairs:
@@ -430,10 +559,18 @@ def collect_curves_from_frozen_model(
 
     sample_ids = [str(s["sample_id"]) for s in samples]
 
-    def _mean_measure(lid: int, k: int, c: int) -> float:
-        # Look up exact (lid, k, c) or matched cv for k
-        vals = [measured_per_sample[(lid, k, cv, sid)] for (l, kk, cv, sid) in measured_per_sample if l == lid and kk == k]
-        return float(sum(vals) / max(1, len(vals)))
+    def _exact_mean_measure(lid: int, k: int, c: int) -> float:
+        # Strict exact (lid, k, c, sid) lookup — NEVER substitutes from a different C!
+        vals = []
+        for sid in sample_ids:
+            key = (int(lid), int(k), int(c), str(sid))
+            if key not in measured_per_sample:
+                raise KeyError(
+                    f"Missing exact measurement for (layer={lid}, K={k}, C={c}, sample_id={sid!r}); "
+                    "refusing to substitute from a different C value."
+                )
+            vals.append(measured_per_sample[key])
+        return float(sum(vals) / len(vals))
 
     return collect_curves_bundle_with_callback(
         corpus_dir=corpus_dir,
@@ -442,7 +579,7 @@ def collect_curves_from_frozen_model(
         layer_indices=fa_layers,
         k_grid=ks,
         c_grid=cs,
-        measure_output_rel_l2=_mean_measure,
+        measure_output_rel_l2=_exact_mean_measure,
         sample_ids=sample_ids,
         model_revision=model_revision,
         follower_to_leader=f2l,
@@ -450,11 +587,14 @@ def collect_curves_from_frozen_model(
         measurement_kind=measurement_kind,
         measurement_verified=measurement_verified,
         per_sample_values=measured_per_sample,
+        measured_kc_pairs=kc_pairs,
         extra_conditions={
             "seq_len": int(seq_len),
             "eval_tokens": int(eval_tokens),
             "kv_mode": str(kv_mode),
             "use_int8_indexer": bool(use_int8_indexer),
+            "measurement_mode": design_label,
+            "measured_kc_pairs": [[int(k), int(c)] for k, c in kc_pairs],
             "frozen_backbone": True,
         },
     )
@@ -476,50 +616,76 @@ def collect_curves_bundle_with_callback(
     measurement_kind: str = "measured",
     measurement_verified: bool = True,
     per_sample_values: Mapping[tuple[int, int, int, str], float] | None = None,
+    measured_kc_pairs: Sequence[tuple[int, int]] | None = None,
     extra_conditions: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
-    """Orchestrate full provenance-linked curve bundle serialization for `p1_auto_budget_calibrate --formal`."""
+    """Orchestrate full provenance-linked K-only or Joint (K, C) curve bundle serialization."""
     from hhsa.core.calibration_provenance import sha256_file as _sha256_file
 
     validate_train_corpus_v2(corpus_dir, verify_sha256=verify_corpus_sha256)
     ckpt_sha = _sha256_file(checkpoint_path)
+    ks = sorted(set(int(x) for x in k_grid))
+    cs = sorted(set(int(x) for x in c_grid))
+    if measured_kc_pairs is None:
+        kc_pairs, default_mode = resolve_kc_measurement_pairs(ks, cs, measurement_mode="k_only")
+    else:
+        kc_pairs = sorted(set((int(k), int(c)) for k, c in measured_kc_pairs))
+        default_mode = "joint_kc_measured" if len(kc_pairs) > len(ks) else "k_only_smallest_feasible_c"
+
     conditions: dict[str, object] = {
         "split": "train",
         "model_revision": str(model_revision),
         "checkpoint_sha256": ckpt_sha,
         "n_samples": len(sample_ids),
+        "measurement_mode": default_mode,
+        "measured_kc_pairs": [[int(k), int(c)] for k, c in kc_pairs],
     }
     if extra_conditions:
         conditions.update(dict(extra_conditions))
+
+    # Map each K to its smallest measured C for 1D backward-compatible `curves` export (exact lookup!)
+    k_to_min_c: dict[int, int] = {}
+    for kv, cv in kc_pairs:
+        if kv not in k_to_min_c or cv < k_to_min_c[kv]:
+            k_to_min_c[kv] = cv
+
     curves, _ = collect_layer_curves(
         layer_indices=layer_indices,
-        k_candidates=list(k_grid),
+        k_candidates=ks,
+        c_for_k=lambda _lid, kv: k_to_min_c[int(kv)],
         measure_output_rel_l2=measure_output_rel_l2,
         corpus_dir=corpus_dir,
         verify_corpus_sha256=verify_corpus_sha256,
         measurement_kind=measurement_kind,
         measurement_verified=measurement_verified,
     )
+
+    # Record EVERY measured (layer_idx, K, C, sample_id) pair — zero cross-C substitution!
     records = []
     rec_idx = 0
-    for curve in curves:
-        for kv, err in zip(curve.k_candidates, curve.output_rel_l2):
-            valid_cs = [c for c in c_grid if c >= kv]
-            c_use = max(kv, min(valid_cs)) if valid_cs else kv
+    joint_surfaces = []
+    is_joint_kc = len(kc_pairs) > len(ks) or str(conditions.get("measurement_mode", "")).startswith("joint_kc")
+    for lid in [int(x) for x in layer_indices]:
+        kc_mean_map: dict[tuple[int, int], float] = {}
+        for kv, cv in kc_pairs:
+            mean_val = float(measure_output_rel_l2(lid, kv, cv))
+            kc_mean_map[(kv, cv)] = mean_val
             for sid in sample_ids:
                 rec_idx += 1
-                sample_err = float(
-                    per_sample_values[(int(curve.layer_idx), int(kv), int(c_use), str(sid))]
-                    if (per_sample_values is not None and (int(curve.layer_idx), int(kv), int(c_use), str(sid)) in per_sample_values)
-                    else err
-                )
+                if per_sample_values is not None:
+                    pkey = (lid, kv, cv, str(sid))
+                    if pkey not in per_sample_values:
+                        raise KeyError(f"Missing per_sample_values entry for {pkey}; refusing cross-C substitution")
+                    sample_err = float(per_sample_values[pkey])
+                else:
+                    sample_err = mean_val
                 records.append({
                     "record_id": f"rec-{rec_idx:05d}",
                     "sha256": ckpt_sha,
                     "sample_id": str(sid),
-                    "layer_idx": int(curve.layer_idx),
+                    "layer_idx": lid,
                     "k": int(kv),
-                    "c": int(c_use),
+                    "c": int(cv),
                     "output_rel_l2": sample_err,
                     "checkpoint": str(checkpoint_path),
                     "checkpoint_sha256": ckpt_sha,
@@ -529,11 +695,24 @@ def collect_curves_bundle_with_callback(
                     "split": "train",
                     "calibration_source": TRAIN_CORPUS_V2,
                 })
+        if is_joint_kc:
+            mat = [
+                [kc_mean_map.get((kv, cv), None) for cv in cs]
+                for kv in ks
+            ]
+            joint_surfaces.append({
+                "layer_idx": lid,
+                "k_grid": ks,
+                "c_grid": cs,
+                "output_rel_l2_kc": mat,
+            })
+
     bundle: dict[str, object] = {
         "calibration_source": TRAIN_CORPUS_V2,
         "split": "train",
         "measurement_kind": measurement_kind,
         "measurement_verified": bool(measurement_verified),
+        "measurement_mode": conditions["measurement_mode"],
         "follower_to_leader": {str(int(k)): int(v) for k, v in sorted(follower_to_leader.items())},
         "measurement_provenance": {
             "source_corpus": TRAIN_CORPUS_V2,
@@ -544,8 +723,8 @@ def collect_curves_bundle_with_callback(
             "checkpoint": str(checkpoint_path),
             "checkpoint_sha256": ckpt_sha,
             "conditions": conditions,
-            "k": {"k_candidates": [int(x) for x in k_grid]},
-            "c": {"c_candidates": [int(x) for x in c_grid]},
+            "k": {"k_candidates": ks},
+            "c": {"c_candidates": cs, "measured_pairs": [[int(k), int(c)] for k, c in kc_pairs]},
             "metric": "output_rel_l2",
             "split": "train",
             "calibration_source": TRAIN_CORPUS_V2,
@@ -559,6 +738,8 @@ def collect_curves_bundle_with_callback(
             for c in curves
         ],
     }
+    if joint_surfaces:
+        bundle["joint_kc_surfaces"] = joint_surfaces
     out_json.parent.mkdir(parents=True, exist_ok=True)
     out_json.write_text(json.dumps(bundle, indent=2) + "\n", encoding="utf-8")
     return bundle
@@ -601,6 +782,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         use_int8_indexer=bool(args.use_int8_indexer),
         bf16_num_splits=int(args.bf16_num_splits),
         kivi_num_splits=int(args.kivi_num_splits),
+        measurement_mode=str(args.measurement_mode),
+        explicit_kc_pairs=_parse_kc_pairs_csv(args.explicit_kc_pairs) or None,
         verify_corpus_sha256=bool(args.verify_corpus_sha256),
         measurement_kind="measured",
         measurement_verified=True,

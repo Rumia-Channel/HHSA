@@ -1,5 +1,22 @@
 # HHSA Research Status
 
+## 2026-12-21 R7 First Real H100 Validation + R8–R13 Research & External Review Reconciliation ($2.40 Compute Spent; VM Deleted)
+
+- **R7 Live H100 Validation (`runs/phase9_r7_h100_20261221/`, VM `e279daa5`, 28m 49s, `$2.40 / $10.00` cap, VM permanently deleted, `lor vm list = []`)**:
+  - **Stage 1 (`P0` 9-check GPU Gate)**: **`9 / 9` PASSED (`gpu_verified = True`)** (Triton KIVI Split-K `4/8/16/32` parity `0.0000`, Triton INT8 TC `used_triton_kernel=True`, `Jaccard=1.0`, `0` silent fallbacks, `0` BF16 dual retention, CUDA Graph capture/replay & rollback `0.0000`).
+  - **Stage 2 & 3 (`arm8a` `train_corpus_v2`, 145s)**: Real Frozen-Backbone calibration (**explicitly labeled `k_only_smallest_feasible_c` baseline**, prior to post-review `joint_kc` upgrade).
+  - **Stages 4, 4b & 5 (8 identical books `001–008`, `gen128/repeat5/warmup3` CUDA Graph, `K8V4 + INT8 + Split-K=16`)**:
+    - **Stage 4 (64K Auto, `C={8K,16K}`)**: Goal #1 FAIL (`+0.0322, CIu +0.117`, `excl book001 = -0.0059`; Needle `15/15`), Goal #2 FAIL (`11.051 vs 10.670 ms`), Goal #3 PASS via KIVI (`-57.7%`, `2,102 → 890 MiB`), Goal #4 INCONCLUSIVE (`allocated -3.77% / -1,050 MiB`, `reserved +36 MiB`).
+    - **Stage 4b (64K Post-Hoc Exploratory Manual `L7/L11=16K, C=32K` — confounded by 2.67× larger C!)**: Goal #1 PASS Exploratory (`-0.0097, Boot95 CIu +0.0200, tCIu +0.0276`, Needle `15/15`), Goal #2 FAIL (`11.278 vs 10.675 ms`), Goal #3 PASS via KIVI (`-57.7%`), Goal #4 INCONCLUSIVE (`allocated -3.77%`, `reserved +36 MiB`).
+    - **Stage 5 (128K Auto)**: Goal #1 FAIL Strict / PASS Screen (`+0.0193, CIu +0.0468`, Needle `15/15`), Goal #2 FAIL (`12.713 vs 12.318 ms`), Goal #3 PASS via KIVI (`-58.5%`, `4,150 → 1,722 MiB`), Goal #4 INCONCLUSIVE (`allocated -5.59% / -2,104 MiB`, `reserved +86 MiB`).
+  - **Diagnostic A (Exact H100 Kernel Micro-Bench)**: `triton_kivi_static_sparse_attention` ran **`2.21×` slower than BF16 @ 64K** (`184.8 vs 83.7 µs/layer`) and **`2.65×` slower @ 128K** (`410.1 vs 154.8 µs/layer`), while confirming `Split-K R* = 16` (`R=4: 1296 → R=8: 681 → R=16: 410 ≈ R=32: 412 µs`).
+  - **Stage 6 (Real H100 Temporal Telemetry, Speed-Isolated)**: `L3: 73–78%`, `L7: 25%`, `L15: 1.6%`, `L27: 20–22%` reuse at `δ=0.08` → overall `30–32%` **REJECTS R5 uniform `>=50%` reuse**.
+- **R8–R13 + External Code Review Fixes (`$0` New Compute)**:
+  - **External Review #1–#4**: Added explicit `--measurement-mode {k_only, joint_kc}` + exact `(lid,K,C,sid)` lookup (zero cross-C substitution) + `calibrate_joint_kc_from_bundle()`, wired `--temporal-telemetry` + 9-check P0 + paid-path semantic/resume validation into `p8b_gpu_pipeline.py`, replaced R8 oracle shortcut with 8-layer non-oracle equal-memory controls + train-only selector.
+  - **R9-A (`r9_scientific_integrity_audit.py`)**: Full LOBO, excl-`book001`, bootstrap vs t-CI, MDE, allocated vs reserved VRAM, and Opus 5.5 + Astra advisory reconciliation.
+  - **R10 (`src/hhsa/kernels/triton_kivi_static_graph_opt.py`)**: Reference kernel preserved untouched; implemented two numerically verified K8V4 Split-K variants (`opt_v1_quant_fastpath` `BLOCK_K=32` + single `D/2` V4 byte load; `opt_v2_gqa_2head` 2 Q-heads/CTA halving KV loads & dequant; GPU speed `[GPU-Required]`).
+  - **R11–R13**: Gradient-weighted `output_rel_l2` (`w_l = ||∇_{o_l} L||·||o_l||`, 1 backward pass) cuts unseen `cal_val` ΔNLL **15.8×** vs unweighted baseline (`r11_causal_sensitivity_calibration.py`); `L3_only_drift_008` is cleanest selective reuse (`r12_selective_temporal_reuse.py`); exact Joint `(K, C, b, r)` MILP counterexample proves decoupled infeasibility under tight coupled caps (`r13_joint_allocation_theory.py`). Next-step `$3 / $5 / $10` GPU plans documented in `07_r10_k8v4_kernel_optimization.md`.
+
 ## 2026-12-21 Full Research Phase Complete (P0 + R1–R6 + Independent Astra Audit Reconciled; $0 Compute)
 
 - **Research Deliverables Completed & Reconciled**:

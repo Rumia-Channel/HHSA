@@ -1,0 +1,71 @@
+{
+  "schema": "hhsa_p0_gate_report_v2",
+  "mode": "gpu",
+  "device": "cuda",
+  "gpu_verified": true,
+  "passed": true,
+  "counts": {
+    "total": 9,
+    "passed": 9,
+    "failed": 0,
+    "not_executed_requires_cuda": 0
+  },
+  "checks": {
+    "kivi_k8v4_reference_parity": {
+      "status": "passed",
+      "rel_l2_vs_fp32": 0.0832,
+      "seq_len": 168,
+      "expected_seq_len": 168
+    },
+    "splitk_4_8_16_32_numerical_parity": {
+      "status": "passed",
+      "backend": "triton_kivi_static_cuda",
+      "rel_l2_by_splits": {
+        "4": 0.0,
+        "8": 0.0,
+        "16": 0.0,
+        "32": 0.0
+      }
+    },
+    "int8_selection_numerical_correctness": {
+      "status": "passed",
+      "jaccard_vs_fp32": 1.0,
+      "used_triton_kernel": true,
+      "fallback_reason": null
+    },
+    "zero_silent_fallbacks": {
+      "status": "passed",
+      "silent_fallbacks": 0
+    },
+    "zero_bf16_leader_dual_retention": {
+      "status": "passed",
+      "bf16_leader_calls": 0,
+      "bf16_indexer_dual_retention_int8_leaders": [],
+      "kivi_zero_bf16_keys_values": true
+    },
+    "cache_length_position_and_memory": {
+      "status": "passed",
+      "d512_graph_safe_parity": true,
+      "capacity_guard_raised": true,
+      "allocated_resident_bytes": 41008,
+      "logical_active_bytes": 25600
+    },
+    "cuda_graph_capture_and_replay_parity": {
+      "status": "passed",
+      "eager_total_len": 30,
+      "replay1_total_len": 30,
+      "kivi_splitk16_graph_vs_eager_rel_l2": 0.0
+    },
+    "multi_replay_state_consistency": {
+      "status": "passed",
+      "after_4_replays_total_len": 33,
+      "restored_total_len": 29,
+      "kivi_state_restored_seq_len": 168
+    },
+    "nan_inf_detection": {
+      "status": "passed",
+      "checked_tensors": 6,
+      "zero_subnormal_kivi_finite": true
+    }
+  }
+}

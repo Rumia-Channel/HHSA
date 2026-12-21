@@ -1,0 +1,172 @@
+{
+  "schema": "hhsa_r11_causal_sensitivity_calibration_v1",
+  "data_hygiene": "Strictly internal train_corpus_v2 split (32 fit, 12 cal_train, 12 cal_val); dev & sealed_test UNTOUCHED.",
+  "tiny_lm_training": {
+    "train_steps": 140,
+    "nll_init": 7.4906,
+    "nll_final": 0.4748
+  },
+  "uniform_k32_unseen_val_dnll": 0.296193,
+  "methods_comparison": {
+    "1_baseline_unweighted_rel_l2": {
+      "k_per_layer": {
+        "0": 32,
+        "1": 32,
+        "2": 32,
+        "3": 16,
+        "4": 16,
+        "5": 16,
+        "6": 16,
+        "7": 96
+      },
+      "weight_rank_corr_vs_val_knockout": 0.1667,
+      "unseen_val_joint_dnll": 0.334008,
+      "gain_vs_uniform_dnll": 0.037815,
+      "additive_single_layer_sum": 0.298081,
+      "cross_layer_amplification_ratio": 1.1205
+    },
+    "2_layer_knockout_weighted": {
+      "k_per_layer": {
+        "0": 96,
+        "1": 96,
+        "2": 8,
+        "3": 16,
+        "4": 16,
+        "5": 8,
+        "6": 8,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.1905,
+      "unseen_val_joint_dnll": 0.126807,
+      "gain_vs_uniform_dnll": -0.169386,
+      "additive_single_layer_sum": 0.106983,
+      "cross_layer_amplification_ratio": 1.1853
+    },
+    "3_single_layer_k_perturb_weighted": {
+      "k_per_layer": {
+        "0": 96,
+        "1": 96,
+        "2": 16,
+        "3": 16,
+        "4": 8,
+        "5": 8,
+        "6": 8,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.5238,
+      "unseen_val_joint_dnll": 0.05692,
+      "gain_vs_uniform_dnll": -0.239273,
+      "additive_single_layer_sum": 0.038313,
+      "cross_layer_amplification_ratio": 1.4857
+    },
+    "4_final_logits_kl_weighted": {
+      "k_per_layer": {
+        "0": 96,
+        "1": 96,
+        "2": 16,
+        "3": 16,
+        "4": 8,
+        "5": 8,
+        "6": 8,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.7857,
+      "unseen_val_joint_dnll": 0.05692,
+      "gain_vs_uniform_dnll": -0.239273,
+      "additive_single_layer_sum": 0.038313,
+      "cross_layer_amplification_ratio": 1.4857
+    },
+    "5_direct_single_layer_dnll": {
+      "k_per_layer": {
+        "0": 32,
+        "1": 128,
+        "2": 8,
+        "3": 32,
+        "4": 16,
+        "5": 8,
+        "6": 8,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.2143,
+      "unseen_val_joint_dnll": 0.343554,
+      "gain_vs_uniform_dnll": 0.047361,
+      "additive_single_layer_sum": 0.357165,
+      "cross_layer_amplification_ratio": 0.9619
+    },
+    "6_gradient_weighted_rel_l2": {
+      "k_per_layer": {
+        "0": 96,
+        "1": 64,
+        "2": 32,
+        "3": 16,
+        "4": 8,
+        "5": 16,
+        "6": 16,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.881,
+      "unseen_val_joint_dnll": 0.021191,
+      "gain_vs_uniform_dnll": -0.275002,
+      "additive_single_layer_sum": 0.019929,
+      "cross_layer_amplification_ratio": 1.0633
+    },
+    "7_jacobian_weighted_rel_l2": {
+      "k_per_layer": {
+        "0": 96,
+        "1": 64,
+        "2": 32,
+        "3": 16,
+        "4": 8,
+        "5": 16,
+        "6": 16,
+        "7": 8
+      },
+      "weight_rank_corr_vs_val_knockout": 0.9286,
+      "unseen_val_joint_dnll": 0.021191,
+      "gain_vs_uniform_dnll": -0.275002,
+      "additive_single_layer_sum": 0.019929,
+      "cross_layer_amplification_ratio": 1.0633
+    }
+  },
+  "swap_vs_isolated_intervention_decomposition": {
+    "uniform_base_dnll": 0.296193,
+    "isolated_L2_32_to_64_delta": -0.017382,
+    "isolated_L7_32_to_8_delta": -0.003937,
+    "sum_of_isolated_deltas": -0.021319,
+    "actual_equal_budget_swap_L7_to_L2_delta": -0.024678,
+    "interaction_residual_swap_minus_sum": -0.003359
+  },
+  "qwen35_9b_2x2_deconfounding_gpu_protocol": {
+    "purpose": "De-confound L3->L11 K-swap from C={8K,16K}->C=32K expansion (Opus 5.5 audit finding)",
+    "cells": [
+      {
+        "cell": "A_AutoK_LowC",
+        "k": "L3=16K,L7=16K,L11=8K,rest=8K",
+        "c": "Stage4 policy {3:16K,7:16K,15:8K,27:8K}",
+        "status": "MEASURED in R7 Stage 4 (+0.0322, 11.051ms)"
+      },
+      {
+        "cell": "B_AutoK_C32K",
+        "k": "L3=16K,L7=16K,L11=8K,rest=8K",
+        "c": "Uniform C=32K all leaders",
+        "status": "GPU_NEEDED (~$0.35) \u2014 isolates pure C effect!"
+      },
+      {
+        "cell": "C_SwapK_LowC",
+        "k": "L3=8K,L7=16K,L11=16K,rest=8K",
+        "c": "{3:8K,7:16K,15:8K,27:8K}",
+        "status": "GPU_NEEDED (~$0.35) \u2014 isolates pure L3->L11 swap!"
+      },
+      {
+        "cell": "D_SwapK_C32K",
+        "k": "L3=8K,L7=16K,L11=16K,rest=8K",
+        "c": "Uniform C=32K all leaders",
+        "status": "MEASURED in R7 Stage 4b (-0.0097, 11.278ms)"
+      }
+    ],
+    "isolated_single_layer_interventions": [
+      "E_L3_only_16K_to_8K (total K drops 80K->72K, C fixed 32K)",
+      "F_L11_only_8K_to_16K (total K rises 72K->80K, C fixed 32K)"
+    ]
+  }
+}

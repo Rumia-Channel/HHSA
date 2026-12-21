@@ -29,19 +29,31 @@ Crucially, adaptive Value precision faces a fundamental **information-theoretic 
 
 ---
 
-## 3. Seven-Candidate Empirical & Full Systems Cost Comparison (`[CPU Reference + Qwen3.5-9B 128K H_kv=4 Model]`)
+## 3. Seven-Candidate Single-Layer & 8-Layer Non-Oracle Equal-Memory Controls (`[CPU Synthetic Reference]`)
 
-| # | Strategy | Diffuse Rel-L2 | Prefill Needle Rel-L2 | **Delayed-Surprise Needle Rel-L2** | **30× Value-Outlier Needle Rel-L2** | Total K8+V VRAM @128K (vs 4,096 MiB BF16) | Est. Decode Kernel Overhead vs V4 | Prefill Extra Cost (ms) | CUDA Graph Native? |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| 1 | `Uniform V4` (`K8V4`) | `0.1115` | `0.1078` | `0.1116` | `0.3688` | **`1,584 MiB` (`-61.3%`)** | **`+0%`** | `2 ms` | **Yes** |
-| 2 | `Uniform V8` (`K8V8`) | **`0.0065`** | **`0.0063`** | **`0.0065`** | **`0.0224`** | `2,096 MiB` (`-48.8%`) | **`+0%`** | `2 ms` | **Yes** |
-| **3** | **`Layer-Adaptive V4/V8` (2/8 layers V8)** | `0.1115` *(V4 layer)* | **`0.0063`** | **`0.0065`** *(17.2× better!)* | **`0.0224`** *(16.5× better!)* | **`1,712 MiB` (`-58.2%`, +128 MiB)** | **`+0%`** | **`2 ms`** | **Yes** |
-| 4 | `Block-Adaptive Range` (top 25% V8) | `0.0951` | `0.0912` | `0.0943` *(fails normal needle)* | `0.0224` | `1,716 MiB` (`-58.1%`) | `+22%` | `8 ms` | No |
-| 5 | `Value Outlier FP16` (KVQuant 1%) | `0.0919` | `0.0914` | `0.0936` *(fails normal needle)* | `0.0302` | `1,625 MiB` (`-60.3%`) | **`+35%`** | `18 ms` | No |
-| 6 | `Importance-Aware Mixed` (MiKV/ZipCache 25%) | `0.0971` | `0.0063` | **`0.1116` (IRREVERSIBLE FAIL!)** | **`0.3688` (FAIL!)** | `1,728 MiB` (`-57.8%`) | `+25%` | `15 ms` | No |
-| 7 | `GEAR Low-Rank Residual` (rank-8 SVD) | `0.1073` | `0.1041` | `0.1078` *(only 6.7% energy!)* | **`0.0118`** | `1,648 MiB` (`-59.8%`) | `+18%` | **`140 ms`** | Yes |
+*(All kernel & prefill latency numbers below are **analytical estimates**, NOT GPU measurements. The single-layer protected arm is explicitly labeled an **oracle upper bound** — we do NOT claim L7 & L11 are empirically proven sufficient for delayed needles!)*
 
-### Key Conclusions & Actionable Recommendation
-1. **Prefill-salience mixed precision (`MiKV`/`ZipCache`) is FALSIFIED for delayed long-context retrieval:** Error on `R_delayed_needle` (`0.1116`) and `R_outlier_needle` (`0.3688`) equals Uniform V4 because early compression irreversibly discards bits before the query arrives.
-2. **Low-rank SVD residual (`GEAR`) fails on normal quantization rounding noise:** Rounding error $E = V - \hat{V}_4$ has a flat singular spectrum — rank-8 SVD captures only **`6.7%`** of error energy on `R_delayed_needle` (`0.1116 → 0.1078`) while costing `~140 ms` prefill SVD overhead.
-3. **If R7 GPU validation reveals any `K8V4` needle/NLL regression on Qwen3.5-9B, `Layer-Adaptive V4/V8` (V8 on L7 & L11, V4 on remaining 6 layers) is the clear #1 fallback:** zero warp divergence, 100% CUDA-Graph-native, only `+128 MiB` (+3.1% of BF16 KV), immune to delayed-importance irreversibility on protected layers, and preserves **`-58.2%` KV cache VRAM reduction**! *(Explicit caveat: unprotected V4 layers remain at V4 precision if an unseen task relies on exact value copying inside those layers.)*
+| # | Single-Layer Strategy (`S=1024, D=256`) | Diffuse Rel-L2 | Prefill Needle | **Delayed-Surprise Needle** | **30× Value-Outlier Needle** | Est. K8+V VRAM @128K (vs 4,096 MiB) | Est. Kernel Ovh vs V4 | CUDA Graph Native? |
+|---|---|---:|---:|---:|---:|---:|---:|---|
+| 1 | `Uniform V4` (`K8V4`) | `0.1115` | `0.1078` | `0.1116` | `0.3688` | **`1,584 MiB` (`-61.3%`)** | `+0%` | Yes |
+| 2 | `Uniform V8` (`K8V8`) | `0.0065` | `0.0063` | `0.0065` | `0.0224` | `2,096 MiB` (`-48.8%`) | `+0%` | Yes |
+| 3 | `Oracle Protected-Layer Upper Bound` *(oracle!)* | `0.1115` | `0.0063` | `0.0065` *(oracle!)* | `0.0224` | `1,712 MiB` (`-58.2%`) | `+0%` | Yes |
+| 4 | `Block-Adaptive Range` (top 25% V8) | `0.0951` | `0.0912` | `0.0943` | `0.0224` | `1,716 MiB` (`-58.1%`) | `+22%` *(est)* | No |
+| 5 | `Value Outlier FP16` (KVQuant 1%) | `0.0919` | `0.0914` | `0.0936` | `0.0302` | `1,625 MiB` (`-60.3%`) | `+35%` *(est)* | No |
+| 6 | `Importance-Aware Mixed` (MiKV/ZipCache 25%) | `0.0971` | `0.0063` | **`0.1116` (IRREVERSIBLE FAIL)** | **`0.3688` (FAIL)** | `1,728 MiB` (`-57.8%`) | `+25%` *(est)* | No |
+| 7 | `GEAR Low-Rank Residual` (rank-8 SVD) | `0.1073` | `0.1041` | `0.1078` *(6.7% energy)* | `0.0118` | `1,648 MiB` (`-59.8%`) | `+18%` *(est)* | Yes |
+
+### 3.1 Non-Oracle 8-Layer Equal-Memory Controls (`2/8` V8 Layers = `1,712 MiB` @ 128K) & Train-Only Selector
+To remove oracle leakage, we evaluate **fixed, random, alternative, worst-case unprotected, and train-only selected** 2-of-8 layer policies (`select_v8_layers_train_only`, zero eval leakage!) across 3 test-time delayed-needle distributions:
+
+| 8-Layer Policy (Equal Memory = `1,712 MiB` for 2/8 V8) | `S1`: In-Dist (`80%` on L7/L11) | `S2`: Shifted (`70%` on L23/L27 — **wrong layer ID!**) | `S3`: Uniform All 8 Layers | **Worst-Case Unprotected Layer** |
+|---|---:|---:|---:|---:|
+| `Uniform V4` (`0/8`, `1,584 MiB`) | `0.1116` | `0.1116` | `0.1116` | `0.1116` |
+| `Uniform V8` (`8/8`, `2,096 MiB`) | `0.0065` | `0.0065` | `0.0065` | **`0.0065`** *(only guaranteed worst-case!)* |
+| `Oracle Upper Bound` (`2/8`, knows needle layer) | `0.0065` | `0.0065` | `0.0065` | `0.0065` *(non-implementable oracle)* |
+| `Fixed L7/L11` (`2/8`) & `Train-Only Selector` (`{7, 11}`) | **`0.0275`** *(4.1× < V4)* | **`0.1011` (WORSE than random!)** | `0.0853` | **`0.1116`** *(unprotected V4 miss!)* |
+| `Alt Pair {L3, L27}` (`2/8`) | `0.1032` | `0.0695` | `0.0853` | `0.1116` |
+| `Alt Pair {L15, L31}` (`2/8`) | `0.1053` | `0.1011` | `0.0853` | `0.1116` |
+| `Random 2-of-8 Mean` (`C(8,2)=28` pairs) | `0.0853` | `0.0853` | `0.0853` | `0.1116` |
+
+**Honest R8 Conclusion (Reconciled with R7):** Layer-Adaptive V4/V8 is **highly sensitive to critical-layer identification**: it cuts expected error 4.1× in-distribution (`S1`) yet underperforms random selection under deep-layer shift (`S2: 0.1011 vs 0.0853`), and EVERY partial V4/V8 scheme retains `0.1116` worst-case error on unprotected layers. Meanwhile, R7 observed `0/30` needle misses under uniform `K8V4` (allowing up to `~10%` failure rate by the rule of three on 1 passkey format), so R8 remains a well-characterized fallback rather than an urgent Qwen3.5-9B blocker.
