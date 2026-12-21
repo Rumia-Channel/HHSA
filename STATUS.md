@@ -1,5 +1,88 @@
 # HHSA Research Status
 
+## 2026-12-21 independent review + verified CPU corrections (no Compute; commits + pushes)
+
+**Two independent read-only reviews** (`GPT-6.3 Astra`, `Gemini 4 Neon`) + live CPU reproductions
+reconciliation: `docs/independent_review_20261221.md`. Verified fixes in logical commits + pushes:
+P1 discrete `Δerr/ΔK`, exact checks, `C/K`, total `C`, latency, Pareto `None`, provenance,
+no-overwrite + corrected proxy ordering; KIVI FLOPs `4`, leader `S_blocks`, metadata + sink +
+SplitK conditions + output; **FP16 KIVI scale/zp safe**; **SWA memory**; KIVI **eager + graph
+audit + replay + `silent_fallbacks`** + accurate KV/GDN + `SplitK` + `memory`; **Gemma4Unified
+KIVI mask + query + shared KV**; **StagedRunner pre-acquisition verified resume + checkpoint +
+artifact + output + pending + teardown + paid probes**; **Roofline + break-even + conditions**.
+**Full filtered CPU `923 passed / 175 skipped / 4 deselected`; focused `90/90`; syntax + diff**. 
+**No GPU; no historical result rewritten.** Limitations: no train-only curve collection in this
+session, no KIVI Gemma GPU, no real Q4_0/12B/E2B/256K/26B, no full D512 CUDA, BF16 Indexer +
+INT8 dual retention, no joint shared C + cross-layer + K + latency + memory global optimization,
+no batch/chunked/W4A16 reframe. Formal protocol + `$10/$20/$40/$60` conditional + pre-registration
+docs. **No current user confirmation yet to overturn original goals; batch=1 verified hypothesis
+recorded, not silently re-scoped.** 
+
+## 2026-12-21 session progress: P0 / P1 / KIVI K8V4 + Split-K / P4 preparation (no Compute)
+
+**Current user scope supersedes older plans:** top priorities are `train_corpus_v2` Auto Layer-Adaptive K/C,
+KIVI K8V4 Split-K, CUDA/Triton correctness + optimization, numerical stability, complexity/memory,
+independent review/counterexamples, reproducible benchmarks/ablations, Phase 10A Gemma 4 E2B→12B QAT.
+Broader research is encouraged. Reuse verified artifacts/logs; CPU + syntax first. **Observed new Compute
+spend = $0; active VMs/jobs = none; no GPU claim.** Latest live reading `compute_balance_usd=$531.75`,
+org COMPUTE `$84.10`, user ANY `$447.64`; no observed change in org COMPUTE. User ANY fell ~$13.84
+since session baseline ~$461.48, apparently model usage; **AI-model additional usage ~$13.84 / target
+~$50**. Remaining org Compute observed `$84.10`, but **current new-Compute session ceiling remains
+cumulative $5**; more requires approval. No paid execution authorized by this progress note.
+
+### Implemented / verified distinction
+
+- **P0 implemented:** `StaticPrePaddedInt8KeyCache.reset` + branchless `update_slot_from_float_inplace`
+  (scale convention corrected to match `quantize_symmetric_int8`, including zero/tiny rows);
+  `StaticFusedSparseBackend` INT8 + KIVI dispatch counters, `kivi_num_splits`, `bf16_num_splits`,
+  `runtime_audit`, `applied_token_budget_per_layer`, `applied_candidate_budget_per_leader`,
+  `silent_fallbacks`, KIVI `zero_bf16_dual_retention`, memory byte breakdown, `p8b_16k_32k_ablation`
+  `runtime_audit` recording + KIVI hard check. Existing `_build_objects` K8V4/K4V4 no-silent-fallback
+  Adaptive K/C + INT8 path. Regression tests added; relevant CPU tests passed; GPU checks pending.
+  Non-destructive historical erratum `audit_erratum_20261221.json` already exists.
+- **P1 implemented + pure CPU verified:** `src/hhsa/core/auto_budget_calibrator.py`; model-agnostic,
+  arbitrary layer ids, K/C, total token budget, optional hard measured-latency budget, leader/follower,
+  discrete marginal-gain optimization. Primary **Attention Output Relative L2**. Candidate signals:
+  **AMR, Attention Entropy, KL Divergence, Value-Aware Output Error, Leader/Follower drop, Cross-layer
+  propagation, marginal per K, marginal per latency**. `src/hhsa/eval/p1_auto_budget_calibrate.py`;
+  strictly `train_corpus_v2`, rejects dev/test/sealed/eval/other source, emits `k_per_layer`,
+  `c_per_leader`, `method`, `calibration_source`. **`tests/test_auto_budget_calibrator.py`: 16/16
+  passed (synthetic pure checks); no `train_corpus_v2` K/C curves collected; no real-model claim.**
+  Verified recovered `train_corpus_v2`: 1,215 docs / 16,479,215 tokens; `train.jsonl` SHA-256
+  `de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4`; canonical `train_dataset_sha`
+  `80af45e0eabe7fe23cd3fe0eea71de1a7d3fb642040bf2a13276a47bf86a9c73`. Dev/sealed test untouched.
+- **P3 integration implemented, not verified:** `p8b_formal_gate` `--kv-mode bf16|kivi_k8v4|kivi_k4v4`,
+  `--kivi-num-splits`, `--bf16-num-splits`, `--use-int8-indexer`, `--budget-policy-json`;
+  cache construction + NLL + retrieval + speed `kv_mode`; budget merge; explicit CLI overrides;
+  fingerprint fields. `_make_eval_cache` KIVI K8V4/K4V4. Speed adds `prefill_ms`, `tpot_ms`, `tokens_per_sec`,
+  `e2e_ms_median`, `kv_cache_bytes`, `kv_cache_mib`, `main_kv_cache_bytes`, `quant_metadata_bytes`,
+  `indexer_cache_bytes`, `split_k_workspace_bytes`, `memory_breakdown`, `memory_bytes`, `kv_mode`,
+  `peak_vram_mib`, `peak_vram_reserved_mib`, `cuda_graph_mem_delta_mib`, `runtime_audit`;
+  `_measure_static_cache_mib` KIVI. Formal protocol intended `gen_tokens=128`, `repeats=5`,
+  warmup `3`, Full-Model CUDA Graph, split sweep `4/8/16/32`, staged A–G; **not run**.
+  **Names `prefill` / `e2e_ms` vs actual `prefill_ms` / `e2e_ms_median`, schema tests, `kivi` runtime,
+  silent fallbacks, memory totals, CUDA Graph capture, KIVI graph compatibility, full test suite, GPU
+  results remain unverified.** `prefill` output is `prefill_ms`. No zero-silent-fallback *measured*
+  result. No historical run rewritten.
+- **P4 implemented/source-verified, not real-weight verified:** `Gemma4Adapter` accepts `gemma4_unified`
+  + `gemma4_unified_text` (and existing `gemma4` / `gemma4_text`); actual pinned Transformers 5.24
+  `modeling_gemma4_unified` + official revision-pinned config/card/license checked; root `.model`
+  vs `.model.language_model`. Full prep: [docs/phase10a_gemma4_preparation_20261221.md](docs/phase10a_gemma4_preparation_20261221.md).
+  **12B pinned** `google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...`, 48L,
+  full attention `[5,11,17,23,29,35,41,47]`, Hq16 Hkv1 D512, `attention_k_eq_v`, `num_kv_shared=0`,
+  `max_pos=262144`, `model_type=gemma4_unified`, `scaling=1`; **BF16 QAT-unquantized, NOT Q4_0**.
+  Artifact `model.safetensors` **23,919,549,408 B**. **E2B pinned QAT-unquantized** `6befbaca...`;
+  E2B `attention_k_eq_v=False`, `num_kv_shared=20`, D512, 35L `[4,9,14,19,24,29,34]`, `max_pos=131072`;
+  artifact **10,208,852,878 B**. License **Apache-2.0** + Gemma 4 license link. No downloads.
+  **D512 shared KV source + historical Phase8C checks; current Unified/12B test + real weights pending.**
+- **Source test status:** syntax `compileall` passed; `git diff --check` passed. Full CPU pytest:
+  unfiltered **891 passed + 4 failed / 175 skipped**; the 4 failures are missing `eval_corpus_v1`
+  files or `modal` SDK/dependencies, no sealed test read. With only those 4 environmental checks
+  deselected: **891 passed / 175 skipped / 4 deselected**. Focused P0/P1/P3/P4 + KIVI:
+  **95 passed / 1 skipped**; final focused set **106 passed / 1 skipped**; pure P1 **16/16**. Tiny real
+  Transformers `Gemma4Unified` conditional + text Dense/HHSA-paired construction/finite checks passed;
+  no numeric Dense parity. Full GPU tests pending. No commits/pushes in this progress update. Compute billing checked.
+
 ## Current phase
 **Phase 8B/8C 大幅前進（2026-12-20 Lor H100 80GB 続行セッション完了）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) 合格**、**Gate 8B-L4 (64K) は新 `arm8a` + 層別適応予算 `meanK=10,240` (15.6%) + Bounded Split-K=16 で strict 合格（ΔNLL `-0.001155`, CI `[-0.030729, +0.028086]`, Needle 15/15, H100 TPOT `10.90ms` vs Dense `10.70ms`, 従来の最小合格 K16384 から KV -37.5%・TPOT 1.77x 高速化）**。**Gate 8B-L5 (128K) は 64K→128K 選択率整合 Ranking 蒸留 `arm8a` ＋ Bounded Split-K=16 により `K32768/C131072` (25%) で ΔNLL `+0.017524` (TPOT `11.91ms` < Dense `12.37ms`, 1.04x 高速)、層別適応 `meanK=24,576` (18.75%) で ΔNLL `+0.024218` (TPOT `11.55ms`, 1.07x 高速)、Needle 15/15 と 128K スクリーニング初合格＆Dense 超え速度を同時達成**（4 冊 strict CI 上限は `+0.0339` で残 `+0.0039`）。また **Bounded Split-K=16 BF16 Sparse Decode**（`K=4K–16K` で旧 unsplit 比 `1.32x–2.26x`、Dense 比 `1.10x–1.19x` 高速化）および **Phase 8C D=512 Shared-Projection KV 逐次 Decode 実装＋Gemma 4 `scaling=1.0` バグ修正**を完了し、`pytest` 88 passed・`p8c_whole_model_gpu_verify` 全合格。成果物・チェックポイント・再構築データ一式は [RumiaChannel/HHSA-Research](https://huggingface.co/RumiaChannel/HHSA-Research) へアップロード済み。詳細: [docs/phase8b_l5_128k_continuation_protocol_20261220.md](docs/phase8b_l5_128k_continuation_protocol_20261220.md)。
 

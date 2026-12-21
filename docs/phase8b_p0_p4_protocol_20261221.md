@@ -225,10 +225,11 @@ or repeats shortened + failure; no post-hoc fastest-run filtering; `silent_fallb
 `partial`, `workspace`, `cuda_graph`, `peak`, `allocated`, `reserved`, `peak_vram_mib`, 
 `peak_vram_reserved_mib`, `mem`, `memory`, `cache`, `vram`, `bytes`, `dispatch`, `audit`; 
 compare reserved + active + peak allocated + reserved + cache component + CUDA Graph component;
-explicitly verify **zero uncompressed BF16 KV dual retention** `bf16_reserved_kv_bytes=0`,
-`bf16_active_kv_bytes=0`, `keys is None`, `values is None`, `no BF16 keys/values`, `KIVI` no
-retained full BF16 K/V; `uncompressed BF16 KV dual retention` not satisfied by claiming
-`live_bytes` lower; no claim GDN removed. Report `Dense` + HHSA KV + total `VRAM`, `KV -X%`,
+explicitly verify **zero uncompressed BF16 KV dual retention** `keys is None`, `values is None`,
+`no BF16 keys/values`, `KIVI` no retained full BF16 K/V; `uncompressed BF16 KV dual retention`
+not satisfied by claiming `live_bytes` lower. `bf16_reserved_kv_bytes` + `bf16_active_kv_bytes`
+are **counterfactual uncompressed-equivalent byte fields**, not actual BF16 buffers; do not
+require them to equal zero. No claim GDN removed. Report `Dense` + HHSA KV + total `VRAM`, `KV -X%`,
 `VRAM -X%`, `K/C`, `S`, `L`, `SplitK`, `R`, `KIVI`, `INT8`, `QAT`. 
 
 **Quality + speed + memory + CUDA + strict + Frozen**. **Stop** any failed condition; 
