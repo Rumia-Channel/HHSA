@@ -203,12 +203,14 @@ class KiviSharedProjectionKVCache:
         self.dtype = dtype
 
         c = self.config
+        if int(c.group_size) < 1: raise ValueError(f"group_size must be >=1, got {c.group_size}")
+        if int(c.bits) not in (4, 8): raise ValueError(f"supported bits are 4 or 8, got {c.bits}")
+        if int(c.bits) == 4 and (c.group_size < 2 or c.group_size % 2 != 0):
+            raise ValueError(f"INT4 requires even group_size >=2, got {c.group_size}")
         self.qmax = (1 << (int(c.bits) - 1)) - 1  # 127 for INT8, 7 for INT4
         n_ring_blocks = (c.recent_window + c.group_size - 1) // c.group_size + 1
         self.ring_cap = max(c.group_size, n_ring_blocks * c.group_size)
         self.max_groups = max(1, (self.max_seq_len + c.group_size - 1) // c.group_size)
-        if int(c.bits) == 4 and (c.group_size < 2 or c.group_size % 2 != 0):
-            raise ValueError(f"INT4 requires even group_size >=2, got {c.group_size}")
         quant_time_dim = (c.group_size // 2) if int(c.bits) == 4 else c.group_size
 
         self.sink_p = torch.zeros(
@@ -240,16 +242,13 @@ class KiviSharedProjectionKVCache:
         if seq_len > self.max_seq_len:
             raise ValueError(f"seq_len={seq_len} exceeds max_seq_len={self.max_seq_len}")
 
-        s_end = min(seq_len, c.sink_tokens)
-        if s_end > 0:
-            self.sink_p[:, :, :s_end, :].copy_(p[:, :, :s_end, :].to(self.dtype))
+        p_in = p.to(device=self.device, dtype=self.dtype).contiguous(); s_end = min(seq_len, c.sink_tokens)
+        if s_end > 0: self.sink_p[:, :, :s_end, :].copy_(p_in[:, :, :s_end, :])
 
-        rem = max(0, seq_len - c.sink_tokens)
-        quant_tokens = max(0, ((rem - c.recent_window) // c.group_size) * c.group_size)
-        n_groups = quant_tokens // c.group_size
+        rem = max(0, seq_len - c.sink_tokens); quant_tokens = max(0, ((rem - c.recent_window) // c.group_size) * c.group_size); n_groups = quant_tokens // c.group_size
 
         if n_groups > 0:
-            q_slice = p[:, :, c.sink_tokens : c.sink_tokens + quant_tokens, :].to(torch.float32)
+            q_slice = p_in[:, :, c.sink_tokens : c.sink_tokens + quant_tokens, :].to(torch.float32)
             q_slice = q_slice.view(self.batch_size, c.h_kv, n_groups, c.group_size, c.head_dim)
             amax = q_slice.abs().amax(dim=3)
             scale = (amax / float(self.qmax)).clamp_min(1e-8)
@@ -260,9 +259,7 @@ class KiviSharedProjectionKVCache:
 
         res_start = c.sink_tokens + quant_tokens
         if res_start < seq_len:
-            positions = torch.arange(res_start, seq_len, device=p.device)
-            ring_indices = (positions - c.sink_tokens) % self.ring_cap
-            self.ring_p[:, :, ring_indices, :] = p[:, :, res_start:seq_len, :].to(self.dtype)
+            positions = torch.arange(res_start, seq_len, device=p_in.device); ring_indices = (positions - c.sink_tokens) % self.ring_cap; self.ring_p[:, :, ring_indices, :] = p_in[:, :, res_start:seq_len, :]
 
         self.total_len = seq_len
         self.quant_len = quant_tokens
@@ -340,7 +337,10 @@ class KiviSharedProjectionKVCache:
         is_quant = (~is_sink) & (rel < self.quant_len)
 
         sink_idx = safe.clamp(max=max(0, c.sink_tokens - 1))
-        p_sink = self.sink_p[:, :, sink_idx, :].to(torch.float32)
+        if int(c.sink_tokens) > 0:
+            p_sink = self.sink_p[:, :, sink_idx, :].to(torch.float32)
+        else:
+            p_sink = torch.zeros((1, 1, k_sel, c.head_dim), dtype=torch.float32, device=self.device)
 
         grp_idx = (rel // c.group_size).clamp(max=self.max_groups - 1); in_grp = rel % c.group_size
         if int(c.bits) == 4:
