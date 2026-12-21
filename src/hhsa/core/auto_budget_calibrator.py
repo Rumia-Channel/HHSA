@@ -1,0 +1,640 @@
+"""Model-agnostic discrete layer-wise K/C budget calibration.
+
+The optimizer is deliberately independent of model classes, checkpoint formats, layer
+counts, layer names, and any model-specific preferred layer indices.  Callers provide
+measured per-layer curves (or an already measured proxy for a candidate signal), the
+actual discovered layer identifiers, and a total budget.  All layer identifiers are
+opaque integers read from the input; no layer indices are embedded in this module.
+
+Primary objective: minimize mean per-layer **attention output relative L2 error**
+(``output_rel_l2``), not training loss alone, attention mass, attention entropy, or a
+uniform-K baseline.  ``attention_output_relative_l2`` and ``relative_l2`` are accepted
+aliases for the primary signal.
+
+Optional candidate signals supported for comparison / alternative ordering:
+
+* ``attention_mass_recall`` (``amr`` / ``mass_recall``)
+* ``attention_entropy`` (``entropy``)
+* ``kl_divergence`` (``kl``)
+* ``value_aware_output_error`` (``value_aware``)
+* ``leader_follower_drop`` (``leader_follower_sharing`` / ``pool_drop``)
+* ``cross_layer_propagation`` (``cross_layer_error_propagation`` /
+  ``cross_layer_coupled_nll`` / ``cross_layer``)
+* ``marginal_quality_per_k``
+* ``marginal_quality_per_latency``
+
+K allocation uses discrete per-layer marginal-gain greedy optimization.  At each step,
+the upgrade with the largest eligible marginal gain per signal is chosen among moves
+that fit the total K budget (and, if supplied, a hard total measured-latency budget).
+C choices for leaders can independently be optimized from measured C curves under an
+optional C budget.  Without C curves, C is conservatively raised to satisfy leader /
+follower sharing and K requirements.  This module neither reads nor writes datasets;
+callers must measure curves only from ``train_corpus_v2`` (never dev/sealed test).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from math import isfinite
+from typing import Mapping, Sequence
+
+
+TRAIN_CORPUS_V2 = "train_corpus_v2"
+
+OUTPUT_REL_L2 = "output_rel_l2"
+ATTENTION_MASS_RECALL = "attention_mass_recall"
+ATTENTION_ENTROPY = "attention_entropy"
+KL_DIVERGENCE = "kl_divergence"
+VALUE_AWARE_OUTPUT_ERROR = "value_aware_output_error"
+LEADER_FOLLOWER_DROP = "leader_follower_drop"
+CROSS_LAYER_PROPAGATION = "cross_layer_propagation"
+MARGINAL_QUALITY_PER_K = "marginal_quality_per_k"
+MARGINAL_QUALITY_PER_LATENCY = "marginal_quality_per_latency"
+
+CANDIDATE_SIGNALS: tuple[str, ...] = (
+    OUTPUT_REL_L2,
+    ATTENTION_MASS_RECALL,
+    ATTENTION_ENTROPY,
+    KL_DIVERGENCE,
+    VALUE_AWARE_OUTPUT_ERROR,
+    LEADER_FOLLOWER_DROP,
+    CROSS_LAYER_PROPAGATION,
+    MARGINAL_QUALITY_PER_K,
+    MARGINAL_QUALITY_PER_LATENCY,
+)
+
+_SIGNAL_ALIASES = {
+    "attention_output_relative_l2": OUTPUT_REL_L2,
+    "attention_output_relative_l2_error": OUTPUT_REL_L2,
+    "output_relative_l2": OUTPUT_REL_L2,
+    "rel_l2": OUTPUT_REL_L2,
+    "relative_l2": OUTPUT_REL_L2,
+    "amr": ATTENTION_MASS_RECALL,
+    "mass_recall": ATTENTION_MASS_RECALL,
+    "attention_mass": ATTENTION_MASS_RECALL,
+    "entropy": ATTENTION_ENTROPY,
+    "kl": KL_DIVERGENCE,
+    "kl_div": KL_DIVERGENCE,
+    "value_aware": VALUE_AWARE_OUTPUT_ERROR,
+    "value_aware_output_distill": VALUE_AWARE_OUTPUT_ERROR,
+    "pool_drop": LEADER_FOLLOWER_DROP,
+    "leader_follower": LEADER_FOLLOWER_DROP,
+    "leader_follower_sharing": LEADER_FOLLOWER_DROP,
+    "leader_follower_sharing_candidate_drop": LEADER_FOLLOWER_DROP,
+    "candidate_drop": LEADER_FOLLOWER_DROP,
+    "cross_layer": CROSS_LAYER_PROPAGATION,
+    "cross_layer_error_propagation": CROSS_LAYER_PROPAGATION,
+    "cross_layer_coupled_nll": CROSS_LAYER_PROPAGATION,
+    "coupled_nll_propagation": CROSS_LAYER_PROPAGATION,
+    "marginal_per_k": MARGINAL_QUALITY_PER_K,
+    "marginal_quality_k": MARGINAL_QUALITY_PER_K,
+    "marginal_per_latency": MARGINAL_QUALITY_PER_LATENCY,
+    "marginal_quality_latency": MARGINAL_QUALITY_PER_LATENCY,
+}
+
+
+def normalize_signal(signal: str) -> str:
+    key = str(signal).strip().lower().replace("-", "_").replace(" ", "_")
+    key = _SIGNAL_ALIASES.get(key, key)
+    if key not in CANDIDATE_SIGNALS:
+        raise ValueError(f"Unknown candidate signal {signal!r}; choose one of {CANDIDATE_SIGNALS}")
+    return key
+
+
+@dataclass(frozen=True)
+class LayerCurve:
+    """Measured K grid and candidate/error curves for one arbitrary layer."""
+
+    layer_idx: int
+    k_candidates: tuple[int, ...]
+    output_rel_l2: tuple[float, ...]
+    attention_mass_recall: tuple[float, ...] = ()
+    attention_entropy: tuple[float, ...] = ()
+    kl_divergence: tuple[float, ...] = ()
+    value_aware_output_error: tuple[float, ...] = ()
+    leader_follower_drop: tuple[float, ...] = ()
+    cross_layer_output_rel_l2: tuple[float, ...] = ()
+    latency_ms: tuple[float, ...] = ()
+    extra: Mapping[str, float] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        ks = [int(k) for k in self.k_candidates]
+        if not ks or any(k <= 0 for k in ks):
+            raise ValueError(f"layer {self.layer_idx}: k_candidates must contain positive integers")
+        if ks != sorted(set(ks)):
+            raise ValueError(f"layer {self.layer_idx}: k_candidates must be strictly increasing")
+        object.__setattr__(self, "k_candidates", tuple(ks))
+        _validate_series("output_rel_l2", self.output_rel_l2, len(ks), required=True)
+        object.__setattr__(self, "output_rel_l2", _floats(self.output_rel_l2))
+        for name in (
+            "attention_mass_recall",
+            "attention_entropy",
+            "kl_divergence",
+            "value_aware_output_error",
+            "leader_follower_drop",
+            "cross_layer_output_rel_l2",
+            "latency_ms",
+        ):
+            vals = getattr(self, name)
+            if vals:
+                _validate_series(name, vals, len(ks), required=False)
+                object.__setattr__(self, name, _floats(vals))
+
+    def series(self, name: str) -> tuple[float, ...]:
+        vals = getattr(self, name)
+        return vals if vals else self.output_rel_l2
+
+
+@dataclass(frozen=True)
+class CCurve:
+    """Measured candidate-pool C grid and output error for one leader."""
+
+    leader_idx: int
+    c_candidates: tuple[int, ...]
+    output_rel_l2: tuple[float, ...]
+    latency_ms: tuple[float, ...] = ()
+
+    def __post_init__(self) -> None:
+        cs = [int(c) for c in self.c_candidates]
+        if not cs or any(c <= 0 for c in cs) or cs != sorted(set(cs)):
+            raise ValueError(f"leader {self.leader_idx}: invalid c_candidates")
+        object.__setattr__(self, "c_candidates", tuple(cs))
+        _validate_series("output_rel_l2", self.output_rel_l2, len(cs), required=True)
+        object.__setattr__(self, "output_rel_l2", _floats(self.output_rel_l2))
+        if self.latency_ms:
+            _validate_series("latency_ms", self.latency_ms, len(cs), required=False)
+            object.__setattr__(self, "latency_ms", _floats(self.latency_ms))
+
+
+@dataclass(frozen=True)
+class BudgetCalibrationResult:
+    k_per_layer: dict[int, int]
+    c_per_leader: dict[int, int]
+    k_per_layer_str: dict[str, int]
+    c_per_leader_str: dict[str, int]
+    total_token_budget: int
+    total_k: int
+    mean_k: float
+    total_k_budget: int
+    latency_budget_ms: float | None
+    predicted_latency_ms: float | None
+    predicted_output_rel_l2_per_layer: dict[int, float]
+    per_layer_marginal_gain: dict[int, list[float]]
+    signal: str
+    objective: str
+    calibration_source: str
+    method: str
+    model_agnostic: bool = True
+    hardcoded_layer_indices: tuple[int, ...] = ()
+
+    def to_policy(self) -> dict[str, object]:
+        """Return the JSON-compatible schema consumed by ``p8b_formal_gate``."""
+        return {
+            "k_per_layer": {str(k): int(v) for k, v in sorted(self.k_per_layer.items())},
+            "c_per_leader": {str(k): int(v) for k, v in sorted(self.c_per_leader.items())},
+            "method": self.method,
+            "calibration_source": self.calibration_source,
+            "signal": self.signal,
+            "objective": self.objective,
+            "total_token_budget": int(self.total_k_budget),
+            "total_k": int(self.total_k),
+            "mean_k": float(self.mean_k),
+            "model_agnostic": bool(self.model_agnostic),
+            "hardcoded_layer_indices": list(self.hardcoded_layer_indices),
+        }
+
+    write_policy = to_policy
+
+
+def _floats(vals: Sequence[float]) -> tuple[float, ...]:
+    out = tuple(float(x) for x in vals)
+    if any(not isfinite(x) for x in out):
+        raise ValueError("curves must contain only finite numbers")
+    return out
+
+
+def _validate_series(name: str, vals: Sequence[float], n: int, *, required: bool) -> None:
+    if required and not vals:
+        raise ValueError(f"missing required series {name}")
+    if len(vals) != n:
+        raise ValueError(f"{name}: expected {n} values, got {len(vals)}")
+
+
+def _step_gain(curve: LayerCurve, i: int, field_name: str, *, lower_is_better: bool = True) -> float:
+    vals = list(getattr(curve, field_name) or curve.output_rel_l2)
+    if i + 1 >= len(vals):
+        return 0.0
+    delta = vals[i] - vals[i + 1] if lower_is_better else vals[i + 1] - vals[i]
+    return float(delta)
+
+
+def _latency_step(curve: LayerCurve, i: int) -> float:
+    if not curve.latency_ms or i + 1 >= len(curve.latency_ms):
+        return 0.0
+    return max(0.0, float(curve.latency_ms[i + 1] - curve.latency_ms[i]))
+
+
+def _k_step(curve: LayerCurve, i: int) -> int:
+    return int(curve.k_candidates[i + 1] - curve.k_candidates[i])
+
+
+def marginal_gains(
+    curve: LayerCurve,
+    *,
+    signal: str = OUTPUT_REL_L2,
+    cross_layer_contributions: Sequence[float] = (),
+) -> list[float]:
+    """Return marginal quality gain for each discrete upgrade on one layer."""
+    sig = normalize_signal(signal)
+    n_up = max(0, len(curve.k_candidates) - 1)
+    out: list[float] = []
+    for i in range(n_up):
+        output_gain = _step_gain(curve, i, "output_rel_l2", lower_is_better=True)
+        k_cost = max(1, _k_step(curve, i))
+        if sig == OUTPUT_REL_L2:
+            gain = output_gain
+        elif sig == ATTENTION_MASS_RECALL:
+            recall_gain = _step_gain(curve, i, "attention_mass_recall", lower_is_better=False)
+            gain = recall_gain if curve.attention_mass_recall else output_gain
+        elif sig == ATTENTION_ENTROPY:
+            entropy_gain = _step_gain(curve, i, "attention_entropy", lower_is_better=False)
+            gain = entropy_gain if curve.attention_entropy else output_gain
+        elif sig == KL_DIVERGENCE:
+            kl_gain = _step_gain(curve, i, "kl_divergence", lower_is_better=True)
+            gain = kl_gain if curve.kl_divergence else output_gain
+        elif sig == VALUE_AWARE_OUTPUT_ERROR:
+            value_gain = _step_gain(curve, i, "value_aware_output_error", lower_is_better=True)
+            gain = value_gain if curve.value_aware_output_error else output_gain
+        elif sig == LEADER_FOLLOWER_DROP:
+            drop_gain = _step_gain(curve, i, "leader_follower_drop", lower_is_better=False)
+            gain = output_gain + (drop_gain if curve.leader_follower_drop else 0.0)
+        elif sig == CROSS_LAYER_PROPAGATION:
+            cross_gain = _step_gain(curve, i, "cross_layer_output_rel_l2", lower_is_better=True)
+            gain = cross_gain if curve.cross_layer_output_rel_l2 else output_gain
+            if cross_layer_contributions:
+                j = min(i, len(cross_layer_contributions) - 1)
+                gain += float(cross_layer_contributions[j])
+        elif sig == MARGINAL_QUALITY_PER_K:
+            gain = output_gain / k_cost
+        elif sig == MARGINAL_QUALITY_PER_LATENCY:
+            lat_cost = _latency_step(curve, i)
+            if lat_cost > 0:
+                gain = output_gain / lat_cost
+            else:
+                gain = output_gain / k_cost
+        else:  # pragma: no cover - normalize_signal guards this
+            raise ValueError(sig)
+        out.append(float(gain))
+    return out
+
+
+def score_layers(curves: Sequence[LayerCurve], *, signal: str = OUTPUT_REL_L2) -> dict[int, float]:
+    """Return scalar per-layer scores for comparing candidate importance signals."""
+    sig = normalize_signal(signal)
+    scores: dict[int, float] = {}
+    for c in curves:
+        lid = int(c.layer_idx)
+        if sig == OUTPUT_REL_L2:
+            score = max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == ATTENTION_MASS_RECALL:
+            score = max(c.attention_mass_recall) if c.attention_mass_recall else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == ATTENTION_ENTROPY:
+            score = max(c.attention_entropy) if c.attention_entropy else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == KL_DIVERGENCE:
+            score = max(0.0, c.kl_divergence[0] - c.kl_divergence[-1]) if c.kl_divergence else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == VALUE_AWARE_OUTPUT_ERROR:
+            score = max(0.0, c.value_aware_output_error[0] - c.value_aware_output_error[-1]) if c.value_aware_output_error else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == LEADER_FOLLOWER_DROP:
+            score = max(c.leader_follower_drop) if c.leader_follower_drop else max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        elif sig == CROSS_LAYER_PROPAGATION:
+            if c.cross_layer_output_rel_l2:
+                score = max(0.0, c.cross_layer_output_rel_l2[0] - c.cross_layer_output_rel_l2[-1])
+            else:
+                score = max(0.0, c.output_rel_l2[0] - c.output_rel_l2[-1])
+        else:
+            gains = marginal_gains(c, signal=sig)
+            score = max(gains) if gains else 0.0
+        scores[lid] = float(score)
+    return scores
+
+
+def _optimize_1d_discrete(
+    grids: Mapping[int, Sequence[int]],
+    errors: Mapping[int, Sequence[float]],
+    total_budget: int,
+    *,
+    start: Mapping[int, int] | None = None,
+    required_min: Mapping[int, int] | None = None,
+    latency: Mapping[int, Sequence[float]] | None = None,
+    latency_budget: float | None = None,
+    latency_start_value: float = 0.0,
+    signal: str = OUTPUT_REL_L2,
+    gain_overrides: Mapping[int, Sequence[float]] | None = None,
+) -> tuple[dict[int, int], list[dict[str, float]]]:
+    """Pure discrete marginal-gain greedy solver used for K and C grids."""
+    layers = sorted(int(x) for x in grids)
+    if not layers:
+        raise ValueError("no layers")
+    chosen_idx: dict[int, int] = {lid: 0 for lid in layers}
+    required = {lid: int((required_min or {}).get(lid, 0)) for lid in layers}
+    for lid in layers:
+        vals = [int(v) for v in grids[lid]]
+        req = int((start or {}).get(lid, required[lid]))
+        for j, v in enumerate(vals):
+            if v >= req:
+                chosen_idx[lid] = j
+                break
+        else:
+            chosen_idx[lid] = len(vals) - 1
+
+    def value(lid: int, j: int) -> int:
+        return int(list(grids[lid])[j])
+
+    used = sum(value(lid, chosen_idx[lid]) for lid in layers)
+    if used > int(total_budget):
+        raise ValueError(f"minimum allocation {used} exceeds total budget {total_budget}")
+    latency_used = float(latency_start_value)
+    trace: list[dict[str, float]] = []
+
+    while True:
+        candidates: list[tuple[float, float, int, int, int]] = []
+        for lid in layers:
+            i = chosen_idx[lid]
+            vals = list(grids[lid])
+            errs = list(errors[lid])
+            if i + 1 >= len(vals):
+                continue
+            cur_v = int(vals[i])
+            nxt_v = int(vals[i + 1])
+            cost = nxt_v - cur_v
+            if cost <= 0:
+                continue
+            if used + cost > int(total_budget):
+                continue
+            output_gain = float(errs[i] - errs[i + 1])
+            if gain_overrides is not None and lid in gain_overrides:
+                ordering_values = list(gain_overrides[lid])
+                order_gain = float(ordering_values[i]) if i < len(ordering_values) else output_gain
+            else:
+                order_gain = output_gain
+            k_cost = cost
+            lat_cost = 0.0
+            if latency is not None:
+                lat_vals = list(latency.get(lid, [0.0] * len(vals)))
+                if len(lat_vals) == len(vals):
+                    lat_cost = max(0.0, float(lat_vals[i + 1] - lat_vals[i]))
+                    if latency_budget is not None and latency_used + lat_cost > float(latency_budget) + 1e-9:
+                        continue
+            # Strictly positive improvements only; ties are broken deterministically.
+            if order_gain <= 1e-12:
+                continue
+            candidates.append((float(order_gain), float(output_gain), -lid, lid, i + 1))
+        if not candidates:
+            break
+        candidates.sort(key=lambda x: (x[0], x[1], x[2]), reverse=True)
+        order_gain, raw_gain, _neg_lid, lid, next_i = candidates[0]
+        prev_i = chosen_idx[lid]
+        cost = value(lid, next_i) - value(lid, prev_i)
+        lat_cost = 0.0
+        if latency is not None:
+            lat_vals = list(latency.get(lid, []))
+            if len(lat_vals) == len(list(grids[lid])):
+                lat_cost = max(0.0, float(lat_vals[next_i] - lat_vals[prev_i]))
+        chosen_idx[lid] = next_i
+        used += cost
+        latency_used += lat_cost
+        trace.append(
+            {
+                "layer": float(lid),
+                "marginal_gain": float(raw_gain),
+                "ordering_gain": float(order_gain),
+                "cost": float(cost),
+                "k_after": float(value(lid, next_i)),
+                "total_used": float(used),
+            }
+        )
+
+    result = {lid: value(lid, chosen_idx[lid]) for lid in layers}
+    return result, trace
+
+
+def calibrate_layerwise_budget(
+    curves: Sequence[LayerCurve],
+    total_token_budget: int,
+    *,
+    signal: str = OUTPUT_REL_L2,
+    total_k_budget: int | None = None,
+    total_token_budget_k: int | None = None,
+    total_budget: int | None = None,
+    total_latency_budget: float | None = None,
+    latency_budget_ms: float | None = None,
+    max_latency_ms: float | None = None,
+    total_c_budget: int | None = None,
+    c_curves: Sequence[CCurve] = (),
+    follower_to_leader: Mapping[int, int] | None = None,
+    rerank_followers: Sequence[int] = (),
+    calibration_source: str = TRAIN_CORPUS_V2,
+    method: str | None = None,
+    cross_layer_coupling: Sequence[Sequence[float]] | None = None,
+    cross_layer_propagation: Mapping[int, Sequence[float]] | None = None,
+) -> BudgetCalibrationResult:
+    """Allocate per-layer K and per-leader C under discrete budget constraints.
+
+    ``total_token_budget`` and ``total_k_budget`` refer to sum(K_l), matching the
+    existing token-budget per full-attention-layer convention.  Pass
+    ``total_latency_budget`` / ``latency_budget_ms`` for an additional hard total
+    measured latency constraint.  Layer ids are taken verbatim from ``curves``.
+    """
+    if calibration_source != TRAIN_CORPUS_V2:
+        raise ValueError(f"calibration_source must be {TRAIN_CORPUS_V2!r}, got {calibration_source!r}")
+    if not curves:
+        raise ValueError("curves must not be empty")
+    sig = normalize_signal(signal)
+    layer_curves = sorted(curves, key=lambda c: int(c.layer_idx))
+    layers = [int(c.layer_idx) for c in layer_curves]
+    if len(layers) != len(set(layers)):
+        raise ValueError("duplicate layer_idx values")
+    f2l = {int(f): int(l) for f, l in (follower_to_leader or {}).items() if int(f) in layers}
+    for f in f2l:
+        if int(f2l[f]) not in layers:
+            raise ValueError(f"leader {f2l[f]} for follower {f} not present")
+    leaders = sorted(set(layers) - set(f2l))
+    if not leaders:
+        raise ValueError("no leader layers")
+
+    k_budget = int(
+        total_k_budget
+        if total_k_budget is not None
+        else total_token_budget_k
+        if total_token_budget_k is not None
+        else total_budget
+        if total_budget is not None
+        else total_token_budget
+    )
+    if k_budget <= 0:
+        raise ValueError("total token budget must be positive")
+
+    grids: dict[int, Sequence[int]] = {int(c.layer_idx): list(c.k_candidates) for c in layer_curves}
+    k_errors: dict[int, Sequence[float]] = {int(c.layer_idx): list(c.output_rel_l2) for c in layer_curves}
+    k_latency: dict[int, Sequence[float]] = {int(c.layer_idx): list(c.latency_ms) for c in layer_curves}
+    min_k = {lid: int(grids[lid][0]) for lid in layers}
+    if sum(min_k.values()) > k_budget:
+        raise ValueError(f"total K budget {k_budget} is below per-layer minimum sum {sum(min_k.values())}")
+
+    # Cross-layer propagation adjusts measured per-layer marginal errors without
+    # introducing model-specific weights.  Values are additive measured/estimated
+    # reductions in *other* layers attributable to improving this layer.
+    k_gains_per_layer = {int(c.layer_idx): marginal_gains(c, signal=sig) for c in layer_curves}
+    if sig == CROSS_LAYER_PROPAGATION:
+        for i, lid in enumerate(layers):
+            own = k_gains_per_layer[lid]
+            if cross_layer_propagation and lid in cross_layer_propagation:
+                prop = list(cross_layer_propagation[lid])
+            elif cross_layer_coupling is not None and i < len(cross_layer_coupling):
+                prop = list(cross_layer_coupling[i])
+                # Convert coupling coefficients into marginal gains on other layers.
+                if len(prop) == len(layers):
+                    prop = [sum(float(prop[j]) * k_gains_per_layer[other][min(len(k_gains_per_layer[other]) - 1, 0)] for j, other in enumerate(layers) if j != i) for _ in prop]
+            else:
+                prop = []
+            if prop:
+                own_len = len(own)
+                k_gains_per_layer[lid] = [own[j] + float(prop[min(j, len(prop) - 1)]) for j in range(own_len)]
+
+    if sig == CROSS_LAYER_PROPAGATION:
+        # Optimize against measured coupled output curves when supplied; otherwise
+        # the marginal_gains() candidate signal above remains exact.
+        pass
+
+    latency_total_budget = (
+        total_latency_budget
+        if total_latency_budget is not None
+        else latency_budget_ms
+        if latency_budget_ms is not None
+        else max_latency_ms
+    )
+    initial_latency = 0.0
+    for lid in layers:
+        lat_vals = k_latency.get(lid) or []
+        if lat_vals:
+            initial_latency += float(lat_vals[0])
+
+    # Keep measured output-error curves intact; candidate signals provide only
+    # marginal ordering scores.  They never fabricate a replacement output curve.
+    k_per_layer, _trace = _optimize_1d_discrete(
+        grids,
+        k_errors,
+        k_budget,
+        required_min=min_k,
+        latency=k_latency if any(k_latency.values()) else None,
+        latency_budget=latency_total_budget,
+        latency_start_value=initial_latency if any(k_latency.values()) else 0.0,
+        signal=sig,
+        gain_overrides=k_gains_per_layer,
+    )
+
+    # Latency-only objective: if signal=marginal_quality_per_latency and a hard
+    # latency budget was not supplied, K-budget greedy on output remains conservative;
+    # expose predicted measured latency separately.  No synthetic speed claims.
+    predicted_latency = None
+    if any(k_latency.values()):
+        predicted_latency = 0.0
+        for c in layer_curves:
+            lid = int(c.layer_idx)
+            vals = list(grids[lid])
+            idx = vals.index(int(k_per_layer[lid]))
+            lat_vals = list(k_latency.get(lid) or [])
+            if len(lat_vals) == len(vals):
+                predicted_latency += float(lat_vals[idx])
+        predicted_latency = round(predicted_latency, 6)
+
+    required_c: dict[int, int] = {lid: k_per_layer[lid] for lid in leaders}
+    for f, l in f2l.items():
+        required_c[l] = max(required_c.get(l, 0), int(k_per_layer[f]))
+    for rf in rerank_followers:
+        rf = int(rf)
+        if rf in f2l:
+            l = int(f2l[rf])
+            required_c[l] = max(required_c.get(l, 0), int(k_per_layer[rf]))
+
+    c_per_leader: dict[int, int]
+    if c_curves:
+        c_layers = sorted(int(x.leader_idx) for x in c_curves)
+        if set(c_layers) != set(leaders):
+            raise ValueError(f"c_curves leaders {c_layers} do not match inferred leaders {leaders}")
+        c_grids = {int(x.leader_idx): list(x.c_candidates) for x in c_curves}
+        c_errors = {int(x.leader_idx): list(x.output_rel_l2) for x in c_curves}
+        # Conservative minima: C cannot be smaller than K sharing requirements.
+        for lid, req in required_c.items():
+            vals = list(c_grids[lid])
+            for v in vals:
+                if v >= req:
+                    break
+            else:
+                raise ValueError(f"leader {lid}: no C candidate >= required minimum {req}")
+        c_min = {lid: req for lid, req in required_c.items()}
+        for lid in leaders:
+            vals = list(c_grids[lid])
+            first_fit = next((v for v in vals if v >= c_min[lid]), vals[-1])
+            c_min[lid] = first_fit
+        c_budget = int(total_c_budget) if total_c_budget is not None else sum(c_min.values())
+        if c_budget < sum(c_min.values()):
+            raise ValueError(f"C budget {c_budget} below required minimum {sum(c_min.values())}")
+        c_per_leader, _c_trace = _optimize_1d_discrete(c_grids, c_errors, c_budget, start=c_min, required_min=c_min)
+    else:
+        c_per_leader = {lid: int(required_c.get(lid, k_per_layer[lid])) for lid in leaders}
+
+    predicted_output = {}
+    for c in layer_curves:
+        lid = int(c.layer_idx)
+        vals = list(grids[lid])
+        idx = vals.index(int(k_per_layer[lid]))
+        predicted_output[lid] = round(float(c.output_rel_l2[idx]), 6)
+
+    total_k = int(sum(k_per_layer.values()))
+    k_str = {str(k): int(v) for k, v in sorted(k_per_layer.items())}
+    c_str = {str(k): int(v) for k, v in sorted(c_per_leader.items())}
+    return BudgetCalibrationResult(
+        k_per_layer=k_per_layer,
+        c_per_leader=c_per_leader,
+        k_per_layer_str=k_str,
+        c_per_leader_str=c_str,
+        total_token_budget=k_budget,
+        total_k=total_k,
+        mean_k=round(total_k / max(1, len(layers)), 2),
+        total_k_budget=k_budget,
+        latency_budget_ms=latency_total_budget,
+        predicted_latency_ms=predicted_latency,
+        predicted_output_rel_l2_per_layer=predicted_output,
+        per_layer_marginal_gain=k_gains_per_layer,
+        signal=sig,
+        objective="minimize_attention_output_relative_l2_error",
+        calibration_source=TRAIN_CORPUS_V2,
+        method=method or f"attention_output_relative_l2_discrete_marginal_greedy[{sig}]",
+    )
+
+
+def validate_leader_follower_consistency(
+    k_per_layer: Mapping[int, int],
+    c_per_leader: Mapping[int, int],
+    follower_to_leader: Mapping[int, int],
+) -> None:
+    """Validate arbitrary leader/follower maps; no layer ids are assumed."""
+    for f_raw, l_raw in follower_to_leader.items():
+        f, l = int(f_raw), int(l_raw)
+        if f not in k_per_layer:
+            raise ValueError(f"missing K for follower {f}")
+        if l not in k_per_layer or l not in c_per_leader:
+            raise ValueError(f"missing leader K/C for layer {l}")
+        if int(k_per_layer[f]) > int(c_per_leader[l]):
+            raise ValueError(f"K_f={k_per_layer[f]} > C_leader={c_per_leader[l]} at {f}->{l}")
+        if int(k_per_layer[l]) > int(c_per_leader[l]):
+            raise ValueError(f"K_leader={k_per_layer[l]} > C_leader={c_per_leader[l]} at leader {l}")
+
+
+# Short aliases for callers / tests.
+CalibrationCurve = LayerCurve
+LeaderCCurve = CCurve
+calibrate_layer_wise_budget = calibrate_layerwise_budget
+calibrate_budget = calibrate_layerwise_budget
+score_candidate_signals = score_layers
