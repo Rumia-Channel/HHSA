@@ -127,6 +127,16 @@ def test_int8_update_slot_zero_tiny_and_scaled_rows_match_prefill(value: float):
     assert torch.isclose(actual.k_scale[blk_idx], reference.k_scale[blk_idx])
 
 
+def test_runtime_dispatch_checks_apply_independently_of_skip_speed_and_reject_bf16_leader_calls():
+    backend = _bare_backend(); backend._audit_counts.update({"silent_fallbacks": 0, "bf16_leader_calls": 0, "kivi_decode_calls": 1, "int8_leader_calls": 1}); cache = _KiviCache()
+    # Reuse formal-gate verification shared by NLL/retrieval/speed; no skip_speed arg.
+    from hhsa.eval.p8b_formal_gate import _check_runtime_dispatch
+    _check_runtime_dispatch(backend, cache, "kivi_k8v4", stage="test")
+    backend._audit_counts["bf16_leader_calls"] = 1
+    with pytest.raises(RuntimeError, match="BF16 leader"):
+        _check_runtime_dispatch(backend, cache, "kivi_k8v4", stage="test")
+
+
 def test_int8_only_static_indexer_omits_bf16_block_keys_without_losing_pending_raw_or_int8():
     torch = pytest.importorskip("torch")
     from hhsa.cache.static_candidate_cache import StaticIndexerKVCache

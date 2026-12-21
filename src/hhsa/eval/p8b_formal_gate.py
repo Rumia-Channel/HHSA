@@ -378,6 +378,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--model-root", type=Path, default=Path(DEFAULT_MODEL_ROOT))
+    parser.add_argument("--model-key", default=DEFAULT_MODEL_KEY, help="Model host key from hhsa.eval.phase7_portability.HOSTS")
     parser.add_argument("--corpus-dir", type=Path, default=Path(DEFAULT_CORPUS_DIR))
     parser.add_argument(
         "--checkpoint",
@@ -387,6 +388,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "Can be swapped, e.g. .../stage_checkpoints/stage2_L32768_indexer.pt",
     )
     parser.add_argument("--lengths", type=int, nargs="+", default=list(DEFAULT_LENGTHS))
+    parser.add_argument(
+        "--follower-to-leader",
+        default=None,
+        help="Optional shared-KV map F=L,F=L,...; omitted preserves Qwen9B default on qwen35-9b, empty other models",
+    )
     parser.add_argument(
         "--budget-specs",
         nargs="+",
@@ -2005,14 +2011,17 @@ def load_runtime_model_and_checkpoint(args: argparse.Namespace) -> dict[str, Any
     from hhsa.training.host_loading import load_host_backbone
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    host = HOSTS[DEFAULT_MODEL_KEY]
+    model_key = str(getattr(args, "model_key", DEFAULT_MODEL_KEY) or DEFAULT_MODEL_KEY)
+    if model_key not in HOSTS:
+        raise ValueError(f"Unknown model_key {model_key!r}; available={sorted(HOSTS)}")
+    host = HOSTS[model_key]
     model_dir = Path(args.model_root) / host.repo / host.revision
     if not model_dir.is_dir():
         raise FileNotFoundError(
             f"Pinned model directory missing: {model_dir}. Expected {host.repo}@{host.revision} under {args.model_root}."
         )
     hb = load_host_backbone(
-        host_key=DEFAULT_MODEL_KEY,
+        host_key=model_key,
         model_repo=host.repo,
         model_rev=host.revision,
         model_root=Path(args.model_root),
@@ -2052,6 +2061,7 @@ def load_runtime_model_and_checkpoint(args: argparse.Namespace) -> dict[str, Any
         "model_sha": hb.model_sha,
         "model_dir": model_dir,
         "facts": facts,
+        "model_key": model_key,
         "bank": bank,
         "bank_meta": bank_meta,
         "bank_layers": bank_layers,
@@ -2193,9 +2203,7 @@ def run_paired_nll_for_book(
                     f"Non-finite NLL at continuation index {idx} for prompt len={seq_len}"
                 )
             nlls.append(nll)
-        synchronize(device)
-        wall_s = round(time.perf_counter() - t_s0, 3)
-        del cache, out, prompt_t
+        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="paired_nll"); del cache, out, prompt_t
     return {
         "per_token_nll": [round(x, 6) for x in nlls],
         "mean_nll": round(statistics.fmean(nlls), 6),
@@ -2258,9 +2266,7 @@ def run_retrieval_trial(
                         backend.candidate_buf.pool_slots_buf(lid).view(-1).detach().to("cpu").tolist()
                     )
             gen_ids.append(int(nxt.item()))
-        synchronize(device)
-        wall_s = round(time.perf_counter() - t_s0, 3)
-        del cache, out, prompt_t
+        synchronize(device); wall_s = round(time.perf_counter() - t_s0, 3); _check_runtime_dispatch(backend, cache, kv_mode, stage="retrieval"); del cache, out, prompt_t
     gen_text = tokenizer.decode(gen_ids, skip_special_tokens=True)
     return {
         "generated_token_ids": gen_ids,
@@ -2270,6 +2276,19 @@ def run_retrieval_trial(
         "leader_pool_blocks": leader_pool_blocks,
         "score_fn": score_retrieval_sample,
     }
+
+
+def _check_runtime_dispatch(backend: Any, cache: Any, kv_mode: str = "bf16", *, stage: str = "") -> dict[str, Any]:
+    """Shared runtime checks for NLL/retrieval/speed; independent of `skip_speed`."""
+    if kv_mode != "bf16": _check_kivi_zero_dual_retention(cache, kv_mode)
+    if not hasattr(backend, "runtime_audit"): raise RuntimeError("backend.runtime_audit missing; cannot verify no silent fallbacks")
+    audit = backend.runtime_audit(cache=cache); counts = audit.get("dispatch_counts", {}) or {}; where = f" stage={stage}" if stage else ""
+    if int(counts.get("silent_fallbacks", 0) or 0) != 0: raise RuntimeError(f"silent_fallbacks{where}: {counts}")
+    if kv_mode != "bf16" and int(counts.get("kivi_decode_calls", 0) or 0) <= 0: raise RuntimeError(f"KIVI kernel did not fire{where}: {counts}")
+    if bool(audit.get("use_int8_indexer")) and int(counts.get("int8_leader_calls", 0) or 0) <= 0: raise RuntimeError(f"INT8 Indexer did not fire{where}: {counts}")
+    if bool(audit.get("use_int8_indexer")) and int(counts.get("bf16_leader_calls", 0) or 0) != 0:
+        raise RuntimeError(f"BF16 leader calls on intended INT8 Indexer path{where}: {counts}")
+    return audit
 
 
 def _check_kivi_zero_dual_retention(cache: Any, kv_mode: str = "kivi_k8v4") -> bool | None:
@@ -2606,7 +2625,17 @@ def run_evaluation(args: argparse.Namespace) -> int:
     bank = env["bank"]
     block_size = int(env["block_size"])
     checkpoint_sha = str(env["checkpoint_sha256"])
-    arms = build_arms(budget_pairs, block_size=block_size)
+    model_key = str(env.get("model_key", getattr(args, "model_key", DEFAULT_MODEL_KEY)) or DEFAULT_MODEL_KEY)
+    follower_arg = getattr(args, "follower_to_leader", None)
+    explicit_follower = parse_layer_int_map(follower_arg or "")
+    if follower_arg is not None:
+        follower_to_leader = explicit_follower
+    else:
+        follower_to_leader = DEFAULT_F2L if model_key == DEFAULT_MODEL_KEY else {}
+    invalid_follower_layers = sorted((set(follower_to_leader) | set(follower_to_leader.values())) - set(int(x) for x in facts["full_attention_layers"]))
+    if invalid_follower_layers:
+        raise ValueError(f"Follower/leader layers not in discovered full_attention_layers: {invalid_follower_layers}")
+    arms = build_arms(budget_pairs, block_size=block_size, follower_to_leader=follower_to_leader)
     full_attn_layers = list(facts["full_attention_layers"])
     _log(
         t0,
@@ -2722,13 +2751,14 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "kivi_num_splits": int(args.kivi_num_splits),
         "bf16_num_splits": int(args.bf16_num_splits),
         "use_int8_indexer": bool(args.use_int8_indexer),
-        "host_key": DEFAULT_MODEL_KEY,
+        "host_key": str(env.get("model_key", DEFAULT_MODEL_KEY)),
         "num_q_heads": int(facts["num_q_heads"]),
         "head_dim": int(facts["head_dim"]),
         "hidden_size": int(facts["hidden_size"]),
         "num_hidden_layers": int(facts["num_hidden_layers"]),
         "full_attention_layers": full_attn_layers,
-        "follower_to_leader": facts["follower_to_leader"],
+        "follower_to_leader": {str(k): int(v) for k, v in sorted(follower_to_leader.items())},
+        "follower_to_leader_native": facts["follower_to_leader"],
         "rerank_followers": sorted(int(x) for x in args.rerank_followers),
         "leader_rel_dist_clamp": {
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
@@ -2742,6 +2772,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
     fingerprint_config = {
         "schema_version": SCHEMA_VERSION,
         "purpose": PURPOSE,
+        "model_key": model_key,
         "split": SPLIT,
         "corpus_file": "dev.jsonl",
         "corpus_sha256": split_meta.get("sha256"),
@@ -2759,6 +2790,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "bootstrap_resamples": int(args.bootstrap_resamples),
         "bootstrap_seed": int(args.bootstrap_seed),
         "rerank_followers": sorted(int(x) for x in args.rerank_followers),
+        "follower_to_leader": {str(k): int(v) for k, v in sorted(follower_to_leader.items())},
         "leader_rel_dist_clamp": {
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
         },
@@ -2795,7 +2827,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "revision": env["host"].revision,
         "model_sha": env["model_sha"],
         "model_dir": str(env["model_dir"]),
-        "host_key": DEFAULT_MODEL_KEY,
+        "host_key": str(env.get("model_key", DEFAULT_MODEL_KEY)),
         "dtype": "bfloat16",
         "attn_implementation": "sdpa",
         "device": str(device),
