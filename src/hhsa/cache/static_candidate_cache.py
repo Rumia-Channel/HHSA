@@ -41,6 +41,7 @@ class StaticIndexerKVCache:
         dtype: torch.dtype,
         device: torch.device,
         unrot_layers: Sequence[int] = (),
+        allocate_block_keys: Sequence[int] | None = None,
     ) -> None:
         self.active_layers: tuple[int, ...] = tuple(int(x) for x in active_layers)
         self.unrot_layers: tuple[int, ...] = tuple(int(x) for x in unrot_layers)
@@ -55,21 +56,26 @@ class StaticIndexerKVCache:
         self._block_keys: dict[int, torch.Tensor] = {}
         self._unrot_block_keys: dict[int, torch.Tensor] = {}
         self._pending_raw: dict[int, torch.Tensor] = {}
+        block_key_layers = self.active_layers if allocate_block_keys is None else tuple(int(x) for x in allocate_block_keys)
+        block_key_set = set(block_key_layers)
+        unknown_block_keys = block_key_set - set(self.active_layers)
+        if unknown_block_keys:
+            raise ValueError(f"allocate_block_keys contains inactive layers: {sorted(unknown_block_keys)}")
         for lid in self.active_layers:
-            bk = torch.zeros(
-                (1, self.num_k_heads, self.max_blocks, self.head_dim),
-                dtype=dtype,
-                device=device,
-            )
             pr = torch.zeros(
                 (1, self.num_k_heads, self.block_size, self.head_dim),
                 dtype=dtype,
                 device=device,
             )
-            _mark_static(bk)
-            _mark_static(pr)
-            self._block_keys[lid] = bk
-            self._pending_raw[lid] = pr
+            _mark_static(pr); self._pending_raw[lid] = pr
+            if lid not in block_key_set:
+                continue
+            bk = torch.zeros(
+                (1, self.num_k_heads, self.max_blocks, self.head_dim),
+                dtype=dtype,
+                device=device,
+            )
+            _mark_static(bk); self._block_keys[lid] = bk
         for lid in self.unrot_layers:
             if lid not in self._block_keys:
                 raise ValueError(f"unrot_layer {lid} must be in active_layers={self.active_layers}")
@@ -82,6 +88,9 @@ class StaticIndexerKVCache:
             self._unrot_block_keys[lid] = ubk
 
     def has_layer(self, layer_idx: int) -> bool:
+        return int(layer_idx) in self.active_layers
+
+    def has_bf16_block_cache(self, layer_idx: int) -> bool:
         return int(layer_idx) in self._block_keys
 
     def has_unrot_layer(self, layer_idx: int) -> bool:
@@ -164,7 +173,7 @@ class StaticIndexerKVCache:
         """Branchless, zero-host-sync, CUDA-Graph-safe 1-token update into static buffers."""
         lid = int(layer_idx)
         r = self.block_size
-        bk = self._block_keys[lid]
+        bk = self._block_keys.get(lid)
         pr = self._pending_raw[lid]
 
         q_p = q_pos.reshape(1).to(torch.long)
@@ -184,15 +193,19 @@ class StaticIndexerKVCache:
         roped = apply_rope_from_positions(
             normed, blk_start_pos, rope_theta, rotary_dim=rotary_dim
         )
-        bk.index_copy_(2, blk_idx, roped)
-        return bk
+        if bk is not None:
+            bk.index_copy_(2, blk_idx, roped)
+            return bk
+        # INT8-only / selective BF16 callers receive current pooled/rotated blocks
+        # without allocating or retaining full BF16 `[Hkv,max_blocks,D]` history.
+        return roped
 
     def allocated_bytes(self) -> int:
         total = 0
         for lid in self.active_layers:
-            bk = self._block_keys[lid]
+            bk = self._block_keys.get(lid)
             pr = self._pending_raw[lid]
-            total += bk.numel() * bk.element_size() + pr.numel() * pr.element_size()
+            total += (bk.numel() * bk.element_size() if bk is not None else 0) + pr.numel() * pr.element_size()
         for ubk in self._unrot_block_keys.values():
             total += ubk.numel() * ubk.element_size()
         return total

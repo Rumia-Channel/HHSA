@@ -223,6 +223,33 @@ class StaticPrePaddedInt8KeyCache:
         self.k_scale.index_copy_(0, blk_idx, sc.view(1))
 
     @torch.no_grad()
+    def update_slot_from_block_inplace(
+        self,
+        k_block: torch.Tensor,
+        q_pos_buf: torch.Tensor,
+        *,
+        block_size: int = 4,
+        eps: float = 1e-8,
+    ) -> None:
+        """Quantize currently returned `[1,Hkv,1,D]` block(s); no BF16 cache required.
+
+        First KV head per slot is quantized in INT8 layouts whose key head count is
+        one; multi-KV INT8 currently uses `update_slot_from_float_inplace` full
+        source. This API exists for conditional no-BF16 Indexer paths and keeps
+        all indexing branchless + CUDA-Graph-safe.
+        """
+        rows = k_block.view(-1, self.d_idx).to(torch.float32)
+        if rows.numel() == 0: return
+        row = rows[:1] if rows.shape[0] != self.max_blocks else rows.index_select(
+            0,
+            torch.div(q_pos_buf.reshape(1).to(torch.long), int(block_size), rounding_mode="floor").clamp(0, self.max_blocks - 1),
+        )
+        amax = row.abs().amax(dim=-1, keepdim=True); sc = amax.clamp_min(float(eps)) / 127.0
+        qi8 = torch.round(row / sc).clamp(-127.0, 127.0).to(torch.int8)
+        blk_idx = torch.div(q_pos_buf.reshape(1).to(torch.long), int(block_size), rounding_mode="floor").clamp(0, self.max_blocks - 1)
+        self.k_i8_pad[:, : self.d_idx].index_copy_(0, blk_idx, qi8); self.k_scale.index_copy_(0, blk_idx, sc.view(1))
+
+    @torch.no_grad()
     def stage_query_inplace(
         self, q_idx: torch.Tensor, w_idx: torch.Tensor, *, eps: float = 1e-8
     ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:

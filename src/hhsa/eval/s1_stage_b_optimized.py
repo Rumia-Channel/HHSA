@@ -234,10 +234,12 @@ def _snapshot_indexer_tail(
     """Capture live views + clones for post-prefill Indexer cache tail restoration."""
     pairs: list[tuple[torch.Tensor, torch.Tensor]] = []
     for lid in backend.leader_layers:
-        bk_tail = backend.indexer_cache.block_keys(lid)[:, :, start_blk:, :]
         pr = backend.indexer_cache.pending_raw(lid)
-        pairs.append((bk_tail, bk_tail.detach().clone()))
         pairs.append((pr, pr.detach().clone()))
+        if hasattr(backend.indexer_cache, "has_bf16_block_cache") and not backend.indexer_cache.has_bf16_block_cache(lid):
+            continue
+        bk_tail = backend.indexer_cache.block_keys(lid)[:, :, start_blk:, :]
+        pairs.append((bk_tail, bk_tail.detach().clone()))
     return pairs
 
 
@@ -293,13 +295,12 @@ def _snapshot_indexer_blocks(
     start_blk: int,
     end_blk: int,
 ) -> dict[int, torch.Tensor]:
-    return {
-        lid: backend.indexer_cache.block_keys(lid)[:, :, start_blk:end_blk, :]
-        .detach()
-        .to(device="cpu", dtype=torch.float32)
-        .clone()
-        for lid in backend.leader_layers
-    }
+    out: dict[int, torch.Tensor] = {}
+    for lid in backend.leader_layers:
+        if hasattr(backend.indexer_cache, "has_bf16_block_cache") and not backend.indexer_cache.has_bf16_block_cache(lid):
+            continue
+        out[lid] = backend.indexer_cache.block_keys(lid)[:, :, start_blk:end_blk, :].detach().to(device="cpu", dtype=torch.float32).clone()
+    return out
 
 
 def _compare_tensor_maps(

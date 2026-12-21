@@ -125,3 +125,14 @@ def test_int8_update_slot_zero_tiny_and_scaled_rows_match_prefill(value: float):
     actual.update_slot_from_float_inplace(k_blk, torch.tensor([blk_idx * 4]), block_size=4)
     assert torch.equal(actual.k_i8_pad[blk_idx], reference.k_i8_pad[blk_idx])
     assert torch.isclose(actual.k_scale[blk_idx], reference.k_scale[blk_idx])
+
+
+def test_int8_only_static_indexer_omits_bf16_block_keys_without_losing_pending_raw_or_int8():
+    torch = pytest.importorskip("torch")
+    from hhsa.cache.static_candidate_cache import StaticIndexerKVCache
+
+    common = dict(active_layers=[3], max_cache_len=32, block_size=4, num_k_heads=1, head_dim=16, dtype=torch.float32, device="cpu")
+    ordinary = StaticIndexerKVCache(**common)
+    int8_only = StaticIndexerKVCache(**common, allocate_block_keys=[]); assert ordinary._block_keys and not int8_only._block_keys; assert int8_only.pending_raw(3) is not None; assert int8_only.allocated_bytes() < ordinary.allocated_bytes()
+    new_key = torch.randn(1, 1, 1, 16); q_pos = torch.tensor([3]); out = int8_only.decode_update_inplace(3, new_key, q_pos, k_norm=None, rope_theta=1_000_000.0); assert out.shape == (1, 1, 1, 16); assert not int8_only._block_keys
+    cache = StaticPrePaddedInt8KeyCache(max_blocks=32, h_idx=16, d_idx=16, token_budget=16, device="cpu"); cache.update_slot_from_block_inplace(out, q_pos, block_size=4); assert cache.k_scale[0].item() > 0

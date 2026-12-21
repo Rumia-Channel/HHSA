@@ -417,6 +417,9 @@ class StaticFusedSparseBackend:
             dtype=dtype,
             device=device,
             unrot_layers=tuple(self.leader_rel_dist_clamp.keys()),
+            allocate_block_keys=(
+                [int(x) for x in (rerank_followers or ())] if bool(use_int8_indexer) else None
+            ),
         )
         self.candidate_buf = StaticCandidateBuffer(
             leader_layers=self.leader_layers,
@@ -596,9 +599,14 @@ class StaticFusedSparseBackend:
             if lid in self.int8_caches:
                 self._audit_counts["int8_leader_calls"] += 1
                 int8_cache = self.int8_caches[lid]
-                int8_cache.update_slot_from_float_inplace(
-                    blk_keys, q_pos, block_size=self.block_size
-                )
+                if self.indexer_cache.has_bf16_block_cache(lid):
+                    int8_cache.update_slot_from_float_inplace(
+                        blk_keys, q_pos, block_size=self.block_size
+                    )
+                else:
+                    int8_cache.update_slot_from_block_inplace(
+                        blk_keys, q_pos, block_size=self.block_size
+                    )
                 k_l = self.token_budget_per_layer[lid]
                 c_l = self.candidate_budget_per_leader[lid]
                 w_vec = (
@@ -749,6 +757,12 @@ class StaticFusedSparseBackend:
             "leader_layers": list(self.leader_layers),
             "use_int8_indexer": bool(self.use_int8_indexer),
             "int8_leader_layers": sorted(int(k) for k in self.int8_caches.keys()),
+            "bf16_leader_calls": int(self._audit_counts.get("bf16_leader_calls", 0)),
+            "bf16_indexer_block_cache_layers": sorted(int(k) for k in getattr(self.indexer_cache, "_block_keys", {}).keys()),
+            "bf16_indexer_block_cache_bytes": int(sum(t.numel() * t.element_size() for t in getattr(self.indexer_cache, "_block_keys", {}).values())),
+            "bf16_indexer_dual_retention_int8_leaders": sorted(
+                int(lid) for lid in self.int8_caches.keys() if int(lid) in getattr(self.indexer_cache, "_block_keys", {})
+            ),
             "kivi_num_splits": int(self.kivi_num_splits),
             "bf16_num_splits": int(self.bf16_num_splits),
             "cache_dtype": str(self.dtype),
