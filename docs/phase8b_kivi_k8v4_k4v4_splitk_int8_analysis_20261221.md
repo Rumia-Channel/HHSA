@@ -114,8 +114,12 @@ integer scoring after quantized keys/queries, **not** exact full-precision selec
 
 INT8 Indexer replaces BF16 block-key scoring with quantized K/Q + scales.  Let original
 block score `m`, INT8 approximation `m_int8=m+η`, `|η|≤ε_int8`.  The same K-th
-margin + noise analysis applies, with `ε_total = ε_KIVI_K + ε_int8` when KIVI K
-quantization and Indexer K quantization coexist.  Reduced Indexer byte reads
+margin + noise analysis applies with `ε_topK = ε_int8_indexer`; Indexer keys drive
+selection. KIVI K/V quantization perturbs output *after* `S` is chosen (and can separately
+change `S` if Indexer reads KIVI K) but does **not** add KIVI K noise to block-score `m`
+unless it actually enters Indexer scoring. Add independent output error
+`E_total = E_sparse + E_KIVI_quant_on_fixed_S + E_selection_from_Indexer` rather than
+conflating sources. Reduced Indexer byte reads
 (`BF16 D_idx` → `INT8 D_idx + scale`) are only a **memory-transfer hypothesis**;
 only exact integer accumulation inside `fused_int8_tc_indexer_select` does not imply
 INT8 tensor-core speedup.  Current implementation rejects `leader_rel_dist_clamp`
@@ -169,14 +173,14 @@ Split-K `bf16_num_splits`, KIVI `kivi_num_splits`, actual Split-K dispatch count
 Per generated token:
 
 ```text
-FLOPs_Dense = 2 S D Hq                         [QKᵀ + P·V]
-FLOPs_HHSA  = 2 K D Hq + FLOPs_selection + FLOPs_dequant + FLOPs_scaling + FLOPs_splitK_reduce
+FLOPs_Dense = 4 S D Hq                         [QKᵀ + P·V; multiply + accumulate = 2 FLOPs each]
+FLOPs_HHSA  = 4 K D Hq + FLOPs_selection + FLOPs_dequant + FLOPs_scaling + FLOPs_splitK_reduce
 FLOPs_KIVI  = FLOPs_HHSA_with_KIVI_KV + FLOPs_KIVI_unpack + FLOPs_scale + FLOPs_zero_point
 ```
 
 Q/K/V projections + output projection + LM head + other full model + GDN/sliding layers
 are excluded here.  `FLOPs_selection`, `FLOPs_scaling`, etc. are estimates or measured
-overlays; lower K reducing `2KD Hq` does not prove total model FLOPs speedup.
+overlays; lower K reducing `4KD Hq` does not prove total model FLOPs speedup.
 Sparse selection itself can cost `O(S?)`, `O(C?)`, `O(C·D_idx·H_idx?)`, or reuse leader
 pools depending implementation; **current HHSA reads `C_blocks` scoring + K expansion,
 not necessarily `O(S)`, but exact cost requires runtime measurement.**  Simple implemented
@@ -260,7 +264,7 @@ More explicitly scenario KV+metadata+overhead `F=K·a_scenario + FixedOverhead`.
   overhead dominates, `S*` moves upward; if K/V saving is insufficient, speedup at
   any tested S is not guaranteed.  `S*_FLOPs`, `S*_memory`, `S*_E2E` differ.
 - `K` break-even conditions per layer: `a_dense S > K a_scenario + FixedScenarioOverhead`
-  [memory]; `2KD Hq + HHSAOverhead < 2SD Hq` or `K < S - HHSAOverhead/(2D Hq)`
+  [memory]; `4KD Hq + HHSAOverhead < 4SD Hq` or `K < S - HHSAOverhead/(4D Hq)`
   [attention FLOPs] but HHSA selection can dominate; total model speedup requires
   `T_X(S) < T_Dense(S)`, quality gates, actual K/C per layer, measured R*.
 - `R` break-even `R*` cannot be inferred from `W(R)` formula alone; requires measured
@@ -319,33 +323,33 @@ VRAM reduction.  No result is asserted until run artifacts are checked + saved.
 ## 7. Counterexamples and failure conditions
 
 1. `K < S`, KIVI bytes/token lower, total E2E slower because Indexer + Split-K +
-   metadata + selection + quantization cost exceeds saved KV reads.  
+   metadata + selection + quantization cost exceeds saved KV reads.
 2. `K≈S`, no sparse reduction; KIVI adds quantization + metadata + reduction and can
-   increase memory + latency.  
-3. Main KV reduced but `bf16_reserved_kv_bytes` or `bf16_active_kv_bytes` nonzero,
-   indicating BF16 dual retention; `live_bytes` only not enough.  `keys` / `values`
-   non-`None` on KIVI full-attention layers fails.  `quant_metadata`, sink/residual,
-   Split-K, Indexer, CUDA Graph reserved bytes may erase peak savings.  
+   increase memory + latency.
+3. Main KV reduced but `keys` / `values` are non-`None`, indicating BF16 dual retention;
+   `live_bytes` only not enough. `bf16_reserved_kv_bytes` + `bf16_active_kv_bytes` are
+   counterfactual uncompressed-equivalent sizes, **not** actual BF16 K/V buffers. `quant_metadata`,
+   sink/residual, Split-K, Indexer, CUDA Graph reserved bytes may erase peak savings.
 4. `silent_fallbacks >0`, `bf16_leader_calls` on intended INT8, BF16 path on KIVI,
    `kivi_decode_calls=0`, `int8_leader_calls=0`, `kivi_num_splits` not applied,
-   dispatch counts contradict requested mode.  
+   dispatch counts contradict requested mode.
 5. Top-K selection changed by quantization noise despite small K/V payload saving;
    boundary `m < δ_j-δ_i` / `m < 2ε`, output error + retrieval loss; K8V4 better than
-   K4V4 cannot be inferred.  
+   K4V4 cannot be inferred.
 6. Split-K `R` increases workspace + reduction traffic without reducing serial scan;
    accumulation numeric drift; `R=1` lower resource but slower; `R` does not offset
-   KIVI quantization error or selection changes.  
+   KIVI quantization error or selection changes.
 7. Quality passes point ΔNLL but bootstrap CI upper fails `.03`, retrieval drop >
    `2.0 pp`, one hard book fails, PPL etc. fails; K/C allocator optimizing only
-   proxy output error doesn't imply formal quality + speed + VRAM Pareto point.  
+   proxy output error doesn't imply formal quality + speed + VRAM Pareto point.
 8. Calibration used dev/test/sealed test, other corpus, post-hoc book removal,
    hardcoded model-specific K/C or layer ids, ignored actual per-layer K/C + C sharing,
    cross-layer effects, measured-latency + memory constraints, or claimed
-   unconditional global optimality.  Verified P1 greedy counterexample applies.  
+   unconditional global optimality.  Verified P1 greedy counterexample applies.
 9. **Correctness negative:** any CPU/synthetic condition not measured on real GPU;
    any historical speedup not matching current `R`, `K/C`, `S`, KIVI mode, INT8,
    hardware, graph, warmup, repeats, generated tokens, model, scope, quality +
-   memory conditions.  
+   memory conditions.
 10. **Simple-regression negative:** accidentally converting QAT-unquantized BF16
     checkpoint into Q4_0, KIVI K8V4 confusion with real Q4_0 Backbone, D512 /
     Gemma4Unified / KV sharing assumption, frozen-Backbone violation.

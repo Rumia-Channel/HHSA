@@ -135,23 +135,28 @@ def estimate_layer_decode_cost(scenario: str, cfg: CostConfig) -> CostBreakdown:
     kivi = _is_kivi(scenario)
     int8 = scenario in _INT8_SCENARIOS if cfg.int8_indexer is None else bool(cfg.int8_indexer)
     read_len = S if scenario == DENSE else K
-    attention_flops = float(2 * read_len * D * Hq)
+    attention_flops = float(4 * read_len * D * Hq)  # QK^T + PV; two FMA per scalar = 2 FLOPs per FMA
     selection_flops = 0.0
     dequantization_flops = 0.0
     indexer_bf16_bytes = 0.0
     indexer_int8_bytes = 0.0
     if scenario != DENSE:
         D_idx = int(cfg.indexer_head_dim or D); H_idx = int(cfg.indexer_heads or Hq)
-        C_blocks = max(1, (C + B - 1) // B)
-        # Analytical block scoring upper estimate; actual Triton FLOPs, leader /
-        # follower reuse, mandatory sinks/current blocks require measurement.
-        selection_flops = float(C_blocks * D_idx * H_idx + C_blocks * H_idx * (1 if scenario != DENSE else 0))
+        C_blocks = max(1, (C + B - 1) // B); S_blocks = max(1, (S + B - 1) // B)
+        # Actual leader scoring scans S blocks; rerank followers only scan C.
+        # Without per-arm leader/follower ratios, use leader scans as estimate;
+        # actual FLOPs, mandatory sinks/current blocks require measurement.
+        scan_blocks = S_blocks
+        # Selection D·Q MACs per query head per scanned block; count two FLOPs per FMA.
+        selection_flops = float(2 * scan_blocks * D_idx * H_idx)
         if int8:
-            selection_flops += float(C_blocks * H_idx)  # scale/unpack overhead estimate
             # INT8 tensor-core acceleration is not claimed; only byte savings.
-            indexer_int8_bytes = float(C_blocks * D_idx * H_idx + 4 * C_blocks * H_idx)
+            indexer_int8_bytes = float(scan_blocks * D_idx + 4 * scan_blocks)
         else:
-            indexer_bf16_bytes = float(C_blocks * D_idx * H_idx * dt)
+            indexer_bf16_bytes = float(scan_blocks * D_idx * dt)
+        # Retained leader pool reads + top-k output separately need measurement; C
+        # affects pool restriction + possible reranking, not leader initial scan.
+        _ = C_blocks
     if kivi:
         key_bits, value_bits = kivi_key_value_bits(scenario, dt)
         kv_bytes_per_token = float(((key_bits + value_bits) / 8.0) * D * Hkv)
@@ -168,8 +173,8 @@ def estimate_layer_decode_cost(scenario: str, cfg: CostConfig) -> CostBreakdown:
     if kivi and cfg.kivi_sink_residual_tokens > 0:
         # Current KIVI sink + recent-window retention is BF16; per-token streaming
         # contribution is an explicitly configurable estimate, not a reserved total.
-        sink_residual_bytes = float(2 * dt * D * Hkv * max(0, cfg.kivi_sink_residual_tokens) / max(1, S))
-    splitk_workspace = kivi_splitk_workspace_bytes(Hq, D, R) if kivi or scenario != DENSE else 0
+        sink_residual_bytes = float(2 * dt * D * Hkv * max(0, cfg.kivi_sink_residual_tokens))
+    splitk_workspace = kivi_splitk_workspace_bytes(Hq, D, R) if R > 1 and (kivi or scenario != DENSE) else 0
     splitk_workspace_bytes_transfer = float(splitk_workspace * 2) if splitk_workspace else 0.0
     total_memory_bytes = (
         attention_kv_bytes + kivi_metadata_bytes + sink_residual_bytes

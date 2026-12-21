@@ -44,9 +44,9 @@ def test_dense_hhsa_and_kivi_operation_counts_memory_transfers_and_workspace():
     dense = estimate_layer_decode_cost(DENSE, base)
     sparse = estimate_layer_decode_cost(HHSA, base)
     kivi = estimate_layer_decode_cost(KIVI_K8V4, base)
-    assert dense.attention_flops == pytest.approx(2 * S * D * Hq)
-    assert sparse.attention_flops == pytest.approx(2 * K * D * Hq)
-    assert kivi.attention_flops == pytest.approx(2 * K * D * Hq)
+    assert dense.attention_flops == pytest.approx(4 * S * D * Hq)
+    assert sparse.attention_flops == pytest.approx(4 * K * D * Hq)
+    assert kivi.attention_flops == pytest.approx(4 * K * D * Hq)
     assert dense.attention_kv_bytes_transfer == pytest.approx(2 * S * D * Hkv * base.dtype_bytes)
     assert sparse.attention_kv_bytes_transfer == pytest.approx(2 * K * D * Hkv * base.dtype_bytes)
     assert kivi.total_memory_bytes_transfer_estimate >= kivi.attention_kv_bytes_transfer
@@ -99,6 +99,16 @@ def test_break_even_context_length_formula_and_boundary_conditions():
     assert overhead_star == pytest.approx(3.0)  # F/A=S*, A=2, F=K*KV2 + overhead4 = 6
     with pytest.raises(ValueError):
         break_even_context_len(scenario=DENSE, k_tokens=1, num_q_heads=1, head_dim=1)
+
+
+def test_leader_scans_full_context_s_blocks_not_only_c_pool_and_splitk_r1_has_no_workspace():
+    base = CostConfig(context_len=128 * 1024, k_tokens=16 * 1024, c_candidates=16 * 1024, block_size=4, num_q_heads=16, head_dim=512, num_kv_heads=1, splitk_num_splits=1)
+    cost = estimate_layer_decode_cost(KIVI_K8V4, base); B = base.block_size; S_blocks = base.context_len // B; D_idx = base.head_dim; H_idx = base.num_q_heads
+    assert cost.selection_flops_estimate == pytest.approx(2 * S_blocks * D_idx * H_idx)
+    assert cost.selection_flops_estimate != pytest.approx(2 * ((base.c_candidates + B - 1) // B) * D_idx * H_idx)
+    assert cost.splitk_workspace_bytes == 0 and cost.splitk_workspace_bytes_transfer == 0
+    sink = estimate_layer_decode_cost(KIVI_K8V4, CostConfig(context_len=128 * 1024, k_tokens=256, kivi_sink_residual_tokens=132, num_q_heads=1, head_dim=512))
+    per_token = 2 * sink.num_kv_heads * sink.head_dim * 2; assert sink.kivi_sink_residual_bytes_transfer == pytest.approx(132 * per_token); assert sink.kivi_sink_residual_bytes_transfer != pytest.approx(132 * per_token / base.context_len)
 
 
 def test_synthetic_break_even_condition_matches_bytes():
