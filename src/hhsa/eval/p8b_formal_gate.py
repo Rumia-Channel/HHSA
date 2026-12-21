@@ -2716,6 +2716,13 @@ def run_evaluation(args: argparse.Namespace) -> int:
     budget_policy_meta: dict[str, Any] | None = None
     if args.budget_policy_json is not None:
         raw_pol = json.loads(Path(args.budget_policy_json).read_text(encoding="utf-8"))
+        measurement_kind = str(raw_pol.get("measurement_kind", "unspecified")).lower()
+        if measurement_kind in {"synthetic", "mock", "synthetic_mock", "unverified", "not_measured"}:
+            raise ValueError(f"policy measurement_kind={measurement_kind!r}; synthetic/unverified policy cannot drive formal evaluation")
+        if raw_pol.get("calibration_source") != "train_corpus_v2":
+            raise ValueError("budget policy calibration_source must be train_corpus_v2")
+        if raw_pol.get("split") in ("dev", "test", "sealed_test") or raw_pol.get("source_split") in ("dev", "test", "sealed_test"):
+            raise ValueError("budget policy source split must be train_corpus_v2/train, not dev/test/sealed")
         pol_k = {int(k): int(v) for k, v in (raw_pol.get("k_per_layer") or {}).items()}
         pol_c = {int(k): int(v) for k, v in (raw_pol.get("c_per_leader") or {}).items()}
         pol_k.update(layer_k_overrides)

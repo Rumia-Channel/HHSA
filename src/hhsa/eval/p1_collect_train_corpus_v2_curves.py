@@ -16,12 +16,12 @@ optimization is not inferred from independent per-layer curves.** Optional aux f
 `latency_ms`) are measured only when callbacks are provided; absent fields remain absent
 and named optimizer signals reject missing data. Aux K curves use same `K,C` conditions.
 
-C curves use `measure_c_output_rel_l2(leader,K_fixed,C)`, `measure_c_latency_ms`, 
+C curves use `measure_c_output_rel_l2(leader,K_fixed,C)`, `measure_c_latency_ms`,
 `leader_layers`, `k_fixed`, `c_candidates per leader`. Shared C + K interactions need
 joint measurement + appropriate optimizer; this restricted collector cannot manufacture
 full K/C curves. Calibration source `train_corpus_v2`, split train; output policy never
 overwrites; policy emits `k_per_layer`,`c_per_leader`,`method`,`calibration_source` for
-`p8b_formal_gate --budget-policy-json`. 
+`p8b_formal_gate --budget-policy-json`.
 """
 
 from __future__ import annotations
@@ -73,12 +73,18 @@ def collect_layer_curves(
     k_fixed: int = 1, k_fixed_per_leader: Mapping[int, int] | None = None,
     c_candidates: Mapping[int, Sequence[int]] | Sequence[int] | None = None,
     calibration_source: str = TRAIN_CORPUS_V2, corpus_dir: Path | str | None = None,
-    verify_corpus_sha256: bool = False,
+    verify_corpus_sha256: bool = False, measurement_kind: str = "unverified",
+    measurement_verified: bool = False, measurement_provenance: object | None = None,
 ) -> tuple[list[LayerCurve], list[CCurve]]:
     if calibration_source != TRAIN_CORPUS_V2: raise ValueError("calibration_source must be train_corpus_v2")
+    kind = str(measurement_kind).strip().lower();
+    if kind not in {"unverified", "synthetic", "mock", "measured", "verified"}: raise ValueError(f"unknown measurement_kind {measurement_kind!r}")
+    if verify_corpus_sha256 and corpus_dir is None: raise ValueError("canonical SHA verification requires actual train_corpus_v2 corpus_dir; cannot verify None")
+    source_verified = False
+    if corpus_dir is not None:
+        validate_train_corpus_v2(corpus_dir, verify_sha256=verify_corpus_sha256); source_verified = bool(verify_corpus_sha256)
     layers = [int(x) for x in layer_indices]
     if not layers or len(layers) != len(set(layers)): raise ValueError("layer_indices must be nonempty unique arbitrary ids")
-    if corpus_dir is not None: validate_train_corpus_v2(corpus_dir, verify_sha256=verify_corpus_sha256)
     aux = dict(aux_measures or {}); unknown = set(aux) - AUX_FIELDS
     if unknown: raise ValueError(f"unknown aux measurement fields: {sorted(unknown)}")
     curves: list[LayerCurve] = []
@@ -103,7 +109,7 @@ def collect_layer_curves(
             elif isinstance(c_candidates,Sequence) and c_candidates: raw_c=c_candidates
             elif c_candidates is not None: raw_c=[int(c_candidates)]
             else: raw_c=[k_here]
-            cs=_ints(raw_c,"c_candidates",lid); outputs=[]; latency=[]; 
+            cs=_ints(raw_c,"c_candidates",lid); outputs=[]; latency=[];
             for candidate_c in cs:
                 outputs.append(_finite_nonnegative(measure_c_output_rel_l2(lid,k_here,candidate_c),"C output_rel_l2"))
                 if measure_c_latency_ms is not None: latency.append(_finite_nonnegative(measure_c_latency_ms(lid,k_here,candidate_c),"C latency_ms"))
@@ -119,7 +125,7 @@ def collect_and_calibrate(
 ) -> dict[str,object]:
     """Collect measured train-only curves → unchanged discrete optimizer → policy JSON."""
     curves,c_curves=collect_layer_curves(layer_indices=layer_indices,k_candidates=k_candidates,measure_output_rel_l2=measure_output_rel_l2,measure_latency_ms=measure_latency_ms,aux_measures=aux_measures,corpus_dir=corpus_dir,verify_corpus_sha256=verify_corpus_sha256,**collector_kwargs)  # type: ignore[arg-type]
-    result=calibrate_layerwise_budget(curves,total_token_budget=int(total_token_budget),signal=signal,total_latency_budget=total_latency_budget,total_c_budget=total_c_budget,c_curves=c_curves,follower_to_leader=follower_to_leader,rerank_followers=rerank_followers,calibration_source=TRAIN_CORPUS_V2); policy=result.to_policy(); policy.update({"calibration_source":TRAIN_CORPUS_V2,"split":"train","source_corpus":TRAIN_CORPUS_V2})
+    result=calibrate_layerwise_budget(curves,total_token_budget=int(total_token_budget),signal=signal,total_latency_budget=total_latency_budget,total_c_budget=total_c_budget,c_curves=c_curves,follower_to_leader=follower_to_leader,rerank_followers=rerank_followers,calibration_source=TRAIN_CORPUS_V2); policy=result.to_policy(); kind=str(collector_kwargs.get("measurement_kind","unverified")).lower(); verified=bool(collector_kwargs.get("measurement_verified",False)); provenance=collector_kwargs.get("measurement_provenance"); source_verified=bool(corpus_dir is not None and verify_corpus_sha256); formal=bool(source_verified and kind in {"measured","verified"} and verified and provenance); policy.update({"calibration_source":TRAIN_CORPUS_V2,"split":"train","source_corpus":TRAIN_CORPUS_V2,"measurement_kind":kind,"measurement_verified":verified,"source_verified":source_verified,"measurement_provenance":provenance or {},"formal_train_corpus_v2":formal,"provenance_status":"formal_train_corpus_v2_verified" if formal else kind if kind in {"synthetic","mock","measured","verified"} else "unverified"})
     if output_path is not None:
         out=Path(output_path); out.parent.mkdir(parents=True,exist_ok=True)
         with out.open("x",encoding="utf-8") as f:f.write(json.dumps(policy,indent=2,sort_keys=True)+"\n")

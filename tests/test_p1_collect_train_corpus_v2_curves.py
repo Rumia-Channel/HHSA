@@ -44,3 +44,20 @@ def test_collector_output_can_roundtrip_through_existing_curves_json(tmp_path: P
     corpus=tmp_path/"train_corpus_v2"; corpus.mkdir(); curves=[]; 
     for lid,ks in ((47,(1,4,16)),(5,(1,4,16))): curves.append({"layer_idx":lid,"k_candidates":list(ks),"output_rel_l2":[1.0,.5,.4]})
     source=tmp_path/"curves.json"; source.write_text(json.dumps({"calibration_source":TRAIN_CORPUS_V2,"split":"train","curves":curves})); output=tmp_path/"out_policy.json"; policy=calibrate_from_curves_json(source,total_token_budget=8,corpus_dir=corpus,output_path=output); assert set(policy["k_per_layer"])=={"5","47"}  # type: ignore[arg-type]
+
+
+def test_calibration_provenance_never_equates_synthetic_mock_unverified_or_corpus_dir_none_with_formal_train(tmp_path: Path):
+    for kind in ("synthetic","mock","unverified"):
+        policy=collect_and_calibrate(layer_indices=[0],k_candidates=[1],measure_output_rel_l2=lambda _l,_k,_c:1.0,total_token_budget=1,measurement_kind=kind,measurement_verified=True,measurement_provenance={"sample_ids":["synthetic"]})
+        assert policy["measurement_kind"]==kind; assert policy["measurement_verified"] is True; assert policy["formal_train_corpus_v2"] is False; assert policy["source_verified"] is False; assert policy["measurement_provenance"]=={"sample_ids":["synthetic"]}; assert policy["provenance_status"]!="formal_train_corpus_v2_verified"
+    policy=collect_and_calibrate(layer_indices=[0],k_candidates=[1],measure_output_rel_l2=lambda _l,_k,_c:1.0,total_token_budget=1,measurement_kind="measured",measurement_verified=False); assert policy["measurement_kind"]=="measured"; assert policy["measurement_verified"] is False; assert policy["formal_train_corpus_v2"] is False; assert policy["provenance_status"]=="measured"
+    with pytest.raises(ValueError,match="canonical SHA verification"): collect_and_calibrate(layer_indices=[0],k_candidates=[1],measure_output_rel_l2=lambda _l,_k,_c:1.0,total_token_budget=1,verify_corpus_sha256=True,corpus_dir=None)
+
+
+def test_formal_train_corpus_v2_policy_requires_real_source_canonical_sha_measurement_kind_verified_and_data_linkage(tmp_path: Path,monkeypatch:pytest.MonkeyPatch):
+    import hhsa.eval.p1_collect_train_corpus_v2_curves as module
+    corpus=tmp_path/"train_corpus_v2"; corpus.mkdir(); checked=[]
+    def fake_validate(path: Path|str,*,verify_sha256:bool=False): checked.append((str(path),verify_sha256)); return Path(path)
+    monkeypatch.setattr(module,"validate_train_corpus_v2",fake_validate); linkage={"split":"train","source_corpus":"train_corpus_v2","source_sha256":"80af45e0eabe7fe23cd3fe0eea71de1a7d3fb642040bf2a13276a47bf86a9c73","train_jsonl_sha256":"de6f2103317619a4c34205d048f5932390cf5b24812bcfae67471d8d0d0baab4","sample_ids":["train_doc_001"],"conditions":{"k_candidates":"measured","c_candidates":"measured","checkpoint":"sha-pinned","output_rel_l2":"paired per-layer Dense vs HHSA"}}
+    policy=collect_and_calibrate(layer_indices=[0],k_candidates=[1],measure_output_rel_l2=lambda _l,_k,_c:1.0,total_token_budget=1,corpus_dir=corpus,verify_corpus_sha256=True,measurement_kind="measured",measurement_verified=True,measurement_provenance=linkage); assert policy["formal_train_corpus_v2"] is True; assert policy["source_verified"] is True; assert policy["measurement_verified"] is True; assert policy["measurement_kind"]=="measured"; assert policy["measurement_provenance"]==linkage; assert checked==[(str(corpus),True)]; assert policy["provenance_status"]=="formal_train_corpus_v2_verified"; assert policy["calibration_source"]=="train_corpus_v2"; assert policy["split"]=="train"; assert policy["source_corpus"]=="train_corpus_v2"
+    unverified=collect_and_calibrate(layer_indices=[0],k_candidates=[1],measure_output_rel_l2=lambda _l,_k,_c:1.0,total_token_budget=1,corpus_dir=corpus,verify_corpus_sha256=True,measurement_kind="mock",measurement_verified=True,measurement_provenance=linkage); assert unverified["formal_train_corpus_v2"] is False; assert unverified["measurement_kind"]=="mock"
