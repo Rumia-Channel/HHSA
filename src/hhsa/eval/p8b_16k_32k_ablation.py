@@ -1025,7 +1025,13 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
                 num_q_heads=num_q_heads, head_dim=head_dim, device=device, num_splits=16
             )
             return backend, lambda: _new_cache(cache_len_local)
-        if arm.kv_quant_mode == "k8v4":
+        if arm.kv_quant_mode in ("k8v4", "k4v4"):
+            if arm.use_superblock or arm.use_sparse_prefill_2d:
+                raise ValueError(
+                    f"Arm {arm.arm_id}: KIVI mode {arm.kv_quant_mode!r} does not support "
+                    "use_superblock or use_sparse_prefill_2d (refusing silent fallback)"
+                )
+            kivi_mode_name = "kivi_k8v4" if arm.kv_quant_mode == "k8v4" else "kivi_k4v4"
             backend = StaticFusedSparseBackend(
                 indexer_bank=bank,
                 full_attention_layers=full_attn_layers,
@@ -1038,13 +1044,24 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
                 enforce_sink_in_sel=True,
                 dtype=torch.bfloat16,
                 device=device,
+                kivi_num_splits=16,
+                bf16_num_splits=16,
+                use_int8_indexer=bool(arm.use_int8_indexer),
                 num_q_heads=num_q_heads,
                 head_dim=head_dim,
+                token_budget_per_layer=(budgets.k_per_layer if arm.use_adaptive_kc else None),
+                candidate_budget_per_leader=(budgets.c_per_leader if arm.use_adaptive_kc else None),
             )
+            if arm.use_adaptive_kc and backend.token_budget_per_layer != budgets.k_per_layer:
+                raise RuntimeError(
+                    f"Adaptive K/C mismatch on {arm.arm_id}: {backend.token_budget_per_layer} != {budgets.k_per_layer}"
+                )
+            if arm.use_int8_indexer and not backend.int8_caches:
+                raise RuntimeError(f"INT8 Indexer failed to initialize on {arm.arm_id}")
 
             def _new_kivi_cache() -> Any:
                 return make_hybrid_kivi_static_cache_for_mode(
-                    "kivi_k8v4", model_config=model.config, max_cache_len=cache_len_local
+                    kivi_mode_name, model_config=model.config, max_cache_len=cache_len_local
                 )
 
             return backend, _new_kivi_cache
@@ -1168,6 +1185,7 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
         ttft_samples: list[float] = []
         tpot_samples: list[float] = []
         kv_live_mib = 0.0
+        runtime_audit_last: dict[str, Any] = {}
         for rep in range(speed_repeats):
             if hasattr(backend, "reset_state"):
                 backend.reset_state()
@@ -1191,6 +1209,8 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
                     ((time.perf_counter() - t_dec0) * 1000.0) / max(1, gen_tokens)
                 )
                 kv_live_mib = max(kv_live_mib, _cache_live_mib(cache))
+                if hasattr(backend, "runtime_audit"):
+                    runtime_audit_last = backend.runtime_audit(cache=cache)
             del cache
             gc.collect()
             torch.cuda.empty_cache()
@@ -1225,8 +1245,16 @@ def evaluate_ablation_suite(args: argparse.Namespace) -> dict[str, Any]:
             "peak_vram_mib": round(peak_vram_mib, 2),
             "kv_cache_live_mib": kv_live_mib,
             "prefill_tile_sparsity_pct": sparsity,
+            "runtime_audit": runtime_audit_last,
+            "zero_bf16_dual_retention": (
+                (runtime_audit_last.get("kivi_cache_audit") or {}).get("zero_bf16_dual_retention")
+                if arm.kv_quant_mode in ("k8v4", "k4v4")
+                else None
+            ),
             "wall_s": round(time.perf_counter() - t_arm, 2),
         }
+        if arm.kv_quant_mode in ("k8v4", "k4v4") and rec["zero_bf16_dual_retention"] is not True:
+            raise RuntimeError(f"KIVI dual-retention verification failed on {arm.arm_id}")
         del backend
         gc.collect()
         torch.cuda.empty_cache()

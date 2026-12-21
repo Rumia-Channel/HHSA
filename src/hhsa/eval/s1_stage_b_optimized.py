@@ -185,7 +185,15 @@ def _restore_static_cache_lengths_inplace(cache: Any, seq_len: int) -> int:
 
 
 def _measure_static_cache_mib(cache: Any) -> float:
-    """Measure exact materialized bytes of StaticCache (KV + GDN states) after prefill."""
+    """Measure exact reserved cache bytes (KV + metadata + GDN states; KIVI included)."""
+    if getattr(cache, "is_static_kivi", False):
+        total_live_bytes = getattr(cache, "total_live_bytes", None)
+        if callable(total_live_bytes):
+            return round(float(total_live_bytes()) / (1024.0**2), 2)
+        detailed = getattr(cache, "detailed_memory_breakdown", None)
+        if callable(detailed):
+            breakdown = detailed()
+            return round(float(breakdown.get("reserved_total_cache_bytes", 0)) / (1024.0**2), 2)
     total_bytes = 0
     seen_ptrs: set[int] = set()
     layers = getattr(cache, "layers", None)

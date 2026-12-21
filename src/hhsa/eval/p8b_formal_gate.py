@@ -452,6 +452,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         default=16,
         help="Bounded Split-K splits for BF16 sparse decode (16=default FlashDecoding; 1=legacy unsplit)",
     )
+    parser.add_argument(
+        "--kv-mode",
+        choices=("bf16", "kivi_k8v4", "kivi_k4v4"),
+        default="bf16",
+        help="Main KV cache mode for HHSA arms (Dense reference always runs native BF16 StaticCache)",
+    )
+    parser.add_argument(
+        "--kivi-num-splits",
+        type=int,
+        default=16,
+        help="Bounded Split-K splits for KIVI static sparse decode (default 16)",
+    )
+    parser.add_argument(
+        "--use-int8-indexer",
+        action="store_true",
+        default=False,
+        help="Enable INT8 Tensor Core Indexer Exact on leader layers inside StaticFusedSparseBackend",
+    )
+    parser.add_argument(
+        "--budget-policy-json",
+        type=Path,
+        default=None,
+        help="Optional train-calibrated Auto Layer-Adaptive K/C policy JSON (keys: k_per_layer, c_per_leader)",
+    )
     parser.add_argument("--max-wall-s", type=float, default=DEFAULT_MAX_WALL_S)
     parser.add_argument(
         "--resume",
@@ -2051,6 +2075,8 @@ def build_runtime_arm_backend(
     token_budget_per_layer: Mapping[int, int] | None = None,
     candidate_budget_per_leader: Mapping[int, int] | None = None,
     bf16_num_splits: int = 16,
+    kivi_num_splits: int = 16,
+    use_int8_indexer: bool = False,
 ) -> Any:
     import torch
     from hhsa.cache.hybrid_static_graph import StaticFusedSparseBackend
@@ -2074,8 +2100,9 @@ def build_runtime_arm_backend(
         dtype=torch.bfloat16,
         device=device,
         enable_partial_graph=False,
-        kivi_num_splits=1,
+        kivi_num_splits=int(kivi_num_splits),
         bf16_num_splits=int(bf16_num_splits),
+        use_int8_indexer=bool(use_int8_indexer),
         num_q_heads=int(num_q_heads),
         head_dim=int(head_dim),
         rerank_followers=tuple(int(x) for x in rerank_followers),
@@ -2097,6 +2124,18 @@ def build_runtime_arm_backend(
     )
 
 
+def _make_eval_cache(model_config: Any, max_cache_len: int, kv_mode: str = "bf16") -> Any:
+    from transformers import StaticCache
+
+    if kv_mode == "bf16":
+        return StaticCache(config=model_config, max_cache_len=int(max_cache_len))
+    from hhsa.cache.hybrid_kivi_static_cache import make_hybrid_kivi_static_cache_for_mode
+
+    return make_hybrid_kivi_static_cache_for_mode(
+        kv_mode, model_config=model_config, max_cache_len=int(max_cache_len)
+    )
+
+
 def run_paired_nll_for_book(
     *,
     model: Any,
@@ -2106,17 +2145,17 @@ def run_paired_nll_for_book(
     continuation_ids: Sequence[int],
     max_cache_len: int,
     device: Any,
+    kv_mode: str = "bf16",
 ) -> dict[str, Any]:
     import torch
     import torch.nn.functional as F
-    from transformers import StaticCache
     from hhsa.utils.device import synchronize
 
     seq_len = len(prompt_ids)
     if not continuation_ids:
         raise ValueError("continuation_ids must be non-empty")
     with torch.inference_mode():
-        cache = StaticCache(config=model.config, max_cache_len=int(max_cache_len))
+        cache = _make_eval_cache(model.config, int(max_cache_len), kv_mode=kv_mode)
         if hasattr(backend, "reset_state"):
             backend.reset_state()
         prompt_t = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -2175,15 +2214,15 @@ def run_retrieval_trial(
     max_cache_len: int,
     device: Any,
     capture_indexer_diagnostics: bool = False,
+    kv_mode: str = "bf16",
 ) -> dict[str, Any]:
     import torch
-    from transformers import StaticCache
     from hhsa.eval.s2_long_quality_eval import score_retrieval_sample
     from hhsa.utils.device import synchronize
 
     seq_len = len(prompt_ids)
     with torch.inference_mode():
-        cache = StaticCache(config=model.config, max_cache_len=int(max_cache_len))
+        cache = _make_eval_cache(model.config, int(max_cache_len), kv_mode=kv_mode)
         if hasattr(backend, "reset_state"):
             backend.reset_state()
         prompt_t = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -2245,10 +2284,10 @@ def run_speed_measurement_for_arm(
     device: Any,
     vocab_size: int,
     decode_mode: str = "graph",
+    kv_mode: str = "bf16",
 ) -> dict[str, Any]:
-    """Measure prefill time, eager/CUDA-Graph TPOT, Peak VRAM on one representative prompt."""
+    """Measure prefill time, eager/CUDA-Graph TPOT, E2E, and full VRAM/memory breakdown."""
     import torch
-    from transformers import StaticCache
     from hhsa.eval.s1_stage_b_optimized import (
         AuditedFullModelGraphRunner,
         _measure_static_cache_mib,
@@ -2262,13 +2301,15 @@ def run_speed_measurement_for_arm(
     prefill_ms_samples: list[float] = []
     tpot_ms_samples: list[float] = []
     capture_ms_samples: list[float] = []
+    graph_mem_delta_mib_samples: list[float] = []
     graph_audits: list[dict[str, Any]] = []
     measured_modes: list[str] = []
     last_cache_mib = 0.0
+    last_runtime_audit: dict[str, Any] = {}
     use_graph = decode_mode == "graph" and device.type == "cuda"
 
     def _fresh_prefill(timed: bool) -> tuple[Any, Any, float | None, float]:
-        cache = StaticCache(config=model.config, max_cache_len=int(max_cache_len))
+        cache = _make_eval_cache(model.config, int(max_cache_len), kv_mode=kv_mode)
         if hasattr(backend, "reset_state"):
             backend.reset_state()
         prompt_t = torch.tensor([list(prompt_ids)], dtype=torch.long, device=device)
@@ -2284,7 +2325,16 @@ def run_speed_measurement_for_arm(
         synchronize(device)
         prefill_ms = (time.perf_counter() - t_p0) * 1000.0 if timed else None
         first_tok = out.logits[:, -1, :].argmax(dim=-1, keepdim=True).clone()
-        cache_mib = float(_measure_static_cache_mib(cache))
+        if getattr(cache, "is_static_kivi", False):
+            cache_mib = float(cache.total_live_bytes()) / (1024.0**2)
+            for lid in getattr(cache, "full_attention_layers", ()):
+                kl = cache.get_kivi_layer(lid)
+                if kl.keys is not None or kl.values is not None:
+                    raise RuntimeError(
+                        f"KIVI dual-retention violation at layer {lid}: uncompressed BF16 keys/values retained"
+                    )
+        else:
+            cache_mib = float(_measure_static_cache_mib(cache))
         del out, prompt_t
         return cache, first_tok, prefill_ms, cache_mib
 
@@ -2328,10 +2378,13 @@ def run_speed_measurement_for_arm(
                 capture_logits=False,
             )
             synchronize(device)
+            mem_before_cap = float(torch.cuda.memory_allocated(device)) / (1024.0**2)
             t_c0 = time.perf_counter()
-            audit = runner.capture(first_tok, start_pos=seq_len, warmup_steps=2)
+            audit = runner.capture(first_tok, start_pos=seq_len, warmup_steps=3)
             synchronize(device)
             capture_ms = (time.perf_counter() - t_c0) * 1000.0
+            mem_after_cap = float(torch.cuda.memory_allocated(device)) / (1024.0**2)
+            graph_mem_delta_mib_samples.append(max(0.0, mem_after_cap - mem_before_cap))
             capture_ms_samples.append(capture_ms)
             graph_audits.append(audit.as_dict())
             if audit.captured and not audit.fallback_to_eager:
@@ -2343,6 +2396,8 @@ def run_speed_measurement_for_arm(
                 elapsed_ms = (time.perf_counter() - t_d0) * 1000.0
                 tpot_ms_samples.append(elapsed_ms / max(1, int(gen_tokens)))
                 measured_modes.append("full_model_cuda_graph")
+                if hasattr(backend, "runtime_audit"):
+                    last_runtime_audit = backend.runtime_audit(cache=cache)
                 del runner, cache
             else:
                 del runner, cache
@@ -2378,16 +2433,59 @@ def run_speed_measurement_for_arm(
         if device.type == "cuda"
         else 0.0
     )
-    indexer_mib = None
-    if hasattr(backend, "indexer_cache") and hasattr(backend.indexer_cache, "allocated_bytes"):
-        indexer_mib = round(backend.indexer_cache.allocated_bytes() / (1024.0**2), 3)
+    audit_memory: dict[str, Any] = last_runtime_audit.get("memory_bytes", {}) or {}
+    indexer_bf16_bytes = int(audit_memory.get("indexer_bf16_cache_bytes", 0) or 0)
+    indexer_int8_bytes = int(audit_memory.get("indexer_int8_cache_bytes", 0) or 0)
+    kivi_splitk_workspace_bytes = int(audit_memory.get("kivi_splitk_workspace_bytes", 0) or 0)
+    bf16_splitk_workspace_bytes = int(audit_memory.get("bf16_splitk_workspace_bytes", 0) or 0)
+    if not audit_memory and hasattr(backend, "indexer_cache") and hasattr(backend.indexer_cache, "allocated_bytes"):
+        indexer_bf16_bytes = int(backend.indexer_cache.allocated_bytes())
+    if hasattr(backend, "int8_cache_bytes") and not audit_memory:
+        indexer_int8_bytes = int(backend.int8_cache_bytes())
+    indexer_cache_bytes = int(indexer_bf16_bytes + indexer_int8_bytes)
+    split_k_workspace_bytes = int(kivi_splitk_workspace_bytes + bf16_splitk_workspace_bytes)
+    indexer_mib = round(indexer_cache_bytes / (1024.0**2), 3)
+    kivi_cache_audit: dict[str, Any] = last_runtime_audit.get("kivi_cache_audit", {}) or {}
+    kivi_memory_breakdown: dict[str, Any] = kivi_cache_audit.get("memory_breakdown", {}) or {}
+    memory_breakdown: dict[str, Any] = {
+        **kivi_memory_breakdown,
+        "indexer_bf16_cache_bytes": int(indexer_bf16_bytes),
+        "indexer_int8_cache_bytes": int(indexer_int8_bytes),
+        "kivi_splitk_workspace_bytes": int(kivi_splitk_workspace_bytes),
+        "bf16_splitk_workspace_bytes": int(bf16_splitk_workspace_bytes),
+        "split_k_workspace_bytes": int(split_k_workspace_bytes),
+        "indexer_cache_bytes": int(indexer_cache_bytes),
+        "kv_cache_bytes_reserved": int(round(float(last_cache_mib) * (1024.0**2))),
+    }
+    quant_metadata_bytes = int(
+        kivi_memory_breakdown.get(
+            "reserved_metadata_bytes",
+            kivi_memory_breakdown.get("active_metadata_bytes", 0),
+        )
+        or 0
+    )
+    kv_cache_bytes = int(round(float(last_cache_mib) * (1024.0**2)))
+    zero_bf16_dual_retention = kivi_cache_audit.get("zero_bf16_dual_retention") if kv_mode != "bf16" else None
+    if kv_mode != "bf16" and zero_bf16_dual_retention is not True:
+        raise RuntimeError(f"KIVI zero_bf16_dual_retention verification failed for kv_mode={kv_mode}")
     mode_summary = (
         measured_modes[0]
         if measured_modes and all(m == measured_modes[0] for m in measured_modes)
         else (";".join(sorted(set(measured_modes))) if measured_modes else "not_measured")
     )
+    prefill_sum = _summarize_samples(prefill_ms_samples)
+    tpot_sum = _summarize_samples(tpot_ms_samples)
+    tpot_med = tpot_sum.get("median")
+    prefill_med = prefill_sum.get("median")
+    e2e_med_ms = (
+        round(float(prefill_med) + float(tpot_med) * int(gen_tokens), 3)
+        if (prefill_med is not None and tpot_med is not None)
+        else None
+    )
+    tok_per_s = round(1000.0 / float(tpot_med), 2) if (tpot_med and float(tpot_med) > 0) else None
     return {
         "measurement_mode": mode_summary,
+        "kv_mode": str(kv_mode),
         "graph_requested": bool(decode_mode == "graph"),
         "graph_captured": bool(
             device.type == "cuda"
@@ -2399,13 +2497,29 @@ def run_speed_measurement_for_arm(
         "prefill_prompt_tokens": int(seq_len),
         "gen_tokens": int(gen_tokens),
         "repeats": int(repeats),
-        "prefill_ms": _summarize_samples(prefill_ms_samples),
-        "tpot_ms": _summarize_samples(tpot_ms_samples),
+        "prefill_ms": prefill_sum,
+        "tpot_ms": tpot_sum,
+        "tokens_per_sec": tok_per_s,
+        "e2e_ms_median": e2e_med_ms,
         "capture_ms": _summarize_samples(capture_ms_samples),
+        "cuda_graph_mem_delta_mib": _summarize_samples(graph_mem_delta_mib_samples),
         "peak_vram_mib": round(peak_alloc, 2),
         "peak_vram_reserved_mib": round(peak_reserved, 2),
         "kv_cache_mib": round(float(last_cache_mib), 2),
+        "kv_cache_bytes": int(kv_cache_bytes),
+        "main_kv_cache_bytes": int(kv_cache_bytes - quant_metadata_bytes - kivi_memory_breakdown.get("reserved_sink_ring_bytes", 0)),
+        "quant_metadata_bytes": int(quant_metadata_bytes),
         "indexer_cache_mib": indexer_mib,
+        "indexer_cache_bytes": int(indexer_cache_bytes),
+        "split_k_workspace_bytes": int(split_k_workspace_bytes),
+        "memory_breakdown": memory_breakdown,
+        "memory_bytes": {
+            **audit_memory,
+            "split_k_workspace_bytes": int(split_k_workspace_bytes),
+            "indexer_cache_bytes": int(indexer_cache_bytes),
+        },
+        "zero_bf16_dual_retention": zero_bf16_dual_retention,
+        "runtime_audit": last_runtime_audit,
         "measurement_note": (
             "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; "
             "graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; "
@@ -2503,6 +2617,24 @@ def run_evaluation(args: argparse.Namespace) -> int:
             f"depths={depths}",
         )
 
+    layer_k_overrides = parse_layer_int_map(args.layer_k_override)
+    layer_c_overrides = parse_layer_int_map(args.layer_c_override)
+    budget_policy_meta: dict[str, Any] | None = None
+    if args.budget_policy_json is not None:
+        raw_pol = json.loads(Path(args.budget_policy_json).read_text(encoding="utf-8"))
+        pol_k = {int(k): int(v) for k, v in (raw_pol.get("k_per_layer") or {}).items()}
+        pol_c = {int(k): int(v) for k, v in (raw_pol.get("c_per_leader") or {}).items()}
+        pol_k.update(layer_k_overrides)
+        pol_c.update(layer_c_overrides)
+        layer_k_overrides = pol_k
+        layer_c_overrides = pol_c
+        budget_policy_meta = {
+            "path": str(args.budget_policy_json),
+            "sha256": sha256_file(Path(args.budget_policy_json)),
+            "method": raw_pol.get("method"),
+            "calibration_source": raw_pol.get("calibration_source"),
+        }
+
     config: dict[str, Any] = {
         "split": SPLIT,
         "corpus_dir": str(args.corpus_dir),
@@ -2537,7 +2669,11 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "attn_implementation": "sdpa",
         "indexer_backend": "StaticFusedSparseBackend",
         "dense_backend": "StaticDenseTritonGraphBackend",
-        "kivi_quantization": "none_bf16",
+        "kivi_quantization": str(args.kv_mode if args.kv_mode != "bf16" else "none_bf16"),
+        "kv_mode": str(args.kv_mode),
+        "kivi_num_splits": int(args.kivi_num_splits),
+        "bf16_num_splits": int(args.bf16_num_splits),
+        "use_int8_indexer": bool(args.use_int8_indexer),
         "host_key": DEFAULT_MODEL_KEY,
         "num_q_heads": int(facts["num_q_heads"]),
         "head_dim": int(facts["head_dim"]),
@@ -2549,12 +2685,9 @@ def run_evaluation(args: argparse.Namespace) -> int:
         "leader_rel_dist_clamp": {
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
         },
-        "layer_k_override": {
-            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_k_override).items())
-        },
-        "layer_c_override": {
-            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_c_override).items())
-        },
+        "layer_k_override": {str(k): int(v) for k, v in sorted(layer_k_overrides.items())},
+        "layer_c_override": {str(k): int(v) for k, v in sorted(layer_c_overrides.items())},
+        "budget_policy": budget_policy_meta,
         "block_size": block_size,
         "arms": [a.to_dict() for a in arms],
     }
@@ -2582,14 +2715,20 @@ def run_evaluation(args: argparse.Namespace) -> int:
             str(k): int(v) for k, v in sorted(parse_layer_int_map(args.leader_rel_dist_clamp).items())
         },
     }
-    if args.layer_k_override:
+    if layer_k_overrides:
         fingerprint_config["layer_k_override"] = {
-            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_k_override).items())
+            str(k): int(v) for k, v in sorted(layer_k_overrides.items())
         }
-    if args.layer_c_override:
+    if layer_c_overrides:
         fingerprint_config["layer_c_override"] = {
-            str(k): int(v) for k, v in sorted(parse_layer_int_map(args.layer_c_override).items())
+            str(k): int(v) for k, v in sorted(layer_c_overrides.items())
         }
+    fingerprint_config["kv_mode"] = str(args.kv_mode)
+    fingerprint_config["kivi_num_splits"] = int(args.kivi_num_splits)
+    fingerprint_config["bf16_num_splits"] = int(args.bf16_num_splits)
+    fingerprint_config["use_int8_indexer"] = bool(args.use_int8_indexer)
+    if budget_policy_meta is not None:
+        fingerprint_config["budget_policy"] = budget_policy_meta
     fingerprint = canonical_fingerprint(fingerprint_config)
     repo_root = Path(__file__).resolve().parents[3]
     checkpoint_info = {
@@ -2711,11 +2850,14 @@ def run_evaluation(args: argparse.Namespace) -> int:
                         device=device,
                         rerank_followers=tuple(int(x) for x in args.rerank_followers),
                         leader_rel_dist_clamp=parse_layer_int_map(args.leader_rel_dist_clamp),
-                        token_budget_per_layer=parse_layer_int_map(args.layer_k_override) or None,
-                        candidate_budget_per_leader=parse_layer_int_map(args.layer_c_override) or None,
+                        token_budget_per_layer=layer_k_overrides or None,
+                        candidate_budget_per_leader=layer_c_overrides or None,
                         bf16_num_splits=int(args.bf16_num_splits),
+                        kivi_num_splits=int(args.kivi_num_splits),
+                        use_int8_indexer=bool(args.use_int8_indexer),
                     )
                     adapter.set_attention_backend(backend)
+                    kv_mode = str(args.kv_mode) if arm.kind == "hhsa" else "bf16"
                     lkey = str(length)
                     try:
                         # 1) Paired NLL per book
@@ -2741,6 +2883,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                 continuation_ids=cont_ids,
                                 max_cache_len=max_cache_len,
                                 device=device,
+                                kv_mode=kv_mode,
                             )
                             rec = {
                                 "record_type": "paired_nll",
@@ -2799,6 +2942,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                     max_cache_len=max_cache_len,
                                     device=device,
                                     capture_indexer_diagnostics=(arm.kind == "hhsa"),
+                                    kv_mode=kv_mode,
                                 )
                                 score = score_retrieval_sample(
                                     res["generated_text"], sample.expected_values, []
@@ -2872,6 +3016,7 @@ def run_evaluation(args: argparse.Namespace) -> int:
                                         device=device,
                                         vocab_size=int(facts["vocab_size"]),
                                         decode_mode="graph",
+                                        kv_mode=kv_mode,
                                     )
                                     speed_rec.update(
                                         {
