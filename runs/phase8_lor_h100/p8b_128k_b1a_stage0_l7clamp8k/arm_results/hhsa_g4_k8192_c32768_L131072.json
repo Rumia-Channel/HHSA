@@ -1,0 +1,425 @@
+{
+  "schema_version": "1.0",
+  "fingerprint": "193f5f479bd7083a101f2ec14b9141385a8016ad463120eb17cb2c295b58f7b0",
+  "arm_id": "hhsa_g4_k8192_c32768",
+  "length": 131072,
+  "paired_nll": {
+    "arm_id": "hhsa_g4_k8192_c32768",
+    "kind": "hhsa",
+    "n_books": 4,
+    "n_tokens": 128,
+    "book_mean_nll": 2.151913,
+    "token_mean_nll": 2.151913,
+    "ppl_book_mean": 8.601297,
+    "ppl_token_mean": 8.601297,
+    "per_book": {
+      "pg19_validation_001_bfb98bc955": {
+        "doc_id": "pg19_validation_001_bfb98bc955",
+        "title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+        "n_tokens": 32,
+        "mean_nll": 0.697697,
+        "ppl": 2.009119,
+        "prompt_token_ids_sha256": "b7c64e013bdf8d340d77ca098910341dc031714a29d655a4255039b1c627674b",
+        "continuation_token_ids_sha256": "ec87ba5b26f6eb0262f01ebc6f4e92be47e609a2f755640058d1d5e64f942c06",
+        "wall_s": 7.857
+      },
+      "pg19_validation_002_03927e9d14": {
+        "doc_id": "pg19_validation_002_03927e9d14",
+        "title": "The Life of Napoleon Bonaparte Vol. I by William Milligan Sloane",
+        "n_tokens": 32,
+        "mean_nll": 2.398215,
+        "ppl": 11.003519,
+        "prompt_token_ids_sha256": "7f904d4d84bfbf0bdf2b5f99c3345fe9c3a73c9b99a7d1b4156029c05624fa47",
+        "continuation_token_ids_sha256": "c65be085d9749b589753a468bcb6b7efb0dd160d70eb6eeb2d07e82889c05630",
+        "wall_s": 7.755
+      },
+      "pg19_validation_003_daeac7e052": {
+        "doc_id": "pg19_validation_003_daeac7e052",
+        "title": "Blackwood's Edinburgh Magazine Vol. 56 No. 348 October 1844",
+        "n_tokens": 32,
+        "mean_nll": 3.123381,
+        "ppl": 22.723081,
+        "prompt_token_ids_sha256": "43583f5e0a43f5e2e018b686e1c9009f4bcb0e9a59eb031b481cd4012fcf72b1",
+        "continuation_token_ids_sha256": "1bf4fb6b7483bcb12312993eabbbb442dfd0f40b6dd39b2e72769d9ad085a6d0",
+        "wall_s": 7.963
+      },
+      "pg19_validation_004_bc2797f46e": {
+        "doc_id": "pg19_validation_004_bc2797f46e",
+        "title": "The Truth About Woman by C. Gasquoine Hartley",
+        "n_tokens": 32,
+        "mean_nll": 2.388358,
+        "ppl": 10.895593,
+        "prompt_token_ids_sha256": "cfeabcabaff1073f003cf509c67a4171d3c6678832c713d13eef37ae73bafb7e",
+        "continuation_token_ids_sha256": "1c28aea533bad0169792207ec49866563d4863473bd0d3aa9e3831b873185913",
+        "wall_s": 7.858
+      }
+    }
+  },
+  "paired_nll_vs_reference": {
+    "reference_arm_id": "dense_native_bf16",
+    "book_level_paired_delta": {
+      "n_books": 4,
+      "total_tokens": 128,
+      "mean_delta": 0.062501,
+      "median_book_delta": 0.05052,
+      "std_across_books": 0.033143,
+      "se_across_books": 0.016571,
+      "min_book_delta": 0.039049,
+      "max_book_delta": 0.109913,
+      "book_paired_t_ci95": [
+        0.009763,
+        0.115238
+      ],
+      "book_cluster_bootstrap_ci95": [
+        0.039657,
+        0.092501
+      ],
+      "cand_mean_nll": 2.151913,
+      "ref_mean_nll": 2.089412,
+      "per_book_delta": {
+        "pg19_validation_001_bfb98bc955": 0.039049,
+        "pg19_validation_002_03927e9d14": 0.109913,
+        "pg19_validation_003_daeac7e052": 0.040264,
+        "pg19_validation_004_bc2797f46e": 0.060776
+      },
+      "ci_interpretation": "exploratory_diagnostic_only_small_book_count_NOT_statistical_non_inferiority_proof"
+    },
+    "token_weighted_delta_nll": 0.062501,
+    "paired_inputs_identical": true,
+    "paired_input_sha_mismatch": []
+  },
+  "retrieval": {
+    "n_trials": 10,
+    "correct": 10,
+    "em_rate": 1.0,
+    "em_pct": 100.0,
+    "per_depth": {
+      "0.10": {
+        "n": 2,
+        "correct": 2,
+        "em_rate": 1.0
+      },
+      "0.30": {
+        "n": 2,
+        "correct": 2,
+        "em_rate": 1.0
+      },
+      "0.50": {
+        "n": 2,
+        "correct": 2,
+        "em_rate": 1.0
+      },
+      "0.70": {
+        "n": 2,
+        "correct": 2,
+        "em_rate": 1.0
+      },
+      "0.90": {
+        "n": 2,
+        "correct": 2,
+        "em_rate": 1.0
+      }
+    },
+    "per_seed": {
+      "2238524": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238525": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238555": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238556": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238586": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238587": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238617": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238618": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238648": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238649": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      }
+    },
+    "per_trial": [
+      {
+        "trial_id": "L131072_needle_trial000_d10_s2238524",
+        "depth": 0.1,
+        "seed": 2238524,
+        "exact_match": true,
+        "expected_hits": [
+          "972656"
+        ],
+        "generated_text": "972656.\n interests were not at stake, he was a great man. But where a\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial001_d30_s2238555",
+        "depth": 0.3,
+        "seed": 2238555,
+        "exact_match": true,
+        "expected_hits": [
+          "754606"
+        ],
+        "generated_text": "754606.\nQuestion: What is the special magic number for key POS-177?"
+      },
+      {
+        "trial_id": "L131072_needle_trial002_d50_s2238586",
+        "depth": 0.5,
+        "seed": 2238586,
+        "exact_match": true,
+        "expected_hits": [
+          "972540"
+        ],
+        "generated_text": "972540.\n\nfire.(874) In the district of Treves the last sheaf"
+      },
+      {
+        "trial_id": "L131072_needle_trial003_d70_s2238617",
+        "depth": 0.7,
+        "seed": 2238617,
+        "exact_match": true,
+        "expected_hits": [
+          "274823"
+        ],
+        "generated_text": "274823.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial004_d90_s2238648",
+        "depth": 0.9,
+        "seed": 2238648,
+        "exact_match": true,
+        "expected_hits": [
+          "702239"
+        ],
+        "generated_text": "702239.\nnow in the midst of a great national crisis,--we can easily conceive\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial005_d10_s2238525",
+        "depth": 0.1,
+        "seed": 2238525,
+        "exact_match": true,
+        "expected_hits": [
+          "957069"
+        ],
+        "generated_text": "957069.\n  Revolution.\" The change in the position of women is one of the most\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial006_d30_s2238556",
+        "depth": 0.3,
+        "seed": 2238556,
+        "exact_match": true,
+        "expected_hits": [
+          "517577"
+        ],
+        "generated_text": "517577.\nthe Bible, and have been taught to believe that the woman is the\ntempt"
+      },
+      {
+        "trial_id": "L131072_needle_trial007_d50_s2238587",
+        "depth": 0.5,
+        "seed": 2238587,
+        "exact_match": true,
+        "expected_hits": [
+          "749214"
+        ],
+        "generated_text": "749214.\n the Bible,\neager to find in it the justification of their own self"
+      },
+      {
+        "trial_id": "L131072_needle_trial008_d70_s2238618",
+        "depth": 0.7,
+        "seed": 2238618,
+        "exact_match": true,
+        "expected_hits": [
+          "633752"
+        ],
+        "generated_text": "633752.\npecuniary punishment for him.)\n\n3. No dog for the bow:"
+      },
+      {
+        "trial_id": "L131072_needle_trial009_d90_s2238649",
+        "depth": 0.9,
+        "seed": 2238649,
+        "exact_match": true,
+        "expected_hits": [
+          "237335"
+        ],
+        "generated_text": "237335.\n    Gladstone contrasted with, 5, 49, 5"
+      }
+    ],
+    "planned_trials": 10,
+    "complete": true,
+    "missing_trial_ids": []
+  },
+  "retrieval_vs_reference": {
+    "reference_arm_id": "dense_native_bf16",
+    "paired_overlap_trials": 10,
+    "paired_overlap_dense_correct": 10,
+    "paired_overlap_hhsa_correct": 10,
+    "overall_em_drop_pp": 0.0,
+    "paired_overlap_drop_pp": 0.0,
+    "identifiable_trials": 10,
+    "identifiable_hhsa_correct": 10,
+    "identifiable_drop_pp": 0.0,
+    "dense_solvable_rate": 1.0,
+    "threshold_pp": 2.0
+  },
+  "speed": {
+    "measurement_mode": "full_model_cuda_graph",
+    "graph_requested": true,
+    "graph_captured": true,
+    "graph_audits": [
+      {
+        "mode": "full_model_graph",
+        "captured": true,
+        "fallback_to_eager": false,
+        "graph_replay_count": 0,
+        "capture_error": null
+      }
+    ],
+    "capture_time_excluded_from_tpot": true,
+    "prefill_prompt_tokens": 131072,
+    "gen_tokens": 24,
+    "repeats": 1,
+    "prefill_ms": {
+      "count": 1,
+      "median": 6562.9966,
+      "p95": 6562.9966,
+      "mean": 6562.9966,
+      "variance": 0.0,
+      "std": 0.0,
+      "min": 6562.9966,
+      "max": 6562.9966,
+      "values": [
+        6562.9966
+      ]
+    },
+    "tpot_ms": {
+      "count": 1,
+      "median": 17.552,
+      "p95": 17.552,
+      "mean": 17.552,
+      "variance": 0.0,
+      "std": 0.0,
+      "min": 17.552,
+      "max": 17.552,
+      "values": [
+        17.552
+      ]
+    },
+    "capture_ms": {
+      "count": 1,
+      "median": 716.966,
+      "p95": 716.966,
+      "mean": 716.966,
+      "variance": 0.0,
+      "std": 0.0,
+      "min": 716.966,
+      "max": 716.966,
+      "values": [
+        716.966
+      ]
+    },
+    "peak_vram_mib": 37659.92,
+    "peak_vram_reserved_mib": 39854.0,
+    "kv_cache_mib": 4147.0,
+    "indexer_cache_mib": 56.028,
+    "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+    "record_type": "speed",
+    "schema_version": "1.0",
+    "fingerprint": "193f5f479bd7083a101f2ec14b9141385a8016ad463120eb17cb2c295b58f7b0",
+    "arm_id": "hhsa_g4_k8192_c32768",
+    "kind": "hhsa",
+    "length": 131072,
+    "seq_len": 131072,
+    "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+    "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+    "timestamp_utc": "2026-12-20T15:46:08Z",
+    "estimated_cost_usd": null
+  },
+  "gate": {
+    "arm_id": "hhsa_g4_k8192_c32768",
+    "k_tokens": 8192,
+    "c_tokens": 32768,
+    "paired_nll": {
+      "mean_delta_nll": 0.062501,
+      "bootstrap_ci95": [
+        0.039657,
+        0.092501
+      ],
+      "book_paired_t_ci95": [
+        0.009763,
+        0.115238
+      ],
+      "n_books": 4,
+      "n_tokens": 128,
+      "median_book_delta": 0.05052,
+      "std_across_books": 0.033143,
+      "threshold_mean_nll": 0.03,
+      "threshold_ci95_upper": 0.03,
+      "per_book_delta": {
+        "pg19_validation_001_bfb98bc955": 0.039049,
+        "pg19_validation_002_03927e9d14": 0.109913,
+        "pg19_validation_003_daeac7e052": 0.040264,
+        "pg19_validation_004_bc2797f46e": 0.060776
+      },
+      "paired_inputs_identical": true,
+      "complete": true
+    },
+    "retrieval": {
+      "overall_em_drop_pp": 0.0,
+      "paired_overlap_drop_pp": 0.0,
+      "identifiable_drop_pp": 0.0,
+      "identifiable_trials": 10,
+      "dense_solvable_rate": 1.0,
+      "hhsa_em_rate": 1.0,
+      "dense_em_rate": 1.0,
+      "threshold_drop_pp": 2.0,
+      "complete": true
+    },
+    "checks": {
+      "paired_nll_complete": true,
+      "paired_inputs_identical": true,
+      "dnll_mean_le_threshold": false,
+      "dnll_bootstrap_ci95_upper_le_threshold": false,
+      "retrieval_evaluated": true,
+      "dense_task_identifiable": true,
+      "retrieval_overall_drop_pp_le_threshold": true,
+      "retrieval_identifiable_drop_pp_le_threshold": true
+    },
+    "passed": false,
+    "complete": true,
+    "reasons": [
+      "paired delta NLL mean 0.062501 > threshold 0.03",
+      "bootstrap 95% CI upper 0.092501 > threshold 0.03"
+    ]
+  },
+  "updated_utc": "2026-12-20T15:46:08Z"
+}

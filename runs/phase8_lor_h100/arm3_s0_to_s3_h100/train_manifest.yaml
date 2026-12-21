@@ -1,0 +1,92 @@
+run_id: arm3_s0_to_s3_h100
+phase: 8
+parent_run: null
+status: passed
+git_sha: aedacc9fd3c9fcd5e89055283f2a7e5c8980726c
+git_dirty: true
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: 80af45e0eabe7fe23cd3fe0eea71de1a7d3fb642040bf2a13276a47bf86a9c73
+seed: 42
+environment:
+  gpu: NVIDIA H100 80GB HBM3
+  device_type: cuda
+  backend: cuda
+  vram_total_bytes: 85031190528
+  torch: 2.15.0+cu132
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: '13.2'
+  hip: null
+  python: 3.12.3
+  os: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 8192
+  block_size: 4
+  token_budget: 512
+  candidate_budget: 2048
+  group_size: 4
+  sparse_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  kv_mode: independent
+  train_tokens: 4173811
+  sequence_lengths:
+  - 8192
+  - 16384
+  - 32768
+  - 65536
+  mandatory_sink_blocks: 1
+  arm: arm3_mix_gad_g4_recall
+  loss_config:
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    restrict_topk_blocks: 128
+    restrict_kl_mode: student_topk
+    kl_rows: 2048
+    teacher_pool: sum
+  leader_gold_pool_recall: 0.4456397280219392
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 27557491712
+  kv_bytes_per_token: null
+  leader_gold_pool_recall: 0.4456397280219392
+failure_reason: null
+artifact_paths:
+- /vol/runs/arm3_s0_to_s3_h100/train_steps.jsonl
+- /vol/runs/arm3_s0_to_s3_h100/train_summary.json
+- /vol/runs/arm3_s0_to_s3_h100/indexer.pt
+- /vol/runs/arm3_s0_to_s3_h100/trainer_state.pt
+checkpoint_files:
+- path: /vol/runs/arm3_s0_to_s3_h100/indexer.pt
+  sha256: 6978af2e9792477425eaa5f88dbfcbe248f805ab9ba78bca80904cf0dd52679a
+  bytes: 84434387
+- path: /vol/runs/arm3_s0_to_s3_h100/trainer_state.pt
+  sha256: 535fb6f98ac2d4f027fe5e489aaddb84c1c432b6f61969d343f3e9e909803584
+  bytes: 168893939
+strict_resume: false
+resumed_from_sha256: 9c4cb816df9bfa36cf1be847f50d97eb540a8a4edfa664b8d08ad5616210ff72
+init_checkpoint: /vol/runs/r2_qwen35_9b_5m_s42/indexer.pt
+leader_gold_pool_recall_by_layer:
+  '3': 0.2937900227590789
+  '7': 0.44096068757863194
+  '15': 0.6938550486987745
+  '27': 0.35395315305127156

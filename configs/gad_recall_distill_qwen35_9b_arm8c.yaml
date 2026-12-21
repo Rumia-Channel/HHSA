@@ -1,0 +1,107 @@
+# Arm 8c: 1-variable Value-Aware Attention Output Distillation continuation from arm8a.
+# Adds differentiable log-sigmoid gated Attention Output Rel-L2 loss (lambda_output=1.0,
+# output_rows=128) on top of arm8a's KL + Top-K Ranking + Recall objective over 64K -> 128K.
+
+phase: 8
+subsystem: "8B"
+description: >-
+  Qwen3.5-9B-Base Value-Aware Attention Output Rel-L2 Distillation (arm8c) warm-started from arm8a
+  over 64K (24 steps) -> 128K (20 steps) to target Value-sensitive long-range layers (L7/L11/L27).
+
+model:
+  host: "qwen35-9b"
+  repo: "Qwen/Qwen3.5-9B-Base"
+  revision: "68c46c4b3498877f3ef123c856ecfde50c39f404"
+  attn_implementation: "sdpa"
+
+corpus:
+  train_dir: "/vol/data/train_corpus_v2"
+  prep_cache_dir: "/vol/data/prep_cache"
+  recall_train_files:
+    - "/vol/data/recall_grid_v2/train_en_64k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_64k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_128k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_128k_qwen35_s42.jsonl.gz"
+
+indexer:
+  block_size: 4
+  token_budget: 4096
+  teacher_pool: "sum"
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  rope_theta: 10000000.0
+  rms_norm_eps: 1.0e-6
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  block_rope_position: "start"
+
+hierarchical:
+  group_size: 4
+  follower_to_leader:
+    11: 7
+    19: 15
+    23: 15
+    31: 27
+  candidate_budget: 16384
+  token_budget: 4096
+  mandatory_sink_blocks: 1
+  warmup_full_layers: 0
+  release_after_group: true
+  reuse_layers: []
+  skip_reuse_layers: false
+
+training:
+  use_streaming_teacher: true
+  k_chunk_blocks: 1024
+  match_synthetic_to_stage: true
+  stages:
+    - seq_len: 65536
+      tokens: 1572864     # 24 steps @ 64K
+    - seq_len: 131072
+      tokens: 2621440     # 20 steps @ 128K
+  target_tokens: 4194304
+  lr: 2.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 64
+  save_every_steps: 22
+
+arms:
+  arm8c_64k128k_ranking_output_c16k:
+    synthetic_ratio: 0.25
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.5
+    ranking_topk_blocks: 1024
+    ranking_max_pos_fraction: 0.25
+    ranking_hard_neg_blocks: 1024
+    ranking_margin: 1.0
+    lambda_output: 1.0
+    output_topk_blocks: 1024
+    output_support_topk_blocks: 512
+    output_max_pos_fraction: 0.25
+    output_gate_tau: 1.0
+    output_rows: 128
+    include_teacher_topk_outside_pool: true
+
+gpu_safety:
+  lm_head_chunk_size: 512
+  inter_step_cooldown_seconds: 0.0
+  max_vram_fraction: 0.90
+  chunk_sizes:
+    8192: 128
+    16384: 128
+    32768: 128
+    65536: 64
+    131072: 32

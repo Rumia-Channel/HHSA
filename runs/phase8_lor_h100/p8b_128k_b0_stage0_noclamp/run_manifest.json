@@ -1,0 +1,305 @@
+{
+  "schema_version": "1.0",
+  "purpose": "phase8b_formal_gate_dev_evaluation",
+  "created_utc": "2026-12-20T15:33:05Z",
+  "fingerprint": "9858e04f744df6e1b9bb92c3be2c369a86cbcaf0d27109e3d692ffaa9eea7f4e",
+  "fingerprint_config": {
+    "schema_version": "1.0",
+    "purpose": "phase8b_formal_gate_dev_evaluation",
+    "split": "dev",
+    "corpus_file": "dev.jsonl",
+    "corpus_sha256": "ae8ed233b98df3fc8618d11282eb655b64880ebdcc0750aa11db2defe74fb22b",
+    "model_repo": "Qwen/Qwen3.5-9B-Base",
+    "model_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "checkpoint_sha256": "755af3a9662c7bd96e2d7ceeb62cd2e1e5357024ea2641fbf70c181bda7dd384",
+    "block_size": 4,
+    "lengths": [
+      131072
+    ],
+    "budget_specs": [
+      [
+        4096,
+        16384
+      ],
+      [
+        8192,
+        32768
+      ]
+    ],
+    "n_books": 4,
+    "nll_eval_tokens": 32,
+    "retrieval_trials": 10,
+    "depths": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+    ],
+    "max_new_tokens": 24,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261212,
+    "rerank_followers": [
+      11,
+      23
+    ],
+    "leader_rel_dist_clamp": {}
+  },
+  "config": {
+    "split": "dev",
+    "corpus_dir": "/vol/data/pg19_long_v1",
+    "corpus_file": "dev.jsonl",
+    "corpus_sha256": "ae8ed233b98df3fc8618d11282eb655b64880ebdcc0750aa11db2defe74fb22b",
+    "corpus_doc_count": 9,
+    "model_root": "/vol/models",
+    "model_repo": "Qwen/Qwen3.5-9B-Base",
+    "model_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "checkpoint_requested": "/vol/runs/arm3_s0_to_s3_h100/stage_checkpoints/stage0_L8192_indexer.pt",
+    "lengths": [
+      131072
+    ],
+    "budget_specs": [
+      [
+        4096,
+        16384
+      ],
+      [
+        8192,
+        32768
+      ]
+    ],
+    "budget_specs_cli": {
+      "budget_specs": [
+        "4096:16384",
+        "8192:32768"
+      ],
+      "k_tokens": null,
+      "c_tokens": null
+    },
+    "n_books": 4,
+    "nll_eval_tokens": 32,
+    "retrieval_trials": 10,
+    "depths": [
+      0.1,
+      0.3,
+      0.5,
+      0.7,
+      0.9
+    ],
+    "max_new_tokens": 24,
+    "bootstrap_resamples": 10000,
+    "bootstrap_seed": 20261212,
+    "skip_speed": false,
+    "speed_gen_tokens": 24,
+    "speed_repeats": 1,
+    "max_wall_s": 1800.0,
+    "resume": true,
+    "device": "cuda",
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "indexer_backend": "StaticFusedSparseBackend",
+    "dense_backend": "StaticDenseTritonGraphBackend",
+    "kivi_quantization": "none_bf16",
+    "host_key": "qwen35-9b",
+    "num_q_heads": 16,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "num_hidden_layers": 32,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "follower_to_leader": {
+      "11": 7,
+      "19": 15,
+      "23": 15,
+      "31": 27
+    },
+    "rerank_followers": [
+      11,
+      23
+    ],
+    "leader_rel_dist_clamp": {},
+    "layer_k_override": {},
+    "layer_c_override": {},
+    "block_size": 4,
+    "arms": [
+      {
+        "arm_id": "dense_native_bf16",
+        "kind": "dense",
+        "k_tokens": null,
+        "c_tokens": null,
+        "block_size": 4,
+        "sharing_mode": "dense",
+        "follower_to_leader": {},
+        "enforce_sink_in_sel": true,
+        "mandatory_sink_blocks": 1,
+        "budget": {
+          "unit_policy": "dense_full_context",
+          "block_size_tokens": 4,
+          "k_tokens": null,
+          "k_blocks": null,
+          "c_tokens": null,
+          "c_blocks": null,
+          "sharing_mode": "dense"
+        }
+      },
+      {
+        "arm_id": "hhsa_g4_k4096_c16384",
+        "kind": "hhsa",
+        "k_tokens": 4096,
+        "c_tokens": 16384,
+        "block_size": 4,
+        "sharing_mode": "selective_g4_4L",
+        "follower_to_leader": {
+          "11": 7,
+          "19": 15,
+          "23": 15,
+          "31": 27
+        },
+        "enforce_sink_in_sel": true,
+        "mandatory_sink_blocks": 1,
+        "budget": {
+          "unit_policy": "K_and_C_specified_in_tokens_and_blocks",
+          "block_size_tokens": 4,
+          "k_tokens": 4096,
+          "k_blocks": 1024,
+          "c_tokens": 16384,
+          "c_blocks": 4096,
+          "sharing_mode": "selective_g4_4L",
+          "follower_to_leader": {
+            "11": 7,
+            "19": 15,
+            "23": 15,
+            "31": 27
+          },
+          "mandatory_sink_blocks": 1,
+          "enforce_sink_in_sel": true
+        }
+      },
+      {
+        "arm_id": "hhsa_g4_k8192_c32768",
+        "kind": "hhsa",
+        "k_tokens": 8192,
+        "c_tokens": 32768,
+        "block_size": 4,
+        "sharing_mode": "selective_g4_4L",
+        "follower_to_leader": {
+          "11": 7,
+          "19": 15,
+          "23": 15,
+          "31": 27
+        },
+        "enforce_sink_in_sel": true,
+        "mandatory_sink_blocks": 1,
+        "budget": {
+          "unit_policy": "K_and_C_specified_in_tokens_and_blocks",
+          "block_size_tokens": 4,
+          "k_tokens": 8192,
+          "k_blocks": 2048,
+          "c_tokens": 32768,
+          "c_blocks": 8192,
+          "sharing_mode": "selective_g4_4L",
+          "follower_to_leader": {
+            "11": 7,
+            "19": 15,
+            "23": 15,
+            "31": 27
+          },
+          "mandatory_sink_blocks": 1,
+          "enforce_sink_in_sel": true
+        }
+      }
+    ]
+  },
+  "checkpoint": {
+    "path": "/vol/runs/arm3_s0_to_s3_h100/stage_checkpoints/stage0_L8192_indexer.pt",
+    "requested_path": "/vol/runs/arm3_s0_to_s3_h100/stage_checkpoints/stage0_L8192_indexer.pt",
+    "sha256": "755af3a9662c7bd96e2d7ceeb62cd2e1e5357024ea2641fbf70c181bda7dd384",
+    "block_size": 4,
+    "bank_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "hidden_size": 4096,
+    "num_layers": 32,
+    "metadata": {
+      "run_id": "arm3_s0_to_s3_h100",
+      "phase": 8,
+      "subsystem": "8C",
+      "arm": "arm3_mix_gad_g4_recall",
+      "seed": 42,
+      "stage_index": 0,
+      "stage_seq_len": 8192,
+      "opt_steps": 64,
+      "tokens_seen": 518421,
+      "stage_executed_steps": 64,
+      "stage_executed_tokens": 518421,
+      "block_size": 4,
+      "group_size": 4,
+      "candidate_budget": 2048,
+      "token_budget": 512,
+      "mandatory_sink_blocks": 1,
+      "backbone_sha": "5567a4fe178c98274f802479859325db3003e0e7482548ae98d8dfed96dbe34b"
+    },
+    "default_checkpoint": "/vol/runs/phase8_modal/s3_gad_9b_arm3_32k_screen/s3_gad_9b_arm3_32k_screen_20261212T094405Z/stage_checkpoints/stage0_L8192_indexer.pt"
+  },
+  "model": {
+    "repo": "Qwen/Qwen3.5-9B-Base",
+    "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_sha": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "model_dir": "/vol/models/Qwen/Qwen3.5-9B-Base/68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "host_key": "qwen35-9b",
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "device": "cuda",
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "vocab_size": 248320,
+    "num_q_heads": 16,
+    "head_dim": 256,
+    "hidden_size": 4096,
+    "num_hidden_layers": 32,
+    "full_attention_layers": [
+      3,
+      7,
+      11,
+      15,
+      19,
+      23,
+      27,
+      31
+    ],
+    "follower_to_leader": {
+      "11": 7,
+      "19": 15,
+      "23": 15,
+      "31": 27
+    }
+  },
+  "git": {
+    "commit_sha": "aedacc9fd3c9fcd5e89055283f2a7e5c8980726c",
+    "dirty": true
+  },
+  "environment": {
+    "python": "3.12.3",
+    "platform": "Linux-4.19.0-gvisor-x86_64-with-glibc2.39",
+    "torch": "2.15.0+cu132",
+    "transformers": "5.24.0",
+    "cuda_available": true,
+    "cuda_version": "13.2",
+    "gpu_name": "NVIDIA H100 80GB HBM3",
+    "gpu_count": 1
+  }
+}

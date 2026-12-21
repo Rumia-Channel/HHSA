@@ -1,0 +1,509 @@
+{
+  "schema_version": "1.0",
+  "fingerprint": "2a2661a181554232634637129e9dedfe15f28c586f792d7ccc507c8faff1a459",
+  "arm_id": "hhsa_g4_k32768_c131072",
+  "length": 131072,
+  "paired_nll": {
+    "arm_id": "hhsa_g4_k32768_c131072",
+    "kind": "hhsa",
+    "n_books": 4,
+    "n_tokens": 128,
+    "book_mean_nll": 2.106936,
+    "token_mean_nll": 2.106936,
+    "ppl_book_mean": 8.223007,
+    "ppl_token_mean": 8.223007,
+    "per_book": {
+      "pg19_validation_001_bfb98bc955": {
+        "doc_id": "pg19_validation_001_bfb98bc955",
+        "title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+        "n_tokens": 32,
+        "mean_nll": 0.664443,
+        "ppl": 1.943407,
+        "prompt_token_ids_sha256": "b7c64e013bdf8d340d77ca098910341dc031714a29d655a4255039b1c627674b",
+        "continuation_token_ids_sha256": "ec87ba5b26f6eb0262f01ebc6f4e92be47e609a2f755640058d1d5e64f942c06",
+        "wall_s": 8.217
+      },
+      "pg19_validation_002_03927e9d14": {
+        "doc_id": "pg19_validation_002_03927e9d14",
+        "title": "The Life of Napoleon Bonaparte Vol. I by William Milligan Sloane",
+        "n_tokens": 32,
+        "mean_nll": 2.331635,
+        "ppl": 10.294761,
+        "prompt_token_ids_sha256": "7f904d4d84bfbf0bdf2b5f99c3345fe9c3a73c9b99a7d1b4156029c05624fa47",
+        "continuation_token_ids_sha256": "c65be085d9749b589753a468bcb6b7efb0dd160d70eb6eeb2d07e82889c05630",
+        "wall_s": 7.978
+      },
+      "pg19_validation_003_daeac7e052": {
+        "doc_id": "pg19_validation_003_daeac7e052",
+        "title": "Blackwood's Edinburgh Magazine Vol. 56 No. 348 October 1844",
+        "n_tokens": 32,
+        "mean_nll": 3.086912,
+        "ppl": 21.909323,
+        "prompt_token_ids_sha256": "43583f5e0a43f5e2e018b686e1c9009f4bcb0e9a59eb031b481cd4012fcf72b1",
+        "continuation_token_ids_sha256": "1bf4fb6b7483bcb12312993eabbbb442dfd0f40b6dd39b2e72769d9ad085a6d0",
+        "wall_s": 8.014
+      },
+      "pg19_validation_004_bc2797f46e": {
+        "doc_id": "pg19_validation_004_bc2797f46e",
+        "title": "The Truth About Woman by C. Gasquoine Hartley",
+        "n_tokens": 32,
+        "mean_nll": 2.344754,
+        "ppl": 10.430708,
+        "prompt_token_ids_sha256": "cfeabcabaff1073f003cf509c67a4171d3c6678832c713d13eef37ae73bafb7e",
+        "continuation_token_ids_sha256": "1c28aea533bad0169792207ec49866563d4863473bd0d3aa9e3831b873185913",
+        "wall_s": 7.789
+      }
+    }
+  },
+  "paired_nll_vs_reference": {
+    "reference_arm_id": "dense_native_bf16",
+    "book_level_paired_delta": {
+      "n_books": 4,
+      "total_tokens": 128,
+      "mean_delta": 0.017524,
+      "median_book_delta": 0.011484,
+      "std_across_books": 0.018187,
+      "se_across_books": 0.009093,
+      "min_book_delta": 0.003795,
+      "max_book_delta": 0.043333,
+      "book_paired_t_ci95": [
+        -0.011415,
+        0.046463
+      ],
+      "book_cluster_bootstrap_ci95": [
+        0.004795,
+        0.033948
+      ],
+      "cand_mean_nll": 2.106936,
+      "ref_mean_nll": 2.089412,
+      "per_book_delta": {
+        "pg19_validation_001_bfb98bc955": 0.005795,
+        "pg19_validation_002_03927e9d14": 0.043333,
+        "pg19_validation_003_daeac7e052": 0.003795,
+        "pg19_validation_004_bc2797f46e": 0.017172
+      },
+      "ci_interpretation": "exploratory_diagnostic_only_small_book_count_NOT_statistical_non_inferiority_proof"
+    },
+    "token_weighted_delta_nll": 0.017524,
+    "paired_inputs_identical": true,
+    "paired_input_sha_mismatch": []
+  },
+  "retrieval": {
+    "n_trials": 15,
+    "correct": 15,
+    "em_rate": 1.0,
+    "em_pct": 100.0,
+    "per_depth": {
+      "0.10": {
+        "n": 3,
+        "correct": 3,
+        "em_rate": 1.0
+      },
+      "0.30": {
+        "n": 3,
+        "correct": 3,
+        "em_rate": 1.0
+      },
+      "0.50": {
+        "n": 3,
+        "correct": 3,
+        "em_rate": 1.0
+      },
+      "0.70": {
+        "n": 3,
+        "correct": 3,
+        "em_rate": 1.0
+      },
+      "0.90": {
+        "n": 3,
+        "correct": 3,
+        "em_rate": 1.0
+      }
+    },
+    "per_seed": {
+      "2238524": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238525": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238526": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238555": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238556": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238557": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238586": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238587": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238588": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238617": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238618": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238619": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238648": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238649": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      },
+      "2238650": {
+        "n": 1,
+        "correct": 1,
+        "em_rate": 1.0
+      }
+    },
+    "per_trial": [
+      {
+        "trial_id": "L131072_needle_trial000_d10_s2238524",
+        "depth": 0.1,
+        "seed": 2238524,
+        "exact_match": true,
+        "expected_hits": [
+          "972656"
+        ],
+        "generated_text": "972656.\n own institutions were\ninferior to his, he was able to impose his system"
+      },
+      {
+        "trial_id": "L131072_needle_trial001_d30_s2238555",
+        "depth": 0.3,
+        "seed": 2238555,
+        "exact_match": true,
+        "expected_hits": [
+          "754606"
+        ],
+        "generated_text": "754606.\n\nreligion was the same as his, he was a great man; but"
+      },
+      {
+        "trial_id": "L131072_needle_trial002_d50_s2238586",
+        "depth": 0.5,
+        "seed": 2238586,
+        "exact_match": true,
+        "expected_hits": [
+          "972540"
+        ],
+        "generated_text": "972540.\n\nriver.(874) In the district of Treves the last sheaf"
+      },
+      {
+        "trial_id": "L131072_needle_trial003_d70_s2238617",
+        "depth": 0.7,
+        "seed": 2238617,
+        "exact_match": true,
+        "expected_hits": [
+          "274823"
+        ],
+        "generated_text": "274823.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial004_d90_s2238648",
+        "depth": 0.9,
+        "seed": 2238648,
+        "exact_match": true,
+        "expected_hits": [
+          "702239"
+        ],
+        "generated_text": "702239.\nnow a man of twenty-six,--we can easily conceive of his being\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial005_d10_s2238525",
+        "depth": 0.1,
+        "seed": 2238525,
+        "exact_match": true,
+        "expected_hits": [
+          "957069"
+        ],
+        "generated_text": "957069.\nhurrying progress.\" The rapidity of change in the last few years has\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial006_d30_s2238556",
+        "depth": 0.3,
+        "seed": 2238556,
+        "exact_match": true,
+        "expected_hits": [
+          "517577"
+        ],
+        "generated_text": "517577.\nthe Bible, and now they are over-reading the newspaper. They are\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial007_d50_s2238587",
+        "depth": 0.5,
+        "seed": 2238587,
+        "exact_match": true,
+        "expected_hits": [
+          "749214"
+        ],
+        "generated_text": "749214.\n the Bible, and\nevidence in trying to prove the non-existence of"
+      },
+      {
+        "trial_id": "L131072_needle_trial008_d70_s2238618",
+        "depth": 0.7,
+        "seed": 2238618,
+        "exact_match": true,
+        "expected_hits": [
+          "633752"
+        ],
+        "generated_text": "633752.\npecuniary punishment for him.)\n\n3. No dog for the bow:"
+      },
+      {
+        "trial_id": "L131072_needle_trial009_d90_s2238649",
+        "depth": 0.9,
+        "seed": 2238649,
+        "exact_match": true,
+        "expected_hits": [
+          "237335"
+        ],
+        "generated_text": "237335.\n    Gladstone compared with, 57\n    Macaulay on,"
+      },
+      {
+        "trial_id": "L131072_needle_trial010_d10_s2238526",
+        "depth": 0.1,
+        "seed": 2238526,
+        "exact_match": true,
+        "expected_hits": [
+          "770514"
+        ],
+        "generated_text": "770514.\nnow a man of twenty-six,--we can easily understand that he would\n"
+      },
+      {
+        "trial_id": "L131072_needle_trial011_d30_s2238557",
+        "depth": 0.3,
+        "seed": 2238557,
+        "exact_match": true,
+        "expected_hits": [
+          "968726"
+        ],
+        "generated_text": "968726.\nthe Bible, and now they are over-reading the newspaper. The\nintel"
+      },
+      {
+        "trial_id": "L131072_needle_trial012_d50_s2238588",
+        "depth": 0.5,
+        "seed": 2238588,
+        "exact_match": true,
+        "expected_hits": [
+          "909813"
+        ],
+        "generated_text": "909813.\n the Bible, and\nevidence in trying to prove the non-existence of"
+      },
+      {
+        "trial_id": "L131072_needle_trial013_d70_s2238619",
+        "depth": 0.7,
+        "seed": 2238619,
+        "exact_match": true,
+        "expected_hits": [
+          "886369"
+        ],
+        "generated_text": "886369.\npecuniary punishment for him.)\n\n3. No dog for the bow:"
+      },
+      {
+        "trial_id": "L131072_needle_trial014_d90_s2238650",
+        "depth": 0.9,
+        "seed": 2238650,
+        "exact_match": true,
+        "expected_hits": [
+          "108717"
+        ],
+        "generated_text": "108717.\n the Bible, and now they\nare over-reading the newspaper. The fear"
+      }
+    ],
+    "planned_trials": 15,
+    "complete": true,
+    "missing_trial_ids": []
+  },
+  "retrieval_vs_reference": {
+    "reference_arm_id": "dense_native_bf16",
+    "paired_overlap_trials": 15,
+    "paired_overlap_dense_correct": 15,
+    "paired_overlap_hhsa_correct": 15,
+    "overall_em_drop_pp": 0.0,
+    "paired_overlap_drop_pp": 0.0,
+    "identifiable_trials": 15,
+    "identifiable_hhsa_correct": 15,
+    "identifiable_drop_pp": 0.0,
+    "dense_solvable_rate": 1.0,
+    "threshold_pp": 2.0
+  },
+  "speed": {
+    "measurement_mode": "full_model_cuda_graph",
+    "graph_requested": true,
+    "graph_captured": true,
+    "graph_audits": [
+      {
+        "mode": "full_model_graph",
+        "captured": true,
+        "fallback_to_eager": false,
+        "graph_replay_count": 0,
+        "capture_error": null
+      },
+      {
+        "mode": "full_model_graph",
+        "captured": true,
+        "fallback_to_eager": false,
+        "graph_replay_count": 0,
+        "capture_error": null
+      }
+    ],
+    "capture_time_excluded_from_tpot": true,
+    "prefill_prompt_tokens": 131072,
+    "gen_tokens": 32,
+    "repeats": 2,
+    "prefill_ms": {
+      "count": 2,
+      "median": 6588.5801,
+      "p95": 6659.2094,
+      "mean": 6588.5801,
+      "variance": 12317.2676,
+      "std": 110.9832,
+      "min": 6510.1032,
+      "max": 6667.0571,
+      "values": [
+        6510.1032,
+        6667.0571
+      ]
+    },
+    "tpot_ms": {
+      "count": 2,
+      "median": 11.9132,
+      "p95": 11.9133,
+      "mean": 11.9132,
+      "variance": 0.0,
+      "std": 0.0001,
+      "min": 11.9131,
+      "max": 11.9133,
+      "values": [
+        11.9131,
+        11.9133
+      ]
+    },
+    "capture_ms": {
+      "count": 2,
+      "median": 564.0968,
+      "p95": 597.3756,
+      "mean": 564.0968,
+      "variance": 2734.524436,
+      "std": 52.2927,
+      "min": 527.1202,
+      "max": 601.0733,
+      "values": [
+        601.0733,
+        527.1202
+      ]
+    },
+    "peak_vram_mib": 37653.71,
+    "peak_vram_reserved_mib": 39776.0,
+    "kv_cache_mib": 4147.25,
+    "indexer_cache_mib": 48.028,
+    "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+    "record_type": "speed",
+    "schema_version": "1.0",
+    "fingerprint": "2a2661a181554232634637129e9dedfe15f28c586f792d7ccc507c8faff1a459",
+    "arm_id": "hhsa_g4_k32768_c131072",
+    "kind": "hhsa",
+    "length": 131072,
+    "seq_len": 131072,
+    "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+    "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+    "timestamp_utc": "2026-12-20T17:38:44Z",
+    "estimated_cost_usd": null
+  },
+  "gate": {
+    "arm_id": "hhsa_g4_k32768_c131072",
+    "k_tokens": 32768,
+    "c_tokens": 131072,
+    "paired_nll": {
+      "mean_delta_nll": 0.017524,
+      "bootstrap_ci95": [
+        0.004795,
+        0.033948
+      ],
+      "book_paired_t_ci95": [
+        -0.011415,
+        0.046463
+      ],
+      "n_books": 4,
+      "n_tokens": 128,
+      "median_book_delta": 0.011484,
+      "std_across_books": 0.018187,
+      "threshold_mean_nll": 0.03,
+      "threshold_ci95_upper": 0.03,
+      "per_book_delta": {
+        "pg19_validation_001_bfb98bc955": 0.005795,
+        "pg19_validation_002_03927e9d14": 0.043333,
+        "pg19_validation_003_daeac7e052": 0.003795,
+        "pg19_validation_004_bc2797f46e": 0.017172
+      },
+      "paired_inputs_identical": true,
+      "complete": true
+    },
+    "retrieval": {
+      "overall_em_drop_pp": 0.0,
+      "paired_overlap_drop_pp": 0.0,
+      "identifiable_drop_pp": 0.0,
+      "identifiable_trials": 15,
+      "dense_solvable_rate": 1.0,
+      "hhsa_em_rate": 1.0,
+      "dense_em_rate": 1.0,
+      "threshold_drop_pp": 2.0,
+      "complete": true
+    },
+    "checks": {
+      "paired_nll_complete": true,
+      "paired_inputs_identical": true,
+      "dnll_mean_le_threshold": true,
+      "dnll_bootstrap_ci95_upper_le_threshold": false,
+      "retrieval_evaluated": true,
+      "dense_task_identifiable": true,
+      "retrieval_overall_drop_pp_le_threshold": true,
+      "retrieval_identifiable_drop_pp_le_threshold": true
+    },
+    "passed": false,
+    "complete": true,
+    "reasons": [
+      "bootstrap 95% CI upper 0.033948 > threshold 0.03"
+    ]
+  },
+  "updated_utc": "2026-12-20T17:38:44Z"
+}

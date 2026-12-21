@@ -1,0 +1,156 @@
+# Phase 8B-L4/L5: Dedicated 64K -> 128K Selectivity-Matched Ranking + Wide-Pool GAD
+# for Qwen3.5-9B-Base warm-started from arm3_stage0_L8192_indexer.pt.
+#
+# Pre-registered hypotheses (docs/phase8b_l5_128k_continuation_protocol_20261220.md):
+# Prior arm3 Stage-3 (24 steps @ 64K at decayed tail LR, Full KL only, C=2048, 0 steps @ 128K)
+# failed to improve 64K low-K (+0.0443 -> +0.0431) and failed 128K (+0.0341 even at K16384).
+# Three root causes identified by prior diagnostics:
+#   1. Zero 128K training exposure (Axis A: relative distance RoPE OOD beyond 8K/64K, esp. L7 & L27)
+#   2. Full KL dilution across 16K-32K tail blocks instead of sharp Top-K boundary ranking (Axis C)
+#   3. Candidate pool mismatch during GAD training (C=2048 vs eval C=16384..32768) + decayed tail LR
+#
+# Arms defined here isolate these factors cleanly on leakage-audited train_corpus_v2 + recall_grid_v2:
+#   arm8a_64k128k_kl_ranking_c16k : Warm-start from stage0 with fresh cosine LR (5e-5 -> 5e-6),
+#       64K (48 steps) -> 128K (40 steps), wide candidate_budget=16384, token_budget=4096,
+#       Full KL + Teacher Top-K Ranking Loss (topk_blocks=1024 = K4096 @ r=4, outside-pool included)
+#       + Recall Answer/Margin loss.
+
+phase: 8
+subsystem: "8B"
+description: >-
+  Qwen3.5-9B-Base dedicated 64K->128K long-context GAD + Selectivity-Matched Top-K Ranking
+  distillation with Streaming LSE teacher, wide candidate pool (C=16384), and leakage-audited
+  train_corpus_v2 + recall_grid_v2 (dev/sealed_test strictly excluded).
+
+model:
+  host: "qwen35-9b"
+  repo: "Qwen/Qwen3.5-9B-Base"
+  revision: "68c46c4b3498877f3ef123c856ecfde50c39f404"
+  attn_implementation: "sdpa"
+
+corpus:
+  train_dir: "/vol/data/train_corpus_v2"
+  prep_cache_dir: "/vol/data/prep_cache"
+  recall_train_files:
+    - "/vol/data/recall_grid_v2/train_en_64k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_64k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_en_128k_qwen35_s42.jsonl.gz"
+    - "/vol/data/recall_grid_v2/train_ja_128k_qwen35_s42.jsonl.gz"
+
+indexer:
+  block_size: 4
+  token_budget: 4096
+  teacher_pool: "sum"
+  num_q_heads: 4
+  num_k_heads: 1
+  head_dim: 128
+  rope_theta: 10000000.0
+  rms_norm_eps: 1.0e-6
+  use_head_weights: true
+  positive_head_weights: true
+  use_qk_norm: true
+  partial_rotary_factor: 0.5
+  pre_pool_k_norm: true
+  block_rope_position: "start"
+
+hierarchical:
+  group_size: 4
+  follower_to_leader:
+    11: 7
+    19: 15
+    23: 15
+    31: 27
+  candidate_budget: 16384
+  token_budget: 4096
+  mandatory_sink_blocks: 1
+  warmup_full_layers: 0
+  release_after_group: true
+  reuse_layers: []
+  skip_reuse_layers: false
+
+training:
+  use_streaming_teacher: true
+  k_chunk_blocks: 1024
+  match_synthetic_to_stage: true
+  # Stage 0: 48 steps @ 64K (3.15M tok), Stage 1: 40 steps @ 128K (5.24M tok) -> 88 steps, 8.39M tok
+  stages:
+    - seq_len: 65536
+      tokens: 3145728     # 48 steps @ 64K
+    - seq_len: 131072
+      tokens: 5242880     # 40 steps @ 128K
+  target_tokens: 8388608
+  lr: 5.0e-5
+  min_lr_ratio: 0.1
+  warmup_ratio: 0.1
+  weight_decay: 0.01
+  grad_clip: 1.0
+  query_chunk_size: 64
+  save_every_steps: 24
+
+arms:
+  arm8a_64k128k_kl_ranking_c16k:
+    synthetic_ratio: 0.25
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.5
+    ranking_topk_blocks: 1024      # K=4096 tokens @ r=4 (3.125% at 128K, 6.25% at 64K)
+    ranking_max_pos_fraction: 0.25
+    ranking_hard_neg_blocks: 1024
+    ranking_margin: 1.0
+    lambda_output: 0.0
+    include_teacher_topk_outside_pool: true
+
+  arm8b_64k128k_kl_only_c16k:
+    synthetic_ratio: 0.25
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.0
+    lambda_output: 0.0
+    include_teacher_topk_outside_pool: false
+
+  # Arm 8c: 1-variable continuation from arm8a adding Value-Aware Attention Output Rel-L2
+  # Distillation (lambda_output=1.0, output_rows=128) to weight blocks by true Value-vector impact.
+  # Note: arm7b previously saw grad_norm ~67 at lambda_output=5.0; lambda_output=1.0 keeps output
+  # and KL/ranking gradients balanced under grad_clip=1.0.
+  arm8c_64k128k_ranking_output_c16k:
+    synthetic_ratio: 0.25
+    lambda_kl: 1.0
+    lambda_answer: 0.3
+    mu_margin: 0.1
+    margin: 2.0
+    restrict_kl: false
+    kl_rows: 2048
+    teacher_pool: sum
+    lambda_ranking: 0.5
+    ranking_topk_blocks: 1024
+    ranking_max_pos_fraction: 0.25
+    ranking_hard_neg_blocks: 1024
+    ranking_margin: 1.0
+    lambda_output: 1.0
+    output_topk_blocks: 1024
+    output_support_topk_blocks: 512
+    output_max_pos_fraction: 0.25
+    output_gate_tau: 1.0
+    output_rows: 128
+    include_teacher_topk_outside_pool: true
+
+gpu_safety:
+  lm_head_chunk_size: 512
+  inter_step_cooldown_seconds: 0.0
+  max_vram_fraction: 0.90
+  chunk_sizes:
+    8192: 128
+    16384: 128
+    32768: 128
+    65536: 64
+    131072: 32

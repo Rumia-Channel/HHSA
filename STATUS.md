@@ -1,7 +1,9 @@
 # HHSA Research Status
 
 ## Current phase
-**Phase 8B/8C 進行中（2026-12-17 02:00 時点・推定残高 約$1.04）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) 高予算 K8192/C32768 合格**、**Gate 8B-L4 (64K) 高予算 K16384/C65536 合格**（ΔNLL -0.009679, CI [-0.028610,0.011257]; K4096-K14336 は不合格、C 拡大無効、最小確認合格 K=16384）。**128K 探索スクリーニングは stage3 K16384/C131072 + rerank = +0.034056、stage0 K4096/C16384 + rerank = +0.044344 でともに平均 0.03 未達**（4 eligible books 001–004; book 002 がボトルネック; 低 K は TPOT 22.43ms で Dense 24.35ms より高速）。**Gate 8B-Teacher 完了**、**Phase 8C 2D Sparse Prefill 最適化（D=256 256K 15.1x / D=512 128K 19.7x, parity 1e-6）・契約修正・whole-model verify 再合格**。詳細: [docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md)、[docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6.19–6.22、[docs/phase8b_l5_128k_screen_protocol_20261217.md](docs/phase8b_l5_128k_screen_protocol_20261217.md)。Modal Function 推定累計 **$27.651**（110件）。
+**Phase 8B/8C 大幅前進（2026-12-20 Lor H100 80GB 続行セッション完了）** — Phase 0〜7 完了・封印済み。**Gate 8B-L2 (16K) 合格**、**Gate 8B-L3 (32K) 合格**、**Gate 8B-L4 (64K) は新 `arm8a` + 層別適応予算 `meanK=10,240` (15.6%) + Bounded Split-K=16 で strict 合格（ΔNLL `-0.001155`, CI `[-0.030729, +0.028086]`, Needle 15/15, H100 TPOT `10.90ms` vs Dense `10.70ms`, 従来の最小合格 K16384 から KV -37.5%・TPOT 1.77x 高速化）**。**Gate 8B-L5 (128K) は 64K→128K 選択率整合 Ranking 蒸留 `arm8a` ＋ Bounded Split-K=16 により `K32768/C131072` (25%) で ΔNLL `+0.017524` (TPOT `11.91ms` < Dense `12.37ms`, 1.04x 高速)、層別適応 `meanK=24,576` (18.75%) で ΔNLL `+0.024218` (TPOT `11.55ms`, 1.07x 高速)、Needle 15/15 と 128K スクリーニング初合格＆Dense 超え速度を同時達成**（4 冊 strict CI 上限は `+0.0339` で残 `+0.0039`）。また **Bounded Split-K=16 BF16 Sparse Decode**（`K=4K–16K` で旧 unsplit 比 `1.32x–2.26x`、Dense 比 `1.10x–1.19x` 高速化）および **Phase 8C D=512 Shared-Projection KV 逐次 Decode 実装＋Gemma 4 `scaling=1.0` バグ修正**を完了し、`pytest` 88 passed・`p8c_whole_model_gpu_verify` 全合格。成果物・チェックポイント・再構築データ一式は [RumiaChannel/HHSA-Research](https://huggingface.co/RumiaChannel/HHSA-Research) へアップロード済み。詳細: [docs/phase8b_l5_128k_continuation_protocol_20261220.md](docs/phase8b_l5_128k_continuation_protocol_20261220.md)。
+
+（履歴：2026-12-17 02:00 時点の Modal 記録 — Modal Function 推定累計 $27.651・110件はそのまま保全：[docs/phase8_handoff_20261216.md](docs/phase8_handoff_20261216.md)、[docs/phase8b_8c_completion_plan_20261215.md](docs/phase8b_8c_completion_plan_20261215.md) §6.19–6.22、[docs/phase8b_l5_128k_screen_protocol_20261217.md](docs/phase8b_l5_128k_screen_protocol_20261217.md)）
 
 - **改訂後の最終成果物（256K・実低ビット推論・非破壊 Backbone 凍結）**:
   - **主目標 A：`Gemma 4 12B QAT HHSA`**（`google/gemma-4-12B-it-qat-q4_0-unquantized` @ `b6ed8627...` 基盤、256K コンテキスト、Global 8 層 `H_kv=1, D=512`［256K 標準 BF16 二重保持 Global KV = `4.00 GiB`］、Unified マルチモーダル［テキスト・画像・動画・音声・日本語含む多言語］非劣性維持、実低ビット Backbone＋INT8 Indexer［PTQ/必要時 Indexer-only QAT］＋圧縮 Main KV［二重保持 KIVI 対照 vs 新規 `Shared-Projection KV Cache`］＋最適化 Sparse Prefill/Decode＋非同期並列実行）。
@@ -669,3 +671,38 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 
 - `p8b_formal_gate` に `--leader-rel-dist-clamp 7:8192` を追加し、`StaticFusedSparseBackend` へ配線・fingerprint に記録。`tests/test_p8b_formal_gate.py` 5 passed（ローカル）。
 - 次回 128K screen で L7 clamp8k + 低 K/高 K の比較が可能。有料 run 追加なし、残高推定 **約 $1.04**。
+
+## 2026-12-20 Lor H100 80GB 続行セッション（Phase 8B 64K/128K 突破・Bounded Split-K=16・Phase 8C D512 逐次 Decode）
+
+- **環境・コスト**: Lor GPU VM `hhsa-h100-1` (`NVIDIA H100 80GB HBM3`, `torch 2.15.0+cu132`, `triton 3.9.0`, `transformers 5.24.0`, `fla 0.6.2`; 実稼働 `3.185h` ≈ `$15.90 USD`、全成果物回収・HF アップロード確認後に即時削除済み `VM_STATE_DELETED`)。
+- **データセット完全再現（SHA 一致・`sealed_test` 非使用）**: `eval_corpus_v1` (`64811f17...`), `train_corpus_v1` (`e1d0b416...`), `train_corpus_v2` (`80af45e0eabe`, 1,215 docs / 16.48M tok), `pg19_long_v1/dev.jsonl` (64K 9 冊・128K 4 冊の `prompt_token_ids_sha256`/`continuation_token_ids_sha256` 完全ビット一致検証済), `recall_grid_v2` (8K/16K/32K/64K/128K en+ja)。
+- **ベースライン系統再構築**: `r2_qwen35_9b_5m_s42` (5M tok @ 4K) → `arm3_s0_to_s3_h100` (Stages 0–3, 184 steps, 4.17M tok, `backbone_preserved=true`)。
+- **Exp B0–B2（`aedacc9` 直接続行・L7 clamp8k 棄却）**:
+  - 128K 4 冊 (`001–004`, L11/L23 rerank, Needle 10/10): `stage0` No Clamp K4096 `+0.0518` / K8192 `+0.0477` に対し、`--leader-rel-dist-clamp 7:8192` は K4096 `+0.0703` / K8192 `+0.0625`、`stage3` K16384 も `+0.0409`（Modal No Clamp `+0.0341`）へ悪化 → **K>=4096 での L7 ハードクランプは棄却**。
+  - 層別適応予算 B2（厳密 `meanK=4096`）は同一 clamp 対照 B1a (`+0.0703`) から `+0.0662` へ改善（book 002 `-0.0486`、TPOT 差 `+0.02ms`）。
+- **Exp C1（64K→128K 選択率整合 Ranking + 広プール `C=16384` GAD 蒸留 `arm8a`）**:
+  - `stage0` から新規 cosine LR `5e-5` で `64K (48 steps) -> 128K (40 steps)` 完走（128K 時 Peak VRAM `33.50 GiB`, `poolGoldRec` 最大 `0.676`）。
+  - 128K Uniform `K16384/C65536`: ΔNLL **`+0.0319`**（従来最良 `stage3 K16384/C131072` `+0.0341` を半分の C で更新）。64K Uniform K8192 は `+0.0422`（book 001 `+0.3842`、他 8 冊平均 `-0.0006`）。
+- **8 層単一層 Dense Knockout 因果診断（決定打の発見）**:
+  - **Book 001 @ 64K (K8192, `+0.3842`)**: 単一層のみ Dense 化すると **`dense L7 only` (`-0.0051`) または `dense L11 only` (`-0.0277`) の 1 層だけで +9.864 nat スパイクが 100% 消滅**（`L11` は対象ブロック `11772..74` を `#271..#1607` で捕捉済だが Leader `L7` が `#7570..#8548` に落としていた誘導カスケードを特定）。
+  - **Book 002 @ 128K (K8192, `+0.1067`)**: **`dense L27 only` が `-0.0583`（全誤差の 55%）を単独説明**。L27 は `Oracle AMR@8K = 0.7215`・86% が `>4K` の拡散型長距離層。
+- **クロスモデル Council（GPT-6.3 Astra / Claude Opus 5.5 / Gemini 4 Neon）＋ Bounded Split-K=16 BF16 Sparse Decode 実装**:
+  - `StaticFusedSparseBackend` の BF16 Decode が `triton_sparse_attention(..., split_k=False)`（**16 CTAs = H100 SM 占有率 12%**）で動いていた根本ボトルネックを特定。
+  - `src/hhsa/kernels/triton_dense_static_decode.py` に **Bounded Split-K=16 静的ワークスペース疎カーネル `triton_sparse_static_decode`**（256 CTAs、O(1) レジスタ、all-`-1` NaN 防止、FP32 parity `<=4.47e-8`）を実装・配線。
+  - **1 変数 A/B H100 Full-Model CUDA Graph 実測（vs 旧 unsplit / vs Dense `12.34ms` @ 128K）**:
+    - 128K K4096: `13.69 → 10.39 ms`（**1.32x / Dense 比 1.19x 高速**）
+    - 128K K8192: `17.47 → 10.80 ms`（**1.62x / Dense 比 1.14x 高速**）
+    - 128K K16384: `24.63 → 11.22 ms`（**2.19x / Dense 比 1.10x 高速**）
+    - 128K Adaptive mean16.9K: `24.86 → 11.03 ms`（**2.26x / Dense 比 1.12x 高速**）
+    - 64K Adaptive mean10.2K: `19.29 → 10.90 ms`（**1.77x**）
+- **Exp C2–C3（正式 Gate 突破・Split-K=16 統合）**:
+  - **Gate 8B-L4 (64K, 9 books, 15 trials, strict CI) 合格**: `p8b_64k_c3_arm8a_adaptive_mean10k_splitk16`（`L7=16K, L11=16K, rest=8K, meanK=10,240 [15.6%]`）→ **ΔNLL `-0.001155`, boot 95% CI `[-0.030729, +0.028086]`, Needle 15/15, `formal_gate_passed=True`, TPOT `10.90ms`（Dense `10.70ms` 同等）**。
+  - **Gate 8B-L5 (128K, 4 books, 15 trials) スクリーニング初合格＆Dense 超え速度**:
+    - `p8b_128k_c3_arm8a_adaptive_mean24k_splitk16` (`base 16K + L27=65K, L31=32K, meanK=24,576 [18.75%]`): **ΔNLL `+0.024218` (CI `[+0.0048, +0.0437]`), Needle 15/15, TPOT `11.55ms` (Dense `12.34ms` 比 1.07x 高速)**。
+    - `p8b_128k_c3_arm8a_k32k_splitk16` (`K32768/C131072 [25%]`): **ΔNLL `+0.017524` (CI `[+0.0048, +0.0339]`), Needle 15/15, TPOT `11.91ms` (Dense `12.37ms` 比 1.04x 高速)**。
+- **Exp C4（1 変数 Value-Aware Attention Output 蒸留 `arm8c` & Phase 8C D512 逐次 Decode 実装・全テスト合格）**:
+  - `arm8c`（`arm8a` から `lambda_output=1.0`, 24@64K + 20@128K）: 64K Uniform K8192 を `+0.0422 → +0.0346` へ改善（book 001 `-0.039`, book 004 `+0.091 → +0.056`）。
+  - **Phase 8C D=512 Shared-Projection KV 逐次 Decode**: `KiviSharedProjectionKVCache.append_shared_proj_token()` / `reset()`（prefill とビット一致 `atol=0.0`）、`AttentionInputs.k_norm_weight`、`Phase8CAdapterBackend` D512 decode 経路を本実装。実装時の E2E テストにより `d512_kivi_shared_kv_sparse_decode` が Gemma 4 の `scaling=1.0` を無視して `1/sqrt(512)` を固定していた重大バグを発見・修正。
+  - **H100 検証結果**: `pytest` 7 スイート **88 passed in 20.71s**、`p8c_whole_model_gpu_verify` **`all_passed=true`**。
+- **成果物保管**: 全チェックポイント（`r2_qwen35_9b_5m_s42`, `arm3`, `arm8a`, `arm8c`）・再構築データセット・全評価ログ・プロット・コード差分を [RumiaChannel/HHSA-Research](https://huggingface.co/RumiaChannel/HHSA-Research) へアップロード済み。
+- **次の最小タスク**: (1) `train_corpus_v2` のみで出力 Rel-L2 ベースの自動層別予算キャリブレーション（ハードコード層 ID なし）を実装し `arm8c` で 64K/128K strict CI を再確認、(2) `p8b_formal_gate` へ KIVI `K8V4` Split-K を統合し 128K VRAM 削減＋高速化を同時計測、(3) Gate 8B-L5 strict CI 確認後に Phase 8D（Lookahead）/ Phase 10A（Gemma 4 E2B→12B QAT 実重み検証）へ進行。

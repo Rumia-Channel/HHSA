@@ -1,0 +1,83 @@
+{
+  "measurement_mode": "full_model_cuda_graph",
+  "graph_requested": true,
+  "graph_captured": true,
+  "graph_audits": [
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 0,
+      "capture_error": null
+    },
+    {
+      "mode": "full_model_graph",
+      "captured": true,
+      "fallback_to_eager": false,
+      "graph_replay_count": 0,
+      "capture_error": null
+    }
+  ],
+  "capture_time_excluded_from_tpot": true,
+  "prefill_prompt_tokens": 131072,
+  "gen_tokens": 32,
+  "repeats": 2,
+  "prefill_ms": {
+    "count": 2,
+    "median": 6735.3653,
+    "p95": 6834.4816,
+    "mean": 6735.3653,
+    "variance": 24256.899446,
+    "std": 155.7463,
+    "min": 6625.236,
+    "max": 6845.4945,
+    "values": [
+      6625.236,
+      6845.4945
+    ]
+  },
+  "tpot_ms": {
+    "count": 2,
+    "median": 11.2382,
+    "p95": 11.2525,
+    "mean": 11.2382,
+    "variance": 0.00051,
+    "std": 0.0226,
+    "min": 11.2222,
+    "max": 11.2541,
+    "values": [
+      11.2222,
+      11.2541
+    ]
+  },
+  "capture_ms": {
+    "count": 2,
+    "median": 469.9813,
+    "p95": 475.2229,
+    "mean": 469.9813,
+    "variance": 67.837964,
+    "std": 8.2364,
+    "min": 464.1573,
+    "max": 475.8053,
+    "values": [
+      475.8053,
+      464.1573
+    ]
+  },
+  "peak_vram_mib": 37652.83,
+  "peak_vram_reserved_mib": 39776.0,
+  "kv_cache_mib": 4147.25,
+  "indexer_cache_mib": 48.028,
+  "measurement_note": "Prefill and decode are measured separately; graph warmup and capture time are excluded from TPOT; graph decode TPOT times only runner.replay() steps; eager mode times model() decode steps; peak_vram_mib is torch.cuda.max_memory_allocated after reset at arm start (includes model weights).",
+  "record_type": "speed",
+  "schema_version": "1.0",
+  "fingerprint": "12e00d9038a800ffb37ed0119af6cde09f21b51f080cd35f9cbb97a8ae059c7a",
+  "arm_id": "hhsa_g4_k16384_c65536",
+  "kind": "hhsa",
+  "length": 131072,
+  "seq_len": 131072,
+  "prompt_source_doc_id": "pg19_validation_001_bfb98bc955",
+  "prompt_source_title": "Canterbury Tales and Other Poems by Geoffrey Chaucer",
+  "timestamp_utc": "2026-12-20T18:00:36Z",
+  "estimated_cost_usd": null
+}

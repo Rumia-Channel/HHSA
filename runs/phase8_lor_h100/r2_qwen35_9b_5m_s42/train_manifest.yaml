@@ -1,0 +1,70 @@
+run_id: r2_qwen35_9b_5m_s42
+phase: 7
+parent_run: phase1_oracle_all_block_oracle_sum_r4_K512_n4096
+status: passed
+git_sha: aedacc9fd3c9fcd5e89055283f2a7e5c8980726c
+git_dirty: true
+model_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+tokenizer_sha: 68c46c4b3498877f3ef123c856ecfde50c39f404
+dataset_sha: e1d0b416d3dfedbdb2a0c404a0e4bb0bb2265d0c5443c657b10b95faaa0b6bff
+seed: 42
+environment:
+  gpu: NVIDIA H100 80GB HBM3
+  device_type: cuda
+  backend: cuda
+  vram_total_bytes: 85031190528
+  torch: 2.15.0+cu132
+  transformers: 5.24.0
+  datasets: 5.2.0
+  accelerate: 1.16.0
+  huggingface_hub: 2.4.0
+  cuda: '13.2'
+  hip: null
+  python: 3.12.3
+  os: Linux-4.19.0-gvisor-x86_64-with-glibc2.39
+config:
+  dtype: bf16_backbone_fp32_indexer
+  sequence_length: 4096
+  block_size: 4
+  token_budget: 512
+  candidate_budget: null
+  group_size: null
+  sparse_layers:
+  - 3
+  - 7
+  - 11
+  - 15
+  - 19
+  - 23
+  - 27
+  - 31
+  kv_mode: independent
+  train_tokens: 5001216
+metrics:
+  nll: null
+  ppl: null
+  retrieval_em: null
+  mass_recall: null
+  candidate_recall: null
+  prefill_ms: null
+  decode_ms_per_token: null
+  peak_vram_bytes: 34000264192
+  kv_bytes_per_token: null
+failure_reason: null
+artifact_paths:
+- /vol/runs/r2_qwen35_9b_5m_s42/train_curve.jsonl
+- /vol/runs/r2_qwen35_9b_5m_s42/train_summary.json
+- /vol/runs/r2_qwen35_9b_5m_s42/indexer.pt
+- /vol/runs/r2_qwen35_9b_5m_s42/trainer_state.pt
+checkpoint_files:
+- path: /vol/runs/r2_qwen35_9b_5m_s42/indexer.pt
+  sha256: 9c4cb816df9bfa36cf1be847f50d97eb540a8a4edfa664b8d08ad5616210ff72
+  bytes: 84433811
+- path: /vol/runs/r2_qwen35_9b_5m_s42/trainer_state.pt
+  sha256: 2632d5169960840ee2643eec0c1909974f91456f6095dc9b28c416ebaaaa8b55
+  bytes: 168892595
+command: uv run python -m hhsa.training.distillation --config configs/phase3_qwen35_9b.yaml
+  --block-size 4 --head-dim 128 --teacher-pool sum --max-tokens 5000000 --seq-len
+  4096 --seed 42 --run-id r2_qwen35_9b_5m_s42
+resumed_from_sha256: null
+strict_resume: false
