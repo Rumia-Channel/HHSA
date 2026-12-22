@@ -41,6 +41,14 @@
   3. **Real Low-Bit QAT Execution Audit (`g3`):** Strictly separated Class A/B/C/D. Tested official Class-D `google/gemma-4-E2B-it-qat-mobile-transformers` (`quant_method="gemma"`) live on H100: documented upstream Transformers 5.24 `embed_tokens_per_layer.embedding_scale` shape bug; under `ignore_mismatched_sizes=True`, achieved **`2.304 GiB` actual GPU resident memory (`-68.6%` NVML vs BF16), `0.00e+00` Dense parity, frozen SHA=`True`**, with `2.16×` slower decode due to dequant-to-BF16 matmul. Documented Class-C `Q4_0` GGUF blocker (`GGUF_ARCHS = ['lfm2','qwen35','qwen35moe']` lacks `gemma4`/`gemma4_unified`).
 - **Infrastructure & Budget:** VMs `3591c891` and `d8237d75` permanently deleted (`lor vm list == []`, `lor compute list == []`); Compute spent `$7.13 / $8.00` cap; sealed `test.jsonl` untouched.
 
+## 2026-12-22 内部研究評価（R14–R32・最終ミッションとの対比／計算費用 $0・Gate/実験結果は不変）
+
+- **位置づけ**: 既存の報告書・生 JSON/CSV・テスト環境を読む内部 AI レビュー。H100 再実行・GPU カーネル独立検証・外部査読ではなく、既存 Gate や科学的判定を変更しない。詳細: [docs/research_evaluation_20261222.md](docs/research_evaluation_20261222.md)。
+- **総合判定: B-（約 6.5/10）— 質の高い探索的・実証工学研究だが、確認的研究および最終成果物としては未達。** 誠実さ・仮説管理 A-、実験設計 B+、統計的確認性 C+、性能実証 B-、最終ミッション到達度 D、再現性・コード健全性 B-（何れも内部評価の目安）。
+- **強み（根拠確認済み）**: R18–R20 の 128K Arm E は Qwen3.5-9B-Base・dev で ΔNLL +0.003362（95% CI [-0.014069, +0.025758]）・retrieval 15/15・TPOT 11.6922 vs 12.1267 ms・KV -58.5%・`expandable_segments:True` 下 Peak NVML -2,980 MiB。R24 の 2×2、R25 ncu、R26 の 10/10 exact parity、R27 の 7 手法、R29/R30/R31 の主要値は生成果物と整合。否定的結果・撤回・未完了（H16–H20、HYP-R4-1、R28 INCOMPLETE、R32 未投稿）を一貫して明示。
+- **主要懸念**: ①最終目標の Gemma 4 12B/26B QAT・実低ビット Backbone・256K・マルチモーダル/MoE は未実証で、現行実証は Qwen3.5-9B-Base テキスト最大128K・BF16 Backbone・KIVI/INT8。②確認は dev n=8 books・15 trials 中心で R22 自身が power 69.4%・p_Holm≈0.0717 を示し、R31 確認試験（n=25–30 books, 250 trials）は未実施。③128K K8V4 は Dense BF16 比 1.069× で目標1.2×未達、64K は依然遅く、Peak NVML 改善は `expandable_segments:True` 条件付き、R29 の warm/E2E は n=2・1024/2048 は外挿。④単一モデル・単一 H100・便利な再利用 dev への一般化未確認。⑤保存済み全件 CPU ログは HEAD より13コミット前で、現 HEAD は独立追試で上流テスト3 failed・scipy 不在5 collection errors。
+- **次の優先事項**: P0 主張を探索的証拠に固定し R31 を事前登録どおり単回確認（追加予算承認後、それまで dev チューニング停止）、現 HEAD のテスト健全性を非GPU別コミットで回復。P1 Gemma 4 E2B QAT-unquantized の実重みスモークで移転性を確認し、実 Q4_0 等の実低ビットは別途検証。速度は 64K 回帰解消・register/spill 削減・デフォルト allocator・P95/P99 反復計測。P2 第二モデルで再現。
+
 ## 2026-12-22 上流統合・研究資産保全監査（$0 Compute・研究フェーズ/Gate/実験結果は不変）
 
 - **位置づけ（事後記録）**: リポジトリ保守と研究来歴の管理であり、新しい科学的仮説・学習・評価・Gate 判定ではない。GPU/VM/有料 API は未使用（`$0.00`）。作業仮説と受入条件 C1–C6 は取り込み前の手順を事後文書化したもの。詳細・機械可読来歴・実行ログ: [runs/repo_integration_20261222/README.md](runs/repo_integration_20261222/README.md), [manifest.json](runs/repo_integration_20261222/manifest.json)。
