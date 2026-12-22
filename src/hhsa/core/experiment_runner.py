@@ -66,6 +66,14 @@ class CostAwareWallTimeScheduler:
     def elapsed_usd(self) -> float:
         return (self.elapsed_seconds() / 3600.0) * self.usd_per_hour
 
+    def remaining_seconds(self) -> float:
+        return max(0.0, self.max_wall_seconds - self.elapsed_seconds())
+
+    def remaining_usd(self) -> float:
+        if self.max_usd <= 0.0:
+            return 0.0
+        return max(0.0, self.max_usd - self.elapsed_usd())
+
     def record_duration(self, context_len: int, seconds: float) -> None:
         self._observed_by_ctx.setdefault(int(context_len), []).append(float(seconds))
 
@@ -101,11 +109,12 @@ class CostAwareWallTimeScheduler:
 
 
 class AtomicExperimentLedger:
-    """Per-unit atomic JSON store with SHA-256 verified resume and strict RFC-8259 serialization."""
+    """Per-unit atomic JSON store with SHA-256 + run_context_fingerprint verified resume and strict RFC-8259 JSON."""
 
-    def __init__(self, root_dir: Path, *, experiment_id: str) -> None:
+    def __init__(self, root_dir: Path, *, experiment_id: str, run_context_fingerprint: str = "default") -> None:
         self.root_dir = Path(root_dir)
         self.experiment_id = str(experiment_id)
+        self.run_context_fingerprint = str(run_context_fingerprint)
         self.units_dir = self.root_dir / "units"
         self.manifest_path = self.root_dir / "experiment_manifest.json"
         self.units_dir.mkdir(parents=True, exist_ok=True)
@@ -137,7 +146,11 @@ class AtomicExperimentLedger:
 
     def should_skip_verified(self, unit_id: str) -> bool:
         data = self.load_verified_unit(unit_id)
-        return bool(data is not None and data.get("status") == "ok")
+        return bool(
+            data is not None
+            and data.get("status") == "ok"
+            and data.get("run_context_fingerprint") == self.run_context_fingerprint
+        )
 
     def save_unit(
         self,
@@ -154,10 +167,17 @@ class AtomicExperimentLedger:
         if reasons and status == "ok":
             eff_status = "nan_failed"
             eff_error = f"Non-finite values detected in metrics: {reasons[:3]}"
+        # Propagate nested manifest failures honestly (never mark nested partial/failed run as ok!)
+        if eff_status == "ok" and isinstance(cleaned_metrics, dict):
+            nested_st = cleaned_metrics.get("overall_status")
+            if nested_st in ("failed", "partial_complete"):
+                eff_status = "partial_complete"
+                eff_error = f"Nested manifest reported overall_status={nested_st!r}"
 
         record: dict[str, Any] = {
             "schema": "hhsa_atomic_experiment_unit_v1",
             "experiment_id": self.experiment_id,
+            "run_context_fingerprint": self.run_context_fingerprint,
             "unit": asdict(unit),
             "status": eff_status,
             "duration_s": round(float(duration_s), 4),

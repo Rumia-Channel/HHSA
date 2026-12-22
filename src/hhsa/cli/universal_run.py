@@ -18,7 +18,7 @@ import torch
 from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
 from hhsa.core.indexer_guards import dump_strict_json
-from hhsa.core.universal_pipeline import run_universal_hhsa_pipeline
+from hhsa.core.universal_pipeline import run_universal_hhsa_pipeline, run_universal_long_context_eval
 
 
 def _load_model_auto(
@@ -79,6 +79,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--decode-steps", type=int, default=4)
     parser.add_argument("--prefill-chunk-size", type=int, default=None, help="Unified chunked prefill size across 512..256K")
     parser.add_argument("--indexer-checkpoint", type=Path, default=None, help="Optional verified Indexer checkpoint (fail-closed)")
+    parser.add_argument("--contexts", default="", help="Optional comma-separated context progression (uses atomic long-context runner)")
+    parser.add_argument("--atomic-dir", type=Path, default=None, help="Directory for atomic per-unit long-context persistence")
     parser.add_argument("--text-file", type=Path, default=None, help="Optional dev/train text file (NEVER test.jsonl)")
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--allow-multimodal", action="store_true")
@@ -95,6 +97,25 @@ def main(argv: list[str] | None = None) -> int:
         device=device,
         trust_remote_code=args.trust_remote_code,
     )
+    if args.contexts and args.atomic_dir is not None:
+        ctx_list = [int(x) for x in args.contexts.split(",") if x.strip()]
+        docs_by_ctx = {c: [("doc0", _build_tokens(tok, c, device, args.text_file))] for c in ctx_list}
+        scorer = "learned_indexer" if args.indexer_checkpoint is not None else "attention_mass_oracle"
+        manifest = run_universal_long_context_eval(
+            model,
+            docs_by_ctx,
+            atomic_output_dir=args.atomic_dir,
+            experiment_id=args.model.replace("/", "_"),
+            arms=((f"hhsa_{args.kv_mode}", args.kv_mode, scorer),),
+            prefill_chunk_size=int(args.prefill_chunk_size or 512),
+            decode_steps=args.decode_steps,
+            indexer_checkpoint_path=args.indexer_checkpoint,
+            resume=True,
+        )
+        dump_strict_json(args.output_json, manifest)
+        print(f"OK universal_run atomic long-ctx | status={manifest['overall_status']} | out={args.output_json}")
+        return 0 if manifest["overall_status"] == "ok" else 1
+
     ids = _build_tokens(tok, args.seq_len, device, args.text_file)
     k_grid = [int(x) for x in args.k_grid.split(",") if x.strip()] if args.k_grid else None
 

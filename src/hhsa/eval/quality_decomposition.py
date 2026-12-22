@@ -31,6 +31,7 @@ from torch import nn
 from hhsa.core.architecture_discovery import ArchitectureProfile
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
 from hhsa.core.indexer_guards import verify_indexer_module_finite
+from hhsa.core.universal_pipeline import select_learned_indexer_slots
 from hhsa.kernels.torch_reference import dense_attention_reference
 from hhsa.kernels.triton_d512_kivi_shared_kv import (
     KiviSharedKVConfig,
@@ -211,6 +212,19 @@ class _FactorialArmBackend:
         k_bud = self.k_per_layer.get(lid, tk)
         if self.spec.selection == "dense" or k_bud >= tk:
             keep = valid
+        elif self.spec.selection == "learned_indexer":
+            assert self.learned_indexer is not None and inputs.hidden_states is not None
+            # Call the EXACT SAME canonical select_learned_indexer_slots() as UniversalSparseAttentionBackend!
+            keep, _blk_sc, _calls = select_learned_indexer_slots(
+                self.learned_indexer,
+                lid,
+                inputs.hidden_states,
+                valid,
+                tk=tk,
+                k_budget=k_bud,
+                block_size=self.block_size,
+                query_positions=inputs.query_positions,
+            )
         else:
             r = self.block_size
             n_blk = (tk + r - 1) // r
@@ -218,23 +232,14 @@ class _FactorialArmBackend:
             val_blk = F.pad(valid, (0, pad), value=False).view(b, tq, n_blk, r).any(dim=-1)
             k_blk = min(n_blk, max(1, (k_bud + r - 1) // r))
 
-            if self.spec.selection in ("attention_mass_oracle", "value_norm_oracle"):
-                probs = torch.softmax(scores_valid, dim=-1)
-                probs = torch.where(torch.isfinite(probs), probs, torch.zeros_like(probs))
-                if self.spec.selection == "value_norm_oracle":
-                    vn = torch.linalg.norm(v_exp.float(), dim=-1).unsqueeze(2)  # [B, Hq, 1, Tk]
-                    tok_imp = (probs * vn).mean(dim=1)
-                else:
-                    tok_imp = probs.mean(dim=1)
-                blk_sc = F.pad(tok_imp, (0, pad), value=0.0).view(b, tq, n_blk, r).sum(dim=-1)
+            probs = torch.softmax(scores_valid, dim=-1)
+            probs = torch.where(torch.isfinite(probs), probs, torch.zeros_like(probs))
+            if self.spec.selection == "value_norm_oracle":
+                vn = torch.linalg.norm(v_exp.float(), dim=-1).unsqueeze(2)  # [B, Hq, 1, Tk]
+                tok_imp = (probs * vn).mean(dim=1)
             else:
-                assert self.learned_indexer is not None and inputs.hidden_states is not None
-                q_idx = self.learned_indexer.project_q(lid, inputs.hidden_states).float()  # [B, Tq, d_idx]
-                k_idx = self.learned_indexer.project_k(lid, inputs.hidden_states).float()  # [B, Tk, d_idx]
-                k_pad = F.pad(k_idx, (0, 0, 0, pad)) if pad > 0 else k_idx
-                k_blk_vecs = k_pad.view(b, n_blk, r, -1).mean(dim=2)  # [B, n_blk, d_idx]
-                blk_sc = torch.matmul(q_idx, k_blk_vecs.transpose(-1, -2))
-
+                tok_imp = probs.mean(dim=1)
+            blk_sc = F.pad(tok_imp, (0, pad), value=0.0).view(b, tq, n_blk, r).sum(dim=-1)
             blk_sc = blk_sc.masked_fill(~val_blk, -1e9)
             top_b = torch.topk(blk_sc, k=k_blk, dim=-1).indices
             blk_keep = torch.zeros((b, tq, n_blk), dtype=torch.bool, device=q.device)
@@ -338,4 +343,113 @@ def run_10arm_quality_decomposition(
         "arms": results,
         "factorial_decomposition": decomp,
         "oracle_counterexample_proof": demonstrate_attention_mass_vs_nll_gap(),
+    }
+
+
+def compare_six_teacher_signals(
+    probs: torch.Tensor,          # [H, Tk] exact dense attention probabilities for one query
+    v: torch.Tensor,              # [H, Tk, D] value vectors
+    *,
+    block_size: int = 4,
+    k_blocks: int = 4,
+    grad_output: torch.Tensor | None = None,          # [H, D] optional downstream dL/do
+    learned_block_scores: torch.Tensor | None = None,  # [N_blk] optional inference-time learned indexer scores
+) -> dict[str, Any]:
+    """P1-1 — Compare all 6 teacher / selection signals strictly separating Dense-Teacher-Only vs Inference-Time!
+
+    Signals compared at fixed budget `k_blocks`:
+      A. Attention probability mass (`sum_{j in b} p_j`)                             [DENSE TEACHER ONLY]
+      B. Attention probability x Value norm (`sum_{j in b} p_j * ||v_j||_2`)         [DENSE TEACHER ONLY]
+      C. Single-token leave-one-out exact identity (`p_j / (1 - p_j) * ||v_j - o||`) [DENSE TEACHER ONLY]
+      D. Exact blockwise leave-one-out (`||o - o_without_block_b||`, captures intra-block interaction!) [DENSE TEACHER ONLY]
+      E. Gradient-weighted blockwise downstream sensitivity (`|<dL/do, o - o_without_b>|`) [DENSE TEACHER ONLY]
+      F. Learned Indexer block scores                                                 [INFERENCE-TIME SELECTABLE]
+
+    Evaluates each signal's top-`k_blocks` selection on ACTUAL multi-block omission output error `||o - o_sel|| / ||o||`
+    and downstream first-order loss change `|<dL/do, o_sel - o>|`, directly verifying the analytical identity:
+      `||o - o_without_j|| == p_j / (1 - p_j) * ||v_j - o||`!
+    """
+    h, tk = probs.shape
+    r = max(1, int(block_size))
+    n_blk = tk // r
+    if n_blk < 2:
+        raise ValueError(f"Need at least 2 full blocks (tk={tk}, r={r})")
+    tk_eff = n_blk * r
+    p = probs[:, :tk_eff].float()
+    p = p / p.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    vf = v[:, :tk_eff, :].float()
+
+    # Exact dense output o = sum_j p_j v_j  [H, D]
+    o = torch.einsum("ht,htd->hd", p, vf)
+    o_norm = float(torch.linalg.norm(o).item())
+    g_out = grad_output.float() if grad_output is not None else (o / max(1e-9, o_norm))
+
+    # Verify exact single-token leave-one-out algebraic identity: ||o - o_{-j}|| == p_j/(1-p_j) * ||v_j - o||
+    p_safe = p.clamp(max=1.0 - 1e-6)
+    exact_formula_tok = (p_safe / (1.0 - p_safe)) * torch.linalg.norm(vf - o.unsqueeze(1), dim=-1)  # [H, tk_eff]
+    # Direct recomputation on token j=0 to prove numerical identity!
+    mask0 = torch.ones((tk_eff,), dtype=torch.bool, device=p.device)
+    mask0[0] = False
+    p_wo0 = p[:, mask0] / p[:, mask0].sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    o_wo0 = torch.einsum("ht,htd->hd", p_wo0, vf[:, mask0, :])
+    direct_loo0 = torch.linalg.norm(o - o_wo0, dim=-1)
+    formula_identity_max_diff = float((direct_loo0 - exact_formula_tok[:, 0]).abs().max().item())
+
+    # Signal A: Attention probability mass
+    sig_a = p.view(h, n_blk, r).sum(dim=-1).mean(dim=0)  # [n_blk]
+    # Signal B: Attention probability * Value norm
+    v_norms = torch.linalg.norm(vf, dim=-1)
+    sig_b = (p * v_norms).view(h, n_blk, r).sum(dim=-1).mean(dim=0)
+    # Signal C: Sum of single-token LOO errors inside block
+    sig_c = exact_formula_tok.view(h, n_blk, r).sum(dim=-1).mean(dim=0)
+    # Signal D & E: Exact BLOCKWISE leave-one-out `o - o_{-B}` (captures multi-token interactions within block B!)
+    # Exact formula: p_B = sum_{j in B} p_j, m_B = sum_{j in B} p_j v_j -> o - o_{-B} = (m_B - p_B * o) / (1 - p_B)!
+    p_blk = p.view(h, n_blk, r).sum(dim=-1).clamp(max=1.0 - 1e-6)  # [H, n_blk]
+    m_blk = (p.unsqueeze(-1) * vf).view(h, n_blk, r, -1).sum(dim=2)  # [H, n_blk, D]
+    delta_o_blk = (m_blk - p_blk.unsqueeze(-1) * o.unsqueeze(1)) / (1.0 - p_blk).unsqueeze(-1)  # [H, n_blk, D]
+    sig_d = torch.linalg.norm(delta_o_blk, dim=-1).mean(dim=0)  # [n_blk]
+    sig_e = (delta_o_blk * g_out.unsqueeze(1)).sum(dim=-1).abs().mean(dim=0)  # [n_blk]
+
+    kb = min(n_blk, max(1, int(k_blocks)))
+
+    def _eval_selection(scores_1d: torch.Tensor, *, category: str) -> dict[str, Any]:
+        top_b = torch.topk(scores_1d, k=kb).indices
+        b_mask = torch.zeros((n_blk,), dtype=torch.bool, device=p.device)
+        b_mask[top_b] = True
+        t_mask = b_mask.unsqueeze(-1).expand(n_blk, r).reshape(-1)
+        p_sel = p[:, t_mask]
+        p_sel = p_sel / p_sel.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+        o_sel = torch.einsum("ht,htd->hd", p_sel, vf[:, t_mask, :])
+        rel_l2 = float(torch.linalg.norm(o_sel - o).item()) / max(1e-9, o_norm)
+        grad_loss_delta = float(((o_sel - o) * g_out).sum().abs().item())
+        return {
+            "availability": category,
+            "selected_blocks": sorted(int(x) for x in top_b.tolist()),
+            "multi_block_output_rel_l2": round(rel_l2, 6),
+            "downstream_grad_sensitivity_delta": round(grad_loss_delta, 6),
+        }
+
+    signals: dict[str, Any] = {
+        "A_attention_probability": _eval_selection(sig_a, category="dense_teacher_only"),
+        "B_prob_x_value_norm": _eval_selection(sig_b, category="dense_teacher_only"),
+        "C_single_token_loo_sum": _eval_selection(sig_c, category="dense_teacher_only"),
+        "D_exact_blockwise_loo": _eval_selection(sig_d, category="dense_teacher_only"),
+        "E_grad_weighted_blockwise_loo": _eval_selection(sig_e, category="dense_teacher_only"),
+    }
+    if learned_block_scores is not None:
+        signals["F_learned_indexer_baseline"] = _eval_selection(
+            learned_block_scores[:n_blk].float(), category="inference_time_selectable"
+        )
+    else:
+        signals["F_learned_indexer_baseline"] = {"availability": "inference_time_selectable", "status": "NOT_PROVIDED"}
+
+    return {
+        "schema": "hhsa_p1_1_six_teacher_signal_comparison_v1",
+        "single_token_loo_identity_max_diff": round(formula_identity_max_diff, 7),
+        "single_token_vs_blockwise_interaction_max_diff": round(float((sig_c - sig_d).abs().max().item()), 6),
+        "inference_warning": (
+            "Signals A-E require full Dense attention weights and are strictly training/diagnostic teachers; "
+            "ONLY Signal F (Learned Indexer) is computable at inference time without full Dense attention!"
+        ),
+        "signals": signals,
     }

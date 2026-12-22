@@ -173,49 +173,25 @@ def _chunked_prefill_decode_fixed(
     decode_nll_steps: int = 16,
     device: torch.device,
 ) -> tuple[float, float, float, int]:
-    """Fixed chunked prefill + real 16-step sparse decode evaluation (works cleanly at S=512 AND S=262,144!)."""
+    """Delegate directly to unified `hhsa.core.universal_pipeline._incremental_decode` (P0-3 zero duplication!)."""
+    from hhsa.core.universal_pipeline import _incremental_decode
+
     seq = int(input_ids.shape[1])
     split = max(1, seq - decode_nll_steps)
-    cache: Any = None
-    nan_count = 0
-
-    torch.cuda.synchronize(device)
-    t0 = time.perf_counter()
+    cache_arg = "cache" if hasattr(model.config, "text_config") else "past_key_values"
     with torch.inference_mode():
-        for start in range(0, split, chunk_size):
-            end = min(split, start + chunk_size)
-            kwargs: dict[str, Any] = {"use_cache": True}
-            if cache is not None:
-                kwargs["cache"] = cache
-            out = model(input_ids=input_ids[:, start:end], **kwargs)
-            if cache is None:
-                cache = getattr(out, "cache", None) or getattr(out, "past_key_values", None)
-            if not bool(torch.isfinite(out.logits).all().item()):
-                nan_count += int((~torch.isfinite(out.logits)).sum().item())
-            last_prefill_logit = out.logits[:, -1:, :].detach()
-            del out
-    torch.cuda.synchronize(device)
-    ttft_ms = (time.perf_counter() - t0) * 1000.0
-
-    losses: list[float] = []
-    dec_times: list[float] = []
-    with torch.inference_mode():
-        losses.append(float(F.cross_entropy(last_prefill_logit[0].float(), input_ids[0, split : split + 1]).item()))
-        for idx, pos in enumerate(range(split, seq - 1)):
-            torch.cuda.synchronize(device)
-            td0 = time.perf_counter()
-            out = model(input_ids=input_ids[:, pos : pos + 1], use_cache=True, cache=cache)
-            torch.cuda.synchronize(device)
-            dt_ms = (time.perf_counter() - td0) * 1000.0
-            if idx >= 2:
-                dec_times.append(dt_ms)
-            lg = out.logits[:, -1, :]
-            if not bool(torch.isfinite(lg).all().item()):
-                nan_count += int((~torch.isfinite(lg)).sum().item())
-            losses.append(float(F.cross_entropy(lg.float(), input_ids[0, pos + 1 : pos + 2]).item()))
-            del out, lg
-    del cache
-    return ttft_ms, (float(np.median(dec_times)) if dec_times else 0.0), float(np.mean(losses)), nan_count
+        all_logits, ttft_ms, tpot_ms, _cache = _incremental_decode(
+            model,
+            input_ids.to(device),
+            cache_arg=cache_arg,
+            decode_steps=decode_nll_steps,
+            prefill_chunk_size=chunk_size,
+        )
+    tail_logits = all_logits[0, split - 1 : seq - 1].float()
+    tail_targets = input_ids[0, split:seq].to(device)
+    nan_count = int((~torch.isfinite(tail_logits)).sum().item())
+    mean_nll = float(F.cross_entropy(tail_logits, tail_targets).item())
+    return ttft_ms, tpot_ms, mean_nll, nan_count
 
 
 def main() -> int:

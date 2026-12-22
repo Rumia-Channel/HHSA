@@ -1,0 +1,119 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "plan_a_3usd_campaign",
+  "run_context_fingerprint": "device=cpu|dry_run=True|model=tiny_gemma4_unified_cpu|seq=96:128",
+  "unit": {
+    "unit_id": "step3_fair_6arm_4stage_benchmark",
+    "context_len": 96,
+    "arm_id": "fair_6arm",
+    "doc_id": "all",
+    "estimated_seconds": 5.0
+  },
+  "status": "ok",
+  "duration_s": 0.2043,
+  "error": null,
+  "metrics": {
+    "schema": "hhsa_fair_6arm_4stage_benchmark_v1",
+    "device": "cpu",
+    "gpu_speed_verified": false,
+    "config": {
+      "seq_len": 96,
+      "k_tokens": 32,
+      "head_dim": 512,
+      "num_q_heads": 4,
+      "num_kv_heads": 1,
+      "d_idx": 64,
+      "block_size": 4,
+      "warmup": 1,
+      "iters": 3
+    },
+    "arms": {
+      "A_native_dense_expanded": {
+        "arm_id": "A",
+        "description": "Native Dense BF16 with explicit repeat_interleave KV expansion (control comparator)",
+        "uses_explicit_kv_expansion": true,
+        "uses_real_indexer_selection": false,
+        "cuda_graph_used": false,
+        "kernel_only_us": 174.32,
+        "indexer_inclusive_us": 174.32,
+        "attention_layer_us": 574.0,
+        "whole_model_tpot_ms": 4.375,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.0,
+        "kv_cache_bytes": 393216
+      },
+      "B_optimized_dense_gqa_no_expand": {
+        "arm_id": "B",
+        "description": "Optimized Dense GQA SDPA (enable_gqa=True, ZERO repeat_interleave expansion; PRIMARY comparator)",
+        "uses_explicit_kv_expansion": false,
+        "uses_real_indexer_selection": false,
+        "cuda_graph_used": false,
+        "kernel_only_us": 96.81,
+        "indexer_inclusive_us": 96.81,
+        "attention_layer_us": 432.06,
+        "whole_model_tpot_ms": 4.418,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.0,
+        "kv_cache_bytes": 393216
+      },
+      "C_dense_shared_projection_bf16": {
+        "arm_id": "C",
+        "description": "Dense Shared Projection BF16 (single p buffer, full-S K/V reconstruction, zero sparsity)",
+        "uses_explicit_kv_expansion": false,
+        "uses_real_indexer_selection": false,
+        "cuda_graph_used": false,
+        "kernel_only_us": 387.61,
+        "indexer_inclusive_us": 387.61,
+        "attention_layer_us": 702.92,
+        "whole_model_tpot_ms": 6.592,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.0,
+        "kv_cache_bytes": 196608
+      },
+      "D_sparse_bf16": {
+        "arm_id": "D",
+        "description": "Sparse BF16 decode (enable_gqa=True, real Indexer selection in indexer_inclusive)",
+        "uses_explicit_kv_expansion": false,
+        "uses_real_indexer_selection": true,
+        "cuda_graph_used": false,
+        "kernel_only_us": 86.21,
+        "indexer_inclusive_us": 251.12,
+        "attention_layer_us": 584.92,
+        "whole_model_tpot_ms": 6.239,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.884539,
+        "kv_cache_bytes": 393216
+      },
+      "E_sparse_shared_proj_int8": {
+        "arm_id": "E",
+        "description": "Sparse Shared Projection INT8 (single p buffer, real Indexer selection in indexer_inclusive)",
+        "uses_explicit_kv_expansion": false,
+        "uses_real_indexer_selection": true,
+        "cuda_graph_used": false,
+        "kernel_only_us": 840.37,
+        "indexer_inclusive_us": 985.39,
+        "attention_layer_us": 1350.87,
+        "whole_model_tpot_ms": 7.445,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.884539,
+        "kv_cache_bytes": 98304
+      },
+      "F_sparse_shared_proj_int4": {
+        "arm_id": "F",
+        "description": "Sparse Shared Projection INT4 (single p buffer, real Indexer selection in indexer_inclusive)",
+        "uses_explicit_kv_expansion": false,
+        "uses_real_indexer_selection": true,
+        "cuda_graph_used": false,
+        "kernel_only_us": 958.29,
+        "indexer_inclusive_us": 1094.3,
+        "attention_layer_us": 1454.59,
+        "whole_model_tpot_ms": 7.719,
+        "whole_model_forward_calls": 3,
+        "output_rel_l2_vs_arm_b": 0.884539,
+        "kv_cache_bytes": 98304
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "eaded3c2dbfc1a456d0fa9202d637e3a6ad7a2219caf27fd6e3d0f23fa6cdefe"
+}

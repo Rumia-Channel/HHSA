@@ -249,6 +249,9 @@ class UniversalStaticCache:
         self.specs: dict[int, LayerCacheSpec] = {int(s.layer_idx): s for s in layer_specs}
         self._storage: dict[int, Any] = {}
         self._seq_len_by_layer: dict[int, int] = {int(s.layer_idx): 0 for s in layer_specs}
+        self.write_calls_by_layer: dict[int, int] = {int(s.layer_idx): 0 for s in layer_specs}
+        self.read_calls_by_layer: dict[int, int] = {int(s.layer_idx): 0 for s in layer_specs}
+        self.forbid_writes: bool = False
         self.has_shadow_bf16_copy: bool = False
         self.cuda_graph_verified_on_gpu: bool = False  # explicitly False until real CUDA Graph capture succeeds!
 
@@ -336,12 +339,15 @@ class UniversalStaticCache:
         recurrent_state: torch.Tensor | None = None,
     ) -> int:
         """Append a prefill or decode chunk in-place without reallocating any buffer (O(chunk) or block-amortized)."""
+        if self.forbid_writes:
+            raise RuntimeError(f"UniversalStaticCache writes are forbidden (attempted write on layer {layer_idx})")
         lid = int(layer_idx)
         spec = self.specs[lid]
         if spec.kind == "cross_layer_shared_kv":
             # Cross-layer shared consumer does NOT duplicate or mutate owner KV!
             return self.get_seq_length(lid)
 
+        self.write_calls_by_layer[lid] = self.write_calls_by_layer.get(lid, 0) + 1
         slot = self._storage[lid]
         cur = self._seq_len_by_layer[lid]
 
@@ -359,9 +365,11 @@ class UniversalStaticCache:
             assert k is not None and v is not None
             n = int(k.shape[2])
             win = int(slot["window"])
-            pos = torch.arange(cur, cur + n, device=self.device) % win
-            slot["k"][:, :, pos, :] = k.to(device=self.device, dtype=self.dtype)
-            slot["v"][:, :, pos, :] = v.to(device=self.device, dtype=self.dtype)
+            # Write ONLY the last min(n, win) tokens so every index in `pos` is strictly unique (zero duplicate scatter race!)
+            take = min(n, win)
+            pos = torch.arange(cur + n - take, cur + n, device=self.device) % win
+            slot["k"][:, :, pos, :] = k[:, :, -take:, :].to(device=self.device, dtype=self.dtype)
+            slot["v"][:, :, pos, :] = v[:, :, -take:, :].to(device=self.device, dtype=self.dtype)
             self._seq_len_by_layer[lid] = cur + n
             return cur + n
 
@@ -407,6 +415,7 @@ class UniversalStaticCache:
 
     def gather_kv(self, layer_idx: int, slots: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         owner = self._resolve_owner(layer_idx)
+        self.read_calls_by_layer[int(layer_idx)] = self.read_calls_by_layer.get(int(layer_idx), 0) + 1
         spec = self.specs[owner]
         st = self._storage[owner]
         s = slots.to(device=self.device, dtype=torch.long).reshape(-1)
@@ -419,8 +428,20 @@ class UniversalStaticCache:
             return st.gather_dequantized(s)
         raise ValueError(f"gather_kv not valid for kind={spec.kind!r} (use gather_shared_p for shared_projection_kv)")
 
+    def gather_sliding_window_ordered(self, layer_idx: int) -> tuple[torch.Tensor, torch.Tensor]:
+        """Return chronologically ordered active sliding-window K, V (<= window tokens) from circular ring."""
+        owner = self._resolve_owner(layer_idx)
+        self.read_calls_by_layer[int(layer_idx)] = self.read_calls_by_layer.get(int(layer_idx), 0) + 1
+        st = self._storage[owner]
+        total = self._seq_len_by_layer[owner]
+        win = int(st["window"])
+        start = max(0, total - win)
+        slots = torch.arange(start, total, device=self.device, dtype=torch.long) % win
+        return st["k"].index_select(2, slots), st["v"].index_select(2, slots)
+
     def gather_shared_p(self, layer_idx: int, slots: torch.Tensor) -> torch.Tensor:
         owner = self._resolve_owner(layer_idx)
+        self.read_calls_by_layer[int(layer_idx)] = self.read_calls_by_layer.get(int(layer_idx), 0) + 1
         spec = self.specs[owner]
         if spec.kind != "shared_projection_kv":
             raise ValueError(f"Layer {owner} is {spec.kind!r}, not shared_projection_kv")
@@ -431,6 +452,7 @@ class UniversalStaticCache:
 
     def get_shared_proj_cache(self, layer_idx: int) -> KiviSharedProjectionKVCache:
         owner = self._resolve_owner(layer_idx)
+        self.read_calls_by_layer[int(layer_idx)] = self.read_calls_by_layer.get(int(layer_idx), 0) + 1
         st = self._storage[owner]
         if not isinstance(st, KiviSharedProjectionKVCache):
             raise TypeError(f"Layer {owner} does not use KiviSharedProjectionKVCache")
@@ -446,7 +468,24 @@ class UniversalStaticCache:
         for lid, spec in sorted(self.specs.items()):
             st = self._storage[lid]
             if spec.kind == "cross_layer_shared_kv":
-                out[lid] = {"alias_of": int(st["alias_of"])}
+                owner = int(st["alias_of"])
+                # Resolve owner's exact storage pointers so tests can verify shared storage pointer equality!
+                owner_st = self._storage[owner]
+                owner_spec = self.specs[owner]
+                if owner_spec.kind == "shared_projection_kv" and isinstance(owner_st, KiviSharedProjectionKVCache):
+                    owner_ptrs = {
+                        "sink_p": int(owner_st.sink_p.data_ptr()),
+                        "quant_p_q": int(owner_st.quant_p_q.data_ptr()),
+                        "quant_p_scale": int(owner_st.quant_p_scale.data_ptr()),
+                        "ring_p": int(owner_st.ring_p.data_ptr()),
+                    }
+                elif owner_spec.kind == "quantized_dual_kv":
+                    owner_ptrs = owner_st.data_ptrs()
+                elif owner_spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                    owner_ptrs = {"k": int(owner_st["k"].data_ptr()), "v": int(owner_st["v"].data_ptr())}
+                else:
+                    owner_ptrs = {}
+                out[lid] = {"alias_of": owner, **owner_ptrs}
             elif spec.kind in ("standard_dual_kv", "sliding_window_kv"):
                 out[lid] = {"k": int(st["k"].data_ptr()), "v": int(st["v"].data_ptr())}
             elif spec.kind == "quantized_dual_kv":
@@ -632,10 +671,16 @@ class UniversalStaticCache:
             }
 
         return {
+            "device": str(self.device),
+            "is_runtime_execution_cache": True,
             "has_shadow_bf16_copy": self.has_shadow_bf16_copy,
             "persistent_dual_retention_eliminated": True,
             "cuda_graph_verified_on_gpu": self.cuda_graph_verified_on_gpu,
             "alias_layer_count": alias_count,
+            "total_write_calls": int(sum(self.write_calls_by_layer.values())),
+            "total_read_calls": int(sum(self.read_calls_by_layer.values())),
+            "write_calls_by_layer": {str(k): int(v) for k, v in sorted(self.write_calls_by_layer.items())},
+            "read_calls_by_layer": {str(k): int(v) for k, v in sorted(self.read_calls_by_layer.items())},
             "total_allocated_bytes": total_allocated_bytes,
             "total_active_bytes": total_active_bytes,
             "layers": per_layer,
@@ -721,3 +766,194 @@ class UniversalStaticCache:
                 )
 
         return cls(specs, batch_size=batch_size, device=device, dtype=dtype)
+
+
+try:
+    from transformers.cache_utils import DynamicCache as _HFBaseCache
+except Exception:  # pragma: no cover
+    _HFBaseCache = object  # type: ignore[misc,assignment]
+
+
+class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
+    """HF-compatible Cache bridge backed EXCLUSIVELY by `UniversalStaticCache` (ZERO BF16 shadow copies!).
+
+    On full-attention layers, `.update()` writes directly into `UniversalStaticCache` (for dual / quantized dual)
+    or defers raw `p` append to `UniversalSparseAttentionBackend` (for Shared Projection) and returns ONLY the
+    current incoming slice (`Tq` tokens) — NEVER accumulating full-history BF16 K/V tensors inside HF `DynamicCache`!
+    On sliding-window layers, `.update()` writes into `UniversalStaticCache`'s circular O(W) ring and returns
+    only the active window (`<= W` tokens).
+    """
+
+    def __init__(self, static_cache: UniversalStaticCache) -> None:
+        if _HFBaseCache is not object:
+            super().__init__()
+        self.static_cache = static_cache
+        self.is_universal_static_bridge: bool = True
+        self._pending_shared_tokens: dict[int, int] = {}
+        self._conv_states: dict[tuple[int, int], torch.Tensor] = {}
+        self._recurrent_states: dict[tuple[int, int], torch.Tensor] = {}
+        self._layer_indices = sorted(static_cache.specs.keys())
+        # Keep `self.layers` empty so ZERO HF DynamicLayer BF16 shadow tensors are ever allocated!
+        if hasattr(self, "layers"):
+            self.layers = []
+
+    def get_conv_state(self, layer_idx: int, state_idx: int = 0) -> torch.Tensor | None:
+        return self._conv_states.get((int(layer_idx), int(state_idx)))
+
+    def get_recurrent_state(self, layer_idx: int, state_idx: int = 0) -> torch.Tensor | None:
+        return self._recurrent_states.get((int(layer_idx), int(state_idx)))
+
+    def is_recording_past(self, layer_idx: int) -> bool:
+        return False
+
+    def update_conv_state(self, hidden_states: torch.Tensor, layer_idx: int, conv_kernel_size: int, state_idx: int = 0) -> torch.Tensor:
+        lid, sid = int(layer_idx), int(state_idx)
+        prev = self._conv_states.get((lid, sid))
+        if prev is None or int(hidden_states.shape[-1]) > 1:
+            # Prefill / chunk: store last conv_kernel_size steps in state, return incoming conv input
+            pad_len = max(0, int(conv_kernel_size) - int(hidden_states.shape[-1]))
+            if pad_len > 0:
+                state = torch.nn.functional.pad(hidden_states, (pad_len, 0))
+            else:
+                state = hidden_states[..., -int(conv_kernel_size) :]
+            self._conv_states[(lid, sid)] = state.detach().clone()
+            return hidden_states
+        # Decode single step: roll buffer and append incoming token
+        new_state = torch.cat([prev[..., 1:], hidden_states], dim=-1)
+        self._conv_states[(lid, sid)] = new_state.detach().clone()
+        return new_state
+
+    def update_recurrent_state(self, recurrent_state: torch.Tensor, layer_idx: int, state_idx: int = 0) -> None:
+        self._recurrent_states[(int(layer_idx), int(state_idx))] = recurrent_state.detach().clone()
+
+    @property
+    def is_sliding(self) -> list[bool]:
+        return [self.static_cache.specs[i].kind == "sliding_window_kv" for i in self._layer_indices]
+
+    def __len__(self) -> int:
+        return len(self._layer_indices)
+
+    def get_seq_length(self, layer_idx: int | None = 0) -> int:
+        lid = 0 if layer_idx is None else int(layer_idx)
+        if lid not in self.static_cache.specs:
+            # Find first attention layer (non-recurrent)
+            for cand in self._layer_indices:
+                if self.static_cache.specs[cand].kind != "hybrid_recurrent_state":
+                    lid = cand
+                    break
+        spec = self.static_cache.specs[lid]
+        if spec.kind == "hybrid_recurrent_state":
+            for cand in self._layer_indices:
+                if self.static_cache.specs[cand].kind != "hybrid_recurrent_state":
+                    lid = cand
+                    break
+        return int(self.static_cache.get_seq_length(lid)) + int(self._pending_shared_tokens.get(lid, 0))
+
+    def get_mask_sizes(self, query_length: int, layer_idx: int) -> tuple[int, int]:
+        lid = int(layer_idx)
+        if lid not in self.static_cache.specs:
+            return int(query_length), 0
+        spec = self.static_cache.specs[lid]
+        if spec.kind == "hybrid_recurrent_state":
+            for cand in self._layer_indices:
+                if self.static_cache.specs[cand].kind != "hybrid_recurrent_state":
+                    lid = cand
+                    spec = self.static_cache.specs[lid]
+                    break
+        past = int(self.static_cache.get_seq_length(lid))
+        if spec.kind == "sliding_window_kv" and spec.sliding_window is not None:
+            w_keep = max(0, int(spec.sliding_window) - 1)
+            kv_len = min(past, w_keep) + int(query_length)
+            kv_off = max(0, past - w_keep)
+            return kv_len, kv_off
+        return past + int(query_length), 0
+
+    def update(
+        self,
+        key_states: torch.Tensor,
+        value_states: torch.Tensor,
+        layer_idx: int,
+        cache_kwargs: dict[str, Any] | None = None,
+        **kwargs: Any,
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        lid = int(layer_idx)
+        spec = self.static_cache.specs[lid]
+
+        if spec.kind == "sliding_window_kv":
+            past = int(self.static_cache.get_seq_length(lid))
+            w = int(spec.sliding_window or spec.max_seq_len)
+            w_keep = max(0, w - 1)
+            if past == 0 or w_keep == 0:
+                self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)
+                return key_states, value_states
+            # Match HF DynamicSlidingWindowLayer: prepend last min(past, W-1) cached tokens to incoming chunk!
+            start = max(0, past - w_keep)
+            prev_slots = torch.arange(start, past, device=key_states.device, dtype=torch.long)
+            prev_k, prev_v = self.static_cache.gather_kv(lid, prev_slots)
+            self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)
+            return torch.cat([prev_k.to(key_states.dtype), key_states], dim=2), torch.cat([prev_v.to(value_states.dtype), value_states], dim=2)
+
+        if spec.kind in ("standard_dual_kv", "quantized_dual_kv"):
+            # Write straight into UniversalStaticCache; return ONLY incoming slice (ZERO HF BF16 accumulation!)
+            self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)
+            return key_states, value_states
+
+        if spec.kind == "shared_projection_kv":
+            # Do NOT store K/V in HF! Mark pending token count until backend writes raw shared_proj_p into static_cache!
+            self._pending_shared_tokens[lid] = int(key_states.shape[2])
+            return key_states, value_states
+
+        if spec.kind == "cross_layer_shared_kv":
+            return key_states, value_states
+
+        return key_states, value_states
+
+    def commit_shared_proj_write(self, layer_idx: int, shared_proj_p: torch.Tensor) -> int:
+        lid = int(layer_idx)
+        new_len = self.static_cache.prefill_chunk(lid, shared_proj_p=shared_proj_p)
+        self._pending_shared_tokens[lid] = 0
+        return new_len
+
+
+def audit_cache_dual_retention(hf_cache: Any, static_cache: UniversalStaticCache) -> dict[str, Any]:
+    """Audit whether ANY full-attention layer retains shadow BF16 tensors inside HF DynamicCache alongside StaticCache."""
+    hf_shadow_bytes = 0
+    shadow_layers: list[int] = []
+    if hf_cache is not None:
+        # Check HF DynamicCache .layers list (Transformers 5.x)
+        for idx, layer_obj in enumerate(getattr(hf_cache, "layers", []) or []):
+            k_t = getattr(layer_obj, "keys", None)
+            v_t = getattr(layer_obj, "values", None)
+            layer_b = 0
+            if isinstance(k_t, torch.Tensor):
+                layer_b += int(k_t.numel() * k_t.element_size())
+            if isinstance(v_t, torch.Tensor):
+                layer_b += int(v_t.numel() * v_t.element_size())
+            if layer_b > 0:
+                spec = static_cache.specs.get(idx)
+                if spec is not None and spec.kind in ("standard_dual_kv", "quantized_dual_kv", "shared_projection_kv"):
+                    hf_shadow_bytes += layer_b
+                    shadow_layers.append(idx)
+        # Also check legacy .key_cache / .value_cache lists if present
+        for attr in ("key_cache", "value_cache"):
+            for idx, t in enumerate(getattr(hf_cache, attr, []) or []):
+                if isinstance(t, torch.Tensor) and t.numel() > 0:
+                    spec = static_cache.specs.get(idx)
+                    if spec is not None and spec.kind in ("standard_dual_kv", "quantized_dual_kv", "shared_projection_kv"):
+                        hf_shadow_bytes += int(t.numel() * t.element_size())
+                        if idx not in shadow_layers:
+                            shadow_layers.append(idx)
+
+    static_audit = static_cache.audit_memory_ownership()
+    dual_detected = bool(hf_shadow_bytes > 0 or static_cache.has_shadow_bf16_copy)
+    return {
+        "dual_retention_detected": dual_detected,
+        "bf16_shadow_copy_detected": dual_detected,
+        "hf_native_full_layer_shadow_bytes": int(hf_shadow_bytes),
+        "shadow_layer_indices": sorted(shadow_layers),
+        "static_cache_active_bytes": int(static_audit["total_active_bytes"]),
+        "static_cache_allocated_bytes": int(static_audit["total_allocated_bytes"]),
+        "static_cache_write_calls": int(static_audit["total_write_calls"]),
+        "static_cache_read_calls": int(static_audit["total_read_calls"]),
+        "passed": (not dual_detected and static_audit["total_read_calls"] > 0 and static_audit["total_write_calls"] > 0),
+    }

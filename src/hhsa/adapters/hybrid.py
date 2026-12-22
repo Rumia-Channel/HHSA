@@ -92,8 +92,15 @@ def _attention_forward(
     batch, _, tq, _ = query.shape
     hidden, cache, cache_position = _hhsa_native_inputs
     is_static_kivi = bool(getattr(cache, "is_static_kivi", False)) if cache is not None else False
+    is_univ_bridge = bool(getattr(cache, "is_universal_static_bridge", False)) if cache is not None else False
     kivi_obj: Any = None
-    if is_static_kivi:
+    univ_static_obj: Any = None
+    univ_bridge_obj: Any = None
+    if is_univ_bridge:
+        univ_bridge_obj = cache
+        univ_static_obj = cache.static_cache
+        tk = int(cache.get_seq_length(module.layer_idx))
+    elif is_static_kivi:
         kivi_obj = cache
         # Pure Python int — zero CPU-GPU sync during CUDA Graph capture/replay.
         tk = int(key.shape[2]) if tq > 1 else int(cache.max_cache_len)
@@ -169,10 +176,12 @@ def _attention_forward(
         return_attn_probs=bool(kwargs.get("output_attentions", False)),
         all_valid_mask=attention_mask is None or adapter._unpadded_depth.get() > 0,
         kivi_cache=kivi_obj,
-        total_kv_len=(tk if kivi_obj is not None else None),
+        total_kv_len=(tk if (kivi_obj is not None or univ_static_obj is not None) else None),
         shared_proj_p=shared_proj_p,
         k_norm_weight=k_norm_weight,
         honor_bidirectional_valid_mask=bool(adapter.allow_multimodal_inputs and attention_mask is not None),
+        universal_static_cache=univ_static_obj,
+        universal_cache_bridge=univ_bridge_obj,
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")

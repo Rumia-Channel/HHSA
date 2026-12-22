@@ -80,6 +80,8 @@ class AttentionInputs:
     shared_proj_p: torch.Tensor | None = None
     k_norm_weight: torch.Tensor | None = None
     honor_bidirectional_valid_mask: bool = False
+    universal_static_cache: Any | None = None
+    universal_cache_bridge: Any | None = None
 
 
 @dataclass

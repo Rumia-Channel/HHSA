@@ -211,8 +211,10 @@ class Qwen3AttentionWrapper(nn.Module):
         # Phase 6 Step 3b: a KIVI-backed cache owns the only history copy and returns just
         # the incoming slice from `update`. The logical key length is therefore the cached
         # token count, not the returned tensor's sequence dimension.
+        is_univ_bridge = bool(getattr(cache, "is_universal_static_bridge", False)) if cache is not None else False
         kivi_cache = cache if isinstance(cache, HFKiviDynamicCache) else None
-        if kivi_cache is not None:
+        univ_static_obj = cache.static_cache if is_univ_bridge else None
+        if kivi_cache is not None or is_univ_bridge:
             tk = int(cache.get_seq_length(int(self.base_attn.layer_idx)))
         else:
             tk = int(key_states.shape[2])
@@ -281,7 +283,9 @@ class Qwen3AttentionWrapper(nn.Module):
                 if kivi_cache is not None
                 else (cache if getattr(cache, "is_static_kivi", False) else None)
             ),
-            total_kv_len=(tk if kivi_cache is not None else None),
+            total_kv_len=(tk if (kivi_cache is not None or is_univ_bridge) else None),
+            universal_static_cache=univ_static_obj,
+            universal_cache_bridge=(cache if is_univ_bridge else None),
         )
 
         core_out = self._adapter.attention_backend(

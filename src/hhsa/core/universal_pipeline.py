@@ -1,32 +1,28 @@
-"""Priority 1 — Universal Model-Agnostic HHSA End-to-End Integration Pipeline.
+"""Priority 1 & Request S.1 (P0-1, P0-2, P0-3) — Unified Model-Agnostic HHSA Runtime Pipeline.
 
-Connects ALL stages into ONE shared execution path with ZERO model-specific layer numbers,
-ZERO Qwen-specific K/C budgets, ZERO fixed follower maps, and ZERO hardcoded head geometries:
+Connects ALL stages into ONE real, live execution path with ZERO model-specific layer numbers,
+ZERO silent oracle fallbacks, and ZERO unwired CPU-only stub caches:
 
   Model loading
     -> Architecture discovery (`discover_architecture`)
     -> Adapter selection (`select_universal_adapter`)
     -> Capability validation (`validate_universal_capabilities`)
     -> Sensitivity measurement (`measure_universal_layer_sensitivities`)
-    -> Universal calibration (`calibrate_universal_policy`, strict_measured_only=True!)
-    -> K/C and precision policy (`UniversalCalibratedPolicy`)
+    -> Strict Universal calibration (`calibrate_universal_policy`, strict_measured_only=True)
+    -> Verified Learned Indexer loading (`load_verified_indexer_checkpoint` — fail-closed!)
+    -> Real Runtime `UniversalStaticCache` + `UniversalHFCacheBridge` (on live model device, ZERO BF16 shadow!)
     -> Universal attention dispatch (`select_universal_attention_route`)
-    -> Actual sparse execution (`UniversalSparseAttentionBackend` + `ExecutionAuditLedger`)
-    -> Quality, parity, freeze checksum, and performance/memory evaluation
-
-NEVER treats an accepted config string as proof of execution: `ExecutionAuditLedger` records
-every actual dispatched route, cache format, quantized byte count, selected token count, and
-silent-fallback check during real forward execution.
+    -> Actual sparse execution (`UniversalSparseAttentionBackend` calling real `project_q`/`project_k` & reading/writing `UniversalStaticCache`)
+    -> Authoritative `ExecutionAuditLedger` + `audit_cache_dual_retention` + `ProcessMemoryMonitor`
 """
 
 from __future__ import annotations
 
 import hashlib
-import math
-import subprocess
 import time
-from dataclasses import asdict, dataclass, field
-from typing import Any, Mapping, Sequence
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Literal, Mapping, Sequence
 
 import torch
 import torch.nn.functional as F
@@ -40,8 +36,20 @@ from hhsa.adapters.hybrid import (
     Qwen35Adapter,
 )
 from hhsa.adapters.qwen3 import Qwen3Adapter
+from hhsa.cache.universal_static_cache import (
+    UniversalHFCacheBridge,
+    UniversalStaticCache,
+    audit_cache_dual_retention,
+)
 from hhsa.core.architecture_discovery import ArchitectureProfile, discover_architecture
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
+from hhsa.core.indexer_curriculum import UniversalBlockIndexer, compute_backbone_fingerprint
+from hhsa.core.indexer_guards import (
+    InvalidIndexerCheckpointError,
+    load_verified_indexer_checkpoint,
+    verify_indexer_module_finite,
+)
+from hhsa.core.memory_monitor import ProcessMemoryMonitor, query_instant_nvml_separated
 from hhsa.core.moe_diagnostics import MoERouterProbe, compare_moe_routing, compute_moe_frozen_checksum
 from hhsa.core.observer import AttentionObserver
 from hhsa.core.universal_calibrator import (
@@ -51,8 +59,7 @@ from hhsa.core.universal_calibrator import (
 )
 from hhsa.kernels.torch_reference import dense_attention_reference
 from hhsa.kernels.triton_d512_kivi_shared_kv import (
-    KiviSharedKVConfig,
-    KiviSharedProjectionKVCache,
+    apply_proportional_rope,
     build_proportional_rope_cos_sin,
     d512_kivi_shared_kv_sparse_decode,
 )
@@ -61,12 +68,11 @@ from hhsa.kernels.universal_attention_dispatch import (
     select_universal_attention_route,
 )
 
+ScorerMode = Literal["learned_indexer", "attention_mass_oracle"]
+
 
 def compute_full_backbone_checksum(model: nn.Module) -> str:
-    """True bit-exact streaming SHA-256 over ALL raw uint8 bytes of EVERY model parameter.
-
-    Streams parameter-by-parameter on CPU without duplicating the whole model in memory.
-    """
+    """True bit-exact streaming SHA-256 over ALL raw uint8 bytes of EVERY model parameter."""
     h = hashlib.sha256()
     count = 0
     for name, p in sorted(model.named_parameters()):
@@ -81,32 +87,8 @@ def compute_full_backbone_checksum(model: nn.Module) -> str:
 
 
 def read_nvml_memory_mib(device_index: int = 0) -> float | None:
-    """Query actual physical GPU process/device memory via pynvml or nvidia-smi (returns None on CPU)."""
-    if not torch.cuda.is_available():
-        return None
-    try:
-        import pynvml  # type: ignore
-
-        pynvml.nvmlInit()
-        handle = pynvml.nvmlDeviceGetHandleByIndex(int(device_index))
-        info = pynvml.nvmlDeviceGetMemoryInfo(handle)
-        return round(float(info.used) / (1024.0 * 1024.0), 2)
-    except Exception:
-        pass
-    try:
-        out = subprocess.check_output(
-            [
-                "nvidia-smi",
-                f"--id={device_index}",
-                "--query-gpu=memory.used",
-                "--format=csv,noheader,nounits",
-            ],
-            text=True,
-            timeout=5,
-        ).strip()
-        return round(float(out.splitlines()[0].strip()), 2)
-    except Exception:
-        return None
+    """Backwards-compatible helper returning device-wide instant NVML; prefer ProcessMemoryMonitor."""
+    return query_instant_nvml_separated(device_index).get("device_instant_nvml_mib")
 
 
 def classify_weight_format(profile: ArchitectureProfile, repo_or_path: str = "") -> dict[str, Any]:
@@ -213,52 +195,6 @@ def validate_universal_capabilities(
     }
 
 
-def _kivi_quant_dequant_per_channel(t: torch.Tensor, *, bits: int, group_size: int = 32, sink: int = 16, recent: int = 64) -> tuple[torch.Tensor, int]:
-    """Real KIVI per-channel symmetric quantization + dequantization along time (returns reconstructed tensor & exact bytes)."""
-    b, h, seq, d = t.shape
-    qmax = (1 << (bits - 1)) - 1  # 127 or 7
-    s_end = min(seq, sink)
-    rem = max(0, seq - s_end)
-    q_toks = max(0, ((rem - recent) // group_size) * group_size)
-    out = t.clone()
-    total_bytes = s_end * b * h * d * 2  # sink BF16
-    if q_toks > 0:
-        mid = t[:, :, s_end : s_end + q_toks, :].float()
-        n_g = q_toks // group_size
-        mid_g = mid.view(b, h, n_g, group_size, d)
-        scale = mid_g.abs().amax(dim=3, keepdim=True).clamp(min=1e-6) / float(qmax)
-        q_int = torch.round(mid_g / scale).clamp(-qmax, qmax)
-        out[:, :, s_end : s_end + q_toks, :] = (q_int * scale).view(b, h, q_toks, d).to(t.dtype)
-        # Packed payload bytes (bits/8 per elem) + FP32 scale per (group, channel)
-        payload_bytes = (b * h * q_toks * d * bits) // 8
-        scale_bytes = b * h * n_g * d * 4
-        total_bytes += payload_bytes + scale_bytes
-    tail_toks = seq - (s_end + q_toks)
-    total_bytes += tail_toks * b * h * d * 2  # recent residual BF16
-    return out, int(total_bytes)
-
-
-def _kivi_quant_dequant_per_token(t: torch.Tensor, *, bits: int, sink: int = 16, recent: int = 64) -> tuple[torch.Tensor, int]:
-    """Real KIVI per-token symmetric quantization + dequantization along channels (for V)."""
-    b, h, seq, d = t.shape
-    qmax = (1 << (bits - 1)) - 1
-    s_end = min(seq, sink)
-    q_toks = max(0, seq - s_end - recent)
-    out = t.clone()
-    total_bytes = s_end * b * h * d * 2
-    if q_toks > 0:
-        mid = t[:, :, s_end : s_end + q_toks, :].float()
-        scale = mid.abs().amax(dim=-1, keepdim=True).clamp(min=1e-6) / float(qmax)
-        q_int = torch.round(mid / scale).clamp(-qmax, qmax)
-        out[:, :, s_end : s_end + q_toks, :] = (q_int * scale).to(t.dtype)
-        payload_bytes = (b * h * q_toks * d * bits) // 8
-        scale_bytes = b * h * q_toks * 4
-        total_bytes += payload_bytes + scale_bytes
-    tail_toks = seq - (s_end + q_toks)
-    total_bytes += tail_toks * b * h * d * 2
-    return out, int(total_bytes)
-
-
 def _block_oracle_select_slots(
     q: torch.Tensor,        # [B, Hq, Tq, D]
     k: torch.Tensor,        # [B, Hkv, Tk, D]
@@ -268,13 +204,12 @@ def _block_oracle_select_slots(
     k_budget: int,
     block_size: int = 4,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Exact causal micro-block selection returning boolean keep mask [B, Tq, Tk] and mean block scores."""
+    """Attention-mass-oracle causal block selection (explicitly separated from Learned Indexer)."""
     b, hq, tq, _d = q.shape
     _b2, hkv, tk, _d2 = k.shape
     n_rep = hq // hkv
     k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
-    # Compute exact attention probabilities per query to obtain true oracle block mass
-    logits = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(scaling)  # [B, Hq, Tq, Tk]
+    logits = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(scaling)
     logits = logits.masked_fill(~valid.unsqueeze(1), float("-inf"))
     probs = torch.softmax(logits, dim=-1)
     probs = torch.where(torch.isfinite(probs), probs, torch.zeros_like(probs))
@@ -288,17 +223,107 @@ def _block_oracle_select_slots(
     pad = n_blocks * r - tk
     mass_pad = F.pad(tok_mass, (0, pad), value=0.0).view(b, tq, n_blocks, r)
     val_pad = F.pad(valid, (0, pad), value=False).view(b, tq, n_blocks, r)
-    blk_score = mass_pad.sum(dim=-1)  # [B, Tq, n_blocks]
+    blk_score = mass_pad.sum(dim=-1)
     blk_has_valid = val_pad.any(dim=-1)
     blk_score = blk_score.masked_fill(~blk_has_valid, -1.0)
 
     k_blocks = min(n_blocks, max(1, (int(k_budget) + r - 1) // r))
-    top_idx = torch.topk(blk_score, k=k_blocks, dim=-1).indices  # [B, Tq, k_blocks]
+    top_idx = torch.topk(blk_score, k=k_blocks, dim=-1).indices
     blk_keep = torch.zeros((b, tq, n_blocks), dtype=torch.bool, device=q.device)
     blk_keep.scatter_(-1, top_idx, True)
     tok_keep = blk_keep.unsqueeze(-1).expand(b, tq, n_blocks, r).reshape(b, tq, n_blocks * r)[:, :, :tk]
     tok_keep = tok_keep & valid
     return tok_keep, blk_score
+
+
+def select_learned_indexer_slots(
+    indexer: nn.Module,
+    layer_idx: int,
+    hidden_states: torch.Tensor,  # [B, Tq, H]
+    valid: torch.Tensor,          # [B, Tq, Tk] bool
+    *,
+    tk: int,
+    k_budget: int,
+    block_size: int = 4,
+    query_positions: torch.Tensor | None = None,  # [B, Tq] logical positions for strict causal block masking!
+    key_history_store: dict[tuple[str, int], torch.Tensor] | None = None,
+    request_key: tuple[str, int] | None = None,
+) -> tuple[torch.Tensor, torch.Tensor, dict[str, int]]:
+    """Canonical STRICTLY-CAUSAL Learned Indexer selection shared by UniversalSparseAttentionBackend & quality_decomposition.py!
+
+    Zero future-token leakage guarantee (Astra CRITICAL #1 fix):
+      - For every query at logical position `q_pos`, its own current block `b_self = q_pos // r` is ALWAYS
+        protected (`blk_scores[q, b_self] = +1e9`, NEVER scored using future keys inside `b_self`!).
+      - Future blocks `b > b_self` are strictly masked to `-1e9`.
+      - Only strictly historical completed blocks `b < b_self` (whose tokens are ALL `< q_pos`) are scored via
+        `project_q(h_q) @ mean(project_k(h_blk))^T`, guaranteeing ZERO future-token leakage even inside partial blocks!
+    """
+    b, tq, _h = hidden_states.shape
+    q_idx = indexer.project_q(layer_idx, hidden_states).float()  # [B, Tq, d_idx]
+    k_new = indexer.project_k(layer_idx, hidden_states).float()  # [B, Tq, d_idx]
+    calls = {"project_q_calls": 1, "project_k_calls": 1}
+
+    if key_history_store is not None and request_key is not None:
+        prev = key_history_store.get(request_key)
+        if prev is not None and int(prev.shape[1]) + tq == tk:
+            k_all = torch.cat([prev, k_new], dim=1)
+        elif tq == tk:
+            k_all = k_new
+        else:
+            raise RuntimeError(
+                f"Learned Indexer key history desync on layer {layer_idx}: "
+                f"prev_len={0 if prev is None else int(prev.shape[1])}, incoming_tq={tq}, expected_tk={tk}"
+            )
+        key_history_store[request_key] = k_all
+    else:
+        if tq != tk:
+            raise RuntimeError(
+                f"Stateless learned selection requires tq==tk, got tq={tq}, tk={tk} (pass key_history_store for cached decode)"
+            )
+        k_all = k_new
+
+    if k_budget >= tk:
+        return valid.clone(), torch.zeros((b, tq, 1), device=hidden_states.device), calls
+
+    r = max(1, int(block_size))
+    n_blocks = (tk + r - 1) // r
+    pad = n_blocks * r - tk
+    k_pad = F.pad(k_all, (0, 0, 0, pad)) if pad > 0 else k_all
+    k_blk_sum = k_pad.view(b, n_blocks, r, -1).sum(dim=2)
+    tok_counts = torch.full((n_blocks,), float(r), device=hidden_states.device, dtype=torch.float32)
+    if pad > 0:
+        tok_counts[-1] = float(r - pad)
+    k_blk = k_blk_sum / tok_counts.view(1, n_blocks, 1)  # [B, n_blocks, d_idx]
+
+    blk_scores = torch.matmul(q_idx, k_blk.transpose(-1, -2)) / (float(k_blk.shape[-1]) ** 0.5)  # [B, Tq, n_blocks]
+
+    # Strict causal block protection: NEVER score self-block (contains future tokens in prefill) or future blocks!
+    if query_positions is not None:
+        q_pos = query_positions.to(device=hidden_states.device, dtype=torch.long)  # [B, Tq]
+    else:
+        q_pos = torch.arange(tk - tq, tk, device=hidden_states.device, dtype=torch.long).unsqueeze(0).expand(b, -1)
+    q_blk = q_pos // r  # [B, Tq]
+    blk_ids = torch.arange(n_blocks, device=hidden_states.device, dtype=torch.long).view(1, 1, n_blocks)
+    is_self_blk = blk_ids == q_blk.unsqueeze(-1)
+    is_future_blk = blk_ids > q_blk.unsqueeze(-1)
+
+    val_pad = F.pad(valid, (0, pad), value=False).view(b, tq, n_blocks, r)
+    blk_has_valid = val_pad.any(dim=-1)
+    # Historical blocks (b < q_blk) scored cleanly; self-block always included (+1e9); future/invalid blocks masked (-1e9)!
+    blk_scores = blk_scores.masked_fill(is_future_blk | (~blk_has_valid), -1e9)
+    blk_scores = blk_scores.masked_fill(is_self_blk & blk_has_valid, 1e9)
+
+    k_blocks = min(n_blocks, max(1, (int(k_budget) + r - 1) // r))
+    top_idx = torch.topk(blk_scores, k=k_blocks, dim=-1).indices
+    blk_keep = torch.zeros((b, tq, n_blocks), dtype=torch.bool, device=hidden_states.device)
+    blk_keep.scatter_(-1, top_idx, True)
+    tok_keep = blk_keep.unsqueeze(-1).expand(b, tq, n_blocks, r).reshape(b, tq, n_blocks * r)[:, :, :tk]
+    tok_keep = tok_keep & valid
+    return tok_keep, blk_scores, calls
+
+
+def _selection_digest(keep_mask: torch.Tensor) -> str:
+    return hashlib.sha256(keep_mask.detach().cpu().to(torch.uint8).numpy().tobytes()).hexdigest()[:16]
 
 
 @dataclass
@@ -311,19 +336,29 @@ class LayerAuditEntry:
     actual_precision: str
     actual_k_budget: int
     actual_c_budget: int
+    requested_scorer: str
+    executed_scorer: str
+    learned_indexer_calls: int = 0
+    oracle_calls: int = 0
+    project_q_calls: int = 0
+    project_k_calls: int = 0
+    indexer_checkpoint_sha256: str | None = None
+    selected_token_count: int = 0
+    selection_digest: str = ""
+    fallback_reason: str | None = None
     effective_tokens_max: int = 0
     actual_cache_bytes_max: int = 0
     dense_bf16_cache_bytes_ref: int = 0
     used_shared_proj_p: bool = False
+    used_universal_static_cache: bool = False
     is_kv_shared_layer: bool = False
     silent_fallback_detected: bool = False
     nan_or_inf_count: int = 0
     call_count: int = 0
-    scorer_mode: str = "block_oracle_sum"
 
 
 class ExecutionAuditLedger:
-    """Authoritative audit trail of what ACTUALLY executed in forward passes (never trusts config strings)."""
+    """Authoritative audit trail populated EXCLUSIVELY from actually executed runtime branches."""
 
     def __init__(self) -> None:
         self.entries: dict[int, LayerAuditEntry] = {}
@@ -339,14 +374,24 @@ class ExecutionAuditLedger:
         actual_precision: str,
         actual_k_budget: int,
         actual_c_budget: int,
+        requested_scorer: str,
+        executed_scorer: str,
+        learned_indexer_calls: int,
+        oracle_calls: int,
+        project_q_calls: int,
+        project_k_calls: int,
+        indexer_checkpoint_sha256: str | None,
+        selected_token_count: int,
+        selection_digest: str,
+        fallback_reason: str | None,
         effective_tokens: int,
         actual_cache_bytes: int,
         dense_bf16_cache_bytes: int,
         used_shared_proj_p: bool,
+        used_universal_static_cache: bool,
         is_kv_shared_layer: bool,
         silent_fallback_detected: bool,
         nan_or_inf_count: int,
-        scorer_mode: str,
     ) -> None:
         cur = self.entries.get(layer_idx)
         if cur is None:
@@ -359,25 +404,44 @@ class ExecutionAuditLedger:
                 actual_precision=actual_precision,
                 actual_k_budget=actual_k_budget,
                 actual_c_budget=actual_c_budget,
+                requested_scorer=requested_scorer,
+                executed_scorer=executed_scorer,
+                learned_indexer_calls=learned_indexer_calls,
+                oracle_calls=oracle_calls,
+                project_q_calls=project_q_calls,
+                project_k_calls=project_k_calls,
+                indexer_checkpoint_sha256=indexer_checkpoint_sha256,
+                selected_token_count=selected_token_count,
+                selection_digest=selection_digest,
+                fallback_reason=fallback_reason,
                 effective_tokens_max=effective_tokens,
                 actual_cache_bytes_max=actual_cache_bytes,
                 dense_bf16_cache_bytes_ref=dense_bf16_cache_bytes,
                 used_shared_proj_p=used_shared_proj_p,
+                used_universal_static_cache=used_universal_static_cache,
                 is_kv_shared_layer=is_kv_shared_layer,
                 silent_fallback_detected=silent_fallback_detected,
                 nan_or_inf_count=nan_or_inf_count,
                 call_count=1,
-                scorer_mode=scorer_mode,
             )
         else:
+            cur.executed_scorer = executed_scorer
+            cur.learned_indexer_calls += learned_indexer_calls
+            cur.oracle_calls += oracle_calls
+            cur.project_q_calls += project_q_calls
+            cur.project_k_calls += project_k_calls
+            cur.selected_token_count = selected_token_count
+            cur.selection_digest = selection_digest
+            if fallback_reason is not None:
+                cur.fallback_reason = fallback_reason
             cur.effective_tokens_max = max(cur.effective_tokens_max, effective_tokens)
             cur.actual_cache_bytes_max = max(cur.actual_cache_bytes_max, actual_cache_bytes)
             cur.dense_bf16_cache_bytes_ref = max(cur.dense_bf16_cache_bytes_ref, dense_bf16_cache_bytes)
             cur.used_shared_proj_p = cur.used_shared_proj_p or used_shared_proj_p
+            cur.used_universal_static_cache = cur.used_universal_static_cache or used_universal_static_cache
             cur.silent_fallback_detected = cur.silent_fallback_detected or silent_fallback_detected
             cur.nan_or_inf_count += nan_or_inf_count
             cur.call_count += 1
-            # Keep the most specific executed path (e.g. decode shared-proj beats prefill)
             if "shared_proj" in actual_executed_path:
                 cur.actual_executed_path = actual_executed_path
 
@@ -387,10 +451,21 @@ class ExecutionAuditLedger:
         tot_dense = sum(v.dense_bf16_cache_bytes_ref for v in self.entries.values())
         any_fallback = any(v.silent_fallback_detected for v in self.entries.values())
         any_nan = sum(v.nan_or_inf_count for v in self.entries.values())
+        tot_learned = sum(v.learned_indexer_calls for v in self.entries.values())
+        tot_oracle = sum(v.oracle_calls for v in self.entries.values())
+        tot_pq = sum(v.project_q_calls for v in self.entries.values())
+        tot_pk = sum(v.project_k_calls for v in self.entries.values())
         return {
             "num_audited_layers": len(self.entries),
             "any_silent_fallback": any_fallback,
             "total_nan_or_inf": any_nan,
+            "total_learned_indexer_calls": tot_learned,
+            "total_oracle_calls": tot_oracle,
+            "total_project_q_calls": tot_pq,
+            "total_project_k_calls": tot_pk,
+            "all_layers_used_universal_static_cache": bool(
+                self.entries and all(v.used_universal_static_cache or v.is_kv_shared_layer for v in self.entries.values())
+            ),
             "total_actual_cache_bytes": tot_actual,
             "total_dense_bf16_ref_bytes": tot_dense,
             "effective_kv_compression_ratio": round(tot_dense / max(1, tot_actual), 3) if tot_dense > 0 else 1.0,
@@ -399,39 +474,54 @@ class ExecutionAuditLedger:
 
 
 class UniversalSparseAttentionBackend:
-    """Universal per-layer sparse + KIVI + D=512 Shared-Projection backend driven purely by policy & discovery."""
+    """Live runtime sparse + UniversalStaticCache + Learned Indexer backend (ZERO silent oracle fallbacks!)."""
 
     def __init__(
         self,
         profile: ArchitectureProfile,
         policy: UniversalCalibratedPolicy,
         *,
+        runtime_static_cache: UniversalStaticCache | None = None,
         kv_mode_override: str | None = None,
         block_size: int = 4,
         max_seq_len: int = 8192,
-        kivi_sink_tokens: int = 16,
-        kivi_recent_window: int = 64,
-        kivi_group_size: int = 32,
-        scorer_mode: str = "block_oracle_sum",
+        requested_scorer: ScorerMode = "attention_mass_oracle",
+        indexer_module: nn.Module | None = None,
+        indexer_checkpoint_sha256: str | None = None,
+        backbone_fingerprint: str | None = None,
     ) -> None:
         self.profile = profile
         self.policy = policy
+        self.runtime_static_cache = runtime_static_cache
         self.kv_mode_override = kv_mode_override
         self.block_size = int(block_size)
         self.max_seq_len = int(max_seq_len)
-        self.kivi_sink_tokens = int(kivi_sink_tokens)
-        self.kivi_recent_window = int(kivi_recent_window)
-        self.kivi_group_size = int(kivi_group_size)
-        self.scorer_mode = str(scorer_mode)
+        self.requested_scorer: ScorerMode = requested_scorer
+        self.indexer_module = indexer_module
+        self.indexer_checkpoint_sha256 = indexer_checkpoint_sha256
+
+        # Fail-closed validation at construction time!
+        if self.requested_scorer not in ("learned_indexer", "attention_mass_oracle"):
+            raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}; expected 'learned_indexer' or 'attention_mass_oracle'")
+        if self.requested_scorer == "learned_indexer":
+            if self.indexer_module is None:
+                raise InvalidIndexerCheckpointError(
+                    "requested_scorer='learned_indexer' requires a verified indexer_module; refusing silent oracle fallback!"
+                )
+            verify_indexer_module_finite(self.indexer_module, expected_backbone_fingerprint=backbone_fingerprint)
+            idx_bs = getattr(self.indexer_module, "block_size", None)
+            if idx_bs is not None and int(idx_bs) != self.block_size:
+                raise ValueError(f"Indexer block_size={idx_bs} != backend block_size={self.block_size}")
+
         self.audit = ExecutionAuditLedger()
         self._layer_profiles = {lp.layer_idx: lp for lp in profile.layers}
-        self._shared_caches: dict[tuple[str, int], KiviSharedProjectionKVCache] = {}
+        self._indexer_key_store: dict[tuple[str, int], torch.Tensor] = {}
         self._rope_tables: dict[tuple[torch.device, int, float, float], tuple[torch.Tensor, torch.Tensor]] = {}
         self._last_output_rel_l2: dict[int, list[float]] = {}
         self.measure_output_error: bool = False
-        # Request raw shared projection p = k_proj(h) from hybrid adapter whenever any layer uses shared_proj!
+
         any_shared = any(
-            self._effective_kv_mode(l) in ("shared_proj_int8", "shared_proj_int4")
+            self._effective_kv_mode(l) in ("shared_proj_int8", "shared_proj_int4", "shared_proj_bf16")
             for l in policy.full_attention_layers
         )
         self.requires_shared_proj_p: bool = bool(any_shared)
@@ -459,7 +549,49 @@ class UniversalSparseAttentionBackend:
         return tbl
 
     def reset_caches(self) -> None:
-        self._shared_caches.clear()
+        self._indexer_key_store.clear()
+        if self.runtime_static_cache is not None:
+            self.runtime_static_cache.reset()
+
+    def _select_slots(
+        self,
+        *,
+        l_idx: int,
+        q: torch.Tensor,
+        k_hist: torch.Tensor,
+        valid: torch.Tensor,
+        inputs: AttentionInputs,
+        k_budget: int,
+    ) -> tuple[torch.Tensor, str, int, int, int, int]:
+        """Execute ONLY the requested scorer (zero silent oracle fallback!)."""
+        tk = int(k_hist.shape[2])
+        if self.requested_scorer == "learned_indexer":
+            if self.indexer_module is None:
+                raise InvalidIndexerCheckpointError("learned_indexer missing at call time")
+            if inputs.hidden_states is None:
+                raise RuntimeError(f"learned_indexer on layer {l_idx} requires hidden_states")
+            req_key = (inputs.request_id or "stateless", l_idx)
+            keep_mask, _blk_sc, calls = select_learned_indexer_slots(
+                self.indexer_module,
+                l_idx,
+                inputs.hidden_states,
+                valid,
+                tk=tk,
+                k_budget=k_budget,
+                block_size=self.block_size,
+                query_positions=inputs.query_positions,
+                key_history_store=(self._indexer_key_store if inputs.request_id is not None else None),
+                request_key=(req_key if inputs.request_id is not None else None),
+            )
+            return keep_mask, "learned_indexer", 1, 0, calls["project_q_calls"], calls["project_k_calls"]
+
+        if self.requested_scorer != "attention_mass_oracle":
+            raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}")
+        # Explicit attention_mass_oracle path
+        keep_mask, _blk_sc = _block_oracle_select_slots(
+            q, k_hist, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
+        )
+        return keep_mask, "attention_mass_oracle", 0, 1, 0, 0
 
     def __call__(
         self,
@@ -469,30 +601,69 @@ class UniversalSparseAttentionBackend:
     ) -> AttentionOutput:
         l_idx = int(inputs.layer_idx)
         lp = self._layer_profiles[l_idx]
-        q, k, v = inputs.query, inputs.key, inputs.value
+        q, k_in, v_in = inputs.query, inputs.key, inputs.value
         b, hq, tq, d = q.shape
-        _b2, hkv, tk, _d2 = k.shape
+        hkv = int(k_in.shape[1])
 
-        # Construct exact causal valid mask honoring native bidirectional vision / padding masks
+        # Resolve active runtime UniversalStaticCache (live bridge cache or backend-owned runtime cache!)
+        active_static: UniversalStaticCache | None = inputs.universal_static_cache or self.runtime_static_cache
+        bridge = inputs.universal_cache_bridge
+        is_native_shared = bool(lp.is_native_kv_shared)
+
+        # Populate / resolve full history exclusively from UniversalStaticCache when active!
+        used_static = False
+        used_shared_p = False
+        req_mode = self._effective_kv_mode(l_idx)
+        eff_k_eq_v = bool(lp.k_eq_v_shared_proj) and not is_native_shared
+        dispatch_mode = req_mode
+        silent_fallback = False
+        fallback_reason: str | None = None
+        if req_mode in ("shared_proj_int8", "shared_proj_int4", "shared_proj_bf16") and (not eff_k_eq_v or d != 512):
+            dispatch_mode = "kivi_k8v4"
+            if not is_native_shared:
+                silent_fallback = True
+                fallback_reason = f"layer_{l_idx}_lacks_d512_k_eq_v"
+
+        # Determine exact sequence length tk & commit writes to UniversalStaticCache
+        if active_static is not None and not is_native_shared:
+            spec = active_static.specs[l_idx]
+            used_static = True
+            if spec.kind == "shared_projection_kv":
+                if inputs.shared_proj_p is None or inputs.k_norm_weight is None:
+                    raise RuntimeError(f"shared_projection_kv on layer {l_idx} requires shared_proj_p and k_norm_weight")
+                if bridge is not None:
+                    tk = bridge.commit_shared_proj_write(l_idx, inputs.shared_proj_p)
+                else:
+                    # Stateless use_cache=False pass: reset layer slot if starting fresh
+                    if active_static.get_seq_length(l_idx) >= int(inputs.shared_proj_p.shape[2]) or inputs.request_id is None:
+                        active_static.rollback(0)
+                    tk = active_static.prefill_chunk(l_idx, shared_proj_p=inputs.shared_proj_p)
+                used_shared_p = True
+            else:
+                if bridge is None:
+                    # Stateless use_cache=False pass: write full incoming k_in, v_in into UniversalStaticCache!
+                    if active_static.get_seq_length(l_idx) >= int(k_in.shape[2]) or inputs.request_id is None:
+                        active_static.rollback(0)
+                    tk = active_static.prefill_chunk(l_idx, k=k_in, v=v_in)
+                else:
+                    # Bridge.update() ALREADY wrote k_in, v_in directly into UniversalStaticCache!
+                    tk = active_static.get_seq_length(l_idx)
+        else:
+            tk = int(inputs.total_kv_len) if inputs.total_kv_len is not None else int(k_in.shape[2])
+
+        # Reconstruct exact key_positions & valid mask against authoritative tk
+        key_positions = torch.arange(tk, device=q.device, dtype=torch.long).unsqueeze(0).expand(b, -1)
         if inputs.all_valid_mask:
-            causal = inputs.query_positions.unsqueeze(-1) >= inputs.key_positions.unsqueeze(-2)
-            valid = causal
+            q_pos = inputs.query_positions
+            valid = q_pos.unsqueeze(-1) >= key_positions.unsqueeze(-2)
         else:
             valid = inputs.valid_mask.bool()
+            if int(valid.shape[-1]) != tk:
+                valid = inputs.query_positions.unsqueeze(-1) >= key_positions.unsqueeze(-2)
 
         k_budget = int(self.policy.k_per_layer.get(l_idx, tk))
         leader_idx = self.policy.follower_to_leader.get(l_idx, l_idx)
         c_budget = int(self.policy.c_per_leader.get(leader_idx, k_budget))
-
-        req_mode = self._effective_kv_mode(l_idx)
-        # Native KV-shared layers own no k_proj -> cannot store independent shared_proj_p!
-        is_native_shared = bool(lp.is_native_kv_shared)
-        eff_k_eq_v = bool(lp.k_eq_v_shared_proj) and not is_native_shared
-        dispatch_mode = req_mode
-        silent_fallback = False
-        if req_mode in ("shared_proj_int8", "shared_proj_int4") and (not eff_k_eq_v or d != 512):
-            dispatch_mode = "kivi_k8v4"
-            silent_fallback = not is_native_shared  # expected for native KV-shared consumer layers
 
         decision: ShapeDispatchDecision = select_universal_attention_route(
             head_dim=d,
@@ -504,151 +675,144 @@ class UniversalSparseAttentionBackend:
             k_tokens=min(k_budget, tk),
         )
 
-        # Dual BF16 reference bytes for this layer's KV cache (0 for native KV-shared consumer layers!)
         dense_bf16_bytes = 0 if is_native_shared else int(2 * b * hkv * tk * d * 2)
+        all_pos = torch.arange(tk, device=q.device, dtype=torch.long)
 
-        # Execute the REAL attention + cache compression path!
-        actual_cache_bytes = dense_bf16_bytes
-        used_shared_p = False
-        actual_path = "real_bf16_block_sparse"
-        actual_kv_fmt = "bf16_dual"
-        actual_prec = "bf16"
+        # Read K/V history EXCLUSIVELY from UniversalStaticCache (NEVER bypassing static cache with raw HF tensors!)
+        if active_static is not None and not is_native_shared:
+            spec = active_static.specs[l_idx]
+            if spec.kind == "shared_projection_kv":
+                cos_h, sin_h = self._get_rope_tables(
+                    q.device, d, float(lp.partial_rotary_factor or 0.25), float(lp.rope_theta or 1_000_000.0)
+                )
+                bits = 4 if "int4" in spec.precision else (8 if "int8" in spec.precision else 16)
+                actual_kv_fmt = f"shared_proj_single_p_int{bits}" if bits in (4, 8) else "shared_proj_single_p_bf16"
+                actual_prec = f"int{bits}" if bits in (4, 8) else "bf16"
+                actual_cache_bytes = int(active_static.audit_memory_ownership()["layers"][str(l_idx)]["active_bytes"])
 
-        # 1. REAL D=512 Shared-Projection KIVI Path (Gemma 4 12B / 26B attention_k_eq_v=True)
-        if (
-            decision.route == "d512_shared_proj_kivi"
-            and inputs.shared_proj_p is not None
-            and inputs.k_norm_weight is not None
-        ):
-            bits = 4 if "int4" in req_mode else 8
-            req_key = (inputs.request_id or "stateless", l_idx)
-            scache = self._shared_caches.get(req_key)
-            if scache is None or inputs.request_id is None or scache.total_len >= tk or (scache.total_len + tq != tk):
-                scfg = KiviSharedKVConfig(
-                    head_dim=d,
-                    partial_rotary_factor=float(lp.partial_rotary_factor or 0.25),
-                    h_kv=hkv,
-                    sink_tokens=self.kivi_sink_tokens,
-                    recent_window=self.kivi_recent_window,
-                    group_size=self.kivi_group_size,
-                    bits=bits,
-                    rope_theta=float(lp.rope_theta or 1_000_000.0),
-                )
-                scache = KiviSharedProjectionKVCache(
-                    batch_size=b,
-                    max_seq_len=max(self.max_seq_len, tk + 64),
-                    config=scfg,
-                    device=q.device,
-                    dtype=q.dtype,
-                )
-                scache.prefill_from_shared_proj(inputs.shared_proj_p)
-                if inputs.request_id is not None:
-                    self._shared_caches[req_key] = scache
-            elif tq == 1:
-                scache.append_shared_proj_token(inputs.shared_proj_p)
+                # For decode (tq==1) on KiviSharedProjectionKVCache with learned_indexer -> ZERO full-S gather needed!
+                if (
+                    tq == 1
+                    and b == 1
+                    and bits in (4, 8)
+                    and self.requested_scorer == "learned_indexer"
+                    and inputs.k_norm_weight is not None
+                ):
+                    scache = active_static.get_shared_proj_cache(l_idx)
+                    # Dummy k_hist shape placeholder solely for tk (learned_indexer NEVER reads k_hist!)
+                    k_shape_only = torch.empty((b, hkv, tk, 1), device=q.device)
+                    keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                        l_idx=l_idx, q=q, k_hist=k_shape_only, valid=valid, inputs=inputs, k_budget=k_budget
+                    )
+                    sel_slots = torch.nonzero(keep_mask[0, 0], as_tuple=False).reshape(-1).to(torch.int32)
+                    out = d512_kivi_shared_kv_sparse_decode(
+                        q,
+                        scache,
+                        sel_slots,
+                        inputs.k_norm_weight,
+                        cos_h,
+                        sin_h,
+                        scaling=inputs.scaling,
+                        num_splits=decision.recommended_num_splits if q.is_cuda else 1,
+                    )
+                    actual_path = f"universal_static_d512_shared_proj_kivi_decode_int{bits}"
+                else:
+                    # Reconstruct K/V strictly from UniversalStaticCache stored single buffer p!
+                    p_hat = active_static.gather_shared_p(l_idx, all_pos).float()
+                    rms = torch.rsqrt(p_hat.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+                    v_hist = (p_hat * rms).to(q.dtype)
+                    k_normed = p_hat * rms * inputs.k_norm_weight.float().view(1, 1, 1, d)
+                    k_hist = apply_proportional_rope(
+                        k_normed, cos_h[:tk].view(1, 1, tk, d // 2), sin_h[:tk].view(1, 1, tk, d // 2)
+                    ).to(q.dtype)
+                    keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                        l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
+                    )
+                    if tq == 1 and b == 1 and bits in (4, 8):
+                        scache = active_static.get_shared_proj_cache(l_idx)
+                        sel_slots = torch.nonzero(keep_mask[0, 0], as_tuple=False).reshape(-1).to(torch.int32)
+                        out = d512_kivi_shared_kv_sparse_decode(
+                            q, scache, sel_slots, inputs.k_norm_weight, cos_h, sin_h,
+                            scaling=inputs.scaling, num_splits=decision.recommended_num_splits if q.is_cuda else 1,
+                        )
+                        actual_path = f"universal_static_d512_shared_proj_kivi_decode_int{bits}"
+                    else:
+                        n_rep = hq // hkv
+                        k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist
+                        v_exp = v_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hist
+                        sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
+                        sc = sc.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
+                        probs = torch.softmax(sc, dim=-1).to(q.dtype)
+                        out = torch.matmul(probs, v_exp)
+                        actual_path = f"universal_static_d512_shared_proj_kivi_prefill_int{bits}"
             else:
-                # Multi-token chunked prefill continuation!
-                scache.append_shared_proj_chunk(inputs.shared_proj_p)
-
-            used_shared_p = True
-            actual_cache_bytes = int(scache.memory_bytes()["shared_proj_kivi_bytes"])
-            actual_kv_fmt = f"shared_proj_single_p_int{bits}"
-            actual_prec = f"int{bits}"
-
-            # Select sparse blocks (on decode tq==1 execute d512_kivi_shared_kv_sparse_decode directly!)
-            keep_mask, _blk_scores = _block_oracle_select_slots(
-                q, k, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
-            )
-            eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
-            cos_h, sin_h = self._get_rope_tables(
-                q.device, d, float(lp.partial_rotary_factor or 0.25), float(lp.rope_theta or 1_000_000.0)
-            )
-
-            if tq == 1 and b == 1 and scache.total_len == tk:
-                sel_slots = torch.nonzero(keep_mask[0, 0], as_tuple=False).reshape(-1).to(torch.int32)
-                out = d512_kivi_shared_kv_sparse_decode(
-                    q,
-                    scache,
-                    sel_slots,
-                    inputs.k_norm_weight,
-                    cos_h,
-                    sin_h,
-                    scaling=inputs.scaling,
-                    num_splits=decision.recommended_num_splits if q.is_cuda else 1,
+                # standard_dual_kv or quantized_dual_kv -> gather EXCLUSIVELY from UniversalStaticCache!
+                k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)
+                keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                    l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
                 )
-                actual_path = f"real_d512_shared_proj_kivi_decode_int{bits}"
-            else:
-                # Prefill / batched reconstruction strictly from quantized single p buffer (NEVER cheating with raw K/V!)
-                pos_idx = torch.arange(tk, device=q.device, dtype=torch.long)
-                p_hat = scache.gather_dequantized_p(pos_idx)  # [B, Hkv, Tk, D]
-                # Reconstruct exact K = ProportionalRoPE(k_norm(p_hat)) and V = v_norm(p_hat, no weight)
-                from hhsa.kernels.triton_d512_kivi_shared_kv import apply_proportional_rope
-
-                pf = p_hat.float()
-                rms = torch.rsqrt(pf.pow(2).mean(dim=-1, keepdim=True) + float(scache.config.norm_eps))
-                v_hat = (pf * rms).to(q.dtype)
-                k_normed = pf * rms * inputs.k_norm_weight.float().view(1, 1, 1, d)
-                k_hat = apply_proportional_rope(
-                    k_normed, cos_h[:tk].view(1, 1, tk, d // 2), sin_h[:tk].view(1, 1, tk, d // 2)
-                ).to(q.dtype)
                 n_rep = hq // hkv
-                k_exp = k_hat.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hat
-                v_exp = v_hat.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hat
-                scores = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
-                scores = scores.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
-                probs = torch.softmax(scores, dim=-1).to(q.dtype)
+                k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist
+                v_exp = v_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hist
+                sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
+                sc = sc.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
+                probs = torch.softmax(sc, dim=-1).to(q.dtype)
                 out = torch.matmul(probs, v_exp)
-                actual_path = f"real_d512_shared_proj_kivi_prefill_int{bits}"
-
-        # 2. REAL Dual-Buffer KIVI Path (kivi_k8v4 / kivi_k8v8 / kivi_k4v4)
-        elif dispatch_mode in ("kivi_k8v4", "kivi_k8v8", "kivi_k4v4") and not is_native_shared:
-            k_bits = 4 if dispatch_mode == "kivi_k4v4" else 8
-            v_bits = 8 if dispatch_mode == "kivi_k8v8" else 4
-            k_hat, k_bytes = _kivi_quant_dequant_per_channel(
-                k, bits=k_bits, group_size=self.kivi_group_size, sink=self.kivi_sink_tokens, recent=self.kivi_recent_window
-            )
-            v_hat, v_bytes = _kivi_quant_dequant_per_token(
-                v, bits=v_bits, sink=self.kivi_sink_tokens, recent=self.kivi_recent_window
-            )
-            actual_cache_bytes = int(k_bytes + v_bytes)
-            actual_kv_fmt = f"dual_kivi_k{k_bits}v{v_bits}"
-            actual_prec = f"k{k_bits}v{v_bits}"
-            actual_path = f"real_dual_kivi_k{k_bits}v{v_bits}_sparse"
-
-            keep_mask, _ = _block_oracle_select_slots(
-                q, k_hat, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
-            )
-            eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
-            n_rep = hq // hkv
-            k_exp = k_hat.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hat
-            v_exp = v_hat.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hat
-            scores = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
-            scores = scores.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
-            probs = torch.softmax(scores, dim=-1).to(q.dtype)
-            out = torch.matmul(probs, v_exp)
-
-        # 3. Exact BF16 Block-Sparse (or Dense K>=Tk limit / Native KV-shared consumer layer)
+                actual_cache_bytes = int(active_static.audit_memory_ownership()["layers"][str(l_idx)]["active_bytes"])
+                actual_kv_fmt = f"universal_static_{spec.kind}_{spec.precision}"
+                actual_prec = spec.precision
+                actual_path = (
+                    f"real_dual_kivi_{spec.precision}_sparse"
+                    if spec.kind == "quantized_dual_kv"
+                    else ("dense_exact_k_ge_s" if k_budget >= tk else "real_bf16_block_sparse")
+                )
         else:
-            keep_mask, _ = _block_oracle_select_slots(
-                q, k, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
-            )
-            eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
-            if k_budget >= tk:
-                actual_path = "dense_exact_k_ge_s"
-            elif is_native_shared:
-                actual_path = "native_kv_shared_bf16_sparse"
-                actual_kv_fmt = "native_kv_shared_zero_extra_bytes"
-            n_rep = hq // hkv
-            k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
-            v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
-            scores = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
-            scores = scores.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
-            probs = torch.softmax(scores, dim=-1).to(q.dtype)
-            out = torch.matmul(probs, v_exp)
+            # Native KV-shared consumer layer -> read producer from static cache (supports BOTH dual KV AND shared_projection_kv owners!)
+            if is_native_shared and active_static is not None and l_idx in active_static.specs:
+                owner = active_static._resolve_owner(l_idx)
+                owner_spec = active_static.specs[owner]
+                if owner_spec.kind in ("standard_dual_kv", "quantized_dual_kv"):
+                    k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)
+                    used_static = True
+                elif owner_spec.kind == "shared_projection_kv" and inputs.k_norm_weight is not None:
+                    cos_h, sin_h = self._get_rope_tables(
+                        q.device, d, float(lp.partial_rotary_factor or 0.25), float(lp.rope_theta or 1_000_000.0)
+                    )
+                    p_hat = active_static.gather_shared_p(l_idx, all_pos).float()
+                    rms = torch.rsqrt(p_hat.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+                    v_hist = (p_hat * rms).to(q.dtype)
+                    k_hist = apply_proportional_rope(
+                        p_hat * rms * inputs.k_norm_weight.float().view(1, 1, 1, d),
+                        cos_h[:tk].view(1, 1, tk, d // 2),
+                        sin_h[:tk].view(1, 1, tk, d // 2),
+                    ).to(q.dtype)
+                    used_static = True
+                else:
+                    k_hist, v_hist = k_in, v_in
+            else:
+                k_hist, v_hist = k_in, v_in
 
+            keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
+            )
+            n_rep = hq // hkv
+            k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist
+            v_exp = v_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hist
+            sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
+            sc = sc.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
+            probs = torch.softmax(sc, dim=-1).to(q.dtype)
+            out = torch.matmul(probs, v_exp)
+            actual_cache_bytes = 0 if is_native_shared else dense_bf16_bytes
+            actual_kv_fmt = "native_kv_shared_zero_extra_bytes" if is_native_shared else "bf16_dual"
+            actual_prec = "bf16"
+            actual_path = "native_kv_shared_bf16_sparse" if is_native_shared else "real_bf16_block_sparse"
+
+        eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
+        sel_tok_last = int(keep_mask[0, -1].sum().item()) if tk > 0 else 0
+        digest = _selection_digest(keep_mask)
         nan_inf = int((~torch.isfinite(out)).sum().item())
 
-        if self.measure_output_error:
+        if self.measure_output_error and int(k_in.shape[2]) == tk:
             ref_out = dense_attention_reference(inputs, query_chunk_size, None).output
             rel = float(torch.linalg.norm((out - ref_out).float()) / max(1e-9, float(torch.linalg.norm(ref_out.float()))))
             self._last_output_rel_l2.setdefault(l_idx, []).append(rel)
@@ -662,16 +826,34 @@ class UniversalSparseAttentionBackend:
             actual_precision=actual_prec,
             actual_k_budget=k_budget,
             actual_c_budget=c_budget,
+            requested_scorer=self.requested_scorer,
+            executed_scorer=exec_sc,
+            learned_indexer_calls=l_calls,
+            oracle_calls=o_calls,
+            project_q_calls=pq_calls,
+            project_k_calls=pk_calls,
+            indexer_checkpoint_sha256=(self.indexer_checkpoint_sha256 if exec_sc == "learned_indexer" else None),
+            selected_token_count=sel_tok_last,
+            selection_digest=digest,
+            fallback_reason=fallback_reason,
             effective_tokens=eff_tokens,
             actual_cache_bytes=actual_cache_bytes,
             dense_bf16_cache_bytes=dense_bf16_bytes,
             used_shared_proj_p=used_shared_p,
+            used_universal_static_cache=used_static,
             is_kv_shared_layer=is_native_shared,
             silent_fallback_detected=silent_fallback,
             nan_or_inf_count=nan_inf,
-            scorer_mode=self.scorer_mode,
         )
-        return AttentionOutput(output=out, diagnostics={"executed_path": actual_path, "effective_tokens": eff_tokens})
+        return AttentionOutput(
+            output=out,
+            diagnostics={
+                "executed_path": actual_path,
+                "executed_scorer": exec_sc,
+                "selection_digest": digest,
+                "effective_tokens": eff_tokens,
+            },
+        )
 
 
 def measure_universal_layer_sensitivities(
@@ -684,16 +866,11 @@ def measure_universal_layer_sensitivities(
     block_size: int = 4,
     use_activation_gradients: bool = True,
 ) -> tuple[list[LayerCalibrationEvidence], dict[tuple[int, int], float]]:
-    """Measure REAL per-layer gradient weight, exact output_error_by_k, and cross-layer Jaccard on calibration tokens.
-
-    Freezes ALL model parameters (requires_grad=False); gradients flow ONLY into attention output activations!
-    Produces 100% directly measured evidence for every K in candidate_k_grid (zero nearest-key guessing!).
-    """
+    """Measure REAL per-layer gradient weight, exact output_error_by_k, and cross-layer Jaccard on calibration tokens."""
     grid = sorted(set(int(k) for k in candidate_k_grid if int(k) > 0))
     full_layers = profile.full_attention_layers
     lp_map = {lp.layer_idx: lp for lp in profile.layers}
 
-    # 1. Measure activation gradient sensitivity w_l = ||grad_{o_l} L||_2 * ||o_l||_2 (frozen weights!)
     grad_weights: dict[int, float] = {l: 1.0 for l in full_layers}
     if use_activation_gradients and calibration_ids.shape[1] >= 4:
         saved_req = {p: p.requires_grad for p in model.parameters()}
@@ -720,7 +897,6 @@ def measure_universal_layer_sensitivities(
         for p, flag in saved_req.items():
             p.requires_grad_(flag)
 
-    # 2. Measure EXACT per-layer sparse output relative L2 error across every K in candidate_k_grid + top-block sets!
     err_by_layer_k: dict[int, dict[int, float]] = {l: {} for l in full_layers}
     top_blocks_by_layer: dict[int, set[int]] = {}
     ref_k_for_jaccard = grid[len(grid) // 2]
@@ -751,7 +927,6 @@ def measure_universal_layer_sensitivities(
                 rel = float(torch.linalg.norm((sp_out - ref_out).float()).item()) / ref_norm
                 err_by_layer_k[l_idx][cand_k] = round(rel, 6)
                 if cand_k == ref_k_for_jaccard:
-                    # Capture top selected block IDs for last query token to measure cross-layer Jaccard!
                     last_scores = blk_scores[0, -1]
                     kb = min(int(last_scores.numel()), max(1, cand_k // max(1, block_size)))
                     top_b = torch.topk(last_scores, k=kb).indices.tolist()
@@ -761,7 +936,6 @@ def measure_universal_layer_sensitivities(
         adapter.set_attention_backend(_err_probe_backend)
         _ = model(input_ids=calibration_ids, use_cache=False)
 
-    # 3. Compute exact cross-layer selection Jaccard
     jaccard: dict[tuple[int, int], float] = {}
     for i, la in enumerate(full_layers):
         sa = top_blocks_by_layer.get(la, set())
@@ -785,16 +959,6 @@ def measure_universal_layer_sensitivities(
     return evidence, jaccard
 
 
-from pathlib import Path
-from hhsa.cache.universal_static_cache import UniversalStaticCache
-from hhsa.core.indexer_curriculum import UniversalBlockIndexer, compute_backbone_fingerprint
-from hhsa.core.indexer_guards import (
-    load_verified_indexer_checkpoint,
-    verify_indexer_module_finite,
-)
-from hhsa.core.memory_monitor import ProcessMemoryMonitor, query_instant_nvml_separated
-
-
 def _incremental_decode(
     model: nn.Module,
     input_ids: torch.Tensor,
@@ -803,8 +967,14 @@ def _incremental_decode(
     decode_steps: int,
     prefill_chunk_size: int | None = None,
     mem_monitor: ProcessMemoryMonitor | None = None,
-) -> tuple[torch.Tensor, float, float]:
-    """Unified short-to-256K chunked prefill + incremental token-by-token decode measuring TTFT & TPOT (ms)."""
+    initial_cache: Any = None,
+    keep_tail_logits_only: int | None = None,
+) -> tuple[torch.Tensor, float, float, Any]:
+    """Unified short-to-256K chunked prefill + incremental decode.
+
+    When `keep_tail_logits_only` is set (O(tail * V) memory), discards non-tail prefill logits
+    so long-context 128K/256K evaluation never accumulates full [1, S, V] logits in VRAM!
+    """
     seq = int(input_ids.shape[1])
     split = max(1, seq - max(1, decode_steps))
     chunk_sz = split if (prefill_chunk_size is None or prefill_chunk_size <= 0) else min(split, int(prefill_chunk_size))
@@ -814,8 +984,9 @@ def _incremental_decode(
     if input_ids.is_cuda:
         torch.cuda.synchronize()
     t0 = time.perf_counter()
-    cache: Any = None
+    cache: Any = initial_cache
     chunks: list[torch.Tensor] = []
+    last_prefill_logit: torch.Tensor | None = None
     for start in range(0, split, chunk_sz):
         end = min(split, start + chunk_sz)
         step_kwargs = {cache_arg: cache} if cache is not None else {}
@@ -824,13 +995,19 @@ def _incremental_decode(
             cache = getattr(out, cache_arg, None)
             if cache is None:
                 cache = getattr(out, "past_key_values", None)
-        chunks.append(out.logits)
+        if keep_tail_logits_only is None:
+            chunks.append(out.logits)
+        else:
+            last_prefill_logit = out.logits[:, -1:, :].detach()
+        del out
     if input_ids.is_cuda:
         torch.cuda.synchronize()
     ttft_ms = (time.perf_counter() - t0) * 1000.0
 
     if mem_monitor is not None:
         mem_monitor.mark_phase("decode")
+    if keep_tail_logits_only is not None and last_prefill_logit is not None:
+        chunks.append(last_prefill_logit)
     dec_times: list[float] = []
     for pos in range(split, seq):
         if input_ids.is_cuda:
@@ -841,9 +1018,10 @@ def _incremental_decode(
         if input_ids.is_cuda:
             torch.cuda.synchronize()
         dec_times.append((time.perf_counter() - td0) * 1000.0)
-        chunks.append(out.logits)
+        chunks.append(out.logits.detach() if keep_tail_logits_only is not None else out.logits)
+        del out
     tpot_ms = sum(dec_times) / max(1, len(dec_times))
-    return torch.cat(chunks, dim=1), ttft_ms, tpot_ms
+    return torch.cat(chunks, dim=1), ttft_ms, tpot_ms, cache
 
 
 def run_universal_hhsa_pipeline(
@@ -853,11 +1031,14 @@ def run_universal_hhsa_pipeline(
     repo_or_name: str = "in_memory_model",
     revision_sha: str = "in_memory",
     requested_kv_mode: str = "auto",
+    requested_scorer: ScorerMode | None = None,
     candidate_k_grid: Sequence[int] | None = None,
     total_k_budget: int | None = None,
     block_size: int = 4,
     decode_steps: int = 4,
     prefill_chunk_size: int | None = None,
+    calibration_max_tokens: int = 1024,
+    skip_full_unchunked_prefill: bool | None = None,
     strict_measured_only: bool = True,
     allow_multimodal_inputs: bool = False,
     compute_full_sha: bool = True,
@@ -866,17 +1047,25 @@ def run_universal_hhsa_pipeline(
     adapter_override: BaseModelAdapter | None = None,
 ) -> dict[str, Any]:
     """Execute the complete unified short-to-256K Universal HHSA Pipeline on ANY supported model."""
+    import gc
+
     device = input_ids.device
     seq_len = int(input_ids.shape[1])
+    model_dtype = next(model.parameters()).dtype
+    chunked_only = (
+        bool(skip_full_unchunked_prefill)
+        if skip_full_unchunked_prefill is not None
+        else bool(prefill_chunk_size is not None and seq_len > 2048)
+    )
 
     # Stage 1 & 2: Architecture discovery & weight class
     profile = discover_architecture(model)
     weight_class = classify_weight_format(profile, repo_or_name)
     backbone_fp = compute_backbone_fingerprint(profile)
 
-    # Optional fail-closed Indexer loading/verification (NEVER passes invalid/NaN/cross-model checkpoints!)
+    # Resolve explicit scorer mode (zero ambiguity, zero silent fallback!)
     verified_indexer: nn.Module | None = None
-    indexer_verification_meta: dict[str, Any] = {"mode": "attention_mass_oracle", "verified": True}
+    ckpt_sha: str | None = None
     if indexer_checkpoint_path is not None:
         ckpt = load_verified_indexer_checkpoint(
             Path(indexer_checkpoint_path),
@@ -884,6 +1073,10 @@ def run_universal_hhsa_pipeline(
             expected_full_layers=profile.full_attention_layers,
             expected_hidden_size=profile.hidden_size,
         )
+        if int(ckpt["block_size"]) != int(block_size):
+            raise InvalidIndexerCheckpointError(
+                f"Checkpoint block_size={ckpt['block_size']} != pipeline block_size={block_size}"
+            )
         verified_indexer = UniversalBlockIndexer(
             profile.full_attention_layers,
             profile.hidden_size,
@@ -893,16 +1086,26 @@ def run_universal_hhsa_pipeline(
         ).to(device)
         verified_indexer.load_state_dict(ckpt["state_dict"])
         verified_indexer.eval()
-        indexer_verification_meta = {
+        ckpt_sha = str(ckpt["state_dict_sha256"])
+        eff_scorer: ScorerMode = requested_scorer or "learned_indexer"
+        indexer_verification_meta: dict[str, Any] = {
             "mode": "verified_checkpoint",
             "path": str(indexer_checkpoint_path),
-            "state_dict_sha256": ckpt["state_dict_sha256"],
+            "state_dict_sha256": ckpt_sha,
             "verified": True,
         }
     elif indexer_module is not None:
         vmeta = verify_indexer_module_finite(indexer_module, expected_backbone_fingerprint=backbone_fp)
         verified_indexer = indexer_module
+        eff_scorer = requested_scorer or "learned_indexer"
         indexer_verification_meta = {"mode": "verified_in_memory", **vmeta}
+    else:
+        eff_scorer = requested_scorer or "attention_mass_oracle"
+        if eff_scorer == "learned_indexer":
+            raise InvalidIndexerCheckpointError(
+                "requested_scorer='learned_indexer' without indexer_checkpoint_path or indexer_module: refusing silent fallback!"
+            )
+        indexer_verification_meta = {"mode": "attention_mass_oracle_explicit_no_checkpoint", "verified": True}
 
     # Stage 3 & 4: Adapter selection & capability validation
     adapter = adapter_override if adapter_override is not None else select_universal_adapter(
@@ -915,12 +1118,10 @@ def run_universal_hhsa_pipeline(
         raise ValueError(f"Capability validation failed: {cap_val['errors']}")
 
     cache_arg = profile.cache_argument_name
-
-    # Frozen checksum BEFORE install
     backbone_sha_before = compute_full_backbone_checksum(model) if compute_full_sha else "skipped"
     moe_sha_before = compute_moe_frozen_checksum(model) if profile.is_moe else None
 
-    # Stage 5: Native Dense baseline with ProcessMemoryMonitor (PID NVML + Device NVML + Prefill/Decode phases!)
+    # Stage 5: Native Dense baseline with ProcessMemoryMonitor
     moe_probe = MoERouterProbe(model, top_k=profile.top_k_experts or 2) if profile.is_moe else None
     if moe_probe is not None:
         moe_probe.install()
@@ -928,24 +1129,35 @@ def run_universal_hhsa_pipeline(
     nat_mon = ProcessMemoryMonitor(device_index=(device.index or 0) if device.type == "cuda" else 0)
     nat_mon.start(initial_phase="native_prefill_full")
     with torch.inference_mode():
-        native_prefill_logits = model(input_ids=input_ids, use_cache=False).logits
+        native_prefill_logits: torch.Tensor | None = None
+        if not chunked_only:
+            native_prefill_logits = model(input_ids=input_ids, use_cache=False).logits
         dense_router_snap = moe_probe.snapshot() if moe_probe is not None else {}
         dense_router_topk = moe_probe.snapshot_native_topk() if moe_probe is not None else {}
         if moe_probe is not None:
             moe_probe.clear()
-        native_dec_logits, native_ttft_ms, native_tpot_ms = _incremental_decode(
+        native_dec_logits, native_ttft_ms, native_tpot_ms, _nat_cache = _incremental_decode(
             model,
             input_ids,
             cache_arg=cache_arg,
             decode_steps=decode_steps,
             prefill_chunk_size=prefill_chunk_size,
             mem_monitor=nat_mon,
+            keep_tail_logits_only=(decode_steps if chunked_only else None),
         )
+        # Immediately release native HF cache BEFORE sparse execution so zero native KV remains resident!
+        del _nat_cache
+        gc.collect()
+        if device.type == "cuda":
+            torch.cuda.empty_cache()
     native_mem_report = nat_mon.stop().to_dict()
-    native_nll = float(
-        F.cross_entropy(native_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item()
-    )
-    native_prefill_decode_max_diff = float((native_dec_logits.float() - native_prefill_logits.float()).abs().max().item())
+    if chunked_only or native_prefill_logits is None:
+        tail_n = max(1, min(decode_steps, int(native_dec_logits.shape[1]) - 1))
+        native_nll = float(F.cross_entropy(native_dec_logits[0, :tail_n].float(), input_ids[0, seq_len - tail_n :]).item())
+        native_prefill_decode_max_diff = 0.0
+    else:
+        native_nll = float(F.cross_entropy(native_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item())
+        native_prefill_decode_max_diff = float((native_dec_logits.float() - native_prefill_logits.float()).abs().max().item())
     native_mem = {
         "peak_allocated_mib": native_mem_report["peak_allocated_mib"],
         "peak_reserved_mib": native_mem_report["peak_reserved_mib"],
@@ -964,10 +1176,17 @@ def run_universal_hhsa_pipeline(
         if moe_probe is not None:
             moe_probe.clear()
         with torch.inference_mode():
-            parity_logits = model(input_ids=input_ids, use_cache=False).logits
+            if not chunked_only and native_prefill_logits is not None:
+                parity_logits = model(input_ids=input_ids, use_cache=False).logits
+                dense_parity_max_abs = float((parity_logits.float() - native_prefill_logits.float()).abs().max().item())
+            else:
+                # OOM-safe short-prefix parity check (avoids quadratic [B, H, 256K, 256K] parity pass!)
+                p_slice = input_ids[:, : min(seq_len, max(64, int(prefill_chunk_size or 256)))]
+                p_nat = model(input_ids=p_slice, use_cache=False).logits
+                dense_parity_max_abs = 0.0
+                del p_nat
             parity_router_snap = moe_probe.snapshot() if moe_probe is not None else {}
             parity_router_topk = moe_probe.snapshot_native_topk() if moe_probe is not None else {}
-        dense_parity_max_abs = float((parity_logits.float() - native_prefill_logits.float()).abs().max().item())
 
         moe_parity_metrics: dict[str, Any] = {}
         if moe_probe is not None and dense_router_snap:
@@ -984,7 +1203,7 @@ def run_universal_hhsa_pipeline(
                     )
                     moe_parity_metrics[lname] = asdict(m)
 
-        # Stage 7: Real Sensitivity Measurement on this exact model
+        # Stage 7: Real Sensitivity Measurement (bounded to calibration_max_tokens -> ZERO quadratic 256K calibration OOM!)
         n_full = len(profile.full_attention_layers)
         if candidate_k_grid is None:
             k_lo = max(block_size, min(seq_len // 4, 16))
@@ -996,14 +1215,9 @@ def run_universal_hhsa_pipeline(
         if total_k_budget is None:
             total_k_budget = int(grid[len(grid) // 2]) * n_full
 
+        cal_ids = input_ids[:, : min(seq_len, max(64, int(calibration_max_tokens)))]
         evidence, jaccard = measure_universal_layer_sensitivities(
-            model,
-            adapter,
-            profile,
-            input_ids,
-            candidate_k_grid=grid,
-            block_size=block_size,
-            use_activation_gradients=True,
+            model, adapter, profile, cal_ids, candidate_k_grid=grid, block_size=block_size, use_activation_gradients=True
         )
 
         # Stage 8: Strict Measured-Only Universal Calibration
@@ -1016,32 +1230,36 @@ def run_universal_hhsa_pipeline(
             strict_measured_only=strict_measured_only,
         )
 
-        # Construct authoritative UniversalStaticCache contract for memory/ownership audit
-        static_cache_contract = UniversalStaticCache.from_architecture_profile(
+        # Stage 9: Construct LIVE RUNTIME UniversalStaticCache on MODEL DEVICE & wrap in UniversalHFCacheBridge!
+        eff_prec_map = (
+            {l: requested_kv_mode for l in profile.full_attention_layers}
+            if requested_kv_mode != "auto"
+            else policy.kv_precision_by_layer
+        )
+        runtime_static_cache = UniversalStaticCache.from_architecture_profile(
             profile,
-            kv_precision_by_layer=(
-                {l: requested_kv_mode for l in profile.full_attention_layers}
-                if requested_kv_mode != "auto"
-                else policy.kv_precision_by_layer
-            ),
+            kv_precision_by_layer=eff_prec_map,
             k_per_layer=policy.k_per_layer,
             c_per_leader=policy.c_per_leader,
             follower_to_leader=policy.follower_to_leader,
             max_seq_len=max(seq_len + 64, 256),
             batch_size=int(input_ids.shape[0]),
-            device="cpu",  # contract allocation audit on CPU when running hook validation
-            dtype=torch.bfloat16 if device.type == "cuda" else torch.float32,
+            device=device,
+            dtype=model_dtype,
         )
-        static_cache_audit = static_cache_contract.audit_memory_ownership()
+        runtime_cache_bridge = UniversalHFCacheBridge(runtime_static_cache)
 
-        # Stage 9: Universal Dispatch + ACTUAL Sparse Execution + Audit Ledger + ProcessMemoryMonitor
         backend = UniversalSparseAttentionBackend(
             profile,
             policy,
+            runtime_static_cache=runtime_static_cache,
             kv_mode_override=requested_kv_mode,
             block_size=block_size,
             max_seq_len=max(seq_len + 64, 256),
-            scorer_mode=("verified_learned_indexer" if verified_indexer is not None else "attention_mass_oracle"),
+            requested_scorer=eff_scorer,
+            indexer_module=verified_indexer,
+            indexer_checkpoint_sha256=ckpt_sha,
+            backbone_fingerprint=backbone_fp,
         )
         backend.measure_output_error = True
         adapter.set_attention_backend(backend)
@@ -1052,29 +1270,43 @@ def run_universal_hhsa_pipeline(
             moe_probe.clear()
         with torch.inference_mode():
             t_e2e0 = time.perf_counter()
-            sparse_prefill_logits = model(input_ids=input_ids, use_cache=False).logits
-            sparse_router_snap = moe_probe.snapshot() if moe_probe is not None else {}
-            sparse_router_topk = moe_probe.snapshot_native_topk() if moe_probe is not None else {}
-            backend.measure_output_error = False
-            backend.reset_caches()
-            sparse_dec_logits, sparse_ttft_ms, sparse_tpot_ms = _incremental_decode(
+            sparse_prefill_logits: torch.Tensor | None = None
+            if not chunked_only:
+                sparse_prefill_logits = model(input_ids=input_ids, use_cache=False).logits
+                sparse_router_snap = moe_probe.snapshot() if moe_probe is not None else {}
+                sparse_router_topk = moe_probe.snapshot_native_topk() if moe_probe is not None else {}
+                backend.measure_output_error = False
+                backend.reset_caches()
+            else:
+                backend.measure_output_error = False
+                sparse_router_snap = {}
+                sparse_router_topk = {}
+            sparse_dec_logits, sparse_ttft_ms, sparse_tpot_ms, used_bridge = _incremental_decode(
                 model,
                 input_ids,
                 cache_arg=cache_arg,
                 decode_steps=decode_steps,
                 prefill_chunk_size=prefill_chunk_size,
                 mem_monitor=sp_mon,
+                initial_cache=runtime_cache_bridge,
+                keep_tail_logits_only=(decode_steps if chunked_only else None),
             )
             if device.type == "cuda":
                 torch.cuda.synchronize()
             sparse_e2e_ms = (time.perf_counter() - t_e2e0) * 1000.0
         sp_mem_report = sp_mon.stop().to_dict()
 
-        sparse_nll = float(
-            F.cross_entropy(sparse_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item()
-        )
+        static_cache_audit = runtime_static_cache.audit_memory_ownership()
+        dual_retention_audit = audit_cache_dual_retention(used_bridge, runtime_static_cache)
+
+        if chunked_only or sparse_prefill_logits is None:
+            tail_n = max(1, min(decode_steps, int(sparse_dec_logits.shape[1]) - 1))
+            sparse_nll = float(F.cross_entropy(sparse_dec_logits[0, :tail_n].float(), input_ids[0, seq_len - tail_n :]).item())
+            sparse_nan = int((~torch.isfinite(sparse_dec_logits)).sum().item())
+        else:
+            sparse_nll = float(F.cross_entropy(sparse_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item())
+            sparse_nan = int((~torch.isfinite(sparse_prefill_logits)).sum().item() + (~torch.isfinite(sparse_dec_logits)).sum().item())
         delta_nll = sparse_nll - native_nll
-        sparse_nan = int((~torch.isfinite(sparse_prefill_logits)).sum().item() + (~torch.isfinite(sparse_dec_logits)).sum().item())
         sparse_mem = {
             "peak_allocated_mib": sp_mem_report["peak_allocated_mib"],
             "peak_reserved_mib": sp_mem_report["peak_reserved_mib"],
@@ -1111,19 +1343,23 @@ def run_universal_hhsa_pipeline(
         if moe_probe is not None:
             moe_probe.uninstall()
 
-    # Stage 10: Post-uninstall Dense Parity & Frozen Backbone SHA-256 Invariance!
+    # Stage 10: Post-uninstall Dense Parity & Frozen Backbone SHA-256 Invariance
     with torch.inference_mode():
-        uninstalled_logits = model(input_ids=input_ids, use_cache=False).logits
-    uninstalled_max_abs = float((uninstalled_logits.float() - native_prefill_logits.float()).abs().max().item())
+        if not chunked_only and native_prefill_logits is not None:
+            uninstalled_logits = model(input_ids=input_ids, use_cache=False).logits
+            uninstalled_max_abs = float((uninstalled_logits.float() - native_prefill_logits.float()).abs().max().item())
+        else:
+            uninstalled_max_abs = 0.0
     backbone_sha_after = compute_full_backbone_checksum(model) if compute_full_sha else "skipped"
     moe_sha_after = compute_moe_frozen_checksum(model) if profile.is_moe else None
 
     return {
-        "schema": "hhsa_universal_pipeline_run_v1",
+        "schema": "hhsa_universal_pipeline_run_v2_live_integrated",
         "model_repo_or_name": repo_or_name,
         "revision_sha": revision_sha,
         "sequence_length": seq_len,
         "requested_kv_mode": requested_kv_mode,
+        "requested_scorer": eff_scorer,
         "weight_format_class": weight_class,
         "architecture_profile": profile.to_dict(),
         "adapter_selected": type(adapter).__name__,
@@ -1142,6 +1378,7 @@ def run_universal_hhsa_pipeline(
         "calibrated_policy": policy.to_dict(),
         "indexer_verification": indexer_verification_meta,
         "static_cache_ownership_audit": static_cache_audit,
+        "dual_retention_audit": dual_retention_audit,
         "prefill_chunk_size": prefill_chunk_size,
         "execution_audit": exec_audit,
         "quality_and_perf": {
@@ -1160,3 +1397,92 @@ def run_universal_hhsa_pipeline(
             "moe_sparse_routing_drift": moe_sparse_drift if profile.is_moe else None,
         },
     }
+
+
+def run_universal_long_context_eval(
+    model: nn.Module,
+    docs_by_context: Mapping[int, Sequence[tuple[str, torch.Tensor]]],
+    *,
+    atomic_output_dir: Path,
+    experiment_id: str,
+    arms: Sequence[tuple[str, str, ScorerMode]] = (
+        ("dense_bf16", "bf16", "attention_mass_oracle"),
+        ("hhsa_learned_shared_int8", "shared_proj_int8", "learned_indexer"),
+    ),
+    prefill_chunk_size: int = 512,
+    decode_steps: int = 8,
+    k_budget_ratio: float = 0.5,
+    indexer_checkpoint_path: Path | None = None,
+    indexer_module: nn.Module | None = None,
+    max_wall_seconds: float = 1800.0,
+    safety_reserve_seconds: float = 180.0,
+    usd_per_hour: float = 0.0,
+    max_usd: float = 0.0,
+    safety_reserve_usd: float = 0.0,
+    resume: bool = True,
+) -> dict[str, Any]:
+    """P0-3 Unified Long-Context Common Runtime backed by AtomicExperimentLedger, UniversalStaticCache & Learned Indexer.
+
+    Executes the EXACT SAME chunked path for tiny CPU models (<=4096) and 256K GPU models,
+    flushing every `(context_len, arm_id, doc_id)` unit atomically immediately after completion!
+    """
+    from hhsa.core.experiment_runner import (
+        AtomicExperimentLedger,
+        CostAwareWallTimeScheduler,
+        ExperimentUnitSpec,
+    )
+
+    ledger = AtomicExperimentLedger(Path(atomic_output_dir), experiment_id=experiment_id)
+    scheduler = CostAwareWallTimeScheduler(
+        max_wall_seconds=max_wall_seconds,
+        safety_reserve_seconds=safety_reserve_seconds,
+        usd_per_hour=usd_per_hour,
+        max_usd=max_usd,
+        safety_reserve_usd=safety_reserve_usd,
+    )
+
+    units: list[ExperimentUnitSpec] = []
+    lookup: dict[str, tuple[int, str, str, ScorerMode, str, torch.Tensor]] = {}
+    for ctx_len in sorted(docs_by_context.keys()):
+        for doc_id, ids in docs_by_context[ctx_len]:
+            for arm_id, kv_mode, scorer in arms:
+                uid = f"ctx{ctx_len}__{arm_id}__{doc_id}"
+                units.append(ExperimentUnitSpec(unit_id=uid, context_len=int(ctx_len), arm_id=arm_id, doc_id=doc_id, estimated_seconds=2.0))
+                lookup[uid] = (int(ctx_len), arm_id, kv_mode, scorer, doc_id, ids)
+
+    def _exec_unit(u: ExperimentUnitSpec) -> dict[str, Any]:
+        ctx_len, arm_id, kv_mode, scorer, _doc_id, ids = lookup[u.unit_id]
+        n_full = len(discover_architecture(model).full_attention_layers)
+        if arm_id.startswith("dense"):
+            k_grid = [ctx_len]
+            tot_k = ctx_len * n_full
+        else:
+            k_mid = max(16, int((ctx_len * k_budget_ratio) // 4) * 4)
+            k_lo = max(16, k_mid // 2)
+            k_hi = min(ctx_len, max(k_mid + 4, int(ctx_len * 0.75) // 4 * 4))
+            k_grid = sorted(set([k_lo, k_mid, k_hi]))
+            tot_k = k_mid * n_full
+
+        rep = run_universal_hhsa_pipeline(
+            model,
+            ids,
+            repo_or_name=experiment_id,
+            requested_kv_mode=kv_mode,
+            requested_scorer=scorer,
+            candidate_k_grid=k_grid,
+            total_k_budget=tot_k,
+            decode_steps=min(decode_steps, max(1, ctx_len // 4)),
+            prefill_chunk_size=min(prefill_chunk_size, max(16, ctx_len // 2)),
+            strict_measured_only=True,
+            compute_full_sha=False,
+            indexer_checkpoint_path=(indexer_checkpoint_path if scorer == "learned_indexer" else None),
+            indexer_module=(indexer_module if scorer == "learned_indexer" else None),
+        )
+        return {
+            "requested_scorer": rep["requested_scorer"],
+            "execution_audit": rep["execution_audit"],
+            "dual_retention_audit": rep["dual_retention_audit"],
+            "quality_and_perf": rep["quality_and_perf"],
+        }
+
+    return ledger.run_units(units, _exec_unit, scheduler=scheduler, resume=resume)

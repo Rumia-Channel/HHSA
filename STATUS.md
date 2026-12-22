@@ -1,5 +1,14 @@
 # HHSA Research Status
 
+## 2026-12-22 Request S.1 — Independent Audit Remediation & Actual Universal Runtime Integration ($0.00 Compute; CPU-Verified + Independent Astra Reconciled)
+
+- **Audit Remediation Complete on CPU (`runs/phase16_request_s1_20261222/`, `18_request_s1_audit_remediation_and_integration.md`):**
+  - **Before-fix failures reproduced (`before_fix_reproduction.json`):** Confirmed P0-1 (`UniversalSparseAttentionBackend` ignored `verified_indexer` and invoked oracle 4×) and P0-2 (`UniversalStaticCache` had 0 active bytes during forward).
+  - **P0-1 Learned Indexer Real Execution:** Wired `indexer_module` & strictly-causal `select_learned_indexer_slots()` (self-block protected, zero future-token leakage inside partial blocks verified to `0.00e+00`), 10 live execution-bound audit fields, fail-closed `block_size`/unknown-scorer validation, and exact parity with `quality_decomposition.py` (`8/8` falsification checks PASS).
+  - **P0-2 Actual `UniversalStaticCache` Integration:** Built `UniversalHFCacheBridge(DynamicCache)` + `audit_cache_dual_retention()`, fixed sliding-window unique-index writes & `W-1` alignment, freed `_nat_cache` prior to sparse execution, verified live read/write, mutation sensitivity, `forbid_writes` failure, shadow-copy detection, real `torch.bfloat16` storage parity, and alias shared `data_ptr()` (`8/8` falsification checks PASS).
+  - **P0-3 / P0-4 / P0-5 / P1-1 / P1-2:** Unified long-context chunked runtime (`keep_tail_logits_only`, `calibration_max_tokens`, `--contexts`/`--atomic-dir` CLI), fair 6-arm × 4-stage whole-model benchmark (`"NOT_MEASURED"` when absent; real forward calls & learned indexer when provided), real 2-image vision encoder parity + chunked multimodal parity + genuine `K<S` sparse selection on BOTH `Gemma4ForConditionalGeneration` and `Gemma4UnifiedForConditionalGeneration` (audio encoder explicitly left unverified), 6 teacher signals + exact LOO identity (`<1e-5`), and executable Plan A (`$3` hard cap / `$2.40` target + `$0.60` reserve) runner with `run_context_fingerprint` cross-mode resume isolation (`39/39` focused, `1,116` full repo passed / `0` code failures).
+  - **Independent Read-Only Audit (`openai/gpt-6.3-astra`, session `781929de`):** Caught 4 CRITICAL + 8 HIGH + 4 MEDIUM defects before commit; all CRITICAL & HIGH runtime defects reconciled and re-verified (`$0.00` Compute, zero VMs, sealed `test.jsonl` untouched).
+
 ## 2026-12-22 Request S — Scientific Integrity Repair, Universal Runtime/Static Cache Completion & Algorithmic Research ($0.00 Compute; CPU-Verified)
 
 - **Scope & Integrity Status:** **Universal HHSA Integration is NOT yet GPU-complete.** Executed full P0 integrity repair, P1 universal runtime/cache/algorithmic completion, and P2 portability/reproducibility engineering strictly on CPU (`$0.00` Compute; zero VMs launched; sealed `test.jsonl` untouched).

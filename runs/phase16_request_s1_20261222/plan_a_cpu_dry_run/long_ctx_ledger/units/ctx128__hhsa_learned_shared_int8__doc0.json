@@ -1,0 +1,207 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "plan_a_long_ctx_cpu",
+  "run_context_fingerprint": "default",
+  "unit": {
+    "unit_id": "ctx128__hhsa_learned_shared_int8__doc0",
+    "context_len": 128,
+    "arm_id": "hhsa_learned_shared_int8",
+    "doc_id": "doc0",
+    "estimated_seconds": 2.0
+  },
+  "status": "ok",
+  "duration_s": 0.4371,
+  "error": null,
+  "metrics": {
+    "requested_scorer": "learned_indexer",
+    "execution_audit": {
+      "num_audited_layers": 2,
+      "any_silent_fallback": false,
+      "total_nan_or_inf": 0,
+      "total_learned_indexer_calls": 12,
+      "total_oracle_calls": 0,
+      "total_project_q_calls": 12,
+      "total_project_k_calls": 12,
+      "all_layers_used_universal_static_cache": true,
+      "total_actual_cache_bytes": 233472,
+      "total_dense_bf16_ref_bytes": 524288,
+      "effective_kv_compression_ratio": 2.246,
+      "layers": {
+        "1": {
+          "layer_idx": 1,
+          "requested_kv_mode": "shared_proj_int8",
+          "dispatched_route": "d512_shared_proj_kivi",
+          "actual_executed_path": "universal_static_d512_shared_proj_kivi_decode_int8",
+          "actual_kv_format": "shared_proj_single_p_int8",
+          "actual_precision": "int8",
+          "actual_k_budget": 64,
+          "actual_c_budget": 64,
+          "requested_scorer": "learned_indexer",
+          "executed_scorer": "learned_indexer",
+          "learned_indexer_calls": 6,
+          "oracle_calls": 0,
+          "project_q_calls": 6,
+          "project_k_calls": 6,
+          "indexer_checkpoint_sha256": "6310e9613901b1348e96af652f294e869b4f3bdb4c2b25f42358a2a9c663909e",
+          "selected_token_count": 64,
+          "selection_digest": "ee382eb00bc65c6c",
+          "fallback_reason": null,
+          "effective_tokens_max": 64,
+          "actual_cache_bytes_max": 116736,
+          "dense_bf16_cache_bytes_ref": 262144,
+          "used_shared_proj_p": true,
+          "used_universal_static_cache": true,
+          "is_kv_shared_layer": false,
+          "silent_fallback_detected": false,
+          "nan_or_inf_count": 0,
+          "call_count": 6
+        },
+        "3": {
+          "layer_idx": 3,
+          "requested_kv_mode": "shared_proj_int8",
+          "dispatched_route": "d512_shared_proj_kivi",
+          "actual_executed_path": "universal_static_d512_shared_proj_kivi_decode_int8",
+          "actual_kv_format": "shared_proj_single_p_int8",
+          "actual_precision": "int8",
+          "actual_k_budget": 64,
+          "actual_c_budget": 64,
+          "requested_scorer": "learned_indexer",
+          "executed_scorer": "learned_indexer",
+          "learned_indexer_calls": 6,
+          "oracle_calls": 0,
+          "project_q_calls": 6,
+          "project_k_calls": 6,
+          "indexer_checkpoint_sha256": "6310e9613901b1348e96af652f294e869b4f3bdb4c2b25f42358a2a9c663909e",
+          "selected_token_count": 64,
+          "selection_digest": "4a9ec297198172e0",
+          "fallback_reason": null,
+          "effective_tokens_max": 64,
+          "actual_cache_bytes_max": 116736,
+          "dense_bf16_cache_bytes_ref": 262144,
+          "used_shared_proj_p": true,
+          "used_universal_static_cache": true,
+          "is_kv_shared_layer": false,
+          "silent_fallback_detected": false,
+          "nan_or_inf_count": 0,
+          "call_count": 6
+        }
+      }
+    },
+    "dual_retention_audit": {
+      "dual_retention_detected": false,
+      "bf16_shadow_copy_detected": false,
+      "hf_native_full_layer_shadow_bytes": 0,
+      "shadow_layer_indices": [],
+      "static_cache_active_bytes": 249856,
+      "static_cache_allocated_bytes": 770048,
+      "static_cache_write_calls": 22,
+      "static_cache_read_calls": 20,
+      "passed": true
+    },
+    "quality_and_perf": {
+      "native_nll": 4.853887,
+      "sparse_nll": 4.850559,
+      "delta_nll": -0.003328,
+      "nan_or_inf_logits": 0,
+      "attention_output_rel_l2_by_layer": {
+        "1": 0.486818,
+        "3": 0.489452
+      },
+      "native_ttft_ms": 19.35,
+      "native_tpot_ms": 4.611,
+      "sparse_ttft_ms": 29.202,
+      "sparse_tpot_ms": 8.412,
+      "sparse_e2e_ms": 84.696,
+      "native_memory": {
+        "peak_allocated_mib": null,
+        "peak_reserved_mib": null,
+        "peak_process_nvml_mib": null,
+        "steady_process_nvml_mib": null,
+        "peak_device_nvml_mib": null,
+        "steady_device_nvml_mib": null,
+        "phases": {
+          "native_prefill_full": {
+            "phase_name": "native_prefill_full",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 3
+          },
+          "prefill": {
+            "phase_name": "prefill",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 3
+          },
+          "decode": {
+            "phase_name": "decode",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 3
+          }
+        },
+        "allocator_config": "default"
+      },
+      "sparse_memory": {
+        "peak_allocated_mib": null,
+        "peak_reserved_mib": null,
+        "peak_process_nvml_mib": null,
+        "steady_process_nvml_mib": null,
+        "peak_device_nvml_mib": null,
+        "steady_device_nvml_mib": null,
+        "phases": {
+          "sparse_prefill_full": {
+            "phase_name": "sparse_prefill_full",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 4
+          },
+          "prefill": {
+            "phase_name": "prefill",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 4
+          },
+          "decode": {
+            "phase_name": "decode",
+            "peak_allocated_mib": null,
+            "peak_reserved_mib": null,
+            "peak_process_nvml_mib": null,
+            "peak_device_nvml_mib": null,
+            "steady_process_nvml_mib": null,
+            "steady_device_nvml_mib": null,
+            "samples_collected": 4
+          }
+        },
+        "allocator_config": "default",
+        "measurement_limitations": [
+          "Background polling interval is 10.0 ms; transient sub-interval spikes shorter than 10.0 ms may not be captured by NVML.",
+          "Device-wide NVML includes other GPU tenants/driver contexts if present; only process_pid_nvml_mib is strictly scoped to this OS PID.",
+          "For zero shared CUDA caching-allocator history between arms, invoke each arm via run_in_isolated_process()."
+        ]
+      },
+      "moe_sparse_routing_drift": null
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "233eef68e3d5af8181642c643e3c1cb4f34c62d71e12bea17e1b15ac7b047014"
+}

@@ -63,7 +63,7 @@ def select_universal_attention_route(
     mode = str(kv_mode).strip().lower()
 
     # 1. Gemma 4 / Shared-Projection D=512 route (attention_k_eq_v=True)
-    if attention_k_eq_v and mode in ("shared_proj_int8", "shared_proj_int4", "shared_proj_kivi"):
+    if attention_k_eq_v and mode in ("shared_proj_bf16", "shared_proj_int8", "shared_proj_int4", "shared_proj_kivi"):
         if d != 512:
             raise ValueError(f"shared_proj_kivi route currently targets D=512, got D={d}")
         from hhsa.kernels.triton_d512_kivi_shared_kv import resolve_d512_splitk_num_splits

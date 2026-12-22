@@ -43,9 +43,10 @@ class FairArmTiming:
     uses_real_indexer_selection: bool
     cuda_graph_used: bool
     kernel_only_us: float
-    indexer_inclusive_us: float | None
-    attention_layer_us: float | None
-    whole_model_tpot_ms: float | None
+    indexer_inclusive_us: float | str
+    attention_layer_us: float | str
+    whole_model_tpot_ms: float | str
+    whole_model_forward_calls: int
     output_rel_l2_vs_arm_b: float
     kv_cache_bytes: int
 
@@ -106,15 +107,101 @@ def run_fair_6arm_benchmark(
     iters: int = 10,
     device: torch.device | str = "cpu",
     dtype: torch.dtype = torch.float32,
+    whole_model: torch.nn.Module | None = None,
+    whole_model_input_ids: torch.Tensor | None = None,
+    whole_model_decode_steps: int = 3,
+    whole_model_learned_indexer: torch.nn.Module | None = None,
 ) -> dict[str, Any]:
-    """Execute the fair 6-arm (A..F) x 3-scope (kernel_only, indexer_inclusive, attention_layer) benchmark.
+    """Execute the fair 6-arm (A..F) x 4-stage (kernel_only, indexer_inclusive, attention_layer, whole_model) benchmark.
 
-    On CPU this verifies exact numerical parity, zero KV-expansion on Arm B, real Indexer selection,
-    and schema correctness (marking GPU speed as unverified). On CUDA it uses identical warmup,
-    synchronization, and CUDA Graph capture where supported.
+    - Primary dense comparator is Arm B (`enable_gqa=True`, ZERO explicit KV expansion).
+    - Arm C is strictly DENSE Shared Projection (`k = S`); Arms D/E/F are strictly SPARSE (`k = k_tokens < S`),
+      using `whole_model_learned_indexer` when supplied (never hiding oracle behind a learned claim!).
+    - When `whole_model` is omitted, explicitly marks `whole_model_tpot_ms = "NOT_MEASURED"`.
     """
     dev = torch.device(device)
     torch.manual_seed(42)
+
+    # Optional real whole-model timing helper (executes genuine model.forward() calls!)
+    def _measure_whole_model(kv_mode: str, *, use_hhsa: bool, dense_full_k: bool = False, use_learned: bool = False) -> tuple[float | str, int]:
+        if whole_model is None or whole_model_input_ids is None:
+            return "NOT_MEASURED", 0
+        from hhsa.core.architecture_discovery import discover_architecture
+        from hhsa.core.indexer_curriculum import compute_backbone_fingerprint
+        from hhsa.core.universal_calibrator import LayerCalibrationEvidence, calibrate_universal_policy
+        from hhsa.core.universal_pipeline import (
+            UniversalSparseAttentionBackend,
+            select_universal_adapter,
+        )
+        from hhsa.cache.universal_static_cache import UniversalHFCacheBridge, UniversalStaticCache
+
+        ids = whole_model_input_ids.to(dev)
+        s_len = int(ids.shape[1])
+        split = max(1, s_len - max(1, int(whole_model_decode_steps)))
+        prof = discover_architecture(whole_model)
+        cache_arg = prof.cache_argument_name
+        fwd_calls = 0
+
+        if not use_hhsa:
+            with torch.inference_mode():
+                out0 = whole_model(input_ids=ids[:, :split], use_cache=True)
+                fwd_calls += 1
+                c_obj = getattr(out0, cache_arg, None) or getattr(out0, "past_key_values", None)
+                times_ms = []
+                for pos in range(split, s_len):
+                    _sync(dev)
+                    t0 = time.perf_counter()
+                    _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: c_obj})
+                    _sync(dev)
+                    times_ms.append((time.perf_counter() - t0) * 1000.0)
+                    fwd_calls += 1
+            return round(sum(times_ms) / max(1, len(times_ms)), 3), fwd_calls
+
+        # Arm C is strictly DENSE (`k_use == s_len`); Arms D/E/F are strictly SPARSE (`k_use == min(k_tokens, s_len - 4)`)
+        k_use = s_len if dense_full_k else max(4, min(int(k_tokens), max(4, s_len - 4)))
+        ev = [
+            LayerCalibrationEvidence(
+                layer_idx=l, gradient_weight=1.0, output_error_by_k={k_use: 0.05},
+                k_eq_v_shared_proj=prof.attention_k_eq_v, head_dim=prof.unique_full_attn_head_dims[0],
+            )
+            for l in prof.full_attention_layers
+        ]
+        pol = calibrate_universal_policy(
+            ev, total_k_budget=k_use * len(prof.full_attention_layers), candidate_k_grid=[k_use],
+            attention_k_eq_v=prof.attention_k_eq_v, strict_measured_only=True,
+        )
+        m_dtype = next(whole_model.parameters()).dtype
+        sc = UniversalStaticCache.from_architecture_profile(
+            prof, kv_precision_by_layer={l: kv_mode for l in prof.full_attention_layers},
+            k_per_layer=pol.k_per_layer, max_seq_len=s_len + 16, device=dev, dtype=m_dtype,
+        )
+        br = UniversalHFCacheBridge(sc)
+        ad = select_universal_adapter(prof)
+        use_idx = bool(use_learned and whole_model_learned_indexer is not None)
+        bk = UniversalSparseAttentionBackend(
+            prof, pol, runtime_static_cache=sc, kv_mode_override=kv_mode,
+            max_seq_len=s_len + 16,
+            requested_scorer=("learned_indexer" if use_idx else "attention_mass_oracle"),
+            indexer_module=(whole_model_learned_indexer if use_idx else None),
+            backbone_fingerprint=compute_backbone_fingerprint(prof),
+        )
+        ad.install(whole_model)
+        try:
+            ad.set_attention_backend(bk)
+            with torch.inference_mode():
+                _ = whole_model(input_ids=ids[:, :split], use_cache=True, **{cache_arg: br})
+                fwd_calls += 1
+                times_ms = []
+                for pos in range(split, s_len):
+                    _sync(dev)
+                    t0 = time.perf_counter()
+                    _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: br})
+                    _sync(dev)
+                    times_ms.append((time.perf_counter() - t0) * 1000.0)
+                    fwd_calls += 1
+        finally:
+            ad.uninstall(whole_model)
+        return round(sum(times_ms) / max(1, len(times_ms)), 3), fwd_calls
 
     q = torch.randn(1, num_q_heads, 1, head_dim, device=dev, dtype=dtype)
     p_raw = torch.randn(1, num_kv_heads, seq_len, head_dim, device=dev, dtype=dtype)
@@ -139,6 +226,7 @@ def run_fair_6arm_benchmark(
     wq_idx = torch.randn(hidden_size, d_idx, device=dev, dtype=dtype) * (1.0 / math.sqrt(hidden_size))
     k_blk_keys = torch.randn(1, n_blocks, d_idx, device=dev, dtype=dtype)
     q_proj_w = torch.randn(num_q_heads * head_dim, hidden_size, device=dev, dtype=dtype) * 0.02
+    k_proj_w = torch.randn(num_kv_heads * head_dim, hidden_size, device=dev, dtype=dtype) * 0.02
     o_proj_w = torch.randn(hidden_size, num_q_heads * head_dim, device=dev, dtype=dtype) * 0.02
 
     # Pre-built Shared-Projection caches (INT8 & INT4)
@@ -158,8 +246,9 @@ def run_fair_6arm_benchmark(
         sc.prefill_from_shared_proj(p_raw)
         caches[bits] = sc
 
-    dual_bf16_bytes = int(2 * 1 * num_kv_heads * seq_len * head_dim * 2)
-    shared_bf16_bytes = int(1 * num_kv_heads * seq_len * head_dim * 2)
+    el_bytes = int(q.element_size())
+    dual_kv_bytes = int(2 * 1 * num_kv_heads * seq_len * head_dim * el_bytes)
+    shared_kv_bytes = int(1 * num_kv_heads * seq_len * head_dim * el_bytes)
     n_rep = num_q_heads // num_kv_heads
 
     # Reference output = Arm B (Optimized Dense GQA WITHOUT repeat_interleave KV expansion!)
@@ -173,9 +262,17 @@ def run_fair_6arm_benchmark(
         return round(float(torch.linalg.norm((x - out_ref).float()).item()) / ref_norm, 6)
 
     def _layer_wrap(attn_fn: Callable[[torch.Tensor], torch.Tensor]) -> float:
+        """Full attention-layer wrapper: Q/K proj + RMSNorm + Proportional RoPE + attention + O proj."""
+        cos1 = cos_h[seq_len - 1 : seq_len].view(1, 1, 1, head_dim // 2)
+        sin1 = sin_h[seq_len - 1 : seq_len].view(1, 1, 1, head_dim // 2)
+
         def _step() -> torch.Tensor:
             q_live = F.linear(hidden_q, q_proj_w).view(1, 1, num_q_heads, head_dim).transpose(1, 2)
-            a_out = attn_fn(q_live)
+            p_live = F.linear(hidden_q, k_proj_w).view(1, 1, num_kv_heads, head_dim).transpose(1, 2)
+            q_rms = torch.rsqrt(q_live.float().pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+            q_rot = apply_proportional_rope(q_live.float() * q_rms, cos1, sin1).to(dtype)
+            _ = p_live  # live projection materialized as in real decoder step
+            a_out = attn_fn(q_rot)
             return F.linear(a_out.transpose(1, 2).reshape(1, 1, -1), o_proj_w)
 
         us, _ = _time_callable_us(_step, device=dev, warmup=warmup, iters=iters)
@@ -190,33 +287,37 @@ def run_fair_6arm_benchmark(
         return F.scaled_dot_product_attention(q_in, ke, ve, scale=scaling)
 
     us_a, out_a = _time_callable_us(_arm_a_kernel, device=dev, warmup=warmup, iters=iters)
+    wm_a, wm_a_calls = _measure_whole_model("bf16", use_hhsa=False)
     arms["A_native_dense_expanded"] = FairArmTiming(
         arm_id="A",
-        description="Native Dense BF16 with explicit repeat_interleave KV expansion",
+        description="Native Dense BF16 with explicit repeat_interleave KV expansion (control comparator)",
         uses_explicit_kv_expansion=True,
         uses_real_indexer_selection=False,
         cuda_graph_used=False,
         kernel_only_us=round(us_a, 2),
         indexer_inclusive_us=round(us_a, 2),
         attention_layer_us=_layer_wrap(_arm_a_kernel),
-        whole_model_tpot_ms=None,
+        whole_model_tpot_ms=wm_a,
+        whole_model_forward_calls=wm_a_calls,
         output_rel_l2_vs_arm_b=_rel_l2(out_a),
-        kv_cache_bytes=dual_bf16_bytes,
+        kv_cache_bytes=dual_kv_bytes,
     )
 
-    # Arm B: Optimized Dense GQA WITHOUT explicit KV expansion (enable_gqa=True!)
+    # Arm B: Optimized Dense GQA WITHOUT explicit KV expansion (PRIMARY Dense comparator!)
+    wm_b, wm_b_calls = _measure_whole_model("bf16", use_hhsa=False)
     arms["B_optimized_dense_gqa_no_expand"] = FairArmTiming(
         arm_id="B",
-        description="Optimized Dense GQA SDPA (enable_gqa=True, ZERO repeat_interleave expansion)",
+        description="Optimized Dense GQA SDPA (enable_gqa=True, ZERO repeat_interleave expansion; PRIMARY comparator)",
         uses_explicit_kv_expansion=False,
         uses_real_indexer_selection=False,
         cuda_graph_used=False,
         kernel_only_us=round(us_b, 2),
         indexer_inclusive_us=round(us_b, 2),
         attention_layer_us=_layer_wrap(lambda qi: F.scaled_dot_product_attention(qi, k_dense, v_dense, scale=scaling, enable_gqa=(n_rep > 1))),
-        whole_model_tpot_ms=None,
+        whole_model_tpot_ms=wm_b,
+        whole_model_forward_calls=wm_b_calls,
         output_rel_l2_vs_arm_b=0.0,
-        kv_cache_bytes=dual_bf16_bytes,
+        kv_cache_bytes=dual_kv_bytes,
     )
 
     # Arm C: Dense Shared Projection (full sequence S reconstructed from single raw p, no sparsity)
@@ -232,6 +333,7 @@ def run_fair_6arm_benchmark(
         return F.scaled_dot_product_attention(q_in, kc, vc, scale=scaling, enable_gqa=(n_rep > 1))
 
     us_c, out_c = _time_callable_us(_arm_c_kernel, device=dev, warmup=warmup, iters=iters)
+    wm_c, wm_c_calls = _measure_whole_model("shared_proj_bf16", use_hhsa=True, dense_full_k=True, use_learned=False)
     arms["C_dense_shared_projection_bf16"] = FairArmTiming(
         arm_id="C",
         description="Dense Shared Projection BF16 (single p buffer, full-S K/V reconstruction, zero sparsity)",
@@ -241,9 +343,10 @@ def run_fair_6arm_benchmark(
         kernel_only_us=round(us_c, 2),
         indexer_inclusive_us=round(us_c, 2),
         attention_layer_us=_layer_wrap(_arm_c_kernel),
-        whole_model_tpot_ms=None,
+        whole_model_tpot_ms=wm_c,
+        whole_model_forward_calls=wm_c_calls,
         output_rel_l2_vs_arm_b=_rel_l2(out_c),
-        kv_cache_bytes=shared_bf16_bytes,
+        kv_cache_bytes=shared_kv_bytes,
     )
 
     # Real Indexer selected slots (used for kernel_only parity, and re-executed live inside indexer_inclusive!)
@@ -263,6 +366,7 @@ def run_fair_6arm_benchmark(
         lambda: _arm_d_core(q, _real_indexer_select_slots(hidden_q, wq_idx, k_blk_keys, seq_len=seq_len, k_tokens=k_tokens, block_size=block_size)),
         device=dev, warmup=warmup, iters=iters,
     )
+    wm_d, wm_d_calls = _measure_whole_model("bf16", use_hhsa=True, dense_full_k=False, use_learned=True)
     arms["D_sparse_bf16"] = FairArmTiming(
         arm_id="D",
         description="Sparse BF16 decode (enable_gqa=True, real Indexer selection in indexer_inclusive)",
@@ -274,9 +378,10 @@ def run_fair_6arm_benchmark(
         attention_layer_us=_layer_wrap(
             lambda qi: _arm_d_core(qi, _real_indexer_select_slots(hidden_q, wq_idx, k_blk_keys, seq_len=seq_len, k_tokens=k_tokens, block_size=block_size))
         ),
-        whole_model_tpot_ms=None,
+        whole_model_tpot_ms=wm_d,
+        whole_model_forward_calls=wm_d_calls,
         output_rel_l2_vs_arm_b=_rel_l2(out_d),
-        kv_cache_bytes=dual_bf16_bytes,
+        kv_cache_bytes=dual_kv_bytes,
     )
 
     # Arms E & F: Sparse Shared Projection INT8 & INT4 (real d512_kivi_shared_kv_sparse_decode + real Indexer!)
@@ -294,6 +399,7 @@ def run_fair_6arm_benchmark(
             lambda: _core_ef(q, _real_indexer_select_slots(hidden_q, wq_idx, k_blk_keys, seq_len=seq_len, k_tokens=k_tokens, block_size=block_size)),
             device=dev, warmup=warmup, iters=iters,
         )
+        wm_ef, wm_ef_calls = _measure_whole_model(f"shared_proj_int{bits}", use_hhsa=True, dense_full_k=False, use_learned=True)
         arms[key] = FairArmTiming(
             arm_id=arm_id,
             description=f"Sparse Shared Projection INT{bits} (single p buffer, real Indexer selection in indexer_inclusive)",
@@ -305,7 +411,8 @@ def run_fair_6arm_benchmark(
             attention_layer_us=_layer_wrap(
                 lambda qi, _c=_core_ef: _c(qi, _real_indexer_select_slots(hidden_q, wq_idx, k_blk_keys, seq_len=seq_len, k_tokens=k_tokens, block_size=block_size))
             ),
-            whole_model_tpot_ms=None,
+            whole_model_tpot_ms=wm_ef,
+            whole_model_forward_calls=wm_ef_calls,
             output_rel_l2_vs_arm_b=_rel_l2(out_ef),
             kv_cache_bytes=int(sc.memory_bytes()["shared_proj_kivi_bytes"]),
         )

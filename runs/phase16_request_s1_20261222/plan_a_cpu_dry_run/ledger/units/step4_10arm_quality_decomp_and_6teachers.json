@@ -1,0 +1,100 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "plan_a_3usd_campaign",
+  "run_context_fingerprint": "device=cpu|dry_run=True|model=tiny_gemma4_unified_cpu|seq=96:128",
+  "unit": {
+    "unit_id": "step4_10arm_quality_decomp_and_6teachers",
+    "context_len": 96,
+    "arm_id": "decomp_10arm",
+    "doc_id": "all",
+    "estimated_seconds": 5.0
+  },
+  "status": "ok",
+  "duration_s": 0.2283,
+  "error": null,
+  "metrics": {
+    "ten_arm_decomposition": {
+      "projection_reconstruction_error_B_minus_A": 0.0,
+      "quantization_error_int8_C_minus_B": 0.0,
+      "quantization_error_int4_D_minus_B": 0.0,
+      "sparse_omission_error_E_minus_A": -0.000178,
+      "indexer_selection_error_bf16_H_minus_E": -0.00717,
+      "indexer_selection_error_int8_I_minus_F": -0.00717,
+      "indexer_selection_error_int4_J_minus_G": -0.00717,
+      "layer_budget_error_uniform_minus_adaptive": 0.000179,
+      "quant_x_sparsity_interaction_int8": 0.0,
+      "quant_x_sparsity_interaction_int4": 0.0,
+      "value_norm_vs_attn_mass_oracle_gap": 0.0
+    },
+    "six_teacher_signals": {
+      "schema": "hhsa_p1_1_six_teacher_signal_comparison_v1",
+      "single_token_loo_identity_max_diff": 1e-07,
+      "single_token_vs_blockwise_interaction_max_diff": 0.315582,
+      "inference_warning": "Signals A-E require full Dense attention weights and are strictly training/diagnostic teachers; ONLY Signal F (Learned Indexer) is computable at inference time without full Dense attention!",
+      "signals": {
+        "A_attention_probability": {
+          "availability": "dense_teacher_only",
+          "selected_blocks": [
+            0,
+            3,
+            7
+          ],
+          "multi_block_output_rel_l2": 0.861773,
+          "downstream_grad_sensitivity_delta": 1.535323
+        },
+        "B_prob_x_value_norm": {
+          "availability": "dense_teacher_only",
+          "selected_blocks": [
+            0,
+            3,
+            7
+          ],
+          "multi_block_output_rel_l2": 0.861773,
+          "downstream_grad_sensitivity_delta": 1.535323
+        },
+        "C_single_token_loo_sum": {
+          "availability": "dense_teacher_only",
+          "selected_blocks": [
+            0,
+            3,
+            7
+          ],
+          "multi_block_output_rel_l2": 0.861773,
+          "downstream_grad_sensitivity_delta": 1.535323
+        },
+        "D_exact_blockwise_loo": {
+          "availability": "dense_teacher_only",
+          "selected_blocks": [
+            0,
+            3,
+            7
+          ],
+          "multi_block_output_rel_l2": 0.861773,
+          "downstream_grad_sensitivity_delta": 1.535323
+        },
+        "E_grad_weighted_blockwise_loo": {
+          "availability": "dense_teacher_only",
+          "selected_blocks": [
+            0,
+            3,
+            7
+          ],
+          "multi_block_output_rel_l2": 0.861773,
+          "downstream_grad_sensitivity_delta": 1.535323
+        },
+        "F_learned_indexer_baseline": {
+          "availability": "inference_time_selectable",
+          "selected_blocks": [
+            0,
+            2,
+            6
+          ],
+          "multi_block_output_rel_l2": 1.113641,
+          "downstream_grad_sensitivity_delta": 0.908783
+        }
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "973f7bdcc064283a45d4329e54bca71cbe4c9e9c3ce6521699f5293a40dcbfce"
+}
