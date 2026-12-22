@@ -1,0 +1,33 @@
+FF......F.
+================================== FAILURES ===================================
+_ test_runtime_audit_reports_applied_kc_int8_kivi_splitk_memory_and_no_silent_fallback _
+tests\test_p0_runtime_audit_and_int8_kivi.py:56: in test_runtime_audit_reports_applied_kc_int8_kivi_splitk_memory_and_no_silent_fallback
+    audit = _bare_backend().runtime_audit(cache=_KiviCache())
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\hhsa\cache\hybrid_static_graph.py:853: in runtime_audit
+    "kivi_kernel_variant": str(self.kivi_kernel_variant),
+                               ^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'StaticFusedSparseBackend' object has no attribute 'kivi_kernel_variant'
+_ test_runtime_audit_detects_bf16_dual_retention_and_does_not_invent_kivi_measurements _
+tests\test_p0_runtime_audit_and_int8_kivi.py:79: in test_runtime_audit_detects_bf16_dual_retention_and_does_not_invent_kivi_measurements
+    audit = _bare_backend().runtime_audit(cache=cache)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\hhsa\cache\hybrid_static_graph.py:853: in runtime_audit
+    "kivi_kernel_variant": str(self.kivi_kernel_variant),
+                               ^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'StaticFusedSparseBackend' object has no attribute 'kivi_kernel_variant'
+_ test_runtime_dispatch_checks_apply_independently_of_skip_speed_and_reject_bf16_leader_calls _
+tests\test_p0_runtime_audit_and_int8_kivi.py:134: in test_runtime_dispatch_checks_apply_independently_of_skip_speed_and_reject_bf16_leader_calls
+    _check_runtime_dispatch(backend, cache, "kivi_k8v4", stage="test")
+src\hhsa\eval\p8b_formal_gate.py:2600: in _check_runtime_dispatch
+    audit = backend.runtime_audit(cache=cache); counts = audit.get("dispatch_counts", {}) or {}; where = f" stage={stage}" if stage else ""
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+src\hhsa\cache\hybrid_static_graph.py:853: in runtime_audit
+    "kivi_kernel_variant": str(self.kivi_kernel_variant),
+                               ^^^^^^^^^^^^^^^^^^^^^^^^
+E   AttributeError: 'StaticFusedSparseBackend' object has no attribute 'kivi_kernel_variant'
+=========================== short test summary info ===========================
+FAILED tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_audit_reports_applied_kc_int8_kivi_splitk_memory_and_no_silent_fallback
+FAILED tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_audit_detects_bf16_dual_retention_and_does_not_invent_kivi_measurements
+FAILED tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_dispatch_checks_apply_independently_of_skip_speed_and_reject_bf16_leader_calls
+3 failed, 7 passed in 6.48s

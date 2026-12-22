@@ -41,6 +41,16 @@
   3. **Real Low-Bit QAT Execution Audit (`g3`):** Strictly separated Class A/B/C/D. Tested official Class-D `google/gemma-4-E2B-it-qat-mobile-transformers` (`quant_method="gemma"`) live on H100: documented upstream Transformers 5.24 `embed_tokens_per_layer.embedding_scale` shape bug; under `ignore_mismatched_sizes=True`, achieved **`2.304 GiB` actual GPU resident memory (`-68.6%` NVML vs BF16), `0.00e+00` Dense parity, frozen SHA=`True`**, with `2.16×` slower decode due to dequant-to-BF16 matmul. Documented Class-C `Q4_0` GGUF blocker (`GGUF_ARCHS = ['lfm2','qwen35','qwen35moe']` lacks `gemma4`/`gemma4_unified`).
 - **Infrastructure & Budget:** VMs `3591c891` and `d8237d75` permanently deleted (`lor vm list == []`, `lor compute list == []`); Compute spent `$7.13 / $8.00` cap; sealed `test.jsonl` untouched.
 
+## 2026-12-22 上流統合・研究資産保全監査（$0 Compute・研究フェーズ/Gate/実験結果は不変）
+
+- **位置づけ（事後記録）**: リポジトリ保守と研究来歴の管理であり、新しい科学的仮説・学習・評価・Gate 判定ではない。GPU/VM/有料 API は未使用（`$0.00`）。作業仮説と受入条件 C1–C6 は取り込み前の手順を事後文書化したもの。詳細・機械可読来歴・実行ログ: [runs/repo_integration_20261222/README.md](runs/repo_integration_20261222/README.md), [manifest.json](runs/repo_integration_20261222/manifest.json)。
+- **取り込み（方法: fast-forward のみ）**: `master` `2d19315` → `cf1b7fc`（`origin/master` と一致、ahead/behind `0/0`）。ローカル 3 コミット `db73ecd`,`bd2a0b2`,`2d19315` は上流履歴に包含。rebase・追加 merge commit・ソース/テスト/設定/データ/既存実験結果の内容変更なし。
+- **ローカル資産の保全（実測）**: `runs/phase8_modal/cost_ledger.jsonl` はローカル 20 行（`s1_stage_b_opt_smoke_20261211T075851Z` の `ok` 追記を含む）が上流 110 行版に全行包含・欠落 0。未追跡だった `runs/phase8_modal/cost_ledger_volume.jsonl` もローカル 20 行が上流で tracked 化された 110 行版に全行包含・欠落 0。その他取り込み前未追跡 24 ファイルは欠落 0・SHA-256 変化 0、作業ツリーの tracked 差分 0。
+- **検証コマンド**: `git merge --ff-only origin/master`（exit 0）、`git fsck --connectivity-only --no-progress`（exit 0）、`.venv\Scripts\python.exe -m pytest tests/test_stage_b_optimized.py tests/test_p0_runtime_optimization.py -q --disable-warnings -o console_output_style=classic`、同 pytest で `tests/test_p0_runtime_audit_and_int8_kivi.py`、全件 pytest。
+- **検証結果（実測 / 未確認の区別）**: ローカル変更機能の回帰テストは **24 passed, 1 warning（13.42s）**。上流 runtime audit テストは **3 failed, 7 passed（6.48s）** で、上流 `cf1b7fc` の `runtime_audit()` が読む `kivi_kernel_variant` を `_bare_backend()`（`object.__new__`）が設定しない既存不整合による `AttributeError`（本統合作業はコード未変更）。全件 pytest は現行 `.venv` に `scipy` がなく 5 モジュールが `ModuleNotFoundError` で収集不能（exit 2, 5 errors）。`scipy` 依存 5 ファイルを除く残り全件はローカル検証時間内に完走せず停止し、**全件合否は未確認**。
+- **成果物**: [監査記録 README](runs/repo_integration_20261222/README.md)、[機械可読 manifest](runs/repo_integration_20261222/manifest.json)、取り込み前スナップショット・差分・dirty SHA-256 一覧（`runs/repo_integration_20261222/pre_state/`）、pytest ログ 3 件。同一の保全コピーを `.git/hhsa-pre-ff-backup-20261222-110457/` にも保持。
+- **未解決事項 / 次の最小タスク（研究本線と分離）**: 上流 bare backend fixture と新属性 `kivi_kernel_variant` の不整合、および `.venv` / `pyproject.toml` の `scipy` 依存ギャップを未修正のまま記録。まず属性不整合を最小再現付きで独立レビューし、次に `scipy` の扱い（開発依存追加・optional skip・依存宣言更新）を決め、非 GPU の別コミットで修正して全 CPU テストを再実行する。本保守作業では既存 Gate・過去の実験結果・失敗記録を書き換えない。
+
 ## 2026-12-21 Model-Agnostic Realignment Toward Final Targets A (Gemma 4 12B QAT 256K) & B (Gemma 4 26B A4B MoE QAT 256K) ($0.00 Compute)
 
 - **Course Correction Executed:** Re-read `AGENTS.md`, `docs/hhsa_phase8_11_roadmap.md`, `README.md`, and `STATUS.md`. Re-anchored research mission on **model-agnostic frozen-backbone optimization** with **Final Target A (`google/gemma-4-12B-it-qat-q4_0-unquantized`, 256K Unified Multimodal)** and **Final Target B (`google/gemma-4-26B-A4B-it-qat-q4_0-unquantized`, 256K 128-Expert MoE)**; preserved all Qwen3.5-9B baselines (`b8834d1`, `cf1b7fc`) untouched as Foundational Empirical Validation Host #1.
@@ -411,6 +421,7 @@ Qwen3.5-9B-Base は公式 revision `68c46c4b3498877f3ef123c856ecfde50c39f404` �
     - 主な技術仕様の確定点：① Gemma 4 の `attention_k_eq_v=true` は `k_proj` 射影の共有（`v_proj=None`）であり、後続の `k_norm`+Proportional RoPE と `v_norm`（`with_scale=False`, RoPE なし）により最終 `K != V` となる事実を明記し、標準二重保持 KIVI を比較対照に維持した上で共有射影からの選択的再構成（`Shared-Projection KV Cache`＋融合 Kernel）を新規研究候補として定義、② 256K Global KV 容量を公式 Config（12B Global 8 層 `H_kv=1`: BF16 二重保持 `4.00 GiB`、26B Global 5 層 `H_kv=2`: `5.00 GiB`）に基づき確定し、単一保持/量子化を未検証理論値・32GB GPU 動作を実測 Gate 扱いに統一、③ Phase 10A の `E2B` 先行検証に **QAT 3 形態（通常 BF16 / `qat-q4_0-unquantized` / 実 `Q4_0` 等）×Dense/HHSA 比較、QAT 未量子化蒸留 Indexer の実量子化移植品質差測定（必要時の実量子化 Backbone 再蒸留）、INT8 Indexer PTQ/QAT＋KIVI 統合、テキスト・画像・音声個別非劣性と 128K 実測速度・VRAM 先行実証**を組み込むとともに、E2B 非搭載機構（12B Unified・26B MoE・`attention_k_eq_v=true`・256K 位置表現）を 12B/26B 最小構成・部分層テスト等で分離検証する規律を確立、④ Online LSE Streaming（メモリ削減）と Query Sampling/Restricted Teacher（二次計算量削減・実測学習コスト評価）、INT8 Indexer PTQ→Indexer-only QAT、Grouped Per-head KL / Shared LSE / Max-Max / 圧縮・選択粒度分離、および `LFM3` Gate-aware Oracle・Layer 18 保護・Partial RoPE 先行診断を保全。
 
 ## Last commands and test results
+- **2026-12-22 上流統合・研究資産保全監査（ローカル CPU・$0）**: fast-forward `2d19315..cf1b7fc` 後、`tests/test_stage_b_optimized.py` + `tests/test_p0_runtime_optimization.py` = **24 passed**。`tests/test_p0_runtime_audit_and_int8_kivi.py` = **3 failed, 7 passed**（上流 HEAD の bare backend モックに `kivi_kernel_variant` 未設定、コード未変更）。全件 pytest = **5 collection errors**（`.venv` に `scipy` なし）、残り全件は未完了。詳細は冒頭の 2026-12-22 節および [runs/repo_integration_20261222/](runs/repo_integration_20261222/)。
 - **MI300X ROCm 10.2 & ローカル最新検証（2026-12-06, `HEAD = cea0900`）**:
   - MI300X（`AMD Instinct MI300X VF`, `torch==2.15.0+rocm10.2.0`, `hip=7.17.26434`, `triton==3.9.0`, `transformers==5.24.0`）:
     - Wave 1 Step 1e 全 GPU テスト (`b37b643`): `pytest tests/test_wave1_step1e_kernels.py tests/test_wave1_step1e_decode.py tests/test_e2e_sparse_integration.py tests/test_triton_sparse.py -q` → **239 passed, 0 failed, 0 skipped in 28.94s**。
@@ -618,6 +629,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 6. **予算**: 2026-12-17 01:30 の Modal billing summary: credits applied $27.58 / 月次上限 $30 → 残高推定 $2.42。128K screen 2 run 支出 $1.383623（$0.656061+$0.727562）→ 推定残高 **約 $1.04**。台帳 110 件累計 $27.651028。予備 $0.50 維持のため有料 run 停止中。次回有料実行前に billing/dashboard と台帳を再突合。
 7. **未追跡データ**: `data/pg19_long_v1/{dev,test}.jsonl`、`data/train_corpus_v2/train.jsonl`、`data/recall_grid*/train_*`、`results/`、旧 run ログは未コミット（manifest は追加済み）。
 8. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み未配置。
+9. **リポジトリ検証環境の既知ギャップ（2026-12-22 統合監査・研究本線と独立）**: 上流 `cf1b7fc` の `tests/test_p0_runtime_audit_and_int8_kivi.py` に bare backend モックの `kivi_kernel_variant` 未設定による 3 failed（上流 HEAD 側の既存不整合、本統合作業はコード未変更）。現行 `.venv` と `pyproject.toml` に `scipy` がなく 5 テストモジュールが収集不能で、全件 CPU pytest は未再検証。詳細: [runs/repo_integration_20261222/README.md](runs/repo_integration_20261222/README.md)。
 
 ## Next smallest task
 1. **128K 品質改善（要予算追加・最小案から）**: 128K eligible 4 books の book 002 ボトルネックに対し、L23/L27 層別対策・L7 clamp の 128K screen への追加、または 128K stage 蒸留/curriculum の設計。128K 用 train データは現行 train_corpus_v2 が最大 64K 窓のため拡張が必要。
@@ -625,6 +637,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 3. **Phase 8C 実モデル配線**: `a100_performance()` と改善 tile 選択を実 9B Prefill 経路へ統合、64K/128K TTFT・品質実測。
 4. **Phase 10A 準備**: Gemma 4 E2B QAT 重み配置、attention_k_eq_v=true 実重み検証、D512 Adapter decode 実装。
 5. **未追跡データ整理・ドキュメント同期**。
+6. **リポジトリ健全性の最小修正（非 GPU・研究本線と分離）**: 上流 bare backend fixture の `kivi_kernel_variant` 不整合を最小再現付きで独立レビューし、続いて `scipy` の開発依存/optional skip 方針を決めて別コミットで修正・全 CPU pytest 再実行。Gate・既存結果・失敗記録は変更しない。
 
 ## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
 

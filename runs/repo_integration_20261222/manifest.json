@@ -1,0 +1,131 @@
+{
+  "record_id": "repo_integration_20261222",
+  "record_type": "repository_integration_and_research_provenance_audit",
+  "recorded_at_local": "2026-12-22T11:24:59+09:00",
+  "status": "integration_complete_verification_partial",
+  "compute_cost_usd": 0.0,
+  "gpu_or_paid_jobs_launched": 0,
+  "pre_registered": false,
+  "scope": "Repository maintenance/provenance only. No model, training, evaluation data, algorithm, Gate, or experiment result changed. Maintenance checks below are not a scientific hypothesis or Gate.",
+  "repository": {
+    "branch": "master",
+    "remote": "origin",
+    "remote_url": "https://github.com/Rumia-Channel/HHSA.git",
+    "previous_head": "2d19315a111c4e7ab0c8c0af4fc0a6395ea710a6",
+    "head": "cf1b7fc5129416241a14796fb06413886181a7a8",
+    "origin_master": "cf1b7fc5129416241a14796fb06413886181a7a8"
+  },
+  "integration": {
+    "method": "git merge --ff-only origin/master",
+    "merge_commit_created": false,
+    "rebase_performed": false,
+    "upstream_commits_incorporated": 153,
+    "ahead_behind_after": [
+      0,
+      0
+    ],
+    "previous_head_is_ancestor": true,
+    "local_commits_reachable": [
+      "db73ecd",
+      "bd2a0b2",
+      "2d19315"
+    ]
+  },
+  "local_changes_before": {
+    "tracked_modified": [
+      "runs/phase8_modal/cost_ledger.jsonl"
+    ],
+    "untracked_file_count": 25,
+    "manifest": "pre_state/dirty_manifest.json",
+    "manifest_sha256": "3e928f203f8e8cc360431ef67d9df05260e40960201eaf20fa2c858129dd3fd6",
+    "tracked_patch": "pre_state/local_tracked.patch",
+    "tracked_patch_sha256": "02fd1f122301794fb389b890234a2be0a9f1034082c3290f95ee45f678dd52d3"
+  },
+  "ledger_reconciliation": {
+    "cost_ledger": {
+      "path": "runs/phase8_modal/cost_ledger.jsonl",
+      "pre_local_lines": 20,
+      "post_upstream_lines": 110,
+      "pre_local_lines_missing_after": 0,
+      "pre_local_file_sha256": "36afc101e848eb7968f5086fc24ceac656e0a783b02079d144a898986252a8a2",
+      "post_worktree_file_sha256": "3238ec2e0ce72a78039a9875efb2cc345186940d4d29b2a08a6ab0be50c5055b",
+      "local_added_run_id": "s1_stage_b_opt_smoke_20261211T075851Z",
+      "local_added_line_present_after": true
+    },
+    "cost_ledger_volume": {
+      "path": "runs/phase8_modal/cost_ledger_volume.jsonl",
+      "pre_status": "untracked_local_file",
+      "post_status": "tracked_by_upstream",
+      "pre_local_lines": 20,
+      "post_upstream_lines": 110,
+      "pre_local_lines_missing_after": 0,
+      "pre_local_file_sha256": "31417dfa048712e7da609b4af542c8011909d5221daae1f56396ff1b215cadd1",
+      "post_worktree_file_sha256": "d94cfc6160e3a72856bead10bba50b9243c057659e7e038a51ccfaf39838a177"
+    }
+  },
+  "working_tree_after": {
+    "tracked_modified_count": 0,
+    "untracked_file_count": 24,
+    "other_untracked_missing": 0,
+    "other_untracked_hash_changed": 0
+  },
+  "verification": [
+    {
+      "id": "git_connectivity",
+      "command": "git fsck --connectivity-only --no-progress",
+      "exit_code": 0,
+      "result": "pass"
+    },
+    {
+      "id": "local_stage_b_p0_tests",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_stage_b_optimized.py tests/test_p0_runtime_optimization.py -q --disable-warnings -o console_output_style=classic",
+      "exit_code": 0,
+      "summary": "24 passed, 1 warning in 13.42s",
+      "log": "pytest_local_stage_b_p0.log",
+      "log_sha256": "8ec28f10ce2b39fa2fe5145d797a28d17117fc3b4ad24fa1c1a65d0ef55820fb"
+    },
+    {
+      "id": "upstream_runtime_audit_tests",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_p0_runtime_audit_and_int8_kivi.py -q --disable-warnings -o console_output_style=classic --tb=short",
+      "exit_code": 1,
+      "summary": "3 failed, 7 passed in 6.48s",
+      "log": "pytest_upstream_runtime_audit.log",
+      "log_sha256": "fc3c251b2b11cc0df2431dc6fcb14fbcca803f8c0df262402ccd46fa21b99f02",
+      "classification": "pre-existing at clean upstream HEAD cf1b7fc; not caused by local commits or integration",
+      "failure": "AttributeError: StaticFusedSparseBackend object has no attribute kivi_kernel_variant in three tests using _bare_backend()/object.__new__, which bypasses __init__ and does not set the newly referenced attribute"
+    },
+    {
+      "id": "full_suite_collection",
+      "command": ".venv/Scripts/python.exe -m pytest -q --disable-warnings -o console_output_style=classic",
+      "exit_code": 2,
+      "summary": "5 errors during collection",
+      "classification": "environment/dependency gap in current .venv",
+      "cause": "ModuleNotFoundError: No module named scipy in five research/test modules",
+      "log": "pytest_full_collection.log",
+      "log_sha256": "1f67ba172370e4ac80bbec60f9c840fdbac115bb192fb14a54d9f3af09e62f7d"
+    }
+  ],
+  "incomplete_attempts": [
+    {
+      "id": "full_suite_excluding_missing_scipy_modules",
+      "outcome": "not completed within local verification window; stopped and processes cleaned up",
+      "conclusion": "no pass/fail claim for remaining full suite"
+    }
+  ],
+  "environment": {
+    "python": "3.14.9",
+    "torch": "2.15.0+xpu",
+    "torch_cuda_available": false,
+    "pytest": "9.2.0",
+    "scipy": "not installed in .venv"
+  },
+  "open_issues": [
+    "Upstream HEAD cf1b7fc leaves tests/test_p0_runtime_audit_and_int8_kivi.py with 3 failures because the bare backend fixture omits kivi_kernel_variant now read by runtime_audit(). No production code changed in this maintenance record.",
+    "Current .venv lacks scipy so five test modules fail collection; pyproject dependency declaration does not include scipy. Full CPU suite was not re-verified in this session."
+  ],
+  "next_smallest_task": "Independently review and fix the upstream bare-backend fixture/new attribute mismatch and the scipy test-environment/dependency gap in separate, non-GPU commits; do not alter research Gates or existing experimental results.",
+  "backup": {
+    "path": ".git/hhsa-pre-ff-backup-20261222-110457",
+    "note": "Pre-fast-forward safety copy; durable research evidence is mirrored under this run directory."
+  }
+}
