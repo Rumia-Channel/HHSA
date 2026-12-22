@@ -110,6 +110,8 @@ def run_fair_6arm_benchmark(
     whole_model: torch.nn.Module | None = None,
     whole_model_input_ids: torch.Tensor | None = None,
     whole_model_decode_steps: int = 3,
+    whole_model_repeats: int = 1,
+    whole_model_warmup: int = 0,
     whole_model_learned_indexer: torch.nn.Module | None = None,
 ) -> dict[str, Any]:
     """Execute the fair 6-arm (A..F) x 4-stage (kernel_only, indexer_inclusive, attention_layer, whole_model) benchmark.
@@ -143,19 +145,24 @@ def run_fair_6arm_benchmark(
         fwd_calls = 0
 
         if not use_hhsa:
+            trial_means: list[float] = []
+            tot_trials = max(0, int(whole_model_warmup)) + max(1, int(whole_model_repeats))
             with torch.inference_mode():
-                out0 = whole_model(input_ids=ids[:, :split], use_cache=True)
-                fwd_calls += 1
-                c_obj = getattr(out0, cache_arg, None) or getattr(out0, "past_key_values", None)
-                times_ms = []
-                for pos in range(split, s_len):
-                    _sync(dev)
-                    t0 = time.perf_counter()
-                    _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: c_obj})
-                    _sync(dev)
-                    times_ms.append((time.perf_counter() - t0) * 1000.0)
+                for tr_i in range(tot_trials):
+                    out0 = whole_model(input_ids=ids[:, :split], use_cache=True)
                     fwd_calls += 1
-            return round(sum(times_ms) / max(1, len(times_ms)), 3), fwd_calls
+                    c_obj = getattr(out0, cache_arg, None) or getattr(out0, "past_key_values", None)
+                    times_ms = []
+                    for pos in range(split, s_len):
+                        _sync(dev)
+                        t0 = time.perf_counter()
+                        _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: c_obj})
+                        _sync(dev)
+                        times_ms.append((time.perf_counter() - t0) * 1000.0)
+                        fwd_calls += 1
+                    if tr_i >= int(whole_model_warmup):
+                        trial_means.append(sum(times_ms) / max(1, len(times_ms)))
+            return round(sum(trial_means) / max(1, len(trial_means)), 3), fwd_calls
 
         # Arm C is strictly DENSE (`k_use == s_len`); Arms D/E/F are strictly SPARSE (`k_use == min(k_tokens, s_len - 4)`)
         k_use = s_len if dense_full_k else max(4, min(int(k_tokens), max(4, s_len - 4)))
@@ -188,20 +195,27 @@ def run_fair_6arm_benchmark(
         ad.install(whole_model)
         try:
             ad.set_attention_backend(bk)
+            trial_means = []
+            tot_trials = max(0, int(whole_model_warmup)) + max(1, int(whole_model_repeats))
             with torch.inference_mode():
-                _ = whole_model(input_ids=ids[:, :split], use_cache=True, **{cache_arg: br})
-                fwd_calls += 1
-                times_ms = []
-                for pos in range(split, s_len):
-                    _sync(dev)
-                    t0 = time.perf_counter()
-                    _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: br})
-                    _sync(dev)
-                    times_ms.append((time.perf_counter() - t0) * 1000.0)
+                for tr_i in range(tot_trials):
+                    sc.reset()
+                    bk.reset_caches()
+                    _ = whole_model(input_ids=ids[:, :split], use_cache=True, **{cache_arg: br})
                     fwd_calls += 1
+                    times_ms = []
+                    for pos in range(split, s_len):
+                        _sync(dev)
+                        t0 = time.perf_counter()
+                        _ = whole_model(input_ids=ids[:, pos : pos + 1], use_cache=True, **{cache_arg: br})
+                        _sync(dev)
+                        times_ms.append((time.perf_counter() - t0) * 1000.0)
+                        fwd_calls += 1
+                    if tr_i >= int(whole_model_warmup):
+                        trial_means.append(sum(times_ms) / max(1, len(times_ms)))
         finally:
             ad.uninstall(whole_model)
-        return round(sum(times_ms) / max(1, len(times_ms)), 3), fwd_calls
+        return round(sum(trial_means) / max(1, len(trial_means)), 3), fwd_calls
 
     q = torch.randn(1, num_q_heads, 1, head_dim, device=dev, dtype=dtype)
     p_raw = torch.randn(1, num_kv_heads, seq_len, head_dim, device=dev, dtype=dtype)
@@ -427,10 +441,23 @@ def run_fair_6arm_benchmark(
             if whole_model is not None
             else "NOT_MEASURED"
         ),
+        "kernel_protocol": f"iters{iters}_warmup{warmup}",
+        "whole_model_repeats_executed": int(whole_model_repeats) if whole_model is not None else 0,
+        "whole_model_warmup_executed": int(whole_model_warmup) if whole_model is not None else 0,
+        "whole_model_decode_steps_executed": int(whole_model_decode_steps) if whole_model is not None else 0,
         "evaluation_protocol": (
             "formal_gen128_repeat5_warmup3"
-            if (whole_model_decode_steps >= 128 and iters >= 5 and warmup >= 3)
-            else f"smoke_decode{whole_model_decode_steps}_iters{iters}_warmup{warmup}"
+            if (
+                whole_model is not None
+                and int(whole_model_decode_steps) >= 128
+                and int(whole_model_repeats) >= 5
+                and int(whole_model_warmup) >= 3
+            )
+            else (
+                f"whole_model_smoke_decode{whole_model_decode_steps}_rep{whole_model_repeats}_warm{whole_model_warmup}"
+                if whole_model is not None
+                else "kernel_only_no_whole_model"
+            )
         ),
         "config": {
             "seq_len": seq_len,

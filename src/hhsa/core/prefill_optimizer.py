@@ -106,13 +106,14 @@ def fused_dense_prefill_with_compressed_cache(
     hkv, tk = int(k_history.shape[1]), int(k_history.shape[2])
     n_rep = hq // hkv
 
-    # 1. Populate compressed UniversalStaticCache directly in the same pass!
-    spec = static_cache.specs[int(layer_idx)]
-    if spec.kind == "shared_projection_kv":
-        assert shared_proj_p_chunk is not None
-        static_cache.prefill_chunk(layer_idx, shared_proj_p=shared_proj_p_chunk)
-    else:
-        static_cache.prefill_chunk(layer_idx, k=k_chunk, v=v_chunk)
+    # 1. Populate compressed UniversalStaticCache directly when caller delegates write ownership!
+    if static_cache is not None:
+        spec = static_cache.specs[int(layer_idx)]
+        if spec.kind == "shared_projection_kv":
+            assert shared_proj_p_chunk is not None
+            static_cache.prefill_chunk(layer_idx, shared_proj_p=shared_proj_p_chunk)
+        else:
+            static_cache.prefill_chunk(layer_idx, k=k_chunk, v=v_chunk)
 
     # 2. Fused block-4 Indexer key projection (eliminates second pass over hidden states!)
     indexer_blk_keys: torch.Tensor | None = None

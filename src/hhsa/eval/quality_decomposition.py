@@ -545,3 +545,292 @@ def extract_real_teacher_signals_from_model(
         "seq_len": int(input_ids.shape[1]),
         "per_layer": per_layer,
     }
+
+
+TEACHER_SELECTION_RATIOS: tuple[float, ...] = (0.50, 0.25, 0.125, 0.0625, 0.03125, 0.015625)
+
+
+def _spearman_rank_corr(a: torch.Tensor, b: torch.Tensor) -> float:
+    n = int(a.numel())
+    if n < 2:
+        return 0.0
+    ra = torch.argsort(torch.argsort(a.float())).float()
+    rb = torch.argsort(torch.argsort(b.float())).float()
+    ra = ra - ra.mean()
+    rb = rb - rb.mean()
+    denom = float(torch.linalg.norm(ra).item() * torch.linalg.norm(rb).item())
+    if denom <= 1e-12:
+        return 0.0
+    return round(float((ra * rb).sum().item()) / denom, 5)
+
+
+def compare_six_teacher_signals_multi_ratio(
+    probs: torch.Tensor,          # [H, Tk]
+    v: torch.Tensor,              # [H, Tk, D]
+    *,
+    block_size: int = 4,
+    ratios: Sequence[float] = TEACHER_SELECTION_RATIOS,
+    grad_output: torch.Tensor | None = None,
+    learned_block_scores: torch.Tensor | None = None,
+    protect_sink_blocks: int = 1,
+    protect_recent_blocks: int = 1,
+) -> dict[str, Any]:
+    """Request T Section 5 — Strict `0 < selected_blocks < available_blocks` multi-ratio comparison across Signals A..F!
+
+    Enforces identical active mask, causal boundary, and sink/recent block protection across all 6 signals.
+    Discrete ratios where `k_blocks <= 0` or `k_blocks >= n_blk` are marked `NOT_APPLICABLE` (NEVER silently full-select!).
+    """
+    h, tk = probs.shape
+    r = max(1, int(block_size))
+    n_blk = tk // r
+    if n_blk < 3:
+        raise ValueError(f"Need at least 3 full blocks for strict 0 < k < n_blk comparison (tk={tk}, r={r})")
+    tk_eff = n_blk * r
+    p = probs[:, :tk_eff].float()
+    p = p / p.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    vf = v[:, :tk_eff, :].float()
+    o = torch.einsum("ht,htd->hd", p, vf)
+    o_norm = max(1e-9, float(torch.linalg.norm(o).item()))
+
+    # Exact float64 single-token LOO identity check
+    p64 = probs[:, :tk_eff].double()
+    p64 = p64 / p64.sum(dim=-1, keepdim=True).clamp(min=1e-15)
+    v64 = vf.double()
+    o64 = torch.einsum("ht,htd->hd", p64, v64)
+    p64_safe = p64.clamp(max=1.0 - 1e-12)
+    exact_tok64 = (p64_safe / (1.0 - p64_safe)) * torch.linalg.norm(v64 - o64.unsqueeze(1), dim=-1)
+    mask0 = torch.ones((tk_eff,), dtype=torch.bool, device=p.device)
+    mask0[0] = False
+    p_wo0 = p64[:, mask0] / p64[:, mask0].sum(dim=-1, keepdim=True).clamp(min=1e-15)
+    o_wo0 = torch.einsum("ht,htd->hd", p_wo0, v64[:, mask0, :])
+    loo_id_err = float((torch.linalg.norm(o64 - o_wo0, dim=-1) - exact_tok64[:, 0]).abs().max().item())
+
+    # Compute raw block scores for A, B, C, D, E, F
+    sig_a = p.view(h, n_blk, r).sum(dim=-1).mean(dim=0)
+    v_norms = torch.linalg.norm(vf, dim=-1)
+    sig_b = (p * v_norms).view(h, n_blk, r).sum(dim=-1).mean(dim=0)
+    sig_c = exact_tok64.float().view(h, n_blk, r).sum(dim=-1).mean(dim=0)
+    p_blk = p.view(h, n_blk, r).sum(dim=-1).clamp(max=1.0 - 1e-6)
+    m_blk = (p.unsqueeze(-1) * vf).view(h, n_blk, r, -1).sum(dim=2)
+    delta_o_blk = (m_blk - p_blk.unsqueeze(-1) * o.unsqueeze(1)) / (1.0 - p_blk).unsqueeze(-1)
+    sig_d = torch.linalg.norm(delta_o_blk, dim=-1).mean(dim=0)
+    sig_e = (
+        (delta_o_blk * grad_output.float().unsqueeze(1)).sum(dim=-1).abs().mean(dim=0)
+        if grad_output is not None
+        else None
+    )
+    sig_f = learned_block_scores[:n_blk].float() if learned_block_scores is not None else None
+
+    score_map: dict[str, tuple[torch.Tensor | None, str]] = {
+        "A_attention_mass": (sig_a, "dense_teacher_only"),
+        "B_prob_x_value_norm": (sig_b, "dense_teacher_only"),
+        "C_single_token_loo": (sig_c, "dense_teacher_only"),
+        "D_exact_blockwise_loo": (sig_d, "dense_teacher_only"),
+        "E_grad_weighted_blockwise": (sig_e, "dense_teacher_only"),
+        "F_learned_indexer": (sig_f, "inference_time_selectable"),
+    }
+
+    # Protected sink + recent block indices (identical across ALL 6 signals!)
+    prot = set(range(min(protect_sink_blocks, n_blk))) | set(range(max(0, n_blk - protect_recent_blocks), n_blk))
+    prot_sorted = sorted(prot)
+
+    by_ratio: dict[str, Any] = {}
+    for ratio in ratios:
+        r_key = f"{ratio * 100.0:.4g}%"
+        k_blocks = int(round(float(ratio) * n_blk))
+        if k_blocks <= 0 or k_blocks >= n_blk or k_blocks <= len(prot_sorted):
+            by_ratio[r_key] = {
+                "status": "NOT_APPLICABLE",
+                "reason": f"discrete k_blocks={k_blocks} violates strict len(protected)={len(prot_sorted)} < k_blocks < available_blocks={n_blk}",
+                "ratio": float(ratio),
+                "available_blocks": n_blk,
+                "selected_blocks_target": k_blocks,
+            }
+            continue
+
+        # Precompute D's selected set as reference for top-K set agreement!
+        def _select_blocks(sc_vec: torch.Tensor) -> list[int]:
+            sc_adj = sc_vec.clone()
+            for pb in prot_sorted:
+                sc_adj[pb] = 1e9
+            return sorted(torch.topk(sc_adj, k=k_blocks).indices.tolist())
+
+        d_set = set(_select_blocks(sig_d))
+        sig_out: dict[str, Any] = {}
+        for sname, (sc_vec, avail) in score_map.items():
+            if sc_vec is None:
+                sig_out[sname] = {"status": "NOT_MEASURED", "availability": avail}
+                continue
+            chosen = _select_blocks(sc_vec)
+            assert 0 < len(chosen) < n_blk, "Invariant violation: 0 < selected_blocks < available_blocks!"
+            tok_mask = torch.zeros((tk_eff,), dtype=torch.bool, device=p.device)
+            for b_id in chosen:
+                tok_mask[b_id * r : (b_id + 1) * r] = True
+            p_sel = p[:, tok_mask]
+            retained_mass = float(p_sel.sum(dim=-1).mean().item())
+            p_renorm = p_sel / p_sel.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+            o_sel = torch.einsum("ht,htd->hd", p_renorm, vf[:, tok_mask, :])
+            rel_l2 = float(torch.linalg.norm(o - o_sel).item()) / o_norm
+            d_loss = (
+                float((grad_output.float() * (o_sel - o)).sum().abs().item())
+                if grad_output is not None
+                else None
+            )
+            c_set = set(chosen)
+            jacc_d = len(c_set & d_set) / max(1, len(c_set | d_set))
+            sig_out[sname] = {
+                "status": "MEASURED",
+                "availability": avail,
+                "selected_blocks_count": len(chosen),
+                "available_blocks": n_blk,
+                "actual_ratio": round(len(chosen) / n_blk, 6),
+                "output_rel_l2": round(rel_l2, 6),
+                "retained_attn_mass": round(retained_mass, 6),
+                "downstream_grad_sensitivity_delta": round(d_loss, 6) if d_loss is not None else "NOT_MEASURED",
+                "top_k_set_agreement_vs_D": round(jacc_d, 5),
+                "block_ranking_spearman_vs_D": _spearman_rank_corr(sc_vec, sig_d),
+            }
+        by_ratio[r_key] = {
+            "status": "MEASURED",
+            "ratio": float(ratio),
+            "selected_blocks": k_blocks,
+            "available_blocks": n_blk,
+            "protected_blocks": len(prot_sorted),
+            "signals": sig_out,
+        }
+
+    return {
+        "schema": "hhsa_request_t_six_teacher_multi_ratio_v1",
+        "available_blocks": n_blk,
+        "block_size": r,
+        "single_token_loo_identity_max_diff": round(loo_id_err, 9),
+        "strict_partial_selection_enforced": True,
+        "by_ratio": by_ratio,
+    }
+
+
+def extract_real_teacher_signals_multi_ratio_from_model(
+    model: nn.Module,
+    adapter: Any,
+    profile: ArchitectureProfile,
+    input_ids: torch.Tensor,
+    *,
+    learned_indexer: nn.Module | None = None,
+    block_size: int = 4,
+    ratios: Sequence[float] = TEACHER_SELECTION_RATIOS,
+    measure_gradients: bool = True,
+) -> dict[str, Any]:
+    """Request T Section 5 — Extract live model activations on real docs & compare Signals A..F across all valid ratios!"""
+    import time as _time
+
+    t0 = _time.perf_counter()
+    full_layers = profile.full_attention_layers
+    saved_req = {p: p.requires_grad for p in model.parameters()}
+    for p in model.parameters():
+        p.requires_grad_(False)
+
+    captured: dict[int, dict[str, Any]] = {}
+
+    def _cap_bk(inputs: AttentionInputs, qcs: int | None = None, obs: Any = None) -> AttentionOutput:
+        lid = int(inputs.layer_idx)
+        res = dense_attention_reference(inputs, query_chunk_size=128)
+        act = res.output.detach().clone().requires_grad_(measure_gradients)
+        q, k, v = inputs.query, inputs.key, inputs.value
+        hq, hkv = int(q.shape[1]), int(k.shape[1])
+        n_rep = hq // hkv
+        k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+        v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+        q_last = q[0, :, -1:, :].float()
+        sc_last = torch.matmul(q_last, k_exp[0].float().transpose(-1, -2)) * float(inputs.scaling)
+        p_last = torch.softmax(sc_last.squeeze(1), dim=-1)
+
+        l_sc: torch.Tensor | None = None
+        if learned_indexer is not None and inputs.hidden_states is not None:
+            with torch.no_grad():
+                tk = int(k.shape[2])
+                n_blk = tk // block_size
+                if n_blk >= 3:
+                    h_in = inputs.hidden_states[:, : n_blk * block_size, :]
+                    q_i = learned_indexer.project_q(lid, h_in[:, -1:, :]).float()
+                    k_i = learned_indexer.project_k(lid, h_in).float().view(1, n_blk, block_size, -1).mean(dim=2)
+                    l_sc = (torch.matmul(q_i, k_i.transpose(-1, -2))[0, 0] / (float(k_i.shape[-1]) ** 0.5)).detach().cpu()
+
+        captured[lid] = {
+            "act": act,
+            "probs_last": p_last.detach().cpu(),
+            "v_exp": v_exp[0].detach().float().cpu(),
+            "learned_sc": l_sc,
+        }
+        return AttentionOutput(output=act, diagnostics=res.diagnostics)
+
+    grad_measured = False
+    adapter.install(model)
+    try:
+        adapter.set_attention_backend(_cap_bk)
+        if measure_gradients:
+            try:
+                with torch.enable_grad():
+                    lg = model(input_ids=input_ids, use_cache=False).logits
+                    loss = F.cross_entropy(lg[:, :-1, :].float().reshape(-1, lg.shape[-1]), input_ids[:, 1:].reshape(-1))
+                    loss.backward()
+                grad_measured = True
+            except RuntimeError:
+                grad_measured = False
+        if not grad_measured:
+            with torch.no_grad():
+                _ = model(input_ids=input_ids, use_cache=False)
+    finally:
+        adapter.uninstall(model)
+        for p, flag in saved_req.items():
+            p.requires_grad_(flag)
+
+    per_layer: dict[str, Any] = {}
+    for lid in full_layers:
+        if lid not in captured:
+            continue
+        cap = captured[lid]
+        ag = cap["act"].grad if grad_measured else None
+        g_last = ag[0, :, -1, :].detach().float().cpu() if ag is not None else None
+        per_layer[str(lid)] = compare_six_teacher_signals_multi_ratio(
+            cap["probs_last"],
+            cap["v_exp"],
+            block_size=block_size,
+            ratios=ratios,
+            grad_output=g_last,
+            learned_block_scores=cap["learned_sc"],
+        )
+
+    # Aggregate mean & worst-layer output_rel_l2 per ratio across layers!
+    summary_by_ratio: dict[str, Any] = {}
+    for ratio in ratios:
+        r_key = f"{ratio * 100.0:.4g}%"
+        first_r = next(iter(per_layer.values()))["by_ratio"][r_key] if per_layer else {"status": "NOT_APPLICABLE"}
+        if first_r["status"] != "MEASURED":
+            summary_by_ratio[r_key] = first_r
+            continue
+        agg_sigs: dict[str, Any] = {}
+        for sname in ("A_attention_mass", "B_prob_x_value_norm", "C_single_token_loo", "D_exact_blockwise_loo", "E_grad_weighted_blockwise", "F_learned_indexer"):
+            vals = [lr["by_ratio"][r_key]["signals"][sname] for lr in per_layer.values() if lr["by_ratio"][r_key]["signals"][sname].get("status") == "MEASURED"]
+            if not vals:
+                agg_sigs[sname] = {"status": "NOT_MEASURED"}
+                continue
+            agg_sigs[sname] = {
+                "status": "MEASURED",
+                "mean_output_rel_l2": round(sum(v["output_rel_l2"] for v in vals) / len(vals), 6),
+                "worst_layer_output_rel_l2": round(max(v["output_rel_l2"] for v in vals), 6),
+                "mean_retained_mass": round(sum(v["retained_attn_mass"] for v in vals) / len(vals), 6),
+                "mean_top_k_agreement_vs_D": round(sum(v["top_k_set_agreement_vs_D"] for v in vals) / len(vals), 5),
+                "mean_spearman_vs_D": round(sum(v["block_ranking_spearman_vs_D"] for v in vals) / len(vals), 5),
+            }
+        summary_by_ratio[r_key] = {"status": "MEASURED", "selected_blocks": first_r["selected_blocks"], "available_blocks": first_r["available_blocks"], "signals": agg_sigs}
+
+    return {
+        "schema": "hhsa_request_t_real_model_multi_ratio_teachers_v1",
+        "uses_real_model_activations": True,
+        "uses_synthetic_randn": False,
+        "signal_e_gradients_measured": grad_measured,
+        "seq_len": int(input_ids.shape[1]),
+        "extraction_seconds": round(_time.perf_counter() - t0, 3),
+        "summary_across_layers": summary_by_ratio,
+        "per_layer": per_layer,
+    }

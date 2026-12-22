@@ -779,14 +779,32 @@ class UniversalSparseAttentionBackend:
                         )
                         actual_path = f"universal_static_d512_shared_proj_kivi_decode_int{bits}"
                     else:
+                        # Section 8: Fused GQA SDPA prefill directly over UniversalStaticCache (ZERO repeat_interleave!)
                         n_rep = hq // hkv
-                        k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist
-                        v_exp = v_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hist
-                        sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
-                        sc = sc.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
-                        probs = torch.softmax(sc, dim=-1).to(q.dtype)
-                        out = torch.matmul(probs, v_exp)
-                        actual_path = f"universal_static_d512_shared_proj_kivi_prefill_int{bits}"
+                        if k_budget >= tk and inputs.all_valid_mask:
+                            from hhsa.core.prefill_optimizer import fused_dense_prefill_with_compressed_cache
+
+                            out, _meta = fused_dense_prefill_with_compressed_cache(
+                                q_chunk=q,
+                                k_chunk=k_hist[:, :, -tq:, :],
+                                v_chunk=v_hist[:, :, -tq:, :],
+                                k_history=k_hist,
+                                v_history=v_hist,
+                                scaling=float(inputs.scaling),
+                                layer_idx=l_idx,
+                                static_cache=None,  # UniversalHFCacheBridge already owns cache write!
+                            )
+                            actual_path = f"universal_static_fused_gqa_prefill_int{bits}"
+                        else:
+                            out = F.scaled_dot_product_attention(
+                                q,
+                                k_hist,
+                                v_hist,
+                                attn_mask=keep_mask.unsqueeze(1),
+                                scale=float(inputs.scaling),
+                                enable_gqa=(n_rep > 1),
+                            )
+                            actual_path = f"universal_static_d512_shared_proj_kivi_prefill_gqa_int{bits}"
             else:
                 # standard_dual_kv or quantized_dual_kv -> gather EXCLUSIVELY from UniversalStaticCache!
                 k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)

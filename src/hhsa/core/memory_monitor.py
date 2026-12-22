@@ -49,6 +49,8 @@ class ProcessMemoryReport:
     steady_process_nvml_mib: float | None
     peak_device_nvml_mib: float | None
     steady_device_nvml_mib: float | None
+    nvml_pid_status: str = "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+    total_vram_formal_verdict_eligible: bool = False
     phases: dict[str, PhaseMemoryStats] = field(default_factory=dict)
     measurement_limitations: tuple[str, ...] = ()
 
@@ -265,6 +267,7 @@ class ProcessMemoryMonitor:
             "Device-wide NVML includes other GPU tenants/driver contexts if present; only process_pid_nvml_mib is strictly scoped to this OS PID.",
             "For zero shared CUDA caching-allocator history between arms, invoke each arm via run_in_isolated_process().",
         )
+        pid_avail = self._overall_peak_proc is not None
         return ProcessMemoryReport(
             pid=self.pid,
             device_index=self.device_index,
@@ -277,6 +280,8 @@ class ProcessMemoryMonitor:
             steady_process_nvml_mib=steady.get("process_pid_nvml_mib"),
             peak_device_nvml_mib=self._overall_peak_dev,
             steady_device_nvml_mib=steady.get("device_instant_nvml_mib"),
+            nvml_pid_status=("AVAILABLE" if pid_avail else "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"),
+            total_vram_formal_verdict_eligible=bool(pid_avail),
             phases=phase_objs,
             measurement_limitations=limitations,
         )

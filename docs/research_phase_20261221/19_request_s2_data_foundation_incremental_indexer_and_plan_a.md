@@ -1,5 +1,12 @@
 # Request S.2 Final Report — Universal HHSA Multilingual Data Foundation, O(S/r) Incremental Block Indexer, Runtime Integrity, and Real H100 Plan A Diagnostic (`$0.61` Compute)
 
+> **Scientific Record Corrections (Request T Section 1 — Independent Audit Reconciliation, 2026-12-22):**
+> 1. **1.1 Indexer Quality Attribution Retracted:** The earlier statement attributing *"100% of the NLL gap"* solely to insufficient Indexer training data is **retracted**. The verified factual observation is that a large selection-quality gap existed between the 80-step 1-doc diagnostic Learned Indexer and the attention-mass oracle (`H-E = +0.6785`, `I-F = +0.6583`). Training data size, optimization steps, teacher signal quality, model capacity (`d_idx`), block aggregation (`r=4`), and runtime mismatch are now tracked as independent falsifiable hypotheses (`H1–H6` in Request T).
+> 2. **1.2 Single-Document Quantization Claim Retracted:** Negative `ΔNLL` on a single document (`B-A = -0.0254`, `C-B = -0.0309`) is **not** proof of lossless quantization and must not be cited as such.
+> 3. **1.3 32K Total Peak VRAM Reclassified as `INCONCLUSIVE`:** At 32K (`step6`), PyTorch `peak_allocated_mib` was `27,126.65 MiB` (Native) vs `27,946.57 MiB` (HHSA, `+819.92 MiB`), `peak_process_nvml_mib` was `null` (unavailable in container), and `peak_device_nvml_mib` dropped from `55,680.81 MiB` to `40,614.81 MiB` (`15,066.00 MiB` = **`14.71 GiB`** using binary `1024 MiB/GiB`, not `15.07 GiB`). Therefore 32K Total VRAM PASS is formally **`INCONCLUSIVE`**.
+> 4. **1.4 32K `ΔNLL = -0.215759` Scope:** Explicitly recorded as a **`decode_steps=3` short-tail diagnostic**, NOT a formal long-context quality evaluation.
+> 5. **1.5 Whole-Model Benchmark Formal Status:** In Request S.2 `step3`, the tag `formal_gen128_repeat5_warmup3` was generated from the kernel microbenchmark `iters/warmup` config rather than actual independent whole-model warmup/repeat trials. Fixed in Request T Section 8 so formal whole-model status requires actual independent `whole_model_repeats >= 5`, `whole_model_warmup >= 3`, and `whole_model_decode_steps >= 128`.
+
 **Date:** 2026-12-22
 **Target Model Verified on H100:** `google/gemma-4-12B-it-qat-q4_0-unquantized` (`b6ed86275a6a5735884e208bfed95b445a684ca2`)
 **Hardware:** `NVIDIA H100 80GB HBM3` (`8 min 5 sec` total VM lifetime, `$0.61` actual compute out of `$3.00` hard cap — **80% under budget**, VM deleted & verified `vms: []`).
