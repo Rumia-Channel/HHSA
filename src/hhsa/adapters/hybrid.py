@@ -31,7 +31,9 @@ def _pass_native_inputs(_module: nn.Module, args: tuple, kwargs: dict) -> tuple[
     # The native implementations pass their extra kwargs to AttentionInterface.
     # The hidden states and internally-created cache otherwise go out of scope there.
     hidden = args[0] if args else kwargs["hidden_states"]
-    cache = args[3] if len(args) > 3 else kwargs.get("cache", kwargs.get("past_key_values"))
+    cache = kwargs.get("cache", kwargs.get("past_key_values"))
+    if cache is None and len(args) > 3 and isinstance(args[3], (DynamicCache, StaticCache)):
+        cache = args[3]
     cache_position = kwargs.get("cache_position")
     kwargs["_hhsa_native_inputs"] = (hidden, cache, cache_position)
     return args, kwargs
@@ -50,12 +52,16 @@ def _shared_proj_from_hidden(
     `self_attn` input captured by `_pass_native_inputs`, so recomputing `k_proj(hidden)`
     reproduces `p` without patching native module state.
     """
-    if not bool(getattr(module, "use_alternative_attention", False)):
+    k_proj = getattr(module, "k_proj", None)
+    v_proj = getattr(module, "v_proj", None)
+    is_shared_proj = bool(getattr(module, "use_alternative_attention", False)) or (
+        v_proj is None and k_proj is not None and bool(getattr(getattr(module, "config", None), "attention_k_eq_v", False))
+    )
+    if not is_shared_proj:
         return None
     if bool(getattr(module, "is_kv_shared_layer", False)):
         # KV-shared layers reuse another layer's K/V and own no k_proj/k_norm/v_norm.
         return None
-    k_proj = getattr(module, "k_proj", None)
     if k_proj is None:
         return None
     if int(hidden.shape[1]) != int(tq):

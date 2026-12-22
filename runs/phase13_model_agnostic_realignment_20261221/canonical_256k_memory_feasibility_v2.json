@@ -1,0 +1,662 @@
+{
+  "schema": "hhsa_256k_and_lowbit_feasibility_v2_canonical",
+  "disclaimer": "All 256K estimates below are THEORETICAL (computed by a single canonical 10-component formula). Empirical GPU measurements are strictly stored in separate measured_* keys and never mixed into theoretical fields.",
+  "external_review_2_1_reconciliation": {
+    "cause_of_prior_discrepancy": "In Request Q, chat text cited hand-estimated chunk~1024 totals (33.7 / 15.6 / 24.9 GiB) while cross_model_256k_analysis.py computed chunk=4096 totals (37.26 / 21.78 / 31.09 GiB) with higher 12.5-14.0 GiB prefill activation allowances and older 0.15x shared-INT4 estimate.",
+    "resolution": "All reports now read directly from this canonical v2 calculator using exact HF-Hub verified weight bytes (22.277 / 6.660 / 48.067 / 14.560 GiB), exact 10-component breakdown, and BOTH chunk=4096 and chunk=1024 peaks."
+  },
+  "measured_128k_anchor_qwen35_9b": {
+    "measured_on_h100": true,
+    "armA_dense_bf16_peak_nvml_gib": 39.8,
+    "armE_hhsa_k8v4_peak_nvml_gib": 36.89,
+    "armE_hhsa_k8v4_steady_nvml_gib": 21.83
+  },
+  "models_256k": {
+    "gemma4_e2b_precursor_128k": {
+      "model": "google/gemma-4-E2B-it-qat-q4_0-unquantized",
+      "context_length": 131072,
+      "weight_source_note": "HF Hub exact file sizes @ 6befbaca7398 / 675cff42a74c / dd693ff40353",
+      "dual_bf16_global_kv_gib": 0.75,
+      "swa_bf16_kv_gib": 0.006,
+      "shared_proj_bf16_gib": null,
+      "shared_proj_int8_gib": null,
+      "shared_proj_int4_gib": null,
+      "indexer_int8_all_leaders_gib": 0.0121,
+      "multimodal_span_index_gib": 0.0015,
+      "scenarios": {
+        "BF16_QAT_unquantized__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 9.508,
+            "global_kv_gib": 0.75,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 12.27,
+          "peak_chunk4096_vram_gib": 17.77,
+          "peak_chunk1024_vram_gib": 14.47,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 9.508,
+            "global_kv_gib": 0.306,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0121,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 11.83,
+          "peak_chunk4096_vram_gib": 17.33,
+          "peak_chunk1024_vram_gib": 14.03,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 4.039,
+            "global_kv_gib": 0.75,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 6.8,
+          "peak_chunk4096_vram_gib": 12.3,
+          "peak_chunk1024_vram_gib": 9.0,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 4.039,
+            "global_kv_gib": 0.306,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0121,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 6.36,
+          "peak_chunk4096_vram_gib": 11.86,
+          "peak_chunk1024_vram_gib": 8.56,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "ClassD_Mobile_INT2_4_8__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 2.289,
+            "global_kv_gib": 0.75,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 5.05,
+          "peak_chunk4096_vram_gib": 10.55,
+          "peak_chunk1024_vram_gib": 7.25,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "ClassD_Mobile_INT2_4_8__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 2.289,
+            "global_kv_gib": 0.306,
+            "swa_or_gdn_gib": 0.006,
+            "indexer_int8_gib": 0.0121,
+            "multimodal_span_index_gib": 0.0015,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 5.5,
+            "chunk1024_prefill_act_gib": 2.2
+          },
+          "steady_decode_vram_gib": 4.61,
+          "peak_chunk4096_vram_gib": 10.11,
+          "peak_chunk1024_vram_gib": 6.81,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        }
+      }
+    },
+    "gemma4_12b_qat_target_A": {
+      "model": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+      "context_length": 262144,
+      "weight_source_note": "HF Hub exact file sizes @ b6ed86275a6a / 29d097773436",
+      "dual_bf16_global_kv_gib": 4.0,
+      "swa_bf16_kv_gib": 0.312,
+      "shared_proj_bf16_gib": 2.0,
+      "shared_proj_int8_gib": 1.032,
+      "shared_proj_int4_gib": 0.532,
+      "indexer_int8_all_leaders_gib": 0.0645,
+      "multimodal_span_index_gib": 0.0029,
+      "scenarios": {
+        "BF16_QAT_unquantized__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 22.277,
+            "global_kv_gib": 4.0,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 28.59,
+          "peak_chunk4096_vram_gib": 41.09,
+          "peak_chunk1024_vram_gib": 33.39,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 22.277,
+            "global_kv_gib": 1.633,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 26.29,
+          "peak_chunk4096_vram_gib": 38.79,
+          "peak_chunk1024_vram_gib": 31.09,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_SharedProj_INT8": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 22.277,
+            "global_kv_gib": 1.032,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 25.69,
+          "peak_chunk4096_vram_gib": 38.19,
+          "peak_chunk1024_vram_gib": 30.49,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_SharedProj_INT4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 22.277,
+            "global_kv_gib": 0.532,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 25.19,
+          "peak_chunk4096_vram_gib": 37.69,
+          "peak_chunk1024_vram_gib": 29.99,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 6.66,
+            "global_kv_gib": 4.0,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 12.98,
+          "peak_chunk4096_vram_gib": 25.48,
+          "peak_chunk1024_vram_gib": 17.78,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 6.66,
+            "global_kv_gib": 1.633,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 10.67,
+          "peak_chunk4096_vram_gib": 23.17,
+          "peak_chunk1024_vram_gib": 15.47,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_SharedProj_INT8": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 6.66,
+            "global_kv_gib": 1.032,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 10.07,
+          "peak_chunk4096_vram_gib": 22.57,
+          "peak_chunk1024_vram_gib": 14.87,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_SharedProj_INT4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 6.66,
+            "global_kv_gib": 0.532,
+            "swa_or_gdn_gib": 0.312,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 12.5,
+            "chunk1024_prefill_act_gib": 4.8
+          },
+          "steady_decode_vram_gib": 9.57,
+          "peak_chunk4096_vram_gib": 22.07,
+          "peak_chunk1024_vram_gib": 14.37,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        }
+      }
+    },
+    "gemma4_26b_a4b_qat_target_B": {
+      "model": "google/gemma-4-26B-A4B-it-qat-q4_0-unquantized",
+      "context_length": 262144,
+      "weight_source_note": "HF Hub exact file sizes @ f1e06dc52098 / d1c082be9cf3",
+      "dual_bf16_global_kv_gib": 5.0,
+      "swa_bf16_kv_gib": 0.195,
+      "shared_proj_bf16_gib": 2.5,
+      "shared_proj_int8_gib": 1.29,
+      "shared_proj_int4_gib": 0.665,
+      "indexer_int8_all_leaders_gib": 0.0403,
+      "multimodal_span_index_gib": 0.0029,
+      "scenarios": {
+        "BF16_QAT_unquantized__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 48.067,
+            "global_kv_gib": 5.0,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 55.27,
+          "peak_chunk4096_vram_gib": 69.27,
+          "peak_chunk1024_vram_gib": 60.87,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 48.067,
+            "global_kv_gib": 2.041,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 52.35,
+          "peak_chunk4096_vram_gib": 66.35,
+          "peak_chunk1024_vram_gib": 57.95,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_SharedProj_INT8": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 48.067,
+            "global_kv_gib": 1.29,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 51.6,
+          "peak_chunk4096_vram_gib": 65.6,
+          "peak_chunk1024_vram_gib": 57.2,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_SharedProj_INT4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 48.067,
+            "global_kv_gib": 0.665,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 50.97,
+          "peak_chunk4096_vram_gib": 64.97,
+          "peak_chunk1024_vram_gib": 56.57,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 14.56,
+            "global_kv_gib": 5.0,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 21.76,
+          "peak_chunk4096_vram_gib": 35.76,
+          "peak_chunk1024_vram_gib": 27.36,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 14.56,
+            "global_kv_gib": 2.041,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 18.84,
+          "peak_chunk4096_vram_gib": 32.84,
+          "peak_chunk1024_vram_gib": 24.44,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_SharedProj_INT8": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 14.56,
+            "global_kv_gib": 1.29,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 18.09,
+          "peak_chunk4096_vram_gib": 32.09,
+          "peak_chunk1024_vram_gib": 23.69,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_SharedProj_INT4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 14.56,
+            "global_kv_gib": 0.665,
+            "swa_or_gdn_gib": 0.195,
+            "indexer_int8_gib": 0.0403,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 14.0,
+            "chunk1024_prefill_act_gib": 5.6
+          },
+          "steady_decode_vram_gib": 17.46,
+          "peak_chunk4096_vram_gib": 31.46,
+          "peak_chunk1024_vram_gib": 23.06,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        }
+      }
+    },
+    "qwen35_9b_foundation": {
+      "model": "Qwen/Qwen3.5-9B-Base",
+      "context_length": 262144,
+      "weight_source_note": "Measured H100 BF16 weight footprint (R20)",
+      "dual_bf16_global_kv_gib": 8.0,
+      "swa_bf16_kv_gib": 0.0,
+      "shared_proj_bf16_gib": null,
+      "shared_proj_int8_gib": null,
+      "shared_proj_int4_gib": null,
+      "indexer_int8_all_leaders_gib": 0.0645,
+      "multimodal_span_index_gib": 0.0029,
+      "scenarios": {
+        "BF16_QAT_unquantized__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 17.566,
+            "global_kv_gib": 8.0,
+            "swa_or_gdn_gib": 0.048,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 15.4,
+            "chunk1024_prefill_act_gib": 5.8
+          },
+          "steady_decode_vram_gib": 27.62,
+          "peak_chunk4096_vram_gib": 43.02,
+          "peak_chunk1024_vram_gib": 33.42,
+          "fits_32gb_rtx5090_chunk1024": false,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "BF16_QAT_unquantized__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 17.566,
+            "global_kv_gib": 3.265,
+            "swa_or_gdn_gib": 0.048,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 15.4,
+            "chunk1024_prefill_act_gib": 5.8
+          },
+          "steady_decode_vram_gib": 22.95,
+          "peak_chunk4096_vram_gib": 38.35,
+          "peak_chunk1024_vram_gib": 28.75,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__Dense_BF16_KV": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 5.6,
+            "global_kv_gib": 8.0,
+            "swa_or_gdn_gib": 0.048,
+            "indexer_int8_gib": 0.0,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 15.4,
+            "chunk1024_prefill_act_gib": 5.8
+          },
+          "steady_decode_vram_gib": 15.65,
+          "peak_chunk4096_vram_gib": 31.05,
+          "peak_chunk1024_vram_gib": 21.45,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        },
+        "Real_Q4_0_GGUF__HHSA_Dual_KIVI_K8V4": {
+          "theoretical_only": true,
+          "components_gib": {
+            "weights_gib": 5.6,
+            "global_kv_gib": 3.265,
+            "swa_or_gdn_gib": 0.048,
+            "indexer_int8_gib": 0.0645,
+            "multimodal_span_index_gib": 0.0029,
+            "workspace_and_cuda_ctx_gib": 1.0,
+            "cuda_graph_pool_gib": 0.5,
+            "allocator_overhead_gib": 0.5,
+            "chunk4096_prefill_act_gib": 15.4,
+            "chunk1024_prefill_act_gib": 5.8
+          },
+          "steady_decode_vram_gib": 10.98,
+          "peak_chunk4096_vram_gib": 26.38,
+          "peak_chunk1024_vram_gib": 16.78,
+          "fits_32gb_rtx5090_chunk1024": true,
+          "fits_80gb_h100_chunk4096": true,
+          "fits_192gb_mi300x_chunk4096": true
+        }
+      }
+    }
+  },
+  "moe_lookahead_overlap_projections": {
+    "lfm25_8b_a1b_6global": {
+      "analytical_only_not_gpu_measured": true,
+      "num_global_layers": 6,
+      "intervening_gaps_per_transition": [
+        3,
+        3,
+        3,
+        3,
+        2
+      ],
+      "lookahead_indexer_plus_prefetch_us": 189.7,
+      "double_buffer_required_slots": 2,
+      "hidden_us_per_transition": [
+        189.7,
+        189.7,
+        189.7,
+        189.7,
+        170.0
+      ],
+      "total_projected_hidden_us_per_token": 929.0,
+      "hiding_efficiency_pct": 97.9
+    },
+    "gemma4_26b_a4b_5global": {
+      "analytical_only_not_gpu_measured": true,
+      "num_global_layers": 5,
+      "intervening_gaps_per_transition": [
+        5,
+        5,
+        5,
+        5
+      ],
+      "lookahead_indexer_plus_prefetch_us": 253.0,
+      "double_buffer_required_slots": 2,
+      "hidden_us_per_transition": [
+        253.0,
+        253.0,
+        253.0,
+        253.0
+      ],
+      "total_projected_hidden_us_per_token": 1012.0,
+      "hiding_efficiency_pct": 100.0
+    }
+  }
+}

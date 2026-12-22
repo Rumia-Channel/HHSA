@@ -326,6 +326,64 @@ class KiviSharedProjectionKVCache:
         self.total_len_buf.fill_(new_total)
         self.quant_len_buf.fill_(self.quant_len)
 
+    def append_shared_proj_chunk(self, p_chunk: torch.Tensor) -> None:
+        """Append a multi-token prefill chunk `[B, H_kv, L_chunk, D]` incrementally (bit-exact with full prefill!)."""
+        c = self.config
+        l_chunk = int(p_chunk.shape[2])
+        if l_chunk == 0:
+            return
+        if self.total_len == 0:
+            self.prefill_from_shared_proj(p_chunk)
+            return
+        if l_chunk == 1:
+            self.append_shared_proj_token(p_chunk)
+            return
+        pos0 = int(self.total_len)
+        new_total = pos0 + l_chunk
+        if new_total > self.max_seq_len:
+            raise ValueError(f"chunk append [{pos0}:{new_total}] exceeds max_seq_len={self.max_seq_len}")
+        p_in = p_chunk.to(device=self.device, dtype=self.dtype).contiguous()
+        # Any tokens still in sink region
+        if pos0 < c.sink_tokens:
+            s_take = min(l_chunk, c.sink_tokens - pos0)
+            self.sink_p[:, :, pos0 : pos0 + s_take, :].copy_(p_in[:, :, :s_take, :])
+            p_in = p_in[:, :, s_take:, :]
+            pos0 += s_take
+        rem_chunk = int(p_in.shape[2])
+        if rem_chunk > 0:
+            # Concatenate existing unquantized tail in ring_p + incoming chunk -> quantize all full groups in one shot!
+            unq_start = c.sink_tokens + self.quant_len
+            n_prev_unq = max(0, pos0 - unq_start)
+            if n_prev_unq > 0:
+                prev_rel = torch.arange(self.quant_len, self.quant_len + n_prev_unq, device=self.device) % self.ring_cap
+                prev_tail = self.ring_p[:, :, prev_rel, :]
+                combined = torch.cat([prev_tail, p_in], dim=2)
+            else:
+                combined = p_in
+            n_comb = int(combined.shape[2])
+            new_quant_toks = max(0, ((n_comb - c.recent_window) // c.group_size) * c.group_size)
+            n_new_groups = new_quant_toks // c.group_size
+            if n_new_groups > 0:
+                g0 = self.quant_len // c.group_size
+                q_slice = combined[:, :, :new_quant_toks, :].to(torch.float32).view(
+                    self.batch_size, c.h_kv, n_new_groups, c.group_size, c.head_dim
+                )
+                amax = q_slice.abs().amax(dim=3)
+                scale = (amax / float(self.qmax)).clamp_min(1e-8)
+                q_int = torch.round(q_slice / scale.unsqueeze(3)).clamp(-self.qmax, self.qmax).to(torch.int8)
+                q_store = pack_int4_pairs(q_int) if int(c.bits) == 4 else q_int
+                self.quant_p_q[:, :, g0 : g0 + n_new_groups, :, :].copy_(q_store)
+                self.quant_p_scale[:, :, g0 : g0 + n_new_groups, :].copy_(scale)
+                self.quant_len += new_quant_toks
+            tail = combined[:, :, new_quant_toks:, :]
+            n_tail = int(tail.shape[2])
+            if n_tail > 0:
+                rel_pos = torch.arange(self.quant_len, self.quant_len + n_tail, device=self.device) % self.ring_cap
+                self.ring_p[:, :, rel_pos, :] = tail
+        self.total_len = new_total
+        self.total_len_buf.fill_(new_total)
+        self.quant_len_buf.fill_(self.quant_len)
+
     @torch.no_grad()
     def append_shared_proj_token_graph_safe(self, p_tok: torch.Tensor) -> None:
         """Branchless, zero-host-sync, O(G)-per-step CUDA-Graph-safe append (INT8 & packed INT4).

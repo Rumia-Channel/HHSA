@@ -63,16 +63,18 @@ class MoERoutingDriftMetrics:
 
 
 class MoERouterProbe:
-    """Non-destructive forward hook capturing router logits across arbitrary MoE architectures."""
+    """Non-destructive forward hook capturing router logits/probs and native top-k indices across arbitrary MoE hosts."""
 
     def __init__(self, model: nn.Module, *, top_k: int = 4) -> None:
         self.model = model
         self.top_k = int(top_k)
         self._handles: list[RemovableHandle] = []
         self.captured_logits: dict[str, list[torch.Tensor]] = {}
+        self.captured_are_probs: dict[str, bool] = {}
+        self.captured_native_topk: dict[str, list[torch.Tensor]] = {}
 
     def install(self) -> int:
-        """Attach hooks to discovered router modules (Gemma 4 `router`, Mixtral/LFM2.5 `gate`/`router`)."""
+        """Attach hooks to discovered router modules (Gemma 4 `router.proj`, Mixtral/LFM2.5 `gate`/`router`)."""
         self.uninstall()
         all_names = [name for name, _ in self.model.named_modules()]
         has_router_proj = {n[:-5] for n in all_names if n.lower().endswith(".router.proj")}
@@ -80,23 +82,33 @@ class MoERouterProbe:
             low = name.lower()
             is_router = (
                 low.endswith(".router.proj")
-                or (low.endswith(".router") and name not in has_router_proj)
+                or low == "router.proj"
+                or ((low.endswith(".router") or low == "router") and name not in has_router_proj)
                 or low.endswith(".moe.gate")
                 or low.endswith(".block_sparse_moe.gate")
             )
             if is_router:
                 self.captured_logits[name] = []
+                self.captured_are_probs[name] = False
+                self.captured_native_topk[name] = []
 
                 def _hook(_m: nn.Module, _inp: Any, out: Any, *, key: str = name) -> None:
-                    # Gemma4TextRouter returns (router_probs, top_k_weights, top_k_indices) or tensor logits
+                    # Gemma4TextRouter.proj emits pre-softmax logits; tuple routers may emit (probs, weights, top_k_indices)
                     if isinstance(out, torch.Tensor):
                         t = out.detach().float().cpu()
+                        if t.ndim >= 2:
+                            self.captured_logits[key].append(t.reshape(-1, t.shape[-1]))
                     elif isinstance(out, (tuple, list)) and len(out) >= 1 and isinstance(out[0], torch.Tensor):
                         t = out[0].detach().float().cpu()
-                    else:
-                        return
-                    if t.ndim >= 2:
-                        self.captured_logits[key].append(t.reshape(-1, t.shape[-1]))
+                        if t.ndim >= 2:
+                            flat = t.reshape(-1, t.shape[-1])
+                            self.captured_logits[key].append(flat)
+                            # Detect normalized probability simplex automatically when tuple router outputs probs
+                            row_sums = flat.sum(dim=-1)
+                            if bool((flat >= -1e-5).all().item() and ((row_sums - 1.0).abs() < 1e-2).all().item()):
+                                self.captured_are_probs[key] = True
+                        if len(out) >= 3 and isinstance(out[2], torch.Tensor) and out[2].dtype in (torch.int32, torch.int64):
+                            self.captured_native_topk[key].append(out[2].detach().cpu().reshape(-1, out[2].shape[-1]))
 
                 self._handles.append(mod.register_forward_hook(_hook))
         return len(self._handles)
@@ -104,10 +116,17 @@ class MoERouterProbe:
     def clear(self) -> None:
         for k in self.captured_logits:
             self.captured_logits[k].clear()
+        for k in self.captured_native_topk:
+            self.captured_native_topk[k].clear()
 
     def snapshot(self) -> dict[str, torch.Tensor]:
         return {
             k: torch.cat(v, dim=0) for k, v in self.captured_logits.items() if v
+        }
+
+    def snapshot_native_topk(self) -> dict[str, torch.Tensor]:
+        return {
+            k: torch.cat(v, dim=0) for k, v in self.captured_native_topk.items() if v
         }
 
     def uninstall(self) -> None:
@@ -123,6 +142,8 @@ def compare_moe_routing(
     layer_name: str,
     top_k: int,
     inputs_are_probs: bool = False,
+    dense_native_topk: torch.Tensor | None = None,
+    sparse_native_topk: torch.Tensor | None = None,
 ) -> MoERoutingDriftMetrics:
     """Compute comprehensive routing preservation metrics between Dense and HHSA Sparse runs."""
     d = dense_logits.float().reshape(-1, dense_logits.shape[-1])
@@ -144,8 +165,8 @@ def compare_moe_routing(
     sym_kl = 0.5 * (kl_ds + kl_sd)
     l2_diff = float(torch.linalg.norm(d - s) / max(1e-9, float(torch.linalg.norm(d))))
 
-    d_top = torch.topk(d, k=k, dim=-1).indices
-    s_top = torch.topk(s, k=k, dim=-1).indices
+    d_top = dense_native_topk.long().reshape(n_tok, -1)[:, :k] if dense_native_topk is not None else torch.topk(d, k=k, dim=-1).indices
+    s_top = sparse_native_topk.long().reshape(n_tok, -1)[:, :k] if sparse_native_topk is not None else torch.topk(s, k=k, dim=-1).indices
     top1_agree = float((d_top[:, 0] == s_top[:, 0]).float().mean().item())
 
     jaccards: list[float] = []
