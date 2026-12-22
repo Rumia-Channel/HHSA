@@ -22,6 +22,32 @@ ALLOWED_TEMPORAL_REUSE_LAYERS: frozenset[int] = frozenset({3})
 
 
 @dataclass
+class UniversalTemporalReuseConfig:
+    """Model-agnostic layer-selective temporal reuse config (layers discovered via calibration, never hardcoded!)."""
+
+    enabled: bool = False
+    eligible_layers: tuple[int, ...] = ()
+    cosine_drift_threshold: float = 0.08
+    max_reuse_interval: int = 8
+    recent_window_blocks: int = 4
+
+    def validate(self, *, total_leader_layers: int | None = None) -> None:
+        if not self.enabled:
+            return
+        if not self.eligible_layers:
+            raise ValueError("UniversalTemporalReuseConfig requires at least one calibrated eligible layer when enabled=True")
+        if total_leader_layers is not None and total_leader_layers > 1 and len(set(self.eligible_layers)) >= total_leader_layers:
+            raise ValueError(
+                f"Uniform blanket reuse across all {total_leader_layers} leader layers is rejected (R5/R7); "
+                f"select only calibrated stable layers (got {self.eligible_layers})."
+            )
+        if not (0.0 < float(self.cosine_drift_threshold) < 1.0):
+            raise ValueError(f"cosine_drift_threshold must be in (0, 1), got {self.cosine_drift_threshold}")
+        if int(self.max_reuse_interval) < 1:
+            raise ValueError(f"max_reuse_interval must be >= 1, got {self.max_reuse_interval}")
+
+
+@dataclass
 class L3TemporalReuseConfig:
     enabled: bool = False
     target_layer: int = 3
@@ -43,10 +69,23 @@ class L3TemporalReuseConfig:
 
 
 class L3TemporalReuseState:
-    """Static device-resident state for zero-sync L3-only temporal reuse."""
+    """Static device-resident state for zero-sync selective temporal reuse on any calibrated leader layer."""
 
-    def __init__(self, *, h_idx: int, d_idx: int, device: torch.device, cfg: L3TemporalReuseConfig) -> None:
-        cfg.validate()
+    def __init__(
+        self,
+        *,
+        h_idx: int,
+        d_idx: int,
+        device: torch.device,
+        cfg: L3TemporalReuseConfig | UniversalTemporalReuseConfig,
+        layer_idx: int | None = None,
+    ) -> None:
+        if isinstance(cfg, L3TemporalReuseConfig):
+            cfg.validate()
+            self.target_layer = int(cfg.target_layer)
+        else:
+            cfg.validate()
+            self.target_layer = int(layer_idx if layer_idx is not None else cfg.eligible_layers[0])
         self.cfg = cfg
         self.device = device
         self.last_q_norm = torch.zeros((h_idx * d_idx,), dtype=torch.float32, device=device)
@@ -124,7 +163,7 @@ class L3TemporalReuseState:
         reuses = int(self.total_reuses.item())
         return {
             "enabled": bool(self.cfg.enabled),
-            "target_layer": int(self.cfg.target_layer),
+            "target_layer": int(self.target_layer),
             "cosine_drift_threshold": float(self.cfg.cosine_drift_threshold),
             "max_reuse_interval": int(self.cfg.max_reuse_interval),
             "recent_window_blocks": int(self.cfg.recent_window_blocks),

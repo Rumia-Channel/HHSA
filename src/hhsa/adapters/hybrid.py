@@ -217,10 +217,11 @@ def _passthrough_kv_shared_inputs(
 
 
 class _HybridAdapter(BaseModelAdapter):
-    def __init__(self) -> None:
+    def __init__(self, *, allow_multimodal_inputs: bool = False) -> None:
         self.attention_backend: AttentionBackendFn = dense_attention_reference
         self.observer: AttentionObserver | None = None
         self.query_chunk_size: int | None = None
+        self.allow_multimodal_inputs: bool = bool(allow_multimodal_inputs)
         self._original_configs: dict[nn.Module, Any] = {}
         self._model: nn.Module | None = None
         self._handles: list[RemovableHandle] = []
@@ -244,6 +245,14 @@ class _HybridAdapter(BaseModelAdapter):
         # Push/increment before the guard: the always-call forward hook still runs when
         # the guard raises, so both stacks must be balanced on the failure path too.
         self._forward_pools.set((*self._forward_pools.get(), CandidateCache()))
+        if self.allow_multimodal_inputs:
+            # Multimodal/mask-preserving path: do NOT set _unpadded_depth so native valid_mask
+            # (including Gemma 4 bidirectional vision masks & padding) is ALWAYS respected!
+            for name in ("cache", "past_key_values"):
+                cache = kwargs.get(name)
+                if cache is not None and not isinstance(cache, (DynamicCache, StaticCache)):
+                    raise ValueError("HHSA hybrid adapter requires a DynamicCache or StaticCache")
+            return
         self._unpadded_depth.set(self._unpadded_depth.get() + 1)
         _guard_text_forward(model, args, kwargs)
 
@@ -360,17 +369,33 @@ class Lfm3Adapter(_HybridAdapter):
         return model.model
 
 
-class Gemma4Adapter(_HybridAdapter):
-    """Gemma 4 text hosts: MQA global attention plus native cross-layer KV sharing.
+class Lfm25MoEAdapter(_HybridAdapter):
+    """Non-destructive MoE adapter for LiquidAI/LFM2.5-8B-A1B-Base (Short-Conv + Full Attn + MoE).
 
-    Full-attention layers use `global_head_dim` (512 on E2B) and the global KV-head count
-    (1 for MQA), which differ from the sliding-layer `head_dim`/`num_key_value_heads`.
+    Preserves native Short-Conv caches, frozen MoE Router weights, and frozen Expert weights
+    completely untouched, redirecting only Full-Attention post-cache attention math.
+    """
+
+    model_family = "lfm2_moe"
+
+    def _decoder(self, model: nn.Module) -> nn.Module:
+        mt = str(getattr(model.config, "model_type", ""))
+        if mt not in ("lfm2", "lfm2_moe", "lfm2_5_moe"):
+            raise ValueError(f"Expected an LFM2/LFM2.5 MoE model, got {mt!r}")
+        return model.model
+
+
+class Gemma4Adapter(_HybridAdapter):
+    """Gemma 4 hosts (E2B, 12B Unified, 26B A4B MoE): D=512 global attention + SWA + KV sharing/k_eq_v.
+
+    Full-attention layers use `global_head_dim` (512) and the global KV-head count
+    (1 for E2B/12B MQA, 2 for 26B GQA), which differ from the sliding-layer geometry.
     """
 
     model_family = "gemma4"
 
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, *, allow_multimodal_inputs: bool = False) -> None:
+        super().__init__(allow_multimodal_inputs=allow_multimodal_inputs)
         # (module, attribute, previous instance override, whether an override existed)
         self._kv_slice_overrides: list[tuple[nn.Module, str, Any, bool]] = []
 

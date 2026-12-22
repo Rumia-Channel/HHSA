@@ -333,6 +333,7 @@ class StaticFusedSparseBackend:
         strict_explicit_layer_budgets: bool = False,
         topk_mode: str = "torch_topk",
         l3_temporal_reuse: bool = False,
+        temporal_reuse_layers: Sequence[int] | None = None,
         l3_drift_threshold: float = 0.08,
         l3_max_reuse_interval: int = 8,
     ) -> None:
@@ -492,24 +493,49 @@ class StaticFusedSparseBackend:
                     _mark_static(rws.out_buf)
                     _mark_static(rws.tie_buf)
                     self._radix_workspaces[lid] = rws
-        from hhsa.kernels.triton_l3_temporal_reuse import L3TemporalReuseConfig, L3TemporalReuseState
-
-        self._l3_reuse_cfg = L3TemporalReuseConfig(
-            enabled=bool(l3_temporal_reuse),
-            target_layer=3,
-            cosine_drift_threshold=float(l3_drift_threshold),
-            max_reuse_interval=int(l3_max_reuse_interval),
+        from hhsa.kernels.triton_l3_temporal_reuse import (
+            L3TemporalReuseConfig,
+            L3TemporalReuseState,
+            UniversalTemporalReuseConfig,
         )
-        self._l3_reuse_state: L3TemporalReuseState | None = (
-            L3TemporalReuseState(
+
+        # Model-agnostic temporal reuse states keyed by calibrated leader layer ID (never hardcoded to L3!)
+        self._temporal_reuse_states: dict[int, L3TemporalReuseState] = {}
+        if temporal_reuse_layers:
+            elig = tuple(sorted(set(int(x) for x in temporal_reuse_layers)))
+            ucfg = UniversalTemporalReuseConfig(
+                enabled=True,
+                eligible_layers=elig,
+                cosine_drift_threshold=float(l3_drift_threshold),
+                max_reuse_interval=int(l3_max_reuse_interval),
+            )
+            ucfg.validate(total_leader_layers=len(self.leader_layers))
+            for r_lid in elig:
+                if r_lid not in self.leader_layers:
+                    raise ValueError(f"temporal_reuse_layers={elig} contains non-leader layer {r_lid} (leaders={self.leader_layers})")
+                self._temporal_reuse_states[r_lid] = L3TemporalReuseState(
+                    h_idx=int(indexer_bank.config.num_q_heads),
+                    d_idx=int(indexer_bank.config.head_dim),
+                    device=device,
+                    cfg=ucfg,
+                    layer_idx=r_lid,
+                )
+        elif bool(l3_temporal_reuse):
+            # Backward-compatible Qwen R28 flag: strictly layer 3 only if 3 is a leader
+            l3_cfg = L3TemporalReuseConfig(
+                enabled=True,
+                target_layer=3,
+                cosine_drift_threshold=float(l3_drift_threshold),
+                max_reuse_interval=int(l3_max_reuse_interval),
+            )
+            self._temporal_reuse_states[3] = L3TemporalReuseState(
                 h_idx=int(indexer_bank.config.num_q_heads),
                 d_idx=int(indexer_bank.config.head_dim),
                 device=device,
-                cfg=self._l3_reuse_cfg,
+                cfg=l3_cfg,
+                layer_idx=3,
             )
-            if self._l3_reuse_cfg.enabled
-            else None
-        )
+        self._l3_reuse_state: L3TemporalReuseState | None = self._temporal_reuse_states.get(3)
         self._audit_counts: dict[str, int] = {
             "prefill_calls": 0,
             "decode_calls": 0,
@@ -535,8 +561,8 @@ class StaticFusedSparseBackend:
     def reset_state(self) -> None:
         self.indexer_cache.reset()
         self.candidate_buf.reset()
-        if self._l3_reuse_state is not None:
-            self._l3_reuse_state.reset()
+        for st in self._temporal_reuse_states.values():
+            st.reset()
         for c_obj in self.int8_caches.values():
             c_obj.reset()
         self.gpu_q_pos.zero_()
@@ -671,15 +697,16 @@ class StaticFusedSparseBackend:
                         device=q.device,
                     )
                 )
-                # R28: Strictly L3-only temporal reuse (eager skips INT8 selection; graph-safe recent-token patch)
+                # Model-agnostic selective temporal reuse (applies strictly to calibrated leader layers in _temporal_reuse_states)
+                reuse_st = self._temporal_reuse_states.get(lid)
                 l3_skip_eager = False
-                if self._l3_reuse_state is not None and lid == 3:
-                    skip_flag = self._l3_reuse_state.evaluate_step_device(q_idx[0, :, 0, :])
+                if reuse_st is not None:
+                    skip_flag = reuse_st.evaluate_step_device(q_idx[0, :, 0, :])
                     if not (q.is_cuda and torch.cuda.is_current_stream_capturing()):
                         l3_skip_eager = bool(int(skip_flag.item()) != 0)
 
-                if l3_skip_eager:
-                    self._l3_reuse_state.patch_recent_tokens_inplace(
+                if l3_skip_eager and reuse_st is not None:
+                    reuse_st.patch_recent_tokens_inplace(
                         self.candidate_buf.token_slots_buf(lid), q_pos, self.block_size
                     )
                     tok_slots = self.candidate_buf.token_slots_buf(lid)
@@ -707,14 +734,13 @@ class StaticFusedSparseBackend:
                         self._audit_counts["int8_ref_fallback_calls"] += 1
                         if q.is_cuda:
                             self._audit_counts["silent_fallbacks"] += 1
-                    if self._l3_reuse_state is not None and lid == 3 and q.is_cuda and torch.cuda.is_current_stream_capturing():
-                        # Inside CUDA Graph: branchless merge preserving cached slots + recent coverage on skip
-                        skip_b = self._l3_reuse_state.skip_flag.view(1, 1, 1) != 0
+                    if reuse_st is not None and q.is_cuda and torch.cuda.is_current_stream_capturing():
+                        skip_b = reuse_st.skip_flag.view(1, 1, 1) != 0
                         prev_pool = self.candidate_buf.pool_slots_buf(lid)
                         prev_tok = self.candidate_buf.token_slots_buf(lid)
                         prev_pool.copy_(torch.where(skip_b, prev_pool, sel.pool_block_slots))
                         prev_tok.copy_(torch.where(skip_b, prev_tok, sel.token_slots.view_as(prev_tok)))
-                        self._l3_reuse_state.patch_recent_tokens_inplace(prev_tok, q_pos, self.block_size)
+                        reuse_st.patch_recent_tokens_inplace(prev_tok, q_pos, self.block_size)
                     else:
                         self.candidate_buf.pool_slots_buf(lid).copy_(sel.pool_block_slots)
                         self.candidate_buf.token_slots_buf(lid).view(-1).copy_(sel.token_slots.view(-1))
@@ -853,6 +879,9 @@ class StaticFusedSparseBackend:
             "kivi_kernel_variant": str(self.kivi_kernel_variant),
             "topk_mode": str(self.topk_mode),
             "radix_topk_workspace_bytes": int(sum(w.allocated_bytes() for w in self._radix_workspaces.values())),
+            "temporal_reuse_by_layer": {
+                str(k): st.telemetry_summary() for k, st in sorted(self._temporal_reuse_states.items())
+            },
             "l3_temporal_reuse": (
                 self._l3_reuse_state.telemetry_summary() if self._l3_reuse_state is not None else {"enabled": False}
             ),

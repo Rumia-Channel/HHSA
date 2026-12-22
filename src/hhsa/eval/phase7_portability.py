@@ -17,7 +17,7 @@ import torch.nn.functional as F
 import yaml
 from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
-from hhsa.adapters.hybrid import Gemma4Adapter, Lfm3Adapter, Qwen35Adapter
+from hhsa.adapters.hybrid import Gemma4Adapter, Lfm25MoEAdapter, Lfm3Adapter, Qwen35Adapter
 from hhsa.core.oracle import OracleAttentionBackend, OracleConfig, OracleDiagnostics
 from hhsa.utils.device import get_environment_info, set_seed
 from hhsa.utils.run_log import make_run_record, save_run_manifest
@@ -27,7 +27,7 @@ from hhsa.utils.run_log import make_run_record, save_run_manifest
 class Host:
     repo: str
     revision: str
-    adapter: type[Qwen35Adapter] | type[Lfm3Adapter] | type[Gemma4Adapter]
+    adapter: type[Qwen35Adapter] | type[Lfm3Adapter] | type[Lfm25MoEAdapter] | type[Gemma4Adapter]
     cache_argument: str
     remote_code: bool = False
 
@@ -43,6 +43,11 @@ HOSTS = {
         "LiquidAI/LFM3-1.7B-Base", "7bca5038823c0d0f14efe06439109354a10e014c",
         Lfm3Adapter, "past_key_values", remote_code=True,
     ),
+    # Target B MoE precursor: LiquidAI LFM2.5-8B-A1B-Base (6 Full-Attn + 18 Short-Conv, 32 Experts Top-4, 128K)
+    "lfm25-8b-a1b": Host(
+        "LiquidAI/LFM2.5-8B-A1B-Base", "6cfb83b04b0f0f12a64cb38ab553275d3ffe95d8",
+        Lfm25MoEAdapter, "past_key_values", remote_code=True,
+    ),
     # Gemma 4 E2B: global (full-attention) head_dim=512, MQA Hkv=1, and trailing
     # KV-shared layers that reuse the last full-attention layer's K/V.
     "gemma4-e2b": Host(
@@ -52,6 +57,16 @@ HOSTS = {
     "gemma4-e2b-qat": Host(
         "google/gemma-4-E2B-it-qat-q4_0-unquantized",
         "6befbaca7398925921802abd1f277b495b78b738", Gemma4Adapter, "cache",
+    ),
+    # FINAL TARGET A: Gemma 4 12B Unified QAT (Global 8 layers Hkv=1 D=512 k_eq_v=True + SWA 40 layers, 256K, Text/Image/Video/Audio)
+    "gemma4-12b-qat": Host(
+        "google/gemma-4-12B-it-qat-q4_0-unquantized",
+        "b6ed86275a6a5735884e208bfed95b445a684ca2", Gemma4Adapter, "cache",
+    ),
+    # FINAL TARGET B: Gemma 4 26B A4B MoE QAT (Global 5 layers Hkv=2 D=512 k_eq_v=True + SWA 25 layers, 128 Experts Top-8, 256K, Text/Image/Video)
+    "gemma4-26b-a4b-qat": Host(
+        "google/gemma-4-26B-A4B-it-qat-q4_0-unquantized",
+        "f1e06dc520982d9b9edd76859fdb7ab209449949", Gemma4Adapter, "cache",
     ),
 }
 SEED = 42

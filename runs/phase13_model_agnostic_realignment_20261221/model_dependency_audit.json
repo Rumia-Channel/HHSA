@@ -1,0 +1,1798 @@
+{
+  "schema": "hhsa_model_dependency_audit_v1",
+  "total_python_files_scanned": 166,
+  "counts_by_category": {
+    "A_model_agnostic_core": 94,
+    "B_adapter_isolated": 4,
+    "C_hardware_specific_backend": 14,
+    "D_model_specific_research_artifacts": 44,
+    "E_auto_calibrated_or_cli_default": 8,
+    "F_portability_blocker": 2
+  },
+  "portability_blockers_F": [
+    {
+      "file": "src/hhsa/cache/hybrid_static_graph.py",
+      "category": "F_portability_blocker",
+      "matches": {
+        "hardcoded_L3_temporal": [
+          527
+        ]
+      }
+    },
+    {
+      "file": "src/hhsa/kernels/triton_l3_temporal_reuse.py",
+      "category": "F_portability_blocker",
+      "matches": {
+        "hardcoded_L3_temporal": [
+          21,
+          53
+        ]
+      }
+    }
+  ],
+  "explicit_architectural_blockers_inventory": [
+    {
+      "id": "BLK-1",
+      "location": "src/hhsa/kernels/triton_l3_temporal_reuse.py + src/hhsa/cache/hybrid_static_graph.py",
+      "issue": "Hardcoded ALLOWED_TEMPORAL_REUSE_LAYERS={3} and lid==3 prevents temporal reuse on Gemma 4 12B ([5,11,17,23,29,35,41,47]), Gemma 4 26B ([5,11,17,23,29]), and LFM2.5 MoE ([2,6,10,14,18,21]).",
+      "remediation": "Replace with data-driven UniversalTemporalReusePolicy accepting arbitrary calibrated eligible_layers."
+    },
+    {
+      "id": "BLK-2",
+      "location": "src/hhsa/kernels/triton_kivi_static_graph_r25.py + triton_kivi_static_graph_opt.py",
+      "issue": "r25 hardcodes D=256 and n_rep==4; opt_v2 lacks D=512 / MQA H_kv=1 / Shared-Projection routing.",
+      "remediation": "Introduce UniversalAttentionDispatcher routing D={64,128,256,512}, MQA/GQA/MHA, dual-KIVI, and Gemma 4 D=512 Shared-Projection KV cleanly."
+    },
+    {
+      "id": "BLK-3",
+      "location": "src/hhsa/adapters/hybrid.py:_guard_text_forward",
+      "issue": "Unconditionally rejects pixel_values, input_features, mm_token_type_ids, and attention_mask, blocking multimodal Gemma 4 12B/26B and native vision bidirectional masks.",
+      "remediation": "Add opt-in multimodal mask-preserving mode + modality-boundary micro-block partitioner while keeping strict text-only guard as safe default."
+    },
+    {
+      "id": "BLK-4",
+      "location": "src/hhsa/eval/phase7_portability.py:HOSTS + adapters/hybrid.py",
+      "issue": "Missing Gemma 4 12B QAT (b6ed8627), Gemma 4 26B A4B QAT (f1e06dc5), and LFM2.5-8B-A1B MoE (6cfb83b0) host entries and MoE Router preservation diagnostics.",
+      "remediation": "Register all Target A/B & precursor hosts, add UniversalArchitectureDiscovery + CapabilityMatrix, and add Lfm25MoEAdapter + MoE diagnostics."
+    },
+    {
+      "id": "BLK-5",
+      "location": "src/hhsa/eval/r16_grad_weighted_calibrate.py + r27_hybrid_calibrate.py + p8b_formal_gate.py",
+      "issue": "Hardcoded QWEN_LAYERS=[3,7,11,15,19,23,27,31], QWEN_F2L={11:7,19:15,23:15,31:27}, and fixed Qwen defaults.",
+      "remediation": "Implement model-agnostic UniversalCalibrator discovering layers, topology (independent vs shared), K, C, protected layers, KV precision, and temporal stability automatically; verify with metamorphic tests."
+    }
+  ],
+  "categories": {
+    "A_model_agnostic_core": [
+      {
+        "file": "src/hhsa/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/candidate_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/compressed_kv_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/hf_kivi_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/hybrid_kivi_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/hybrid_kivi_static_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/quantized_kv_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/shared_kv_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/static_candidate_cache.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/cache/static_decode_graph.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/adaptive_budget.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/architecture_discovery.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/auto_budget_calibrator.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/calibration_provenance.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/compressor.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/contracts.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/hierarchical_indexer.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/indexer.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/int8_indexer.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/kivi_cost_model.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/layer_adaptive_budget.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/modality_boundary.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/moe_diagnostics.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/observer.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/oracle.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/phase5_reuse.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/phase8c_runtime.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/selector.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/sparse_attention.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/superblock_search.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/temporal_selection_reuse.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/core/universal_calibrator.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            7
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/benchmark.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/cross_layer_diag.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/dataset_builder.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/diag_16k_budget.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/eval_g2_ablation.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/graph_state_snapshot.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/gsm_infinite.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/hierarchical_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/hybrid_architecture.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/hybrid_group_diagnostics.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/hybrid_recall.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/indexer_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/kernel_benchmark.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/layer_stats.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/nll.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/oracle_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/p0_gpu_gate.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "hardcoded_hkv4_or_nrep4": [
+            96
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p1_auto_budget_calibrate.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/p8b_gpu_pipeline.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "hardcoded_checkpoint_path": [
+            495
+          ],
+          "hardcoded_64k_128k_budget": [
+            221,
+            329
+          ],
+          "cuda_or_h100_specific": [
+            133,
+            205,
+            207,
+            238,
+            250,
+            274,
+            290,
+            313
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p8c_triton_gpu_verify.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "cuda_or_h100_specific": [
+            607
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p8c_whole_model_gpu_verify.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/phase5_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/phase6_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/phase7_portability.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/phase8_ablation_eval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/retrieval.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/rows_restore.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/run_phase0.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/staged_runner.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/temporal_telemetry_harness.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/wave1_quality_check.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/kernels/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/kernels/block_sparse_prefill_2d.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/kernels/torch_reference.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/kernels/universal_attention_dispatch.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "hardcoded_d256": [
+            3,
+            113,
+            124,
+            136,
+            148
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            3,
+            114
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/recall_grid/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/cli.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/core.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/eval_logic.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/generator.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/io.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/scoring.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/solver.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/splits.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/recall_grid/tokenize.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/distillation.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/gad_recall_distillation.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/hierarchical_distillation.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/host_loading.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/recall_distillation.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/run_loss_branch_pair.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/selection_objectives.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/training/teacher_mode_comparison.py",
+        "category": "A_model_agnostic_core",
+        "matches": {
+          "hardcoded_d256": [
+            300
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/training/train_corpus.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/utils/__init__.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/utils/batch_tuner.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/utils/device.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/utils/run_log.py",
+        "category": "A_model_agnostic_core",
+        "matches": {}
+      }
+    ],
+    "B_adapter_isolated": [
+      {
+        "file": "src/hhsa/adapters/__init__.py",
+        "category": "B_adapter_isolated",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/adapters/base.py",
+        "category": "B_adapter_isolated",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/adapters/hybrid.py",
+        "category": "B_adapter_isolated",
+        "matches": {
+          "text_only_multimodal_guard": [
+            174,
+            176,
+            178,
+            257
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/adapters/qwen3.py",
+        "category": "B_adapter_isolated",
+        "matches": {}
+      }
+    ],
+    "C_hardware_specific_backend": [
+      {
+        "file": "src/hhsa/kernels/d512_sparse_and_shared_kv.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/kernels/triton_block_sparse_prefill_2d.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "hardcoded_d256": [
+            61,
+            74,
+            76,
+            177
+          ],
+          "cuda_or_h100_specific": [
+            74,
+            162,
+            253
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_d512_kivi_shared_kv.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "hardcoded_d256": [
+            649,
+            763,
+            803,
+            853,
+            907,
+            910
+          ],
+          "cuda_or_h100_specific": [
+            479,
+            602
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_dense_static_decode.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            45,
+            133,
+            171,
+            282
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_exact_topk.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            86,
+            102,
+            129,
+            172
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_fused_selection.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            99,
+            150,
+            200,
+            280,
+            344,
+            381
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_indexer_score.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            62
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_int8_indexer_selection.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            289,
+            326,
+            375
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_kivi_sparse.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            150
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_kivi_static_graph.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            71,
+            83,
+            116,
+            213,
+            274,
+            316,
+            331,
+            529
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_kivi_static_graph_opt.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "hardcoded_hkv4_or_nrep4": [
+            18
+          ],
+          "cuda_or_h100_specific": [
+            25,
+            46,
+            196
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_kivi_static_graph_r25.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "hardcoded_d256": [
+            1,
+            11,
+            76,
+            252,
+            458,
+            648,
+            660,
+            726
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            664
+          ],
+          "cuda_or_h100_specific": [
+            41,
+            217,
+            423
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_sparse.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            23,
+            36,
+            107
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_superblock_graph.py",
+        "category": "C_hardware_specific_backend",
+        "matches": {
+          "cuda_or_h100_specific": [
+            66,
+            141
+          ]
+        }
+      }
+    ],
+    "D_model_specific_research_artifacts": [
+      {
+        "file": "src/hhsa/eval/a5_static_graph_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_d256": [
+            8
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            8
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r14_k8v4_kernel_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_d256": [
+            13,
+            240
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            13,
+            116,
+            195,
+            240
+          ],
+          "cuda_or_h100_specific": [
+            1,
+            10,
+            14,
+            49,
+            230
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r16_grad_weighted_calibrate.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            69
+          ],
+          "hardcoded_L11_or_L31": [
+            14,
+            373
+          ],
+          "hardcoded_64k_128k_budget": [
+            67,
+            68,
+            345,
+            353,
+            432,
+            433
+          ],
+          "cuda_or_h100_specific": [
+            62,
+            351,
+            365
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r20_isolated_memory_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            312
+          ],
+          "hardcoded_64k_128k_budget": [
+            35,
+            37,
+            67,
+            78,
+            89,
+            111
+          ],
+          "cuda_or_h100_specific": [
+            355
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r25_kernel_profiler_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "cuda_or_h100_specific": [
+            5,
+            169,
+            172,
+            207
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r26_exact_topk_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/eval/r27_hybrid_calibrate.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            37,
+            38,
+            90,
+            100,
+            167,
+            177,
+            219,
+            222
+          ],
+          "qwen_f2l_map_11_7": [
+            38
+          ],
+          "hardcoded_L11_or_L31": [
+            4,
+            9,
+            373,
+            377
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/r29_prefill_ttft_e2e_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            92
+          ],
+          "cuda_or_h100_specific": [
+            96
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_kivi_graph_bench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            46,
+            800
+          ],
+          "hardcoded_qwen_host_default": [
+            782
+          ],
+          "hardcoded_checkpoint_path": [
+            757
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_kivi_graph_long_128k.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            41,
+            303
+          ],
+          "hardcoded_qwen_host_default": [
+            285
+          ],
+          "hardcoded_checkpoint_path": [
+            270
+          ],
+          "cuda_or_h100_specific": [
+            272,
+            368,
+            512,
+            513
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_kivi_splitk_microbench.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_d256": [
+            3
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_smoke_audit.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            6,
+            52,
+            1006
+          ],
+          "hardcoded_qwen_host_default": [
+            642,
+            643,
+            789,
+            896,
+            897
+          ],
+          "hardcoded_checkpoint_path": [
+            1001
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_stage_b_formal.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            24,
+            77,
+            89
+          ],
+          "hardcoded_checkpoint_path": [
+            71
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s1_stage_b_optimized.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            55,
+            729,
+            1410
+          ],
+          "hardcoded_qwen_host_default": [
+            1226
+          ],
+          "hardcoded_checkpoint_path": [
+            1197
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s2_long_quality_ablation.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            55,
+            1061,
+            1081,
+            1413
+          ],
+          "hardcoded_qwen_host_default": [
+            1711
+          ],
+          "hardcoded_checkpoint_path": [
+            1651
+          ],
+          "cuda_or_h100_specific": [
+            1732,
+            1826,
+            1827,
+            1834,
+            1838
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s2_long_quality_eval.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            59,
+            812
+          ],
+          "hardcoded_qwen_host_default": [
+            797
+          ],
+          "hardcoded_checkpoint_path": [
+            772
+          ],
+          "cuda_or_h100_specific": [
+            776,
+            884
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s2_stage_c_profile.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            44
+          ],
+          "hardcoded_qwen_host_default": [
+            160,
+            409,
+            410
+          ],
+          "hardcoded_checkpoint_path": [
+            371
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l11_rerank_and_3axis_diag.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            51,
+            550
+          ],
+          "hardcoded_L11_or_L31": [
+            1,
+            4,
+            9,
+            21,
+            389,
+            530,
+            703,
+            705
+          ],
+          "hardcoded_qwen_host_default": [
+            423
+          ],
+          "cuda_or_h100_specific": [
+            267,
+            268
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l11_rerank_eval.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            312
+          ],
+          "qwen_f2l_map_11_7": [
+            48,
+            508,
+            509,
+            795
+          ],
+          "hardcoded_L11_or_L31": [
+            1,
+            3,
+            10,
+            13,
+            14,
+            15,
+            16,
+            17
+          ],
+          "hardcoded_qwen_host_default": [
+            672
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l23_final_and_l27_clamp_eval.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            32,
+            191,
+            332
+          ],
+          "hardcoded_L11_or_L31": [
+            3,
+            5,
+            76,
+            266,
+            509
+          ],
+          "hardcoded_qwen_host_default": [
+            441
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l23_l27_diag.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            52,
+            660
+          ],
+          "hardcoded_L11_or_L31": [
+            7,
+            8,
+            23,
+            382
+          ],
+          "hardcoded_qwen_host_default": [
+            520
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l7_clamp_eval.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            174,
+            175
+          ],
+          "qwen_f2l_map_11_7": [
+            41,
+            235,
+            595
+          ],
+          "hardcoded_L11_or_L31": [
+            1,
+            5,
+            10,
+            155,
+            309,
+            348,
+            673
+          ],
+          "hardcoded_qwen_host_default": [
+            379
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/s3_l7_l11_structural_diag.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            62,
+            976
+          ],
+          "hardcoded_L11_or_L31": [
+            1,
+            8,
+            12,
+            13,
+            16,
+            17,
+            20,
+            23
+          ],
+          "hardcoded_qwen_host_default": [
+            1141
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/__init__.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {}
+      },
+      {
+        "file": "src/hhsa/research/cross_model_256k_analysis.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_d256": [
+            70
+          ],
+          "cuda_or_h100_specific": [
+            5,
+            82,
+            250,
+            352
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/model_dependency_audit.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            26,
+            134
+          ],
+          "qwen_f2l_map_11_7": [
+            27,
+            134
+          ],
+          "hardcoded_L3_temporal": [
+            110
+          ],
+          "hardcoded_L11_or_L31": [
+            4
+          ],
+          "hardcoded_d256": [
+            4,
+            116
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            4,
+            31,
+            116
+          ],
+          "hardcoded_checkpoint_path": [
+            33
+          ],
+          "hardcoded_64k_128k_budget": [
+            34
+          ],
+          "text_only_multimodal_guard": [
+            35,
+            121,
+            122
+          ],
+          "cuda_or_h100_specific": [
+            36
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/plot_research_figures.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            77
+          ],
+          "hardcoded_L11_or_L31": [
+            99
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            260
+          ],
+          "cuda_or_h100_specific": [
+            31,
+            152,
+            219,
+            228,
+            229,
+            230,
+            231,
+            234
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r11_causal_sensitivity_calibration.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            17,
+            226,
+            228,
+            229,
+            230,
+            231
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r12_selective_temporal_reuse.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "cuda_or_h100_specific": [
+            1,
+            4,
+            11,
+            33,
+            34,
+            37,
+            39,
+            44
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r13_joint_allocation_theory.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            211,
+            222
+          ],
+          "hardcoded_64k_128k_budget": [
+            223
+          ],
+          "cuda_or_h100_specific": [
+            71,
+            223
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r14_r17_campaign_analysis.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            333
+          ],
+          "hardcoded_L11_or_L31": [
+            174,
+            195,
+            198,
+            199,
+            294,
+            295,
+            296,
+            324
+          ],
+          "hardcoded_d256": [
+            274
+          ],
+          "cuda_or_h100_specific": [
+            1,
+            67,
+            97,
+            117,
+            181,
+            185,
+            186,
+            231
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r18_r23_master_analysis.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            98,
+            121
+          ],
+          "hardcoded_64k_128k_budget": [
+            98
+          ],
+          "cuda_or_h100_specific": [
+            224
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r1_scaling_law.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            93,
+            523
+          ],
+          "hardcoded_L11_or_L31": [
+            547
+          ],
+          "cuda_or_h100_specific": [
+            482
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r22_statistical_audit.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            258,
+            261,
+            262
+          ],
+          "hardcoded_64k_128k_budget": [
+            256
+          ],
+          "cuda_or_h100_specific": [
+            185,
+            218,
+            232,
+            242,
+            243,
+            245
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r23_next_kernel_and_algo_research.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            11,
+            207,
+            214
+          ],
+          "hardcoded_d256": [
+            30
+          ],
+          "cuda_or_h100_specific": [
+            98,
+            183,
+            201
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r24_r32_master_analysis.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            155,
+            258
+          ],
+          "cuda_or_h100_specific": [
+            55,
+            176,
+            205
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r2_budget_optimization.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            758
+          ],
+          "qwen_f2l_map_11_7": [
+            759,
+            760,
+            763
+          ],
+          "hardcoded_L11_or_L31": [
+            503,
+            505,
+            802,
+            803,
+            849
+          ],
+          "hardcoded_64k_128k_budget": [
+            823,
+            896
+          ],
+          "cuda_or_h100_specific": [
+            762,
+            774,
+            805,
+            806,
+            826,
+            889,
+            896
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r31_confirmatory_study_design.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "cuda_or_h100_specific": [
+            80
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r3_sparsity_quant_interaction.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            20,
+            126
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r4_dense_crossover.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            44
+          ],
+          "hardcoded_d256": [
+            113,
+            253
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            117,
+            230,
+            234,
+            253
+          ],
+          "hardcoded_64k_128k_budget": [
+            292
+          ],
+          "cuda_or_h100_specific": [
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            62,
+            63
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r5_temporal_reuse_study.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "cuda_or_h100_specific": [
+            1,
+            14,
+            125,
+            230,
+            232,
+            241,
+            242,
+            249
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r8_adaptive_value_precision.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "qwen_layer_list_3_7_11": [
+            187
+          ],
+          "hardcoded_L11_or_L31": [
+            5,
+            10,
+            194,
+            343
+          ],
+          "hardcoded_d256": [
+            122,
+            123
+          ],
+          "hardcoded_hkv4_or_nrep4": [
+            122
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r9_gpu_validation_synthesis.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            7
+          ],
+          "hardcoded_64k_128k_budget": [
+            25,
+            26,
+            161,
+            162
+          ],
+          "cuda_or_h100_specific": [
+            1,
+            3,
+            5,
+            31,
+            32,
+            83,
+            84,
+            87
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/research/r9_scientific_integrity_audit.py",
+        "category": "D_model_specific_research_artifacts",
+        "matches": {
+          "hardcoded_L11_or_L31": [
+            5,
+            170,
+            177
+          ],
+          "cuda_or_h100_specific": [
+            1,
+            3,
+            157,
+            158,
+            187,
+            188,
+            189,
+            190
+          ]
+        }
+      }
+    ],
+    "E_auto_calibrated_or_cli_default": [
+      {
+        "file": "src/hhsa/eval/e2e_benchmark.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            1108
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/hybrid_quality.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            331
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p0_runtime_ablation.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            30,
+            480
+          ],
+          "hardcoded_qwen_host_default": [
+            374
+          ],
+          "hardcoded_checkpoint_path": [
+            343
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p1_collect_train_corpus_v2_curves.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            178
+          ],
+          "hardcoded_d256": [
+            408
+          ],
+          "cuda_or_h100_specific": [
+            156,
+            159,
+            286
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p8b_16k_32k_ablation.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            54
+          ],
+          "hardcoded_d256": [
+            78,
+            132,
+            239,
+            501
+          ],
+          "hardcoded_qwen_host_default": [
+            920
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p8b_formal_gate.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            93,
+            95,
+            362,
+            2961
+          ],
+          "hardcoded_qwen_host_default": [
+            71
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/p8c_teacher_modes_bench.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "hardcoded_d256": [
+            583
+          ],
+          "hardcoded_qwen_host_default": [
+            644
+          ],
+          "cuda_or_h100_specific": [
+            54,
+            750
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/eval/profile_stages.py",
+        "category": "E_auto_calibrated_or_cli_default",
+        "matches": {
+          "qwen_f2l_map_11_7": [
+            257,
+            2000
+          ]
+        }
+      }
+    ],
+    "F_portability_blocker": [
+      {
+        "file": "src/hhsa/cache/hybrid_static_graph.py",
+        "category": "F_portability_blocker",
+        "matches": {
+          "hardcoded_L3_temporal": [
+            527
+          ]
+        }
+      },
+      {
+        "file": "src/hhsa/kernels/triton_l3_temporal_reuse.py",
+        "category": "F_portability_blocker",
+        "matches": {
+          "hardcoded_L3_temporal": [
+            21,
+            53
+          ]
+        }
+      }
+    ]
+  }
+}
