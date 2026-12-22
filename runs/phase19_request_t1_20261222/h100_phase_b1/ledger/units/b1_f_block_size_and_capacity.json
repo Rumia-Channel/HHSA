@@ -1,0 +1,75 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_t1_phase_b1",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|S=2048|seed=42",
+  "unit": {
+    "unit_id": "b1_f_block_size_and_capacity",
+    "context_len": 2048,
+    "arm_id": "b1_f",
+    "doc_id": "all",
+    "estimated_seconds": 240.0
+  },
+  "status": "ok",
+  "duration_s": 220.1723,
+  "error": null,
+  "metrics": {
+    "parameter_count_confound_note": "d_idx=64/128/256 linearly changes parameter count (2x/4x); interpret capacity gains jointly with memory & latency.",
+    "capacity_ablation_d_idx": {
+      "d_idx_64": {
+        "d_idx": 64,
+        "param_count": 3932168,
+        "val_kl": 0.85995,
+        "val_topK25": 0.49829,
+        "dev_25pct_mean_dNLL": 0.143606,
+        "dev_12_5pct_mean_dNLL": 0.370995,
+        "train_elapsed_s": 22.259
+      },
+      "d_idx_128": {
+        "d_idx": 128,
+        "param_count": 7864328,
+        "val_kl": 0.84121,
+        "val_topK25": 0.50413,
+        "dev_25pct_mean_dNLL": 0.133188,
+        "dev_12_5pct_mean_dNLL": 0.429346,
+        "train_elapsed_s": 21.8
+      },
+      "d_idx_256": {
+        "d_idx": 256,
+        "param_count": 15728648,
+        "val_kl": 0.83781,
+        "val_topK25": 0.5046,
+        "dev_25pct_mean_dNLL": 0.090049,
+        "dev_12_5pct_mean_dNLL": 0.3669,
+        "train_elapsed_s": 21.689
+      }
+    },
+    "block_size_ablation_r": {
+      "block_size_1": {
+        "block_size": 1,
+        "fixed_raw_k": 512,
+        "val_kl": 0.8506,
+        "mean_delta_nll_25pct": 0.018216,
+        "indexer_int8_cache_bytes": 2166976,
+        "train_elapsed_s": 24.194
+      },
+      "block_size_4": {
+        "block_size": 4,
+        "fixed_raw_k": 512,
+        "val_kl": 0.81234,
+        "mean_delta_nll_25pct": 0.111033,
+        "indexer_int8_cache_bytes": 544960,
+        "train_elapsed_s": 22.281
+      },
+      "block_size_8": {
+        "block_size": 8,
+        "fixed_raw_k": 512,
+        "val_kl": 0.79073,
+        "mean_delta_nll_25pct": 0.184741,
+        "indexer_int8_cache_bytes": 274624,
+        "train_elapsed_s": 21.807
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "45e004323c535209bdeda7b4e38c2cc90d9413c86b0d8976385e2bbb679faa4a"
+}

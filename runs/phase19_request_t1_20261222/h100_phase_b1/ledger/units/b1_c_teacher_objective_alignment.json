@@ -1,0 +1,4611 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_t1_phase_b1",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|S=2048|seed=42",
+  "unit": {
+    "unit_id": "b1_c_teacher_objective_alignment",
+    "context_len": 2048,
+    "arm_id": "b1_c",
+    "doc_id": "all",
+    "estimated_seconds": 360.0
+  },
+  "status": "ok",
+  "duration_s": 241.9247,
+  "error": null,
+  "metrics": {
+    "gemma4_t0_vs_t1_max_abs_diff": 0.0004278,
+    "selected_on_cal_val_only": "T2_block_loo",
+    "teachers": {
+      "T0_attn_mass_kl": {
+        "train": {
+          "teacher_key": "T0_attn_mass",
+          "optimizer_steps": 200,
+          "grad_accum": 4,
+          "effective_batch_size": 4,
+          "processed_examples": 800,
+          "unique_docs_sampled": 16,
+          "total_docs_in_pool": 16,
+          "effective_epochs": 50.0,
+          "total_supervised_queries": 204800,
+          "total_processed_tokens": 1636904,
+          "lr": 0.001,
+          "ranking_weight": 0.1,
+          "seed": 42,
+          "normalization_config": {
+            "arch_version": "universal_block_indexer_v2",
+            "use_input_norm": true,
+            "use_qk_norm": true,
+            "temperature_mode": "learned",
+            "fixed_temperature": 4.0
+          },
+          "learned_temperatures": {
+            "5": 3.87817,
+            "11": 3.98398,
+            "17": 3.93604,
+            "23": 3.98104,
+            "29": 3.93122,
+            "35": 3.89957,
+            "41": 3.91832,
+            "47": 3.99987
+          },
+          "grad_norm_mean": 0.91531,
+          "grad_norm_max": 22.33334,
+          "nan_or_inf": 0,
+          "train_stats": {
+            "kl": 0.15174,
+            "topk_jaccard_25pct": 0.61123,
+            "softmax_entropy": 4.51974,
+            "q_rms": 3.94103,
+            "k_rms": 1.0,
+            "logit_mean": -3.57257,
+            "logit_std": 3.31275,
+            "logit_abs_max": 37.436
+          },
+          "val_stats": {
+            "kl": 0.84418,
+            "topk_jaccard_25pct": 0.51616,
+            "softmax_entropy": 5.0979,
+            "q_rms": 3.94103,
+            "k_rms": 1.0,
+            "logit_mean": -4.12281,
+            "logit_std": 3.40286,
+            "logit_abs_max": 38.496
+          },
+          "matched_example_snapshot": null,
+          "elapsed_seconds": 26.247,
+          "sampled_doc_id_sample": [
+            "fwedu_5ac75bac8f74",
+            "se_5869_2118",
+            "code_3edbacb078a8",
+            "finepdfs_ja_3e3f7f07af6d",
+            "kokkai_122115254X01320260515",
+            "code_4358ffab14b5",
+            "kokkai_121715254X02020250521",
+            "kokkai_122115254X01420260520",
+            "finepdfs_en_548342d15d0e",
+            "code_8071dac9246e",
+            "code_532a4ee9efcb",
+            "wiki_ja_263",
+            "loc_16010688",
+            "code_4b2dd2bf7602",
+            "finepdfs_en_592fc9c6fe09",
+            "finepdfs_en_bfd2f9fab4c5"
+          ]
+        },
+        "dev_16": {
+          "50%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 1024,
+            "selection_ratio_k_over_s": 0.5,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": -0.012431,
+            "macro_mean_delta_nll_across_languages": -0.01243,
+            "worst_doc_delta_nll": 0.131642,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": -0.012431,
+              "ci_low": -0.079608,
+              "ci_high": 0.038204,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.430986,
+                "mean_delta_nll": -0.045082,
+                "worst_delta_nll": 0.131642,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.045082,
+                  "ci_low": -0.165054,
+                  "ci_high": 0.049825,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.80177,
+                "mean_delta_nll": 0.020221,
+                "worst_delta_nll": 0.085896,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.020221,
+                  "ci_low": -0.002971,
+                  "ci_high": 0.045614,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.045082,
+                "worst_delta_nll": 0.131642
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.028104,
+                "worst_delta_nll": 0.085896
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.011956,
+                "worst_delta_nll": -0.011956
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.005102,
+                "worst_delta_nll": 0.005102
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.351933,
+                "delta_nll": -0.05706,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.985653,
+                "delta_nll": 0.011364,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.780852,
+                "delta_nll": 0.094483,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.973691,
+                "delta_nll": -0.419904,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.837142,
+                "delta_nll": 0.131642,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.748606,
+                "delta_nll": -0.105522,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.571826,
+                "delta_nll": -0.034017,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.198183,
+                "delta_nll": 0.018355,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.919702,
+                "delta_nll": 0.03722,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.871594,
+                "delta_nll": 0.005102,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.365297,
+                "delta_nll": -0.011956,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.22126,
+                "delta_nll": -0.016835,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.383419,
+                "delta_nll": 0.026041,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.945997,
+                "delta_nll": 0.085896,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.396602,
+                "delta_nll": 0.056343,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.310286,
+                "delta_nll": -0.020044,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_17014656"
+            ]
+          },
+          "25%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 512,
+            "selection_ratio_k_over_s": 0.25,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.052096,
+            "macro_mean_delta_nll_across_languages": 0.052096,
+            "worst_doc_delta_nll": 0.476461,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.052096,
+              "ci_low": -0.101146,
+              "ci_high": 0.172229,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.456063,
+                "mean_delta_nll": -0.020005,
+                "worst_delta_nll": 0.476461,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.020005,
+                  "ci_low": -0.304227,
+                  "ci_high": 0.210169,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.905745,
+                "mean_delta_nll": 0.124196,
+                "worst_delta_nll": 0.366818,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.124196,
+                  "ci_low": 0.042595,
+                  "ci_high": 0.221085,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.020005,
+                "worst_delta_nll": 0.476461
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.164439,
+                "worst_delta_nll": 0.366818
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.024129,
+                "worst_delta_nll": -0.024129
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.031063,
+                "worst_delta_nll": 0.031063
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.885453,
+                "delta_nll": 0.476461,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.934108,
+                "delta_nll": -0.04018,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.955697,
+                "delta_nll": 0.269328,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.505485,
+                "delta_nll": -0.88811,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.787939,
+                "delta_nll": 0.082439,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.752281,
+                "delta_nll": -0.101846,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.707863,
+                "delta_nll": 0.102019,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.119677,
+                "delta_nll": -0.060151,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.95669,
+                "delta_nll": 0.074208,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.897555,
+                "delta_nll": 0.031063,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.353124,
+                "delta_nll": -0.024129,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.274403,
+                "delta_nll": 0.036308,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.6564,
+                "delta_nll": 0.299022,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.879971,
+                "delta_nll": 0.01987,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.530669,
+                "delta_nll": 0.19041,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.697148,
+                "delta_nll": 0.366818,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "pg19_train_43_6165e942f9",
+              "loc_10008709",
+              "aozora_series_4db70f4ee753",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          },
+          "12.5%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 256,
+            "selection_ratio_k_over_s": 0.125,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.385552,
+            "macro_mean_delta_nll_across_languages": 0.385551,
+            "worst_doc_delta_nll": 0.830683,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.385552,
+              "ci_low": 0.216631,
+              "ci_high": 0.535427,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.766304,
+                "mean_delta_nll": 0.290236,
+                "worst_delta_nll": 0.768816,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.290236,
+                  "ci_low": 0.026693,
+                  "ci_high": 0.502436,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 7.262416,
+                "mean_delta_nll": 0.480867,
+                "worst_delta_nll": 0.830683,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.480867,
+                  "ci_low": 0.309722,
+                  "ci_high": 0.65278,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.290236,
+                "worst_delta_nll": 0.768816
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.602941,
+                "worst_delta_nll": 0.830683
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.227642,
+                "worst_delta_nll": 0.227642
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.001648,
+                "worst_delta_nll": 0.001648
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.177809,
+                "delta_nll": 0.768816,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.489309,
+                "delta_nll": 0.515021,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.951672,
+                "delta_nll": 0.265303,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.89401,
+                "delta_nll": -0.499585,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 7.166884,
+                "delta_nll": 0.461385,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 7.172829,
+                "delta_nll": 0.318702,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 6.039867,
+                "delta_nll": 0.434024,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.23805,
+                "delta_nll": 0.058222,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 8.242146,
+                "delta_nll": 0.359664,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.868141,
+                "delta_nll": 0.001648,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.604895,
+                "delta_nll": 0.227642,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.745022,
+                "delta_nll": 0.506927,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 8.144924,
+                "delta_nll": 0.787546,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.367613,
+                "delta_nll": 0.507512,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.965574,
+                "delta_nll": 0.625316,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 8.161013,
+                "delta_nll": 0.830683,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "loc_c98000110",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "pg19_train_41_58eed2c0c0",
+              "loc_10008709",
+              "aozora_series_af7cbc18acfb",
+              "kokkai_121915254X00420251106",
+              "aozora_004376",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          }
+        },
+        "ckpt": "b1c_T0_attn_mass_kl.pt"
+      },
+      "T1_value_norm_kl": {
+        "train": {
+          "teacher_key": "T1_value_norm",
+          "optimizer_steps": 200,
+          "grad_accum": 4,
+          "effective_batch_size": 4,
+          "processed_examples": 800,
+          "unique_docs_sampled": 16,
+          "total_docs_in_pool": 16,
+          "effective_epochs": 50.0,
+          "total_supervised_queries": 204800,
+          "total_processed_tokens": 1636904,
+          "lr": 0.001,
+          "ranking_weight": 0.1,
+          "seed": 42,
+          "normalization_config": {
+            "arch_version": "universal_block_indexer_v2",
+            "use_input_norm": true,
+            "use_qk_norm": true,
+            "temperature_mode": "learned",
+            "fixed_temperature": 4.0
+          },
+          "learned_temperatures": {
+            "5": 3.87817,
+            "11": 3.98396,
+            "17": 3.93623,
+            "23": 3.98109,
+            "29": 3.93122,
+            "35": 3.89995,
+            "41": 3.91839,
+            "47": 3.99993
+          },
+          "grad_norm_mean": 0.91383,
+          "grad_norm_max": 22.33343,
+          "nan_or_inf": 0,
+          "train_stats": {
+            "kl": 0.14825,
+            "topk_jaccard_25pct": 0.61354,
+            "softmax_entropy": 4.53289,
+            "q_rms": 3.94112,
+            "k_rms": 1.0,
+            "logit_mean": -3.72956,
+            "logit_std": 3.32283,
+            "logit_abs_max": 37.4512
+          },
+          "val_stats": {
+            "kl": 0.84774,
+            "topk_jaccard_25pct": 0.51701,
+            "softmax_entropy": 5.10544,
+            "q_rms": 3.94112,
+            "k_rms": 1.0,
+            "logit_mean": -4.31311,
+            "logit_std": 3.4138,
+            "logit_abs_max": 38.5138
+          },
+          "matched_example_snapshot": null,
+          "elapsed_seconds": 26.118,
+          "sampled_doc_id_sample": [
+            "fwedu_5ac75bac8f74",
+            "se_5869_2118",
+            "code_3edbacb078a8",
+            "finepdfs_ja_3e3f7f07af6d",
+            "kokkai_122115254X01320260515",
+            "code_4358ffab14b5",
+            "kokkai_121715254X02020250521",
+            "kokkai_122115254X01420260520",
+            "finepdfs_en_548342d15d0e",
+            "code_8071dac9246e",
+            "code_532a4ee9efcb",
+            "wiki_ja_263",
+            "loc_16010688",
+            "code_4b2dd2bf7602",
+            "finepdfs_en_592fc9c6fe09",
+            "finepdfs_en_bfd2f9fab4c5"
+          ]
+        },
+        "dev_16": {
+          "50%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 1024,
+            "selection_ratio_k_over_s": 0.5,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": -0.010844,
+            "macro_mean_delta_nll_across_languages": -0.010844,
+            "worst_doc_delta_nll": 0.197488,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": -0.010844,
+              "ci_low": -0.081171,
+              "ci_high": 0.047764,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.422489,
+                "mean_delta_nll": -0.053578,
+                "worst_delta_nll": 0.197488,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.053578,
+                  "ci_low": -0.188578,
+                  "ci_high": 0.048526,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.813438,
+                "mean_delta_nll": 0.03189,
+                "worst_delta_nll": 0.115596,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.03189,
+                  "ci_low": 0.006095,
+                  "ci_high": 0.060173,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.053578,
+                "worst_delta_nll": 0.197488
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.042767,
+                "worst_delta_nll": 0.115596
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.006186,
+                "worst_delta_nll": -0.006186
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.004703,
+                "worst_delta_nll": 0.004703
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.335065,
+                "delta_nll": -0.073927,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.998411,
+                "delta_nll": 0.024123,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.714567,
+                "delta_nll": 0.028198,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.951172,
+                "delta_nll": -0.442423,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.902987,
+                "delta_nll": 0.197488,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.753742,
+                "delta_nll": -0.100385,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.548785,
+                "delta_nll": -0.057058,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.175185,
+                "delta_nll": -0.004642,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.893427,
+                "delta_nll": 0.010945,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.871196,
+                "delta_nll": 0.004703,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.371067,
+                "delta_nll": -0.006186,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.223639,
+                "delta_nll": -0.014457,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.390031,
+                "delta_nll": 0.032653,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.975697,
+                "delta_nll": 0.115596,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.371537,
+                "delta_nll": 0.031279,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.410913,
+                "delta_nll": 0.080584,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_17014656",
+              "aozora_057354"
+            ]
+          },
+          "25%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 512,
+            "selection_ratio_k_over_s": 0.25,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.066138,
+            "macro_mean_delta_nll_across_languages": 0.066138,
+            "worst_doc_delta_nll": 0.404077,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.066138,
+              "ci_low": -0.056593,
+              "ci_high": 0.171567,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.480371,
+                "mean_delta_nll": 0.004304,
+                "worst_delta_nll": 0.356463,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.004304,
+                  "ci_low": -0.213038,
+                  "ci_high": 0.1846,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.90952,
+                "mean_delta_nll": 0.127972,
+                "worst_delta_nll": 0.404077,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.127972,
+                  "ci_low": 0.039814,
+                  "ci_high": 0.236426,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.004304,
+                "worst_delta_nll": 0.356463
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.165414,
+                "worst_delta_nll": 0.404077
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.005329,
+                "worst_delta_nll": -0.005329
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.036617,
+                "worst_delta_nll": 0.036617
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.765456,
+                "delta_nll": 0.356463,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.932041,
+                "delta_nll": -0.042247,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.956097,
+                "delta_nll": 0.269728,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.745651,
+                "delta_nll": -0.647943,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.877438,
+                "delta_nll": 0.171938,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.693698,
+                "delta_nll": -0.160429,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.74958,
+                "delta_nll": 0.143737,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.12301,
+                "delta_nll": -0.056818,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.92154,
+                "delta_nll": 0.039059,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.903109,
+                "delta_nll": 0.036617,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.371924,
+                "delta_nll": -0.005329,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.232955,
+                "delta_nll": -0.005141,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.64056,
+                "delta_nll": 0.283182,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.885086,
+                "delta_nll": 0.024985,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.586582,
+                "delta_nll": 0.246324,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.734407,
+                "delta_nll": 0.404077,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "loc_10008709",
+              "aozora_series_4db70f4ee753",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          },
+          "12.5%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 256,
+            "selection_ratio_k_over_s": 0.125,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.382822,
+            "macro_mean_delta_nll_across_languages": 0.382823,
+            "worst_doc_delta_nll": 0.958156,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.382822,
+              "ci_low": 0.205401,
+              "ci_high": 0.537237,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.776572,
+                "mean_delta_nll": 0.300505,
+                "worst_delta_nll": 0.958156,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.300505,
+                  "ci_low": 0.022954,
+                  "ci_high": 0.547565,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 7.246688,
+                "mean_delta_nll": 0.46514,
+                "worst_delta_nll": 0.734282,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.46514,
+                  "ci_low": 0.306881,
+                  "ci_high": 0.620381,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.300505,
+                "worst_delta_nll": 0.958156
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.584236,
+                "worst_delta_nll": 0.734282
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.223594,
+                "worst_delta_nll": 0.223594
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.007892,
+                "worst_delta_nll": -0.007892
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.367148,
+                "delta_nll": 0.958156,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.355664,
+                "delta_nll": 0.381375,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.932572,
+                "delta_nll": 0.246203,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.865414,
+                "delta_nll": -0.528181,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 7.081019,
+                "delta_nll": 0.37552,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 7.336419,
+                "delta_nll": 0.482292,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 6.047821,
+                "delta_nll": 0.441978,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.226522,
+                "delta_nll": 0.046695,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 8.268666,
+                "delta_nll": 0.386185,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.8586,
+                "delta_nll": -0.007892,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.600847,
+                "delta_nll": 0.223594,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.706752,
+                "delta_nll": 0.468657,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 8.089588,
+                "delta_nll": 0.73221,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.421801,
+                "delta_nll": 0.5617,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.962643,
+                "delta_nll": 0.622385,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 8.064611,
+                "delta_nll": 0.734282,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "loc_c98000110",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "pg19_train_41_58eed2c0c0",
+              "loc_10008709",
+              "aozora_series_af7cbc18acfb",
+              "kokkai_121915254X00420251106",
+              "aozora_004376",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          }
+        },
+        "ckpt": "b1c_T1_value_norm_kl.pt"
+      },
+      "T2_exact_block_loo_kl": {
+        "train": {
+          "teacher_key": "T2_block_loo",
+          "optimizer_steps": 200,
+          "grad_accum": 4,
+          "effective_batch_size": 4,
+          "processed_examples": 800,
+          "unique_docs_sampled": 16,
+          "total_docs_in_pool": 16,
+          "effective_epochs": 50.0,
+          "total_supervised_queries": 204800,
+          "total_processed_tokens": 1636904,
+          "lr": 0.001,
+          "ranking_weight": 0.1,
+          "seed": 42,
+          "normalization_config": {
+            "arch_version": "universal_block_indexer_v2",
+            "use_input_norm": true,
+            "use_qk_norm": true,
+            "temperature_mode": "learned",
+            "fixed_temperature": 4.0
+          },
+          "learned_temperatures": {
+            "5": 3.89185,
+            "11": 3.98725,
+            "17": 3.93815,
+            "23": 3.97868,
+            "29": 3.92196,
+            "35": 3.88305,
+            "41": 3.93379,
+            "47": 3.9905
+          },
+          "grad_norm_mean": 0.91626,
+          "grad_norm_max": 21.81999,
+          "nan_or_inf": 0,
+          "train_stats": {
+            "kl": 0.16056,
+            "topk_jaccard_25pct": 0.58975,
+            "softmax_entropy": 4.65177,
+            "q_rms": 3.94065,
+            "k_rms": 1.0,
+            "logit_mean": -7.28051,
+            "logit_std": 3.28884,
+            "logit_abs_max": 39.8244
+          },
+          "val_stats": {
+            "kl": 0.8351,
+            "topk_jaccard_25pct": 0.50569,
+            "softmax_entropy": 5.13284,
+            "q_rms": 3.94065,
+            "k_rms": 1.0,
+            "logit_mean": -8.06787,
+            "logit_std": 3.3939,
+            "logit_abs_max": 40.3719
+          },
+          "matched_example_snapshot": null,
+          "elapsed_seconds": 26.67,
+          "sampled_doc_id_sample": [
+            "fwedu_5ac75bac8f74",
+            "se_5869_2118",
+            "code_3edbacb078a8",
+            "finepdfs_ja_3e3f7f07af6d",
+            "kokkai_122115254X01320260515",
+            "code_4358ffab14b5",
+            "kokkai_121715254X02020250521",
+            "kokkai_122115254X01420260520",
+            "finepdfs_en_548342d15d0e",
+            "code_8071dac9246e",
+            "code_532a4ee9efcb",
+            "wiki_ja_263",
+            "loc_16010688",
+            "code_4b2dd2bf7602",
+            "finepdfs_en_592fc9c6fe09",
+            "finepdfs_en_bfd2f9fab4c5"
+          ]
+        },
+        "dev_16": {
+          "50%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 1024,
+            "selection_ratio_k_over_s": 0.5,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": -0.017849,
+            "macro_mean_delta_nll_across_languages": -0.01785,
+            "worst_doc_delta_nll": 0.187057,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": -0.017849,
+              "ci_low": -0.077915,
+              "ci_high": 0.040608,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.422211,
+                "mean_delta_nll": -0.053857,
+                "worst_delta_nll": 0.090119,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.053857,
+                  "ci_low": -0.158382,
+                  "ci_high": 0.032932,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.799707,
+                "mean_delta_nll": 0.018158,
+                "worst_delta_nll": 0.187057,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.018158,
+                  "ci_low": -0.030751,
+                  "ci_high": 0.072678,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.053857,
+                "worst_delta_nll": 0.090119
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.039194,
+                "worst_delta_nll": 0.187057
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.096126,
+                "worst_delta_nll": -0.096126
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.006225,
+                "worst_delta_nll": 0.006225
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.354002,
+                "delta_nll": -0.05499,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.885769,
+                "delta_nll": -0.08852,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.770996,
+                "delta_nll": 0.084627,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 7.015877,
+                "delta_nll": -0.377717,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.795619,
+                "delta_nll": 0.090119,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.790799,
+                "delta_nll": -0.063329,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.56062,
+                "delta_nll": -0.045224,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.204009,
+                "delta_nll": 0.024181,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.932692,
+                "delta_nll": 0.05021,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.872717,
+                "delta_nll": 0.006225,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.281127,
+                "delta_nll": -0.096126,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.201156,
+                "delta_nll": -0.036939,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.372488,
+                "delta_nll": 0.01511,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.047157,
+                "delta_nll": 0.187057,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.296079,
+                "delta_nll": -0.04418,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.394238,
+                "delta_nll": 0.063908,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "aozora_057354"
+            ]
+          },
+          "25%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 512,
+            "selection_ratio_k_over_s": 0.25,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.073882,
+            "macro_mean_delta_nll_across_languages": 0.073883,
+            "worst_doc_delta_nll": 0.672575,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.073882,
+              "ci_low": -0.052693,
+              "ci_high": 0.201888,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.551932,
+                "mean_delta_nll": 0.075864,
+                "worst_delta_nll": 0.672575,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.075864,
+                  "ci_low": -0.157322,
+                  "ci_high": 0.304067,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.85345,
+                "mean_delta_nll": 0.071901,
+                "worst_delta_nll": 0.31133,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.071901,
+                  "ci_low": -0.026815,
+                  "ci_high": 0.176779,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.075864,
+                "worst_delta_nll": 0.672575
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.112832,
+                "worst_delta_nll": 0.31133
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.110795,
+                "worst_delta_nll": -0.110795
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.009008,
+                "worst_delta_nll": 0.009008
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.081568,
+                "delta_nll": 0.672575,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.895227,
+                "delta_nll": -0.079062,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 9.025514,
+                "delta_nll": 0.339145,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.847432,
+                "delta_nll": -0.546163,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.864004,
+                "delta_nll": 0.158504,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.797666,
+                "delta_nll": -0.056462,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.763355,
+                "delta_nll": 0.157512,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.140691,
+                "delta_nll": -0.039137,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.781388,
+                "delta_nll": -0.101093,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.875501,
+                "delta_nll": 0.009008,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.266458,
+                "delta_nll": -0.110795,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.188118,
+                "delta_nll": -0.049977,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.588088,
+                "delta_nll": 0.23071,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.938265,
+                "delta_nll": 0.078164,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.548119,
+                "delta_nll": 0.20786,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.64166,
+                "delta_nll": 0.31133,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "loc_10008709",
+              "aozora_series_4db70f4ee753",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          },
+          "12.5%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 256,
+            "selection_ratio_k_over_s": 0.125,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.338123,
+            "macro_mean_delta_nll_across_languages": 0.338124,
+            "worst_doc_delta_nll": 0.96665,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.338123,
+              "ci_low": 0.162193,
+              "ci_high": 0.50745,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.766152,
+                "mean_delta_nll": 0.290084,
+                "worst_delta_nll": 0.96665,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.290084,
+                  "ci_low": 0.012148,
+                  "ci_high": 0.541831,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 7.167712,
+                "mean_delta_nll": 0.386163,
+                "worst_delta_nll": 0.855868,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.386163,
+                  "ci_low": 0.218515,
+                  "ci_high": 0.583821,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.290084,
+                "worst_delta_nll": 0.96665
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.49497,
+                "worst_delta_nll": 0.855868
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.135275,
+                "worst_delta_nll": 0.135275
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.015789,
+                "worst_delta_nll": -0.015789
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.375643,
+                "delta_nll": 0.96665,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.227677,
+                "delta_nll": 0.253389,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 9.103441,
+                "delta_nll": 0.417072,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.889338,
+                "delta_nll": -0.504256,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 7.204343,
+                "delta_nll": 0.498844,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 7.170149,
+                "delta_nll": 0.316021,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.947651,
+                "delta_nll": 0.341807,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.210971,
+                "delta_nll": 0.031143,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 8.107275,
+                "delta_nll": 0.224793,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.850704,
+                "delta_nll": -0.015789,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.512528,
+                "delta_nll": 0.135275,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.518909,
+                "delta_nll": 0.280813,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 8.10815,
+                "delta_nll": 0.750772,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.342036,
+                "delta_nll": 0.481936,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.715896,
+                "delta_nll": 0.375637,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 8.186198,
+                "delta_nll": 0.855868,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "loc_c98000110",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "pg19_train_41_58eed2c0c0",
+              "loc_10008709",
+              "aozora_series_af7cbc18acfb",
+              "kokkai_121915254X00420251106",
+              "aozora_004376",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          }
+        },
+        "ckpt": "b1c_T2_exact_block_loo_kl.pt"
+      },
+      "T3_hybrid_mass_loo_kl": {
+        "train": {
+          "teacher_key": "T3_hybrid_mass_loo",
+          "optimizer_steps": 200,
+          "grad_accum": 4,
+          "effective_batch_size": 4,
+          "processed_examples": 800,
+          "unique_docs_sampled": 16,
+          "total_docs_in_pool": 16,
+          "effective_epochs": 50.0,
+          "total_supervised_queries": 204800,
+          "total_processed_tokens": 1636904,
+          "lr": 0.001,
+          "ranking_weight": 0.1,
+          "seed": 42,
+          "normalization_config": {
+            "arch_version": "universal_block_indexer_v2",
+            "use_input_norm": true,
+            "use_qk_norm": true,
+            "temperature_mode": "learned",
+            "fixed_temperature": 4.0
+          },
+          "learned_temperatures": {
+            "5": 3.87449,
+            "11": 3.98252,
+            "17": 3.93878,
+            "23": 3.98374,
+            "29": 3.92641,
+            "35": 3.9024,
+            "41": 3.91486,
+            "47": 3.98886
+          },
+          "grad_norm_mean": 0.91868,
+          "grad_norm_max": 22.06879,
+          "nan_or_inf": 0,
+          "train_stats": {
+            "kl": 0.15314,
+            "topk_jaccard_25pct": 0.60373,
+            "softmax_entropy": 4.62935,
+            "q_rms": 3.93901,
+            "k_rms": 1.0,
+            "logit_mean": -5.82024,
+            "logit_std": 3.29635,
+            "logit_abs_max": 38.3295
+          },
+          "val_stats": {
+            "kl": 0.84074,
+            "topk_jaccard_25pct": 0.50945,
+            "softmax_entropy": 5.12381,
+            "q_rms": 3.93901,
+            "k_rms": 1.0,
+            "logit_mean": -6.671,
+            "logit_std": 3.36724,
+            "logit_abs_max": 39.1952
+          },
+          "matched_example_snapshot": null,
+          "elapsed_seconds": 26.935,
+          "sampled_doc_id_sample": [
+            "fwedu_5ac75bac8f74",
+            "se_5869_2118",
+            "code_3edbacb078a8",
+            "finepdfs_ja_3e3f7f07af6d",
+            "kokkai_122115254X01320260515",
+            "code_4358ffab14b5",
+            "kokkai_121715254X02020250521",
+            "kokkai_122115254X01420260520",
+            "finepdfs_en_548342d15d0e",
+            "code_8071dac9246e",
+            "code_532a4ee9efcb",
+            "wiki_ja_263",
+            "loc_16010688",
+            "code_4b2dd2bf7602",
+            "finepdfs_en_592fc9c6fe09",
+            "finepdfs_en_bfd2f9fab4c5"
+          ]
+        },
+        "dev_16": {
+          "50%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 1024,
+            "selection_ratio_k_over_s": 0.5,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": -0.020631,
+            "macro_mean_delta_nll_across_languages": -0.02063,
+            "worst_doc_delta_nll": 0.183337,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": -0.020631,
+              "ci_low": -0.081472,
+              "ci_high": 0.032321,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.431617,
+                "mean_delta_nll": -0.044451,
+                "worst_delta_nll": 0.183337,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.044451,
+                  "ci_low": -0.160447,
+                  "ci_high": 0.050321,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.784738,
+                "mean_delta_nll": 0.00319,
+                "worst_delta_nll": 0.101383,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.00319,
+                  "ci_low": -0.026223,
+                  "ci_high": 0.03924,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.044451,
+                "worst_delta_nll": 0.183337
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.010856,
+                "worst_delta_nll": 0.101383
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.04782,
+                "worst_delta_nll": -0.04782
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.008197,
+                "worst_delta_nll": 0.008197
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.320875,
+                "delta_nll": -0.088118,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.004409,
+                "delta_nll": 0.030121,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.718359,
+                "delta_nll": 0.03199,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 7.022825,
+                "delta_nll": -0.37077,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.888837,
+                "delta_nll": 0.183337,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.738978,
+                "delta_nll": -0.115149,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.562934,
+                "delta_nll": -0.042909,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.19572,
+                "delta_nll": 0.015892,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.878001,
+                "delta_nll": -0.004481,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.87469,
+                "delta_nll": 0.008197,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.329433,
+                "delta_nll": -0.04782,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.196646,
+                "delta_nll": -0.041449,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.324598,
+                "delta_nll": -0.03278,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 8.903416,
+                "delta_nll": 0.043315,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.33941,
+                "delta_nll": -0.000849,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.431713,
+                "delta_nll": 0.101383,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_17014656",
+              "aozora_000752"
+            ]
+          },
+          "25%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 512,
+            "selection_ratio_k_over_s": 0.25,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.056773,
+            "macro_mean_delta_nll_across_languages": 0.056773,
+            "worst_doc_delta_nll": 0.573631,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.056773,
+              "ci_low": -0.088241,
+              "ci_high": 0.183852,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.483433,
+                "mean_delta_nll": 0.007365,
+                "worst_delta_nll": 0.573631,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.007365,
+                  "ci_low": -0.270701,
+                  "ci_high": 0.232328,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.887729,
+                "mean_delta_nll": 0.106181,
+                "worst_delta_nll": 0.395791,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.106181,
+                  "ci_low": 0.014855,
+                  "ci_high": 0.215031,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.007365,
+                "worst_delta_nll": 0.573631
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.153858,
+                "worst_delta_nll": 0.395791
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.089992,
+                "worst_delta_nll": -0.089992
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.016289,
+                "worst_delta_nll": 0.016289
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.982624,
+                "delta_nll": 0.573631,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.981324,
+                "delta_nll": 0.007036,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.918489,
+                "delta_nll": 0.232121,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.594743,
+                "delta_nll": -0.798852,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.828561,
+                "delta_nll": 0.123062,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.68224,
+                "delta_nll": -0.171887,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.745146,
+                "delta_nll": 0.139302,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.134339,
+                "delta_nll": -0.045489,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.912667,
+                "delta_nll": 0.030186,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.882782,
+                "delta_nll": 0.016289,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.287261,
+                "delta_nll": -0.089992,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.222165,
+                "delta_nll": -0.015931,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.586795,
+                "delta_nll": 0.229417,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.007845,
+                "delta_nll": 0.147744,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.476199,
+                "delta_nll": 0.135941,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.726121,
+                "delta_nll": 0.395791,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "loc_10008709",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          },
+          "12.5%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 256,
+            "selection_ratio_k_over_s": 0.125,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.366186,
+            "macro_mean_delta_nll_across_languages": 0.366185,
+            "worst_doc_delta_nll": 0.957708,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.366186,
+              "ci_low": 0.207566,
+              "ci_high": 0.506849,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.818982,
+                "mean_delta_nll": 0.342914,
+                "worst_delta_nll": 0.957708,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.342914,
+                  "ci_low": 0.086497,
+                  "ci_high": 0.585481,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 7.171006,
+                "mean_delta_nll": 0.389457,
+                "worst_delta_nll": 0.831045,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.389457,
+                  "ci_low": 0.235791,
+                  "ci_high": 0.557556,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.342914,
+                "worst_delta_nll": 0.957708
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.504656,
+                "worst_delta_nll": 0.831045
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.076669,
+                "worst_delta_nll": 0.076669
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.011052,
+                "worst_delta_nll": 0.011052
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.3667,
+                "delta_nll": 0.957708,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.510051,
+                "delta_nll": 0.535762,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.905472,
+                "delta_nll": 0.219103,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 7.006637,
+                "delta_nll": -0.386958,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 7.117504,
+                "delta_nll": 0.412004,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 7.339723,
+                "delta_nll": 0.485596,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 6.049315,
+                "delta_nll": 0.443472,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.256455,
+                "delta_nll": 0.076627,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 8.271627,
+                "delta_nll": 0.389146,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.877545,
+                "delta_nll": 0.011052,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.453922,
+                "delta_nll": 0.076669,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.569224,
+                "delta_nll": 0.331129,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.810353,
+                "delta_nll": 0.452975,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.346107,
+                "delta_nll": 0.486007,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.877893,
+                "delta_nll": 0.537635,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 8.161375,
+                "delta_nll": 0.831045,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "loc_c98000110",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "pg19_train_41_58eed2c0c0",
+              "loc_10008709",
+              "aozora_series_af7cbc18acfb",
+              "aozora_004376",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          }
+        },
+        "ckpt": "b1c_T3_hybrid_mass_loo_kl.pt"
+      },
+      "T4_loo_output_aware_ranking": {
+        "train": {
+          "teacher_key": "T2_block_loo",
+          "optimizer_steps": 200,
+          "grad_accum": 4,
+          "effective_batch_size": 4,
+          "processed_examples": 800,
+          "unique_docs_sampled": 16,
+          "total_docs_in_pool": 16,
+          "effective_epochs": 50.0,
+          "total_supervised_queries": 204800,
+          "total_processed_tokens": 1636904,
+          "lr": 0.001,
+          "ranking_weight": 0.5,
+          "seed": 42,
+          "normalization_config": {
+            "arch_version": "universal_block_indexer_v2",
+            "use_input_norm": true,
+            "use_qk_norm": true,
+            "temperature_mode": "learned",
+            "fixed_temperature": 4.0
+          },
+          "learned_temperatures": {
+            "5": 3.86529,
+            "11": 3.96241,
+            "17": 3.93507,
+            "23": 3.97694,
+            "29": 3.91144,
+            "35": 3.88601,
+            "41": 3.9203,
+            "47": 3.9992
+          },
+          "grad_norm_mean": 1.29724,
+          "grad_norm_max": 32.40519,
+          "nan_or_inf": 0,
+          "train_stats": {
+            "kl": 0.20257,
+            "topk_jaccard_25pct": 0.57266,
+            "softmax_entropy": 4.61782,
+            "q_rms": 3.93208,
+            "k_rms": 1.0,
+            "logit_mean": -4.98347,
+            "logit_std": 3.2346,
+            "logit_abs_max": 38.2868
+          },
+          "val_stats": {
+            "kl": 0.84687,
+            "topk_jaccard_25pct": 0.49415,
+            "softmax_entropy": 5.11887,
+            "q_rms": 3.93208,
+            "k_rms": 1.0,
+            "logit_mean": -5.89715,
+            "logit_std": 3.28572,
+            "logit_abs_max": 38.2027
+          },
+          "matched_example_snapshot": null,
+          "elapsed_seconds": 26.606,
+          "sampled_doc_id_sample": [
+            "fwedu_5ac75bac8f74",
+            "se_5869_2118",
+            "code_3edbacb078a8",
+            "finepdfs_ja_3e3f7f07af6d",
+            "kokkai_122115254X01320260515",
+            "code_4358ffab14b5",
+            "kokkai_121715254X02020250521",
+            "kokkai_122115254X01420260520",
+            "finepdfs_en_548342d15d0e",
+            "code_8071dac9246e",
+            "code_532a4ee9efcb",
+            "wiki_ja_263",
+            "loc_16010688",
+            "code_4b2dd2bf7602",
+            "finepdfs_en_592fc9c6fe09",
+            "finepdfs_en_bfd2f9fab4c5"
+          ]
+        },
+        "dev_16": {
+          "50%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 1024,
+            "selection_ratio_k_over_s": 0.5,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.00618,
+            "macro_mean_delta_nll_across_languages": 0.00618,
+            "worst_doc_delta_nll": 0.259,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.00618,
+              "ci_low": -0.061686,
+              "ci_high": 0.070825,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.467214,
+                "mean_delta_nll": -0.008853,
+                "worst_delta_nll": 0.180057,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": -0.008853,
+                  "ci_low": -0.128309,
+                  "ci_high": 0.097788,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.802762,
+                "mean_delta_nll": 0.021213,
+                "worst_delta_nll": 0.259,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.021213,
+                  "ci_low": -0.03809,
+                  "ci_high": 0.094261,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": -0.008853,
+                "worst_delta_nll": 0.180057
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.046307,
+                "worst_delta_nll": 0.259
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.113556,
+                "worst_delta_nll": -0.113556
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.005423,
+                "worst_delta_nll": 0.005423
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.497873,
+                "delta_nll": 0.088881,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.872557,
+                "delta_nll": -0.101732,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.827324,
+                "delta_nll": 0.140955,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 7.033556,
+                "delta_nll": -0.360039,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.885556,
+                "delta_nll": 0.180057,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.891361,
+                "delta_nll": 0.037233,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.537482,
+                "delta_nll": -0.068361,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.192007,
+                "delta_nll": 0.012179,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.907089,
+                "delta_nll": 0.024608,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.871915,
+                "delta_nll": 0.005423,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.263697,
+                "delta_nll": -0.113556,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.215278,
+                "delta_nll": -0.022818,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.399986,
+                "delta_nll": 0.042608,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.119101,
+                "delta_nll": 0.259,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.325196,
+                "delta_nll": -0.015062,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.319835,
+                "delta_nll": -0.010495,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "aozora_057354"
+            ]
+          },
+          "25%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 512,
+            "selection_ratio_k_over_s": 0.25,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.094158,
+            "macro_mean_delta_nll_across_languages": 0.094158,
+            "worst_doc_delta_nll": 0.512328,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.094158,
+              "ci_low": -0.020785,
+              "ci_high": 0.210023,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.525701,
+                "mean_delta_nll": 0.049633,
+                "worst_delta_nll": 0.512328,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.049633,
+                  "ci_low": -0.139051,
+                  "ci_high": 0.239633,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 6.920232,
+                "mean_delta_nll": 0.138683,
+                "worst_delta_nll": 0.486949,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.138683,
+                  "ci_low": 0.016678,
+                  "ci_high": 0.27147,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.049633,
+                "worst_delta_nll": 0.512328
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.188521,
+                "worst_delta_nll": 0.486949
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.042192,
+                "worst_delta_nll": -0.042192
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.020531,
+                "worst_delta_nll": 0.020531
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 7.92132,
+                "delta_nll": 0.512328,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 5.96706,
+                "delta_nll": -0.007229,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 9.042934,
+                "delta_nll": 0.356565,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 6.994981,
+                "delta_nll": -0.398613,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 6.880492,
+                "delta_nll": 0.174993,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 6.636207,
+                "delta_nll": -0.217921,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.653058,
+                "delta_nll": 0.047215,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.109555,
+                "delta_nll": -0.070273,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 7.90993,
+                "delta_nll": 0.027449,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.887024,
+                "delta_nll": 0.020531,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.335061,
+                "delta_nll": -0.042192,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.129164,
+                "delta_nll": -0.108932,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 7.597572,
+                "delta_nll": 0.240194,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.07434,
+                "delta_nll": 0.214239,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.611483,
+                "delta_nll": 0.271224,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.817279,
+                "delta_nll": 0.486949,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          },
+          "12.5%": {
+            "schema": "hhsa_request_t_multilingual_eval_summary_v1",
+            "eval_regime": "formal_screening",
+            "seq_len": 2048,
+            "raw_k_budget": 256,
+            "selection_ratio_k_over_s": 0.125,
+            "num_docs": 16,
+            "language_counts": {
+              "en": 8,
+              "ja": 8
+            },
+            "total_effective_eval_tokens": 2048,
+            "min_doc_effective_eval_tokens": 128,
+            "overall_mean_delta_nll": 0.330358,
+            "macro_mean_delta_nll_across_languages": 0.330358,
+            "worst_doc_delta_nll": 0.678102,
+            "overall_paired_bootstrap_95ci": {
+              "n_docs": 16,
+              "mean": 0.330358,
+              "ci_low": 0.19518,
+              "ci_high": 0.455414,
+              "resamples": 1000
+            },
+            "by_language": {
+              "en": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.476068,
+                "mean_sparse_nll": 6.756082,
+                "mean_delta_nll": 0.280014,
+                "worst_delta_nll": 0.671131,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.280014,
+                  "ci_low": 0.084961,
+                  "ci_high": 0.448668,
+                  "resamples": 1000
+                }
+              },
+              "ja": {
+                "num_docs": 8,
+                "mean_dense_nll": 6.781549,
+                "mean_sparse_nll": 7.162251,
+                "mean_delta_nll": 0.380702,
+                "worst_delta_nll": 0.678102,
+                "bootstrap_95ci": {
+                  "n_docs": 8,
+                  "mean": 0.380702,
+                  "ci_low": 0.220963,
+                  "ci_high": 0.550809,
+                  "resamples": 1000
+                }
+              }
+            },
+            "by_domain": {
+              "en_long_book": {
+                "num_docs": 8,
+                "mean_delta_nll": 0.280014,
+                "worst_delta_nll": 0.671131
+              },
+              "ja_literature": {
+                "num_docs": 6,
+                "mean_delta_nll": 0.492452,
+                "worst_delta_nll": 0.678102
+              },
+              "ja_parliamentary_dialogue": {
+                "num_docs": 1,
+                "mean_delta_nll": 0.096136,
+                "worst_delta_nll": 0.096136
+              },
+              "ja_technical_pdf": {
+                "num_docs": 1,
+                "mean_delta_nll": -0.00523,
+                "worst_delta_nll": -0.00523
+              }
+            },
+            "per_document": [
+              {
+                "doc_id": "loc_19009008",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.408992,
+                "sparse_nll": 8.080123,
+                "delta_nll": 0.671131,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_c98000110",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.974288,
+                "sparse_nll": 6.249109,
+                "delta_nll": 0.274821,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_43_6165e942f9",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.686369,
+                "sparse_nll": 8.977451,
+                "delta_nll": 0.291082,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_56_8a47fdc399",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.393595,
+                "sparse_nll": 7.086358,
+                "delta_nll": -0.307237,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_17014656",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.7055,
+                "sparse_nll": 7.222305,
+                "delta_nll": 0.516806,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "pg19_train_41_58eed2c0c0",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 6.854127,
+                "sparse_nll": 7.243135,
+                "delta_nll": 0.389008,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_10008709",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 5.605844,
+                "sparse_nll": 5.905903,
+                "delta_nll": 0.300059,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "loc_15016330",
+                "language": "en",
+                "domain": "en_long_book",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 3.179828,
+                "sparse_nll": 3.284274,
+                "delta_nll": 0.104446,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_af7cbc18acfb",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.882482,
+                "sparse_nll": 8.251253,
+                "delta_nll": 0.368772,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "finepdfs_ja_1587cb4ac9c9",
+                "language": "ja",
+                "domain": "ja_technical_pdf",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 0.866492,
+                "sparse_nll": 0.861262,
+                "delta_nll": -0.00523,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "kokkai_121915254X00420251106",
+                "language": "ja",
+                "domain": "ja_parliamentary_dialogue",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.377253,
+                "sparse_nll": 7.473389,
+                "delta_nll": 0.096136,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_004376",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.238095,
+                "sparse_nll": 7.408345,
+                "delta_nll": 0.170249,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_series_4db70f4ee753",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.357378,
+                "sparse_nll": 8.03548,
+                "delta_nll": 0.678102,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_057354",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 8.860101,
+                "sparse_nll": 9.493746,
+                "delta_nll": 0.633645,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000201",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.340259,
+                "sparse_nll": 7.785246,
+                "delta_nll": 0.444988,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              },
+              {
+                "doc_id": "aozora_000752",
+                "language": "ja",
+                "domain": "ja_literature",
+                "seq_len": 2048,
+                "effective_eval_tokens": 128,
+                "dense_nll": 7.33033,
+                "sparse_nll": 7.989284,
+                "delta_nll": 0.658954,
+                "learned_calls": 32,
+                "oracle_calls": 0
+              }
+            ],
+            "worst_doc_gt_0_10_flagged": [
+              "loc_19009008",
+              "loc_c98000110",
+              "pg19_train_43_6165e942f9",
+              "loc_17014656",
+              "pg19_train_41_58eed2c0c0",
+              "loc_10008709",
+              "loc_15016330",
+              "aozora_series_af7cbc18acfb",
+              "aozora_004376",
+              "aozora_series_4db70f4ee753",
+              "aozora_057354",
+              "aozora_000201",
+              "aozora_000752"
+            ]
+          }
+        },
+        "ckpt": "b1c_T4_loo_output_aware_ranking.pt"
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "d174e51c7bdeab6273ea14c360511da37104005ad861a18cb79c0d45eacfa55d"
+}
