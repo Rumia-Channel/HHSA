@@ -1,0 +1,219 @@
+{
+  "schema": "hhsa_existing_dataset_audit_v1",
+  "sealed_test_accessed": false,
+  "pinned_tokenizers": {
+    "qwen35_9b": {
+      "repo": "Qwen/Qwen3.5-9B-Base",
+      "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404"
+    },
+    "gemma4_e2b": {
+      "repo": "google/gemma-4-E2B-it-qat-q4_0-unquantized",
+      "revision": "6befbaca7398925921802abd1f277b495b78b738"
+    },
+    "gemma4_12b": {
+      "repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+      "revision": "b6ed86275a6a5735884e208bfed95b445a684ca2"
+    },
+    "gemma4_26b": {
+      "repo": "google/gemma-4-26B-A4B-it-qat-q4_0-unquantized",
+      "revision": "f1e06dc520982d9b9edd76859fdb7ab209449949"
+    }
+  },
+  "train_corpus_v2_manifest_summary": {
+    "tokenizer_used_originally": "Qwen/Qwen3.5-9B-Base@68c46c4b3498877f3ef123c856ecfde50c39f404",
+    "total_docs": 1215,
+    "total_tokens_qwen_only": 16479215,
+    "overall_length_distribution_qwen": {
+      "min_tokens": 1688,
+      "median_tokens": 6970,
+      "p90_tokens": 19737,
+      "max_tokens": 1540899,
+      "docs_ge_8k": 545,
+      "docs_ge_16k": 183,
+      "docs_ge_32k": 57,
+      "docs_ge_64k": 28,
+      "windows_8k": 1471,
+      "windows_16k": 528,
+      "windows_32k": 190,
+      "windows_64k": 75
+    },
+    "critical_gap_ja_ge_64k": 0,
+    "note": "Raw train_corpus_v2 jsonl is not stored in git; train_corpus_v3 rebuilds & expands cleanly from primary sources with multi-tokenizer measurement."
+  },
+  "pg19_long_v1_manifest_summary": {
+    "dev_num_docs": 9,
+    "dev_source_split": "validation",
+    "test_status": "SEALED_UNTOUCHED"
+  },
+  "recall_grid_multi_tokenizer_audit": {
+    "dev_E_en_4k8k_s42.jsonl.gz": {
+      "num_docs": 46,
+      "total_chars": 807674,
+      "total_bytes": 812153,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 243257,
+          "min": 3220,
+          "median": 3919,
+          "max": 10213,
+          "docs_ge_4k": 22,
+          "docs_ge_8k": 5
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 240383,
+          "min": 3252,
+          "median": 3924,
+          "max": 9917,
+          "docs_ge_4k": 22,
+          "docs_ge_8k": 4
+        }
+      }
+    },
+    "dev_E_ja_4k8k_s42.jsonl.gz": {
+      "num_docs": 80,
+      "total_chars": 803892,
+      "total_bytes": 1911581,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 513345,
+          "min": 3390,
+          "median": 5099,
+          "max": 11391,
+          "docs_ge_4k": 75,
+          "docs_ge_8k": 24
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 516788,
+          "min": 3451,
+          "median": 5160,
+          "max": 11337,
+          "docs_ge_4k": 75,
+          "docs_ge_8k": 24
+        }
+      }
+    },
+    "dev_V_en_4k8k_s42.jsonl.gz": {
+      "num_docs": 46,
+      "total_chars": 807590,
+      "total_bytes": 810731,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 234278,
+          "min": 3409,
+          "median": 3837,
+          "max": 9539,
+          "docs_ge_4k": 16,
+          "docs_ge_8k": 3
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 231463,
+          "min": 3347,
+          "median": 3785,
+          "max": 9124,
+          "docs_ge_4k": 16,
+          "docs_ge_8k": 2
+        }
+      }
+    },
+    "dev_V_ja_4k8k_s42.jsonl.gz": {
+      "num_docs": 78,
+      "total_chars": 780883,
+      "total_bytes": 1858621,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 501944,
+          "min": 3638,
+          "median": 5060,
+          "max": 11154,
+          "docs_ge_4k": 74,
+          "docs_ge_8k": 25
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 507115,
+          "min": 3717,
+          "median": 5043,
+          "max": 11305,
+          "docs_ge_4k": 74,
+          "docs_ge_8k": 25
+        }
+      }
+    },
+    "train_en_8k_s42.jsonl.gz": {
+      "num_docs": 46,
+      "total_chars": 807692,
+      "total_bytes": 811944,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 240752,
+          "min": 3291,
+          "median": 4046,
+          "max": 10271,
+          "docs_ge_4k": 21,
+          "docs_ge_8k": 4
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 238890,
+          "min": 3309,
+          "median": 4024,
+          "max": 9989,
+          "docs_ge_4k": 20,
+          "docs_ge_8k": 3
+        }
+      }
+    },
+    "train_ja_8k_s42.jsonl.gz": {
+      "num_docs": 79,
+      "total_chars": 796482,
+      "total_bytes": 1908362,
+      "gemma4_e2b_12b_26b_tokenizer_identical_on_sample": true,
+      "by_tokenizer": {
+        "qwen35_9b": {
+          "tokenizer_repo": "Qwen/Qwen3.5-9B-Base",
+          "tokenizer_revision": "68c46c4b3498877f3ef123c856ecfde50c39f404",
+          "total_tokens": 500420,
+          "min": 3972,
+          "median": 5069,
+          "max": 11377,
+          "docs_ge_4k": 75,
+          "docs_ge_8k": 26
+        },
+        "gemma4_12b": {
+          "tokenizer_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+          "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+          "total_tokens": 504481,
+          "min": 4029,
+          "median": 5043,
+          "max": 11527,
+          "docs_ge_4k": 75,
+          "docs_ge_8k": 26
+        }
+      }
+    }
+  },
+  "existing_recall_doc_hashes_indexed": 375
+}

@@ -258,3 +258,171 @@ def optimize_joint_budget_and_precision(
             "seq_len": int(seq_len),
         },
     )
+
+
+def measure_multi_signal_calibration_evidence(
+    model: Any,
+    adapter: Any,
+    profile: Any,
+    cal_ids: Any,
+    *,
+    candidate_k_grid: Sequence[int],
+    block_size: int = 4,
+) -> list[MultiSignalLayerProfile]:
+    """P0 Section 8 — Measure REAL per-layer gradient, entropy, k_for_95pct_mass, output_error_by_k & quant_error_by_prec from cal split ONLY!"""
+    import math
+    import torch
+    import torch.nn.functional as F
+    from hhsa.core.contracts import AttentionInputs, AttentionOutput
+    from hhsa.core.universal_pipeline import _block_oracle_select_slots
+    from hhsa.kernels.torch_reference import dense_attention_reference
+
+    grid = sorted(set(int(k) for k in candidate_k_grid if int(k) > 0))
+    full_layers = profile.full_attention_layers
+    lp_map = {lp.layer_idx: lp for lp in profile.layers}
+
+    # 1. Activation gradient weights (frozen backbone!)
+    saved_req = {p: p.requires_grad for p in model.parameters()}
+    for p in model.parameters():
+        p.requires_grad_(False)
+    grad_w: dict[int, float] = {l: 1.0 for l in full_layers}
+    acts: dict[int, torch.Tensor] = {}
+
+    def _grad_bk(inputs: AttentionInputs, qcs: int | None = None, obs: Any = None) -> AttentionOutput:
+        res = dense_attention_reference(inputs, qcs, obs)
+        a = res.output.detach().clone().requires_grad_(True)
+        acts[int(inputs.layer_idx)] = a
+        return AttentionOutput(output=a, diagnostics=res.diagnostics)
+
+    adapter.install(model)
+    try:
+        adapter.set_attention_backend(_grad_bk)
+        with torch.enable_grad():
+            lg = model(input_ids=cal_ids, use_cache=False).logits
+            loss = F.cross_entropy(lg[:, :-1, :].float().reshape(-1, lg.shape[-1]), cal_ids[:, 1:].reshape(-1))
+            loss.backward()
+        for lid, a in acts.items():
+            if a.grad is not None:
+                grad_w[lid] = max(1e-6, float(torch.linalg.norm(a.grad.float()).item() * torch.linalg.norm(a.detach().float()).item()))
+
+        # 2. Entropy, cumulative mass k95, output_error_by_k, and quant_error_by_prec (BF16/INT8/INT4)
+        ent_map: dict[int, float] = {l: 0.5 for l in full_layers}
+        k95_map: dict[int, int] = {l: grid[0] for l in full_layers}
+        err_k_map: dict[int, dict[int, float]] = {l: {} for l in full_layers}
+        qerr_map: dict[int, dict[str, float]] = {l: {"bf16": 0.0, "int8": 0.004, "int4": 0.03} for l in full_layers}
+
+        def _sig_bk(inputs: AttentionInputs, qcs: int | None = None, obs: Any = None) -> AttentionOutput:
+            lid = int(inputs.layer_idx)
+            q, k, v = inputs.query, inputs.key, inputs.value
+            ref_res = dense_attention_reference(inputs, qcs, obs)
+            ref_out = ref_res.output
+            ref_norm = max(1e-9, float(torch.linalg.norm(ref_out.float()).item()))
+            valid = (inputs.query_positions.unsqueeze(-1) >= inputs.key_positions.unsqueeze(-2)) if inputs.all_valid_mask else inputs.valid_mask.bool()
+            n_rep = int(q.shape[1]) // int(k.shape[1])
+            k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+            v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+            sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
+            probs = torch.softmax(sc.masked_fill(~valid.unsqueeze(1), float("-inf")), dim=-1)
+            # Last query attention entropy & k_for_95pct_mass
+            p_last = probs[0, :, -1, :].mean(dim=0)  # [Tk]
+            tk = int(p_last.numel())
+            ent = float(-(p_last * p_last.clamp(min=1e-9).log()).sum().item()) / max(1e-6, math.log(max(2, tk)))
+            ent_map[lid] = round(max(0.0, min(1.0, ent)), 5)
+            csum = torch.cumsum(torch.sort(p_last, descending=True).values, dim=0)
+            idx95 = int((csum < 0.95).sum().item()) + 1
+            k95_map[lid] = min(tk, max(1, idx95))
+
+            for ck in grid:
+                km, _ = _block_oracle_select_slots(q, k, valid, scaling=inputs.scaling, k_budget=ck, block_size=block_size)
+                pr = torch.softmax(sc.masked_fill(~km.unsqueeze(1), float("-inf")), dim=-1).to(q.dtype)
+                sp_o = torch.matmul(pr, v_exp)
+                err_k_map[lid][ck] = round(float(torch.linalg.norm((sp_o - ref_out).float()).item()) / ref_norm, 6)
+
+            # Symmetric INT8 / INT4 K+V quantization sensitivity probe on this layer!
+            for pr_name, qmax in (("int8", 127.0), ("int4", 7.0)):
+                ks = (k.float().abs().amax(dim=-1, keepdim=True) / qmax).clamp_min(1e-8)
+                vs = (v.float().abs().amax(dim=-1, keepdim=True) / qmax).clamp_min(1e-8)
+                kq = (torch.round(k.float() / ks).clamp(-qmax, qmax) * ks).to(q.dtype)
+                vq = (torch.round(v.float() / vs).clamp(-qmax, qmax) * vs).to(q.dtype)
+                kqe = kq.repeat_interleave(n_rep, dim=1) if n_rep > 1 else kq
+                vqe = vq.repeat_interleave(n_rep, dim=1) if n_rep > 1 else vq
+                scq = torch.matmul(q.float(), kqe.float().transpose(-1, -2)) * float(inputs.scaling)
+                prq = torch.softmax(scq.masked_fill(~valid.unsqueeze(1), float("-inf")), dim=-1).to(q.dtype)
+                oq = torch.matmul(prq, vqe)
+                qerr_map[lid][pr_name] = round(float(torch.linalg.norm((oq - ref_out).float()).item()) / ref_norm, 6)
+            return ref_res
+
+        adapter.set_attention_backend(_sig_bk)
+        with torch.inference_mode():
+            _ = model(input_ids=cal_ids, use_cache=False)
+    finally:
+        adapter.uninstall(model)
+        for p, flag in saved_req.items():
+            p.requires_grad_(flag)
+
+    out_profiles: list[MultiSignalLayerProfile] = []
+    for lid in full_layers:
+        lp = lp_map[lid]
+        out_profiles.append(
+            MultiSignalLayerProfile(
+                layer_idx=lid,
+                head_dim=int(lp.head_dim or 64),
+                num_kv_heads=int(lp.num_kv_heads or 1),
+                attention_k_eq_v=bool(lp.k_eq_v_shared_proj) and not bool(lp.is_native_kv_shared),
+                gradient_weight=grad_w[lid],
+                attention_entropy=ent_map[lid],
+                k_for_95pct_mass=k95_map[lid],
+                output_error_by_k=err_k_map[lid],
+                quant_error_by_prec=qerr_map[lid],
+            )
+        )
+    return out_profiles
+
+
+def compare_four_allocation_policies(
+    profiles: Sequence[MultiSignalLayerProfile],
+    *,
+    seq_len: int,
+    candidate_k_grid: Sequence[int],
+    total_k_budget: int,
+    max_total_kv_bytes: int | None = None,
+) -> dict[str, Any]:
+    """P0 Section 8 — Compare A (Uniform K), B (Fixed Nonuniform Control), C (Measured Adaptive K), D (Joint Adaptive K+Precision)."""
+    layers = sorted(profiles, key=lambda p: p.layer_idx)
+    n_l = len(layers)
+    grid = sorted(set(int(k) for k in candidate_k_grid))
+    k_uni = min(grid, key=lambda g: abs(g * n_l - total_k_budget))
+    if k_uni * n_l > total_k_budget:
+        k_uni = grid[0]
+
+    # A: Uniform K (uniform int8)
+    pol_a = optimize_joint_budget_and_precision(
+        layers, seq_len=seq_len, candidate_k_grid=[k_uni], allowed_precisions=("int8",),
+        max_total_k=total_k_budget, max_total_kv_bytes=max_total_kv_bytes,
+    )
+    # B: Fixed alternating nonuniform control (non-data-driven baseline)
+    hi_k = grid[-1]
+    lo_k = grid[0]
+    fixed_k_map: dict[int, int] = {}
+    rem = int(total_k_budget) - lo_k * n_l
+    for i, lp in enumerate(layers):
+        add = (hi_k - lo_k) if (i % 2 == 0 and rem >= (hi_k - lo_k)) else 0
+        fixed_k_map[lp.layer_idx] = lo_k + add
+        rem -= add
+    # C: Measured Adaptive K (fixed precision int8)
+    pol_c = optimize_joint_budget_and_precision(
+        layers, seq_len=seq_len, candidate_k_grid=grid, allowed_precisions=("int8",),
+        max_total_k=total_k_budget, max_total_kv_bytes=max_total_kv_bytes,
+    )
+    # D: Joint Adaptive K + Mixed Precision ({bf16, int8, int4})
+    pol_d = optimize_joint_budget_and_precision(
+        layers, seq_len=seq_len, candidate_k_grid=grid, allowed_precisions=("bf16", "int8", "int4"),
+        max_total_k=total_k_budget, max_total_kv_bytes=max_total_kv_bytes,
+    )
+    return {
+        "schema": "hhsa_section8_four_policy_comparison_v1",
+        "A_uniform_k_int8": pol_a.to_dict(),
+        "B_fixed_nonuniform_control_k": fixed_k_map,
+        "C_measured_adaptive_k_int8": pol_c.to_dict(),
+        "D_joint_adaptive_k_and_precision": pol_d.to_dict(),
+    }

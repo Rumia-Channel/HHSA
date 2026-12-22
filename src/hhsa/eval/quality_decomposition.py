@@ -384,16 +384,19 @@ def compare_six_teacher_signals(
     o_norm = float(torch.linalg.norm(o).item())
     g_out = grad_output.float() if grad_output is not None else (o / max(1e-9, o_norm))
 
-    # Verify exact single-token leave-one-out algebraic identity: ||o - o_{-j}|| == p_j/(1-p_j) * ||v_j - o||
-    p_safe = p.clamp(max=1.0 - 1e-6)
-    exact_formula_tok = (p_safe / (1.0 - p_safe)) * torch.linalg.norm(vf - o.unsqueeze(1), dim=-1)  # [H, tk_eff]
-    # Direct recomputation on token j=0 to prove numerical identity!
+    # Verify exact single-token leave-one-out algebraic identity in float64: ||o - o_{-j}|| == p_j/(1-p_j) * ||v_j - o||
+    p64 = p.double()
+    v64 = vf.double()
+    o64 = torch.einsum("ht,htd->hd", p64, v64)
+    p64_safe = p64.clamp(max=1.0 - 1e-12)
+    exact_formula_tok64 = (p64_safe / (1.0 - p64_safe)) * torch.linalg.norm(v64 - o64.unsqueeze(1), dim=-1)
+    exact_formula_tok = exact_formula_tok64.float()
     mask0 = torch.ones((tk_eff,), dtype=torch.bool, device=p.device)
     mask0[0] = False
-    p_wo0 = p[:, mask0] / p[:, mask0].sum(dim=-1, keepdim=True).clamp(min=1e-9)
-    o_wo0 = torch.einsum("ht,htd->hd", p_wo0, vf[:, mask0, :])
-    direct_loo0 = torch.linalg.norm(o - o_wo0, dim=-1)
-    formula_identity_max_diff = float((direct_loo0 - exact_formula_tok[:, 0]).abs().max().item())
+    p_wo0 = p64[:, mask0] / p64[:, mask0].sum(dim=-1, keepdim=True).clamp(min=1e-15)
+    o_wo0 = torch.einsum("ht,htd->hd", p_wo0, v64[:, mask0, :])
+    direct_loo0 = torch.linalg.norm(o64 - o_wo0, dim=-1)
+    formula_identity_max_diff = float((direct_loo0 - exact_formula_tok64[:, 0]).abs().max().item())
 
     # Signal A: Attention probability mass
     sig_a = p.view(h, n_blk, r).sum(dim=-1).mean(dim=0)  # [n_blk]
@@ -452,4 +455,92 @@ def compare_six_teacher_signals(
             "ONLY Signal F (Learned Indexer) is computable at inference time without full Dense attention!"
         ),
         "signals": signals,
+    }
+
+
+def extract_real_teacher_signals_from_model(
+    model: nn.Module,
+    adapter: Any,
+    profile: ArchitectureProfile,
+    input_ids: torch.Tensor,
+    *,
+    learned_indexer: nn.Module | None = None,
+    block_size: int = 4,
+    k_blocks: int = 4,
+) -> dict[str, Any]:
+    """P0 Section 7 — Extract REAL (probs, v, dL/do, learned_block_scores) from live model forwards (ZERO torch.randn!)."""
+    full_layers = profile.full_attention_layers
+    saved_req = {p: p.requires_grad for p in model.parameters()}
+    for p in model.parameters():
+        p.requires_grad_(False)
+
+    captured: dict[int, dict[str, Any]] = {}
+
+    def _capture_backend(inputs: AttentionInputs, qcs: int | None = None, obs: Any = None) -> AttentionOutput:
+        lid = int(inputs.layer_idx)
+        res = dense_attention_reference(inputs, qcs, obs)
+        # Attach gradient hook to attention output `o` on last query token for Signal E (dL/do)!
+        act = res.output.detach().clone().requires_grad_(True)
+        q, k, v = inputs.query, inputs.key, inputs.value
+        hq, hkv = int(q.shape[1]), int(k.shape[1])
+        n_rep = hq // hkv
+        k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+        v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+        q_last = q[0, :, -1:, :].float()
+        scores_last = torch.matmul(q_last, k_exp[0].float().transpose(-1, -2)) * float(inputs.scaling)
+        probs_last = torch.softmax(scores_last.squeeze(1), dim=-1)  # [Hq, Tk]
+
+        learned_sc: torch.Tensor | None = None
+        if learned_indexer is not None and inputs.hidden_states is not None:
+            with torch.no_grad():
+                tk = int(k.shape[2])
+                n_blk = tk // block_size
+                if n_blk >= 2:
+                    h_in = inputs.hidden_states[:, : n_blk * block_size, :]
+                    q_i = learned_indexer.project_q(lid, h_in[:, -1:, :]).float()  # [1, 1, d_idx]
+                    k_i = learned_indexer.project_k(lid, h_in).float().view(1, n_blk, block_size, -1).mean(dim=2)
+                    learned_sc = (torch.matmul(q_i, k_i.transpose(-1, -2))[0, 0] / (float(k_i.shape[-1]) ** 0.5)).detach().cpu()
+
+        captured[lid] = {
+            "act": act,
+            "probs_last": probs_last.detach().cpu(),
+            "v_exp": v_exp[0].detach().float().cpu(),
+            "learned_sc": learned_sc,
+        }
+        return AttentionOutput(output=act, diagnostics=res.diagnostics)
+
+    adapter.install(model)
+    try:
+        adapter.set_attention_backend(_capture_backend)
+        with torch.enable_grad():
+            logits = model(input_ids=input_ids, use_cache=False).logits
+            loss = F.cross_entropy(logits[:, :-1, :].float().reshape(-1, logits.shape[-1]), input_ids[:, 1:].reshape(-1))
+            loss.backward()
+    finally:
+        adapter.uninstall(model)
+        for p, flag in saved_req.items():
+            p.requires_grad_(flag)
+
+    per_layer: dict[str, Any] = {}
+    for lid in full_layers:
+        if lid not in captured:
+            continue
+        cap = captured[lid]
+        act_g = cap["act"].grad
+        grad_last = act_g[0, :, -1, :].detach().float().cpu() if act_g is not None else None
+        per_layer[str(lid)] = compare_six_teacher_signals(
+            cap["probs_last"],
+            cap["v_exp"],
+            block_size=block_size,
+            k_blocks=k_blocks,
+            grad_output=grad_last,
+            learned_block_scores=cap["learned_sc"],
+        )
+
+    return {
+        "schema": "hhsa_real_model_six_teacher_signals_v1",
+        "uses_real_model_activations": True,
+        "uses_synthetic_randn": False,
+        "seq_len": int(input_ids.shape[1]),
+        "per_layer": per_layer,
     }

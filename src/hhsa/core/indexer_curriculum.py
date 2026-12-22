@@ -355,3 +355,136 @@ class MultiStageIndexerTrainer:
             train_metrics=train_metrics,
         )
         return {"checkpoint": ckpt_meta, "train_metrics": train_metrics}
+
+
+# P0 Section 9 — 5-Stage Curriculum Presets (2K-8K -> 8K-32K -> 32K-64K -> 64K-128K -> 128K-256K)
+FIVE_STAGE_CURRICULUM_PRESETS: tuple[CurriculumStageConfig, ...] = (
+    CurriculumStageConfig("stage1_2k_8k", max_seq_len=8192, steps=120, lr=3e-3, kl_weight=1.0, ranking_weight=0.35, value_norm_mix=0.50),
+    CurriculumStageConfig("stage2_8k_32k", max_seq_len=32768, steps=100, lr=2e-3, kl_weight=1.0, ranking_weight=0.35, value_norm_mix=0.50),
+    CurriculumStageConfig("stage3_32k_64k", max_seq_len=65536, steps=80, lr=1.5e-3, kl_weight=1.0, ranking_weight=0.40, value_norm_mix=0.50),
+    CurriculumStageConfig("stage4_64k_128k", max_seq_len=131072, steps=60, lr=1e-3, kl_weight=1.0, ranking_weight=0.40, value_norm_mix=0.50),
+    CurriculumStageConfig("stage5_128k_256k", max_seq_len=262144, steps=40, lr=5e-4, kl_weight=1.0, ranking_weight=0.45, value_norm_mix=0.50),
+)
+
+
+def compute_sampled_chunked_teacher_targets(
+    q: torch.Tensor,          # [B, Hq, Tq, D]
+    k: torch.Tensor,          # [B, Hkv, Tk, D]
+    v: torch.Tensor,          # [B, Hkv, Tk, D]
+    *,
+    scaling: float,
+    block_size: int = 4,
+    num_sampled_queries: int = 32,
+    kv_chunk_size: int = 1024,
+    value_norm_mix: float = 0.50,
+    seed: int = 42,
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """P0 Section 9 — O(Q_samp * Tk) Streaming Online-Softmax Teacher Supervision (ZERO [B, H, S, S] materialization at 256K!).
+
+    Samples `num_sampled_queries` query positions (combining tail + uniformly spaced positions across context)
+    and computes exact block-level attention-mass + value-norm teacher targets via chunked streaming LSE!
+    """
+    _b, hq, tq, _d = q.shape
+    hkv, tk = int(k.shape[1]), int(k.shape[2])
+    r = max(1, int(block_size))
+    n_blk = tk // r
+    if n_blk < 2:
+        raise ValueError(f"Sequence too short for block teacher (tk={tk}, r={r})")
+    tk_eff = n_blk * r
+    n_rep = hq // hkv
+
+    # Deterministic query sampling (always includes final positions + spaced long-range queries)
+    qs = min(tq, max(1, int(num_sampled_queries)))
+    q_idx = torch.linspace(max(0, tq - min(tq, max(qs * 4, 16))), tq - 1, steps=qs, device=q.device).long().unique()
+    q_sel = q[0, :, q_idx, :].float()  # [Hq, Qs, D]
+    n_qs = int(q_idx.numel())
+    q_abs = (tk - tq) + q_idx  # logical absolute query positions
+
+    # Pass 1: Streaming Online LSE over KV chunks (memory O(Qs * kv_chunk_size), NEVER O(S^2)!)
+    lse = torch.full((hq, n_qs), float("-inf"), device=q.device, dtype=torch.float32)
+    c_sz = max(r, (int(kv_chunk_size) // r) * r)
+    for start in range(0, tk_eff, c_sz):
+        end = min(tk_eff, start + c_sz)
+        kc = k[0, :, start:end, :].float()
+        if n_rep > 1:
+            kc = kc.repeat_interleave(n_rep, dim=0)
+        sc = torch.matmul(q_sel, kc.transpose(-1, -2)) * float(scaling)  # [Hq, Qs, chunk]
+        k_abs = torch.arange(start, end, device=q.device)
+        cm = k_abs[None, :] <= q_abs[:, None]
+        sc = sc.masked_fill(~cm.unsqueeze(0), float("-inf"))
+        lse = torch.logaddexp(lse, torch.logsumexp(sc, dim=-1))
+
+    # Pass 2: Accumulate exact block mass & value-norm weighted block mass chunk-by-chunk!
+    mass_blk = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
+    out_blk = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
+    for start in range(0, tk_eff, c_sz):
+        end = min(tk_eff, start + c_sz)
+        kc = k[0, :, start:end, :].float()
+        vc = v[0, :, start:end, :].float()
+        if n_rep > 1:
+            kc = kc.repeat_interleave(n_rep, dim=0)
+            vc = vc.repeat_interleave(n_rep, dim=0)
+        sc = torch.matmul(q_sel, kc.transpose(-1, -2)) * float(scaling)
+        k_abs = torch.arange(start, end, device=q.device)
+        cm = k_abs[None, :] <= q_abs[:, None]
+        probs = torch.where(cm.unsqueeze(0), torch.exp(sc - lse.unsqueeze(-1)), torch.zeros_like(sc))  # [Hq, Qs, chunk]
+        vn = torch.linalg.norm(vc, dim=-1).unsqueeze(1)  # [Hq, 1, chunk]
+        b0, b1 = start // r, end // r
+        mass_blk[:, b0:b1] = probs.mean(dim=0).view(n_qs, b1 - b0, r).sum(dim=-1)
+        out_blk[:, b0:b1] = (probs * vn).mean(dim=0).view(n_qs, b1 - b0, r).sum(dim=-1)
+
+    mass_blk = mass_blk / mass_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    out_blk = out_blk / out_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    blended = (1.0 - float(value_norm_mix)) * mass_blk + float(value_norm_mix) * out_blk
+    return q_idx, blended
+
+
+def build_data_scale_ablation_plan(
+    *,
+    doc_counts: Sequence[int] = (16, 64, 256, 1024),
+    fixed_optimizer_steps: int = 400,
+    tokens_per_doc_cap: int = 8192,
+) -> dict[str, Any]:
+    """P0 Section 9 — Controlled data-quantity vs optimizer-step ablation plan (separates corpus size from step count!)."""
+    arms = []
+    for n_docs in doc_counts:
+        arms.append({
+            "arm_id": f"scale_{n_docs}docs_fixed_{fixed_optimizer_steps}steps",
+            "num_train_docs": int(n_docs),
+            "fixed_optimizer_steps": int(fixed_optimizer_steps),
+            "max_tokens_per_doc": int(tokens_per_doc_cap),
+            "controls_for_optimizer_steps": True,
+            "epochs_equivalent": round(fixed_optimizer_steps / max(1, n_docs), 2),
+        })
+    return {
+        "schema": "hhsa_section9_data_scale_ablation_plan_v1",
+        "purpose": "Isolate training-document diversity effect (16/64/256/1024 docs) from optimizer-step count by holding optimizer_steps constant.",
+        "arms": arms,
+    }
+
+
+def load_corpus_v3_split_examples(
+    jsonl_gz_path: Path,
+    tokenizer: Any,
+    *,
+    max_docs: int = 32,
+    max_seq_len: int = 4096,
+) -> list[CurriculumExample]:
+    """Stream real tokenized `CurriculumExample` records directly from `data/train_corpus_v3/*.jsonl.gz`."""
+    import gzip, json
+
+    if "test.jsonl" in str(jsonl_gz_path):
+        raise PermissionError("Refusing to load sealed test.jsonl into curriculum trainer!")
+    out: list[CurriculumExample] = []
+    with gzip.open(jsonl_gz_path, "rt", encoding="utf-8") as f:
+        for line in f:
+            if len(out) >= max_docs:
+                break
+            row = json.loads(line)
+            txt = row.get("text", "")
+            if not txt:
+                continue
+            ids = tokenizer(txt, add_special_tokens=False, truncation=True, max_length=max_seq_len, return_tensors="pt").input_ids
+            if ids.shape[1] >= 16:
+                out.append(CurriculumExample(input_ids=ids, domain=str(row.get("language", "en"))))
+    return out

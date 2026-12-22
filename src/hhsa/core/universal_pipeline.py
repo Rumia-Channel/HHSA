@@ -36,6 +36,10 @@ from hhsa.adapters.hybrid import (
     Qwen35Adapter,
 )
 from hhsa.adapters.qwen3 import Qwen3Adapter
+from hhsa.cache.incremental_block_indexer_cache import (
+    BlockStoragePrecision,
+    UniversalIncrementalBlockIndexerCache,
+)
 from hhsa.cache.universal_static_cache import (
     UniversalHFCacheBridge,
     UniversalStaticCache,
@@ -489,6 +493,7 @@ class UniversalSparseAttentionBackend:
         indexer_module: nn.Module | None = None,
         indexer_checkpoint_sha256: str | None = None,
         backbone_fingerprint: str | None = None,
+        indexer_cache_precision: BlockStoragePrecision = "fp32",
     ) -> None:
         self.profile = profile
         self.policy = policy
@@ -499,6 +504,7 @@ class UniversalSparseAttentionBackend:
         self.requested_scorer: ScorerMode = requested_scorer
         self.indexer_module = indexer_module
         self.indexer_checkpoint_sha256 = indexer_checkpoint_sha256
+        self.indexer_cache_precision: BlockStoragePrecision = indexer_cache_precision
 
         # Fail-closed validation at construction time!
         if self.requested_scorer not in ("learned_indexer", "attention_mass_oracle"):
@@ -515,7 +521,8 @@ class UniversalSparseAttentionBackend:
 
         self.audit = ExecutionAuditLedger()
         self._layer_profiles = {lp.layer_idx: lp for lp in profile.layers}
-        self._indexer_key_store: dict[tuple[str, int], torch.Tensor] = {}
+        # P0 Section 6: O(S/r) UniversalIncrementalBlockIndexerCache per request (ZERO per-token torch.cat!)
+        self._inc_indexer_caches: dict[str, UniversalIncrementalBlockIndexerCache] = {}
         self._rope_tables: dict[tuple[torch.device, int, float, float], tuple[torch.Tensor, torch.Tensor]] = {}
         self._last_output_rel_l2: dict[int, list[float]] = {}
         self.measure_output_error: bool = False
@@ -549,9 +556,17 @@ class UniversalSparseAttentionBackend:
         return tbl
 
     def reset_caches(self) -> None:
-        self._indexer_key_store.clear()
+        for ic in self._inc_indexer_caches.values():
+            ic.reset()
+        self._inc_indexer_caches.clear()
         if self.runtime_static_cache is not None:
             self.runtime_static_cache.reset()
+
+    def incremental_indexer_memory_summary(self) -> dict[str, Any]:
+        if not self._inc_indexer_caches:
+            return {"active": False, "total_active_bytes": 0}
+        first = next(iter(self._inc_indexer_caches.values()))
+        return {"active": True, **first.memory_bytes()}
 
     def _select_slots(
         self,
@@ -563,14 +578,43 @@ class UniversalSparseAttentionBackend:
         inputs: AttentionInputs,
         k_budget: int,
     ) -> tuple[torch.Tensor, str, int, int, int, int]:
-        """Execute ONLY the requested scorer (zero silent oracle fallback!)."""
+        """Execute ONLY the requested scorer (zero silent oracle fallback! Uses O(S/r) Incremental Block Cache!)."""
         tk = int(k_hist.shape[2])
         if self.requested_scorer == "learned_indexer":
             if self.indexer_module is None:
                 raise InvalidIndexerCheckpointError("learned_indexer missing at call time")
             if inputs.hidden_states is None:
                 raise RuntimeError(f"learned_indexer on layer {l_idx} requires hidden_states")
-            req_key = (inputs.request_id or "stateless", l_idx)
+            if inputs.request_id is not None:
+                ic = self._inc_indexer_caches.get(inputs.request_id)
+                if ic is None:
+                    d_idx_val = int(getattr(self.indexer_module, "d_idx", 128))
+                    ic = UniversalIncrementalBlockIndexerCache(
+                        self.profile.full_attention_layers,
+                        d_idx=d_idx_val,
+                        block_size=self.block_size,
+                        max_seq_len=max(self.max_seq_len, tk + 64),
+                        batch_size=int(q.shape[0]),
+                        precision=self.indexer_cache_precision,
+                        device=q.device,
+                    )
+                    self._inc_indexer_caches[inputs.request_id] = ic
+                q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                # Reset slot if new stateless pass started on same request_id
+                cur_toks = ic._slots[l_idx].total_tokens
+                if cur_toks + int(k_new.shape[1]) != tk:
+                    if int(k_new.shape[1]) == tk:
+                        ic.rollback_to_block_boundary(0)
+                    else:
+                        raise RuntimeError(f"IncrementalBlockIndexerCache desync on L{l_idx}: cur={cur_toks}, new={k_new.shape[1]}, tk={tk}")
+                ic.append_keys(l_idx, k_new)
+                keep_mask, _blk_sc = ic.score_and_select_causal(
+                    l_idx, q_idx, valid, k_budget=k_budget, query_positions=inputs.query_positions
+                )
+                return keep_mask, "learned_indexer", 1, 0, 1, 1
+
+            # Stateless pass (use_cache=False): call canonical select_learned_indexer_slots directly!
             keep_mask, _blk_sc, calls = select_learned_indexer_slots(
                 self.indexer_module,
                 l_idx,
@@ -580,8 +624,6 @@ class UniversalSparseAttentionBackend:
                 k_budget=k_budget,
                 block_size=self.block_size,
                 query_positions=inputs.query_positions,
-                key_history_store=(self._indexer_key_store if inputs.request_id is not None else None),
-                request_key=(req_key if inputs.request_id is not None else None),
             )
             return keep_mask, "learned_indexer", 1, 0, calls["project_q_calls"], calls["project_k_calls"]
 
@@ -1397,6 +1439,46 @@ def run_universal_hhsa_pipeline(
             "moe_sparse_routing_drift": moe_sparse_drift if profile.is_moe else None,
         },
     }
+
+
+def evaluate_model_nll_chunked(
+    model: nn.Module,
+    input_ids: torch.Tensor,
+    *,
+    chunk_size: int = 256,
+    runtime_static_cache: UniversalStaticCache | None = None,
+    keep_tail_logits_only: bool = True,
+) -> tuple[float, int]:
+    """Chunked causal LM NLL evaluation using UniversalHFCacheBridge when runtime_static_cache is provided (ZERO HF BF16 shadow!)."""
+    seq_len = int(input_ids.shape[1])
+    if seq_len < 2:
+        raise ValueError("input_ids must have length >= 2")
+    cs = max(1, int(chunk_size))
+    cache: Any = UniversalHFCacheBridge(runtime_static_cache) if runtime_static_cache is not None else None
+    tot_loss = 0.0
+    tot_toks = 0
+    prev_last_logit: torch.Tensor | None = None
+    with torch.inference_mode():
+        for start in range(0, seq_len, cs):
+            end = min(seq_len, start + cs)
+            chunk = input_ids[:, start:end]
+            kw = {"cache": cache} if (cache is not None and "Unified" in type(model).__name__) else ({"past_key_values": cache} if cache is not None else {})
+            out = model(input_ids=chunk, use_cache=True, **kw)
+            logits = out.logits.float()
+            if cache is None:
+                cache = getattr(out, "past_key_values", None) or getattr(out, "cache", None)
+            if prev_last_logit is not None:
+                tot_loss += float(F.cross_entropy(prev_last_logit, chunk[:, 0], reduction="sum").item())
+                tot_toks += int(chunk.shape[0])
+            if end - start >= 2:
+                tot_loss += float(
+                    F.cross_entropy(logits[:, :-1, :].reshape(-1, logits.shape[-1]), chunk[:, 1:].reshape(-1), reduction="sum").item()
+                )
+                tot_toks += int((end - start - 1) * chunk.shape[0])
+            prev_last_logit = logits[:, -1, :].detach()
+            if keep_tail_logits_only:
+                del out, logits
+    return tot_loss / max(1, tot_toks), tot_toks
 
 
 def run_universal_long_context_eval(

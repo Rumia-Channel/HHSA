@@ -1,0 +1,291 @@
+{
+  "schema": "hhsa_train_corpus_v3_manifest_v1",
+  "seed": 42,
+  "preprocessing_version": "hhsa_corpus_v3_preproc_1.0",
+  "pinned_tokenizers": {
+    "qwen35_9b": {
+      "repo": "Qwen/Qwen3.5-9B-Base",
+      "revision": "68c46c4b3498877f3ef123c856ecfde50c39f404"
+    },
+    "gemma4_e2b": {
+      "repo": "google/gemma-4-E2B-it-qat-q4_0-unquantized",
+      "revision": "6befbaca7398925921802abd1f277b495b78b738"
+    },
+    "gemma4_12b": {
+      "repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+      "revision": "b6ed86275a6a5735884e208bfed95b445a684ca2"
+    },
+    "gemma4_26b": {
+      "repo": "google/gemma-4-26B-A4B-it-qat-q4_0-unquantized",
+      "revision": "f1e06dc520982d9b9edd76859fdb7ab209449949"
+    }
+  },
+  "long_term_target_tokens": 100000000,
+  "initial_subset_minimum_tokens": 20000000,
+  "actual_verified_docs": 1167,
+  "actual_verified_tokens_gemma4": 26458763,
+  "actual_verified_tokens_qwen35_9b": 25816311,
+  "plus_reusable_train_corpus_v2_tokens_qwen": 16479215,
+  "repetition_used_for_length_extension": false,
+  "source_fetch_status": {
+    "aozorabunko_ja": {
+      "status": "ok",
+      "fetched_raw": 106,
+      "seconds": 18.0
+    },
+    "finepdfs_ja": {
+      "status": "ok",
+      "fetched_raw": 160,
+      "seconds": 3.9
+    },
+    "finepdfs_en": {
+      "status": "ok",
+      "fetched_raw": 160,
+      "seconds": 3.6
+    },
+    "pg19_train_en": {
+      "status": "ok",
+      "fetched_raw": 65,
+      "seconds": 5.4
+    },
+    "loc_en": {
+      "status": "ok",
+      "fetched_raw": 45,
+      "seconds": 2.0
+    },
+    "kokkai_ja": {
+      "status": "ok",
+      "fetched_raw": 73,
+      "seconds": 24.5
+    },
+    "stackexchange_en": {
+      "status": "ok",
+      "fetched_raw": 140,
+      "seconds": 2.5
+    },
+    "wikipedia_ja": {
+      "status": "ok",
+      "fetched_raw": 120,
+      "seconds": 2.0
+    },
+    "wikipedia_en": {
+      "status": "ok",
+      "fetched_raw": 120,
+      "seconds": 1.7
+    },
+    "fineweb_edu_en": {
+      "status": "ok",
+      "fetched_raw": 110,
+      "seconds": 2.0
+    },
+    "codeparrot_code": {
+      "status": "ok",
+      "fetched_raw": 140,
+      "seconds": 1.0
+    }
+  },
+  "splits_doc_counts": {
+    "cal_train": 89,
+    "cal_val": 78,
+    "dev_long": 34,
+    "dev_screening": 16,
+    "reserved_future_holdout": 55,
+    "train_fit": 895
+  },
+  "splits_tokens_gemma4": {
+    "cal_train": 1204737,
+    "cal_val": 2184302,
+    "dev_long": 1521802,
+    "dev_screening": 2639548,
+    "reserved_future_holdout": 1057957,
+    "train_fit": 17850417
+  },
+  "file_sha256": {
+    "train_fit.jsonl.gz": "1008e4bad73b784eebf9530bebbd4d4c3eb26f4e03fe3210d98a0d546cd695ee",
+    "cal_train.jsonl.gz": "3db3874ab5299f98c82f28719cfe843f784bc15c0034fb5dd6589acb030c193d",
+    "cal_val.jsonl.gz": "bcc6be6902d2f33134755baf951bb312f248be0a15dd986b35453351668e91a9",
+    "reserved_future_holdout.jsonl.gz": "e6cb205ff5b1649d25b2a618dad636a2d10059f9228f5e39679ce0383b259f51"
+  },
+  "by_domain": {
+    "en_fineweb_edu": {
+      "num_docs": 109,
+      "tokens_qwen35_9b": 887414,
+      "tokens_gemma4": 867677,
+      "doc_types": {
+        "A_natural_single": 109
+      }
+    },
+    "en_long_book": {
+      "num_docs": 100,
+      "tokens_qwen35_9b": 6949238,
+      "tokens_gemma4": 6872630,
+      "doc_types": {
+        "A_natural_single": 100
+      }
+    },
+    "en_technical_pdf": {
+      "num_docs": 157,
+      "tokens_qwen35_9b": 2120858,
+      "tokens_gemma4": 2094877,
+      "doc_types": {
+        "A_natural_single": 157
+      }
+    },
+    "en_wikipedia": {
+      "num_docs": 115,
+      "tokens_qwen35_9b": 1224604,
+      "tokens_gemma4": 1197845,
+      "doc_types": {
+        "A_natural_single": 115
+      }
+    },
+    "ja_literature": {
+      "num_docs": 93,
+      "tokens_qwen35_9b": 7462683,
+      "tokens_gemma4": 7868182,
+      "doc_types": {
+        "A_natural_single": 85,
+        "B_ordered_multi_volume": 8
+      }
+    },
+    "ja_parliamentary_dialogue": {
+      "num_docs": 73,
+      "tokens_qwen35_9b": 1789037,
+      "tokens_gemma4": 2053703,
+      "doc_types": {
+        "A_natural_single": 73
+      }
+    },
+    "ja_technical_pdf": {
+      "num_docs": 144,
+      "tokens_qwen35_9b": 2426140,
+      "tokens_gemma4": 2411658,
+      "doc_types": {
+        "A_natural_single": 144
+      }
+    },
+    "ja_wikipedia": {
+      "num_docs": 119,
+      "tokens_qwen35_9b": 1750464,
+      "tokens_gemma4": 1763421,
+      "doc_types": {
+        "A_natural_single": 119
+      }
+    },
+    "source_code": {
+      "num_docs": 119,
+      "tokens_qwen35_9b": 841294,
+      "tokens_gemma4": 959898,
+      "doc_types": {
+        "A_natural_single": 119
+      }
+    },
+    "technical_qa": {
+      "num_docs": 138,
+      "tokens_qwen35_9b": 364579,
+      "tokens_gemma4": 368872,
+      "doc_types": {
+        "A_natural_single": 138
+      }
+    }
+  },
+  "by_doc_type": {
+    "A_natural_single": {
+      "num_docs": 1159,
+      "tokens_gemma4": 21432695,
+      "tokens_qwen35_9b": 21068119
+    },
+    "B_ordered_multi_volume": {
+      "num_docs": 8,
+      "tokens_gemma4": 5026068,
+      "tokens_qwen35_9b": 4748192
+    }
+  },
+  "length_histograms_by_tokenizer_and_language": {
+    "tokens_qwen35_9b": {
+      "overall": {
+        "count": 1167,
+        "total_tokens": 25816311,
+        "ge_8k": 712,
+        "ge_16k": 363,
+        "ge_32k": 131,
+        "ge_64k": 62,
+        "ge_128k": 22,
+        "ge_256k": 4
+      },
+      "en": {
+        "count": 619,
+        "total_tokens": 11546693,
+        "ge_8k": 300,
+        "ge_16k": 154,
+        "ge_32k": 78,
+        "ge_64k": 46,
+        "ge_128k": 11,
+        "ge_256k": 1
+      },
+      "ja": {
+        "count": 429,
+        "total_tokens": 13428324,
+        "ge_8k": 384,
+        "ge_16k": 200,
+        "ge_32k": 52,
+        "ge_64k": 16,
+        "ge_128k": 11,
+        "ge_256k": 3
+      },
+      "code": {
+        "count": 119,
+        "total_tokens": 841294,
+        "ge_8k": 28,
+        "ge_16k": 9,
+        "ge_32k": 1,
+        "ge_64k": 0,
+        "ge_128k": 0,
+        "ge_256k": 0
+      }
+    },
+    "tokens_gemma4": {
+      "overall": {
+        "count": 1167,
+        "total_tokens": 26458763,
+        "ge_8k": 715,
+        "ge_16k": 365,
+        "ge_32k": 142,
+        "ge_64k": 62,
+        "ge_128k": 23,
+        "ge_256k": 3
+      },
+      "en": {
+        "count": 619,
+        "total_tokens": 11401901,
+        "ge_8k": 296,
+        "ge_16k": 152,
+        "ge_32k": 77,
+        "ge_64k": 44,
+        "ge_128k": 12,
+        "ge_256k": 0
+      },
+      "ja": {
+        "count": 429,
+        "total_tokens": 14096964,
+        "ge_8k": 385,
+        "ge_16k": 202,
+        "ge_32k": 64,
+        "ge_64k": 17,
+        "ge_128k": 11,
+        "ge_256k": 3
+      },
+      "code": {
+        "count": 119,
+        "total_tokens": 959898,
+        "ge_8k": 34,
+        "ge_16k": 11,
+        "ge_32k": 1,
+        "ge_64k": 1,
+        "ge_128k": 0,
+        "ge_256k": 0
+      }
+    }
+  },
+  "sealed_test_overlap_verdict": "excluded_by_split_and_manifest_metadata_only_sealed_test_unopened"
+}

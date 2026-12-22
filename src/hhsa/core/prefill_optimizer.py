@@ -209,3 +209,124 @@ def benchmark_legacy_vs_fused_prefill_cpu(
         "cache_populated_len": sc.get_seq_length(0),
         "cache_active_bytes": sc.audit_memory_ownership()["total_active_bytes"],
     }
+
+
+def benchmark_gpu_prefill_on_real_model(
+    model: Any,
+    profile: Any,
+    input_ids_by_len: dict[int, torch.Tensor],
+    *,
+    chunk_size: int = 512,
+    device: torch.device | str = "cuda:0",
+) -> dict[str, Any]:
+    """P0 Section 10 — Real CUDA Prefill Benchmark comparing Native Dense vs Legacy Expanded HHSA vs Fused GQA HHSA.
+
+    Uses REAL model hidden states, projections, and KV tensors on CUDA (never CPU synthetic 128-token mock!).
+    """
+    dev = torch.device(device)
+    if dev.type != "cuda":
+        raise RuntimeError("benchmark_gpu_prefill_on_real_model requires a CUDA device")
+    from hhsa.adapters.hybrid import Gemma4Adapter
+    from hhsa.cache.universal_static_cache import UniversalStaticCache
+    from hhsa.core.contracts import AttentionInputs, AttentionOutput
+
+    adapter = Gemma4Adapter()
+    results: dict[str, Any] = {}
+    model_dtype = next(model.parameters()).dtype
+
+    for s_len, ids in sorted(input_ids_by_len.items()):
+        ids_d = ids[:, :s_len].to(dev)
+        entry: dict[str, Any] = {"seq_len": int(s_len), "chunk_size": int(chunk_size)}
+
+        # 1. Native Dense chunked prefill
+        torch.cuda.empty_cache()
+        torch.cuda.reset_peak_memory_stats(dev)
+        torch.cuda.synchronize(dev)
+        t0 = time.perf_counter()
+        cache = None
+        with torch.inference_mode():
+            for st in range(0, s_len, chunk_size):
+                kw = {"cache": cache} if cache is not None else {}
+                out = model(input_ids=ids_d[:, st : min(s_len, st + chunk_size)], use_cache=True, **kw)
+                if cache is None:
+                    cache = getattr(out, "cache", None) or out.past_key_values
+                del out
+        torch.cuda.synchronize(dev)
+        nat_ms = (time.perf_counter() - t0) * 1000.0
+        entry["native_dense_ttft_ms"] = round(nat_ms, 2)
+        entry["native_dense_peak_alloc_mib"] = round(torch.cuda.max_memory_allocated(dev) / (1024**2), 2)
+        del cache
+        torch.cuda.empty_cache()
+
+        # 2. Legacy HHSA (repeat_interleave + q_sub=64 loop) vs 3. Fused GQA HHSA (enable_gqa=True + UniversalStaticCache!)
+        for mode_name, use_fused in (("legacy_expanded_hhsa", False), ("fused_gqa_hhsa", True)):
+            sc = UniversalStaticCache.from_architecture_profile(
+                profile,
+                kv_precision_by_layer={l: "shared_proj_int8" for l in profile.full_attention_layers},
+                max_seq_len=s_len + 64,
+                device=dev,
+                dtype=model_dtype,
+            )
+
+            class _PrefillBenchBackend:
+                requires_shared_proj_p = True
+                def __call__(self, inputs: AttentionInputs, qcs: Any = None, obs: Any = None) -> AttentionOutput:
+                    lid = int(inputs.layer_idx)
+                    q, k, v = inputs.query, inputs.key, inputs.value
+                    tq, tk = int(q.shape[2]), int(k.shape[2])
+                    n_rep = int(q.shape[1]) // int(k.shape[1])
+                    if use_fused:
+                        out_t, _ = fused_dense_prefill_with_compressed_cache(
+                            q_chunk=q, k_chunk=k[:, :, -tq:, :], v_chunk=v[:, :, -tq:, :],
+                            k_history=k, v_history=v, scaling=inputs.scaling, layer_idx=lid,
+                            static_cache=sc, shared_proj_p_chunk=inputs.shared_proj_p,
+                        )
+                        return AttentionOutput(output=out_t, diagnostics={"mode": "fused"})
+                    # Legacy expanded repeat_interleave + q_sub=64 inner loop
+                    if inputs.shared_proj_p is not None:
+                        sc.prefill_chunk(lid, shared_proj_p=inputs.shared_proj_p)
+                    ke = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+                    ve = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+                    subs = []
+                    kp = inputs.key_positions[0]
+                    for qs in range(0, tq, 64):
+                        qe = min(tq, qs + 64)
+                        qp = inputs.query_positions[0, qs:qe]
+                        cm = (qp[:, None] >= kp[None, :]).view(1, 1, qe - qs, tk)
+                        subs.append(F.scaled_dot_product_attention(q[:, :, qs:qe, :], ke, ve, attn_mask=cm, scale=float(inputs.scaling)))
+                    return AttentionOutput(output=torch.cat(subs, dim=2), diagnostics={"mode": "legacy"})
+
+            adapter.install(model)
+            try:
+                adapter.set_attention_backend(_PrefillBenchBackend())
+                torch.cuda.empty_cache()
+                torch.cuda.reset_peak_memory_stats(dev)
+                torch.cuda.synchronize(dev)
+                t1 = time.perf_counter()
+                c2 = None
+                with torch.inference_mode():
+                    for st in range(0, s_len, chunk_size):
+                        kw = {"cache": c2} if c2 is not None else {}
+                        out = model(input_ids=ids_d[:, st : min(s_len, st + chunk_size)], use_cache=True, **kw)
+                        if c2 is None:
+                            c2 = getattr(out, "cache", None) or out.past_key_values
+                        del out
+                torch.cuda.synchronize(dev)
+                ms_val = (time.perf_counter() - t1) * 1000.0
+                entry[f"{mode_name}_ttft_ms"] = round(ms_val, 2)
+                entry[f"{mode_name}_peak_alloc_mib"] = round(torch.cuda.max_memory_allocated(dev) / (1024**2), 2)
+                del c2
+            finally:
+                adapter.uninstall(model)
+                del sc
+                torch.cuda.empty_cache()
+
+        entry["fused_speedup_vs_legacy_hhsa"] = round(
+            entry["legacy_expanded_hhsa_ttft_ms"] / max(1e-3, entry["fused_gqa_hhsa_ttft_ms"]), 2
+        )
+        entry["fused_vs_native_dense_ratio"] = round(
+            entry["fused_gqa_hhsa_ttft_ms"] / max(1e-3, entry["native_dense_ttft_ms"]), 2
+        )
+        results[str(s_len)] = entry
+
+    return {"schema": "hhsa_real_gpu_prefill_benchmark_v1", "device": str(dev), "lengths": results}

@@ -421,6 +421,17 @@ def run_fair_6arm_benchmark(
         "schema": "hhsa_fair_6arm_4stage_benchmark_v1",
         "device": str(dev),
         "gpu_speed_verified": (dev.type == "cuda"),
+        "whole_model_arm_a_vs_b_note": (
+            "SAME_BACKEND: Whole-model Arms A and B both execute unmodified native HF model.forward(); "
+            "the explicit-expansion vs non-expanded enable_gqa=True contrast is isolated in kernel_only_us and attention_layer_us."
+            if whole_model is not None
+            else "NOT_MEASURED"
+        ),
+        "evaluation_protocol": (
+            "formal_gen128_repeat5_warmup3"
+            if (whole_model_decode_steps >= 128 and iters >= 5 and warmup >= 3)
+            else f"smoke_decode{whole_model_decode_steps}_iters{iters}_warmup{warmup}"
+        ),
         "config": {
             "seq_len": seq_len,
             "k_tokens": k_tokens,
