@@ -224,8 +224,9 @@ def test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume(tmp_path:
     assert r1["manifest"]["status_counts"]["ok"] == 5
     # Verify Step 4 actually recorded REAL model teacher signals (uses_synthetic_randn == False!) & real 4-policy!
     s4_unit = json.loads((out_dir / "ledger" / "units" / "step4_10arm_quality_decomp_and_6teachers.json").read_text())
-    assert s4_unit["payload"]["six_teacher_signals_real_model"]["uses_synthetic_randn"] is False
-    assert "D_joint_adaptive_k_and_precision" in s4_unit["payload"]["real_adaptive_4policy"]
+    s4_data = s4_unit["metrics"]
+    assert s4_data["six_teacher_signals_real_model"]["uses_synthetic_randn"] is False
+    assert "D_joint_adaptive_k_and_precision" in s4_data["real_adaptive_4policy"]
     # Resume idempotency check!
     r2 = run_plan_a_campaign(out_dir, dry_run_cpu_tiny=True, resume=True)
     assert r2["manifest"]["status_counts"]["ok"] == 5

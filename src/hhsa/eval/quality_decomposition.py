@@ -385,7 +385,8 @@ def compare_six_teacher_signals(
     g_out = grad_output.float() if grad_output is not None else (o / max(1e-9, o_norm))
 
     # Verify exact single-token leave-one-out algebraic identity in float64: ||o - o_{-j}|| == p_j/(1-p_j) * ||v_j - o||
-    p64 = p.double()
+    p64 = probs[:, :tk_eff].double()
+    p64 = p64 / p64.sum(dim=-1, keepdim=True).clamp(min=1e-15)
     v64 = vf.double()
     o64 = torch.einsum("ht,htd->hd", p64, v64)
     p64_safe = p64.clamp(max=1.0 - 1e-12)

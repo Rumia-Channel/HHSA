@@ -9,9 +9,9 @@ collecting ... collected 47 items
 tests/test_request_s2_foundation.py::test_incremental_block_indexer_fp32_exact_equivalence_and_4mode_compression PASSED [  2%]
 tests/test_request_s2_foundation.py::test_incremental_block_indexer_chunk_invariance_static_addresses_and_rollback PASSED [  4%]
 tests/test_request_s2_foundation.py::test_incremental_block_indexer_live_inside_universal_pipeline PASSED [  6%]
-tests/test_request_s2_foundation.py::test_real_teacher_signals_and_real_4policy_adaptive_allocation FAILED [  8%]
+tests/test_request_s2_foundation.py::test_real_teacher_signals_and_real_4policy_adaptive_allocation PASSED [  8%]
 tests/test_request_s2_foundation.py::test_sampled_chunked_curriculum_teacher_exact_parity_and_5stage_presets PASSED [ 10%]
-tests/test_request_s2_foundation.py::test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume FAILED [ 12%]
+tests/test_request_s2_foundation.py::test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume PASSED [ 12%]
 tests/test_request_s2_foundation.py::test_corpus_v3_manifests_if_present PASSED [ 14%]
 tests/test_request_s1_audit_remediation.py::test_p0_1_all_seven_learned_indexer_falsification_checks PASSED [ 17%]
 tests/test_request_s1_audit_remediation.py::test_p0_2_all_eight_actual_universal_static_cache_falsification_checks PASSED [ 19%]
@@ -54,55 +54,5 @@ tests/test_gemma4_unified_adapter.py::test_gemma4_unified_num_kv_shared_layers_n
 tests/test_gemma4_unified_adapter.py::test_tiny_gemma4_unified_all_candidate_no_quantization_dense_hhsa_numeric_match PASSED [ 97%]
 tests/test_gemma4_unified_adapter.py::test_existing_gemma4_types_still_resolve_and_unknown_types_raise PASSED [100%]
 
-=================================== FAILURES ===================================
-________ test_real_teacher_signals_and_real_4policy_adaptive_allocation ________
-
-    def test_real_teacher_signals_and_real_4policy_adaptive_allocation() -> None:
-        model = _build_tiny_gemma4_for_dry_run()
-        profile = discover_architecture(model)
-        adapter = Gemma4Adapter()
-        idx = UniversalBlockIndexer(profile.full_attention_layers, profile.hidden_size, d_idx=32, block_size=4)
-        ids = torch.randint(5, 120, (1, 48))
-    
-        t6 = extract_real_teacher_signals_from_model(model, adapter, profile, ids, learned_indexer=idx, block_size=4, k_blocks=4)
-        assert t6["uses_real_model_activations"] is True
-        assert t6["uses_synthetic_randn"] is False
-        for lid in profile.full_attention_layers:
-            layer_res = t6["per_layer"][str(lid)]
->           assert layer_res["single_token_loo_identity_max_diff"] < 1e-5
-E           assert 0.0046399 < 1e-05
-
-tests/test_request_s2_foundation.py:169: AssertionError
-______ test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume ______
-
-tmp_path = PosixPath('/tmp/pytest-of-k_kubota/pytest-106/test_fair_benchmark_same_backe0')
-
-    def test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume(tmp_path: Path) -> None:
-        model = _build_tiny_gemma4_for_dry_run()
-        ids_w = torch.randint(1, 120, (1, 32))
-        fb = run_fair_6arm_benchmark(
-            seq_len=64, k_tokens=16, num_q_heads=4, num_kv_heads=1, head_dim=64, d_idx=32,
-            iters=2, warmup=1, whole_model=model, whole_model_input_ids=ids_w, whole_model_decode_steps=2,
-        )
-        assert "SAME_BACKEND" in fb["whole_model_arm_a_vs_b_note"]
-    
-        out_dir = tmp_path / "plan_a_s2"
-        r1 = run_plan_a_campaign(out_dir, dry_run_cpu_tiny=True, resume=True)
-        assert r1["manifest"]["overall_status"] == "ok"
-        assert r1["manifest"]["status_counts"]["ok"] == 5
-        # Verify Step 4 actually recorded REAL model teacher signals (uses_synthetic_randn == False!) & real 4-policy!
-        s4_unit = json.loads((out_dir / "ledger" / "units" / "step4_10arm_quality_decomp_and_6teachers.json").read_text())
->       assert s4_unit["payload"]["six_teacher_signals_real_model"]["uses_synthetic_randn"] is False
-               ^^^^^^^^^^^^^^^^^^
-E       KeyError: 'payload'
-
-tests/test_request_s2_foundation.py:227: KeyError
------------------------------ Captured stderr call -----------------------------
-[transformers] `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
------------------------------- Captured log call -------------------------------
-WARNING  transformers.utils.generic:logging.py:340 `past_key_values`/`cache_params` are deprecated. Use `cache` instead.
 - generated xml file: /home/k_kubota/HHSA/runs/phase17_request_s2_20261222/pytest_focused_junit.xml -
-=========================== short test summary info ============================
-FAILED tests/test_request_s2_foundation.py::test_real_teacher_signals_and_real_4policy_adaptive_allocation
-FAILED tests/test_request_s2_foundation.py::test_fair_benchmark_same_backend_tag_and_plan_a_cpu_dry_run_resume
-=================== 2 failed, 44 passed, 1 skipped in 34.31s ===================
+======================== 46 passed, 1 skipped in 34.27s ========================
