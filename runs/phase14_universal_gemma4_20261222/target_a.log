@@ -1,0 +1,36 @@
+/usr/local/lib/python3.12/dist-packages/torch/cuda/__init__.py:70: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+/usr/local/lib/python3.12/dist-packages/huggingface_hub/constants.py:304: FutureWarning: The `HF_HUB_ENABLE_HF_TRANSFER` environment variable is deprecated as 'hf_transfer' is not used anymore. Please use `HF_XET_HIGH_PERFORMANCE` instead to enable high performance transfer with Xet. Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfxethighperformance for more details.
+  warnings.warn(
+=== [A1] Loading REAL google/gemma-4-12B-it-qat-q4_0-unquantized @ b6ed86275a6a5735884e208bfed95b445a684ca2 ===
+Loading weights:   0%|          | 0/677 [00:00<?, ?it/s]Loading weights:  26%|██▌       | 175/677 [00:00<00:00, 1733.20it/s]Loading weights:  52%|█████▏    | 349/677 [00:00<00:00, 1660.23it/s]Loading weights: 100%|██████████| 677/677 [00:00<00:00, 2357.53it/s]
+=== [A1] Loaded in 12.19s | full_layers=(5, 11, 17, 23, 29, 35, 41, 47) ===
+=== [A2-A4] Running Universal Pipeline on REAL 12B @ 512 (auto -> shared_proj_int8/4) ===
+/usr/local/lib/python3.12/dist-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+=== [A2-A4] Parity=0.00e+00 | freeze=True | dNLL=-0.43276 ===
+=== [A3/A5/A6] Verifying REAL 12B attention_k_eq_v=True + D=512 Shared-Proj INT8/INT4 + Triton Kernel ===
+=== [A8] Capturing & Replaying REAL CUDA Graph on H100 D=512 Shared-Proj KIVI (8K..256K) ===
+=== [A3/A5/A6/A8] SAVED! 256K INT4 compression=6.395x, speedup=39.77x ===
+=== [A7] Running Real 12B Universal Calibration + Training Real Lightweight Gemma 4 12B Indexer ===
+=== [A7] SAVED! Trained Indexer INT8 dNLL=+0.11271 (CIu=+0.23422) ===
+=== [A9 / Sec 5] Context Progression 512 -> 262,144 (Native Dense vs HHSA Shared-Proj INT8 & INT4) ===
+--- Context Progression S=512 ---
+  S=512: Dense=oom_or_error (tpot=Nonems, NVML=NoneMiB) | INT8=oom_or_error (tpot=Nonems, KVx=None)
+--- Context Progression S=2048 ---
+  S=2048: Dense=ok (tpot=82.827ms, NVML=28355.75MiB) | INT8=ok (tpot=94.044ms, KVx=3.432)
+--- Context Progression S=4096 ---
+  S=4096: Dense=ok (tpot=81.959ms, NVML=28395.75MiB) | INT8=ok (tpot=95.429ms, KVx=3.493)
+--- Context Progression S=8192 ---
+  S=8192: Dense=ok (tpot=83.778ms, NVML=28635.75MiB) | INT8=ok (tpot=96.68ms, KVx=3.524)
+--- Context Progression S=16384 ---
+  S=16384: Dense=ok (tpot=81.007ms, NVML=28053.75MiB) | INT8=ok (tpot=91.72ms, KVx=3.54)
+--- Context Progression S=32768 ---
+  S=32768: Dense=ok (tpot=84.224ms, NVML=29635.75MiB) | INT8=ok (tpot=93.674ms, KVx=3.548)
+--- Context Progression S=65536 ---
+  S=65536: Dense=ok (tpot=79.677ms, NVML=33053.75MiB) | INT8=ok (tpot=97.79ms, KVx=3.552)
+--- Context Progression S=131072 ---
+  S=131072: Dense=ok (tpot=81.409ms, NVML=39375.75MiB) | INT8=ok (tpot=96.364ms, KVx=3.554)
+--- Context Progression S=262144 ---
+  S=262144: Dense=ok (tpot=80.732ms, NVML=52453.75MiB) | INT8=ok (tpot=91.406ms, KVx=3.555)
+=== [G2] COMPLETE! Saved /root/out_r/g2_gemma4_12b_target_a.json ===

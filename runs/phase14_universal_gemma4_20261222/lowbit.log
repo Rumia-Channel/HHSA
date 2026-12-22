@@ -1,0 +1,23 @@
+/usr/local/lib/python3.12/dist-packages/torch/cuda/__init__.py:70: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+/usr/local/lib/python3.12/dist-packages/huggingface_hub/constants.py:304: FutureWarning: The `HF_HUB_ENABLE_HF_TRANSFER` environment variable is deprecated as 'hf_transfer' is not used anymore. Please use `HF_XET_HIGH_PERFORMANCE` instead to enable high performance transfer with Xet. Visit https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables#hfxethighperformance for more details.
+  warnings.warn(
+=== [G3] Loading REAL Class-D pre-quantized google/gemma-4-E2B-it-qat-mobile-transformers ===
+Loading weights:   0%|          | 0/2550 [00:00<?, ?it/s]Loading weights:  17%|█▋        | 432/2550 [00:00<00:00, 4312.97it/s]Loading weights:  34%|███▍      | 864/2550 [00:00<00:00, 4069.57it/s]Loading weights:  50%|█████     | 1279/2550 [00:00<00:00, 4091.83it/s]Loading weights:  73%|███████▎  | 1859/2550 [00:00<00:00, 4747.81it/s]Loading weights: 100%|██████████| 2550/2550 [00:00<00:00, 5278.67it/s]
+[transformers] [1mGemma4ForConditionalGeneration LOAD REPORT[0m from: google/gemma-4-E2B-it-qat-mobile-transformers
+Key                                                         | Status   |                                                                                              
+------------------------------------------------------------+----------+----------------------------------------------------------------------------------------------
+model.language_model.embed_tokens_per_layer.embedding_scale | MISMATCH | Reinit due to size mismatch - ckpt: torch.Size([262144, 35]) vs model:torch.Size([262144, 1])
+
+Notes:
+- MISMATCH:	ckpt weights were loaded, but they did not match the original empty weight shapes.
+  [G3] Observed upstream Transformers 5.24 strict-load mismatch: RuntimeError: You set `ignore_mismatched_sizes` to `False`, thus raising an error. For details look at the above report!
+Loading weights:   0%|          | 0/2550 [00:00<?, ?it/s]Loading weights:  17%|█▋        | 432/2550 [00:00<00:00, 4316.60it/s]Loading weights:  34%|███▍      | 872/2550 [00:00<00:00, 4357.51it/s]Loading weights:  51%|█████▏    | 1308/2550 [00:00<00:00, 4343.62it/s]Loading weights:  68%|██████▊   | 1743/2550 [00:00<00:00, 4131.92it/s]Loading weights:  91%|█████████ | 2313/2550 [00:00<00:00, 4675.21it/s]Loading weights: 100%|██████████| 2550/2550 [00:00<00:00, 4761.35it/s]
+[transformers] [1mGemma4ForConditionalGeneration LOAD REPORT[0m from: google/gemma-4-E2B-it-qat-mobile-transformers
+Key                                                         | Status   |                                                                                              
+------------------------------------------------------------+----------+----------------------------------------------------------------------------------------------
+model.language_model.embed_tokens_per_layer.embedding_scale | MISMATCH | Reinit due to size mismatch - ckpt: torch.Size([262144, 35]) vs model:torch.Size([262144, 1])
+
+Notes:
+- MISMATCH:	ckpt weights were loaded, but they did not match the original empty weight shapes.
+=== [G3] SAVED /root/out_r/g3_real_lowbit_qat_feasibility.json | Class-D actual resident=2.304 GiB | parity=0.00e+00 ===

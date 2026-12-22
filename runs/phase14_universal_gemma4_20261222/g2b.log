@@ -1,0 +1,43 @@
+/usr/local/lib/python3.12/dist-packages/torch/cuda/__init__.py:70: FutureWarning: The pynvml package is deprecated. Please install nvidia-ml-py instead. If you did not install pynvml directly, please report this to the maintainers of the package that installed pynvml for you.
+  import pynvml  # type: ignore[import]
+=== [G2b] Loading google/gemma-4-12B-it-qat-q4_0-unquantized @ b6ed86275a6a5735884e208bfed95b445a684ca2 ===
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/677 [00:00<?, ?it/s]Loading weights: 100%|██████████| 677/677 [00:00<00:00, 12277.04it/s]
+=== [G2b-1] Training CONVERGED Gemma 4 12B Indexer (d_idx=128, 16 EN+JA train seqs, 220 steps) ===
+  CONVERGED INDEXER: KL 2.51999 -> 0.05871 in 15.77s!
+=== [G2b-2] Evaluating 16 Held-Out EN+JA Dev Docs (Oracle vs Converged Gemma 4 Indexer, INT8 & INT4) ===
+/usr/local/lib/python3.12/dist-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+  16-DOC DEV SUMMARY: {
+  "oracle_shared_int8": {
+    "n_docs": 16,
+    "mean_delta_nll": 0.02838,
+    "boot95_ci_lower": -0.02919,
+    "boot95_ci_upper": 0.10847,
+    "passes_delta_nll_le_0_03": true,
+    "passes_boot95_ciu_le_0_03": false
+  },
+  "converged_indexer_shared_int8": {
+    "n_docs": 16,
+    "mean_delta_nll": 0.06401,
+    "boot95_ci_lower": -0.05507,
+    "boot95_ci_upper": 0.18664,
+    "passes_delta_nll_le_0_03": false,
+    "passes_boot95_ciu_le_0_03": false
+  },
+  "converged_indexer_shared_int4": {
+    "n_docs": 16,
+    "mean_delta_nll": 0.05532,
+    "boot95_ci_lower": -0.07007,
+    "boot95_ci_upper": 0.17894,
+    "passes_delta_nll_le_0_03": false,
+    "passes_boot95_ciu_le_0_03": false
+  }
+}
+=== [G2b-3] Building NON-REPEATING 262K Dev Corpus from 252 Distinct EN+JA Dev Docs ===
+  Unique non-repeating dev tokens assembled: 1,495,890
+--- [G2b-3] S=512, K=256 ---
+  S=512: Dense=3.7585 | ConvIdx_INT8 dNLL=+0.0743 (ret=False) | Oracle_INT8 dNLL=-0.0322
+--- [G2b-3] S=65536, K=4096 ---
+  S=65536: Dense=3.1563 | ConvIdx_INT8 dNLL=-0.1096 (ret=True) | Oracle_INT8 dNLL=-0.0840
+--- [G2b-3] S=262144, K=8192 ---
