@@ -1,0 +1,149 @@
+{
+  "curriculum_training": {
+    "kl_loss_start": 1.05007,
+    "kl_loss_end": 1.66365,
+    "best_val_loss": 1.11063,
+    "stages": [
+      {
+        "stage": "s1",
+        "max_seq_len": 48,
+        "train_loss_start": 1.05007,
+        "train_loss_end": 0.8237,
+        "best_val_loss": 1.11063
+      },
+      {
+        "stage": "s2",
+        "max_seq_len": 96,
+        "train_loss_start": 1.81355,
+        "train_loss_end": 1.66365,
+        "best_val_loss": 1.73493
+      }
+    ]
+  },
+  "decomposition": {
+    "schema": "hhsa_10arm_quality_decomposition_v1",
+    "eval_range": [
+      64,
+      128
+    ],
+    "arms": {
+      "A_dense_bf16": {
+        "nll": 4.829904,
+        "mean_layer_rel_l2": 0.0,
+        "layer_rel_l2": {
+          "1": 0.0,
+          "3": 0.0
+        }
+      },
+      "B_dense_shared_proj_bf16": {
+        "nll": 4.829904,
+        "mean_layer_rel_l2": 0.0,
+        "layer_rel_l2": {
+          "1": 0.0,
+          "3": 0.0
+        }
+      },
+      "C_dense_shared_proj_int8": {
+        "nll": 4.831729,
+        "mean_layer_rel_l2": 0.012814,
+        "layer_rel_l2": {
+          "1": 0.013527,
+          "3": 0.012102
+        }
+      },
+      "D_dense_shared_proj_int4": {
+        "nll": 4.829108,
+        "mean_layer_rel_l2": 0.22358,
+        "layer_rel_l2": {
+          "1": 0.215326,
+          "3": 0.231834
+        }
+      },
+      "E_attn_mass_oracle_sparse_bf16": {
+        "nll": 4.829904,
+        "mean_layer_rel_l2": 8.1e-05,
+        "layer_rel_l2": {
+          "1": 1e-06,
+          "3": 0.00016
+        }
+      },
+      "F_attn_mass_oracle_sparse_int8": {
+        "nll": 4.831728,
+        "mean_layer_rel_l2": 0.012817,
+        "layer_rel_l2": {
+          "1": 0.013527,
+          "3": 0.012106
+        }
+      },
+      "G_attn_mass_oracle_sparse_int4": {
+        "nll": 4.829104,
+        "mean_layer_rel_l2": 0.223583,
+        "layer_rel_l2": {
+          "1": 0.215326,
+          "3": 0.231841
+        }
+      },
+      "H_learned_indexer_sparse_bf16": {
+        "nll": 4.839314,
+        "mean_layer_rel_l2": 0.490382,
+        "layer_rel_l2": {
+          "1": 0.330779,
+          "3": 0.649984
+        }
+      },
+      "I_learned_indexer_sparse_int8": {
+        "nll": 4.839446,
+        "mean_layer_rel_l2": 0.487873,
+        "layer_rel_l2": {
+          "1": 0.3311,
+          "3": 0.644646
+        }
+      },
+      "J_learned_indexer_sparse_int4": {
+        "nll": 4.83191,
+        "mean_layer_rel_l2": 0.515672,
+        "layer_rel_l2": {
+          "1": 0.389156,
+          "3": 0.642188
+        }
+      },
+      "E_value_norm_oracle_sparse_bf16": {
+        "nll": 4.829904,
+        "mean_layer_rel_l2": 8.1e-05,
+        "layer_rel_l2": {
+          "1": 1e-06,
+          "3": 0.00016
+        }
+      },
+      "E_attn_mass_oracle_uniform_k_bf16": {
+        "nll": 4.829904,
+        "mean_layer_rel_l2": 9e-06,
+        "layer_rel_l2": {
+          "1": 1e-05,
+          "3": 8e-06
+        }
+      }
+    },
+    "factorial_decomposition": {
+      "projection_reconstruction_error_B_minus_A": 0.0,
+      "quantization_error_int8_C_minus_B": 0.001825,
+      "quantization_error_int4_D_minus_B": -0.000796,
+      "sparse_omission_error_E_minus_A": 0.0,
+      "indexer_selection_error_bf16_H_minus_E": 0.00941,
+      "indexer_selection_error_int8_I_minus_F": 0.007718,
+      "indexer_selection_error_int4_J_minus_G": 0.002806,
+      "layer_budget_error_uniform_minus_adaptive": 0.0,
+      "quant_x_sparsity_interaction_int8": -1e-06,
+      "quant_x_sparsity_interaction_int4": -4e-06,
+      "value_norm_vs_attn_mass_oracle_gap": 0.0
+    },
+    "oracle_counterexample_proof": {
+      "counterexample_proved": true,
+      "attention_mass_oracle_choice": 0,
+      "value_norm_oracle_choice": 1,
+      "attention_mass_oracle_rel_l2": 0.98164,
+      "value_norm_oracle_rel_l2": 0.83621,
+      "conclusion": "Attention-mass maximization is NOT guaranteed to minimize attention output L2 or downstream NLL when Value norms vary sharply; prefer naming 'attention_mass_oracle' and distilling value-norm-weighted targets."
+    }
+  }
+}

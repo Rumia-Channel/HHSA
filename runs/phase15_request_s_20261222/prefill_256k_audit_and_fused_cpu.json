@@ -1,0 +1,32 @@
+{
+  "audit_256k": {
+    "schema": "hhsa_256k_prefill_code_audit_v1",
+    "observed_h100_256k_ttft_s": {
+      "dense_eager": 105.48,
+      "hhsa_legacy_g2": 553.41,
+      "slowdown_factor": 5.25
+    },
+    "root_causes_quantified": {
+      "1_repeated_kv_expansion_tb": 16.0,
+      "2_legacy_inner_q_sub_sdpa_launches": 32768,
+      "2_fused_sdpa_launches": 4096,
+      "3_duplicate_hf_dynamic_cache_shadow_gib": 4.0,
+      "4_redundant_k_proj_recomputation_calls": 4096,
+      "5_per_chunk_full_logits_mib": 256.0,
+      "6_python_hook_interceptions": 4096,
+      "7_legacy_boolean_mask_gb": 256.0,
+      "8_indexer_separate_pass_eliminated": true,
+      "9_quadratic_full_seq_allocation_eliminated": true
+    },
+    "primary_culprit": "Legacy _FastLongContextSharedProjBackend copied ~16.0 TB of K/V via repeat_interleave(16) across 4096 chunks and issued 32,768 q_sub=64 masked SDPA launches inside Python hooks!",
+    "fused_remediation": "Use F.scaled_dot_product_attention(..., enable_gqa=True) with ZERO repeat_interleave, single-call chunked SDPA, direct UniversalStaticCache.prefill_chunk() population (eliminating DynamicCache shadow), and fused block-4 Indexer key projection."
+  },
+  "cpu_equivalence_and_speed": {
+    "max_abs_diff_vs_legacy": 0.0,
+    "legacy_cpu_ms": 80.84,
+    "fused_cpu_ms": 67.78,
+    "cpu_speedup": 1.19,
+    "cache_populated_len": 256,
+    "cache_active_bytes": 190464
+  }
+}

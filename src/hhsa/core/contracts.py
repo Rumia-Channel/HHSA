@@ -79,6 +79,7 @@ class AttentionInputs:
     total_kv_len: int | None = None
     shared_proj_p: torch.Tensor | None = None
     k_norm_weight: torch.Tensor | None = None
+    honor_bidirectional_valid_mask: bool = False
 
 
 @dataclass

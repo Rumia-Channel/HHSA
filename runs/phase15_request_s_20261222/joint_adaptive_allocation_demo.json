@@ -1,0 +1,72 @@
+{
+  "joint_optimal": {
+    "k_per_layer": {
+      "5": 4096,
+      "11": 2048,
+      "17": 1024,
+      "23": 1024
+    },
+    "precision_per_layer": {
+      "5": "bf16",
+      "11": "int8",
+      "17": "int8",
+      "23": "int4"
+    },
+    "kv_mode_per_layer": {
+      "5": "bf16",
+      "11": "shared_proj_int8",
+      "17": "shared_proj_int8",
+      "23": "shared_proj_int4"
+    },
+    "total_k": 8192,
+    "total_effective_kv_bytes": 327309312,
+    "estimated_decode_latency_us": 197.18,
+    "predicted_total_loss": 0.068902,
+    "mixed_precision_branch_penalty_us": 16.0,
+    "metadata": {
+      "model_agnostic": true,
+      "hardcoded_layer_ids": false,
+      "strict_measured_only": true,
+      "distinct_precisions_used": [
+        "bf16",
+        "int4",
+        "int8"
+      ],
+      "seq_len": 131072
+    }
+  },
+  "uniform_baseline": {
+    "k_per_layer": {
+      "5": 2048,
+      "11": 2048,
+      "17": 2048,
+      "23": 2048
+    },
+    "precision_per_layer": {
+      "5": "int8",
+      "11": "int8",
+      "17": "int8",
+      "23": "int8"
+    },
+    "kv_mode_per_layer": {
+      "5": "shared_proj_int8",
+      "11": "shared_proj_int8",
+      "17": "shared_proj_int8",
+      "23": "shared_proj_int8"
+    },
+    "total_k": 8192,
+    "total_effective_kv_bytes": 302161920,
+    "estimated_decode_latency_us": 272.0,
+    "predicted_total_loss": 0.630691,
+    "mixed_precision_branch_penalty_us": 0.0,
+    "metadata": {
+      "model_agnostic": true,
+      "hardcoded_layer_ids": false,
+      "strict_measured_only": true,
+      "distinct_precisions_used": [
+        "int8"
+      ],
+      "seq_len": 131072
+    }
+  }
+}

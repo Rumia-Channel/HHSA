@@ -15,6 +15,17 @@ from typing import Any, Literal
 from torch import nn
 
 SupportLevel = Literal["supported", "experimental", "unsupported"]
+CompatibilityLevel = Literal["compatible", "conditional", "incompatible"]
+VerificationLevel = Literal["gpu_verified", "cpu_verified", "unverified"]
+
+
+@dataclass(frozen=True)
+class FeatureSupportStatus:
+    """Strictly separates architectural compatibility from empirical verification status."""
+
+    compatibility: CompatibilityLevel
+    verification: VerificationLevel
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -57,6 +68,7 @@ class CapabilityMatrix:
     real_low_bit_qat_runtime: SupportLevel
     context_256k_ready: SupportLevel
     notes: dict[str, str] = field(default_factory=dict)
+    support_breakdown: dict[str, FeatureSupportStatus] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -383,6 +395,54 @@ def discover_architecture(model: nn.Module) -> ArchitectureProfile:
     elif not adapter_contract_ok:
         warnings_list.append(f"Adapter structural preconditions not met (full_layers={len(full_layers)}, attn_impl={attn_impl!r}, layer_types={cfg_layer_types is not None}).")
 
+    # Separate architectural compatibility from empirical verification status per Section 8!
+    gpu_verified_families = {"qwen3", "qwen3_5", "qwen3_5_text", "lfm3", "gemma4", "gemma4_text", "gemma4_unified", "gemma4_unified_text"}
+    is_gpu_fam = (root_type in gpu_verified_families) or (dec_type in gpu_verified_families)
+    is_gemma4_unified = (root_type in ("gemma4_unified", "gemma4_unified_text")) or (dec_type in ("gemma4_unified", "gemma4_unified_text"))
+    is_qwen35 = (root_type in ("qwen3_5", "qwen3_5_text")) or (dec_type in ("qwen3_5", "qwen3_5_text"))
+
+    breakdown: dict[str, FeatureSupportStatus] = {
+        "dense_adapter_parity": FeatureSupportStatus(
+            compatibility="compatible" if adapter_contract_ok else "incompatible",
+            verification="gpu_verified" if (adapter_contract_ok and is_gpu_fam and len(moe_layers) == 0) else ("cpu_verified" if adapter_contract_ok else "unverified"),
+        ),
+        "block_sparse_attention": FeatureSupportStatus(
+            compatibility="compatible" if adapter_contract_ok else "incompatible",
+            verification="gpu_verified" if (adapter_contract_ok and is_gpu_fam and len(moe_layers) == 0) else ("cpu_verified" if adapter_contract_ok else "unverified"),
+        ),
+        "kivi_dual_kv_compression": FeatureSupportStatus(
+            compatibility="compatible" if (adapter_contract_ok and kivi_dims_ok) else ("conditional" if kivi_dims_ok else "incompatible"),
+            verification="gpu_verified" if (adapter_contract_ok and kivi_dims_ok and (is_qwen35 or is_gemma4)) else ("cpu_verified" if kivi_dims_ok else "unverified"),
+        ),
+        "shared_projection_kv_cache": FeatureSupportStatus(
+            compatibility="compatible" if (any_k_eq_v and has_d512) else "incompatible",
+            verification="gpu_verified" if (any_k_eq_v and has_d512 and is_gemma4_unified) else ("cpu_verified" if (any_k_eq_v and has_d512) else "unverified"),
+        ),
+        "cuda_graph_decode": FeatureSupportStatus(
+            compatibility="compatible" if adapter_contract_ok else "incompatible",
+            verification="gpu_verified" if (adapter_contract_ok and is_qwen35) else "unverified",
+            reason="Whole-model CUDA Graph GPU-verified on Qwen3.5-9B; single-layer D=512 graph verified on Gemma 4 12B.",
+        ),
+        "moe_router_preservation": FeatureSupportStatus(
+            compatibility="compatible" if len(moe_layers) > 0 else "incompatible",
+            verification="cpu_verified" if len(moe_layers) > 0 else "unverified",
+        ),
+        "multimodal_mask_preservation": FeatureSupportStatus(
+            compatibility="compatible" if (len(modalities) > 1 or bidir_mode is not None) else "conditional",
+            verification="cpu_verified" if (len(modalities) > 1 or bidir_mode is not None) else "unverified",
+        ),
+        "real_low_bit_qat_runtime": FeatureSupportStatus(
+            compatibility="incompatible" if (is_qat_unq or qfmt.startswith("float:")) else "conditional",
+            verification="unverified",
+            reason="Class-C Q4_0 GGUF blocked for gemma4/gemma4_unified in Transformers 5.24; Class-D mobile quant GPU-verified on E2B.",
+        ),
+        "context_256k_ready": FeatureSupportStatus(
+            compatibility="compatible" if max_pos >= 262144 else "incompatible",
+            verification="gpu_verified" if (max_pos >= 262144 and is_gemma4_unified) else "unverified",
+            reason="256K non-OOM execution GPU-verified on Gemma 4 12B; non-repeating 256K quality NLL unverified.",
+        ),
+    }
+
     caps = CapabilityMatrix(
         dense_adapter_parity="supported" if adapter_contract_ok else "unsupported",
         block_sparse_attention="supported" if adapter_contract_ok else "unsupported",
@@ -400,6 +460,7 @@ def discover_architecture(model: nn.Module) -> ArchitectureProfile:
             "shared_proj": "attention_k_eq_v=True shares raw k_proj output p on those specific layers; final K (k_norm+Proportional RoPE) != V (v_norm, no RoPE)." if any_k_eq_v else "standard dual K/V projections",
             "gemma4_note": "Gemma 4 E2B has native cross-layer KV sharing; 12B/26B have attention_k_eq_v=True and D=512." if is_gemma4 else "non-Gemma4 host",
         },
+        support_breakdown=breakdown,
     )
 
     return ArchitectureProfile(

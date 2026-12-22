@@ -70,13 +70,13 @@ def dense_attention_reference(
     dv = inputs.value.shape[-1]
     n_rep = hq // hkv
 
-    # Enforce strict logical causality and exclude -1 padding sentinels
-    logical_causal = (
-        (inputs.query_positions[:, :, None] >= 0)
-        & (inputs.key_positions[:, None, :] >= 0)
-        & (inputs.key_positions[:, None, :] <= inputs.query_positions[:, :, None])
-    )
-    effective_mask = inputs.valid_mask & logical_causal
+    # Enforce strict logical causality unless caller explicitly forwards a native multimodal 4D mask
+    non_pad = (inputs.query_positions[:, :, None] >= 0) & (inputs.key_positions[:, None, :] >= 0)
+    if inputs.honor_bidirectional_valid_mask:
+        effective_mask = inputs.valid_mask & non_pad
+    else:
+        logical_causal = non_pad & (inputs.key_positions[:, None, :] <= inputs.query_positions[:, :, None])
+        effective_mask = inputs.valid_mask & logical_causal
 
     k_rep = repeat_kv(inputs.key, n_rep)
     v_rep = repeat_kv(inputs.value, n_rep)

@@ -875,19 +875,19 @@ class StaticFusedSparseBackend:
             "bf16_indexer_dual_retention_int8_leaders": sorted(
                 int(lid) for lid in self.int8_caches.keys() if int(lid) in getattr(self.indexer_cache, "_block_keys", {})
             ),
-            "kivi_num_splits": int(self.kivi_num_splits),
-            "kivi_kernel_variant": str(self.kivi_kernel_variant),
-            "topk_mode": str(self.topk_mode),
-            "radix_topk_workspace_bytes": int(sum(w.allocated_bytes() for w in self._radix_workspaces.values())),
+            "kivi_num_splits": int(getattr(self, "kivi_num_splits", 16)),
+            "kivi_kernel_variant": str(getattr(self, "kivi_kernel_variant", "ref")),
+            "topk_mode": str(getattr(self, "topk_mode", "torch")),
+            "radix_topk_workspace_bytes": int(sum(w.allocated_bytes() for w in getattr(self, "_radix_workspaces", {}).values())),
             "temporal_reuse_by_layer": {
-                str(k): st.telemetry_summary() for k, st in sorted(self._temporal_reuse_states.items())
+                str(k): st.telemetry_summary() for k, st in sorted(getattr(self, "_temporal_reuse_states", {}).items())
             },
             "l3_temporal_reuse": (
-                self._l3_reuse_state.telemetry_summary() if self._l3_reuse_state is not None else {"enabled": False}
+                self._l3_reuse_state.telemetry_summary() if getattr(self, "_l3_reuse_state", None) is not None else {"enabled": False}
             ),
-            "strict_explicit_layer_budgets": bool(self.candidate_buf.strict_explicit_layer_budgets),
+            "strict_explicit_layer_budgets": bool(getattr(getattr(self, "candidate_buf", None), "strict_explicit_layer_budgets", False)),
             "inherited_follower_budgets": {
-                str(k): int(v) for k, v in sorted(self.candidate_buf.inherited_follower_budgets.items())
+                str(k): int(v) for k, v in sorted(getattr(getattr(self, "candidate_buf", None), "inherited_follower_budgets", {}).items())
             },
             "bf16_num_splits": int(self.bf16_num_splits),
             "cache_dtype": str(self.dtype),

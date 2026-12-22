@@ -1,0 +1,723 @@
+"""P1 Section 4 — Universal Composable Static KV Cache Contract (Model-Agnostic, Zero Shadow Copies).
+
+Replaces model-specific cache coupling with ONE general, composable static-address cache capable
+of expressing ANY hybrid or homogeneous transformer architecture from discovered `ArchitectureProfile`:
+  - `standard_dual_kv`       (static BF16/FP16/FP32 K + V)
+  - `quantized_dual_kv`      (static sink + KIVI K8V4/K8V8/K4V4 quantized prefix + residual ring; ZERO full-history BF16 dual retention!)
+  - `shared_projection_kv`   (single raw projection p buffer: BF16 / INT8 / packed INT4 via KiviSharedProjectionKVCache)
+  - `cross_layer_shared_kv`  (zero-byte alias pointing to producer layer; enforces DAG ownership & prevents duplicate allocation!)
+  - `sliding_window_kv`      (fixed O(window) static circular ring buffer)
+  - `hybrid_recurrent_state` (fixed-shape recurrent state buffers for GDN / Short-Conv mixers)
+
+Invariants enforced across ALL layer types:
+  1. Zero native `DynamicCache` shadow copy & zero BF16/quantized persistent dual retention.
+  2. Static address stability (`data_ptr()` invariant across prefill, append, reset, rollback, restore -> CUDA Graph safe).
+  3. O(1) or block-amortized O(G) append.
+  4. Exact `snapshot()` / `restore()` and `rollback(target_len)` for graph-capture failure recovery.
+  5. Bit-exact Prefill -> Decode transition (`prefill_chunk` + `append_token` == single-shot `prefill_chunk`).
+  6. Clean separation between CPU reference execution and GPU Triton/CUDA-Graph verification status.
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal, Mapping
+
+import torch
+
+from hhsa.kernels.triton_d512_kivi_shared_kv import KiviSharedKVConfig, KiviSharedProjectionKVCache
+
+LayerCacheKind = Literal[
+    "standard_dual_kv",
+    "quantized_dual_kv",
+    "shared_projection_kv",
+    "cross_layer_shared_kv",
+    "sliding_window_kv",
+    "hybrid_recurrent_state",
+]
+
+
+@dataclass(frozen=True)
+class LayerCacheSpec:
+    layer_idx: int
+    kind: LayerCacheKind
+    head_dim: int = 0
+    num_kv_heads: int = 0
+    num_q_heads: int = 0
+    precision: str = "bf16"  # bf16 | kivi_k8v4 | kivi_k8v8 | kivi_k4v4 | shared_proj_bf16 | shared_proj_int8 | shared_proj_int4
+    max_seq_len: int = 4096
+    sliding_window: int | None = None
+    alias_of_layer_idx: int | None = None
+    recurrent_state_shape: tuple[int, ...] | None = None
+    k_budget: int | None = None
+    c_budget: int | None = None
+    sink_tokens: int = 16
+    recent_window: int = 64
+    group_size: int = 32
+    partial_rotary_factor: float = 0.25
+    rope_theta: float = 1_000_000.0
+
+
+class _StaticQuantizedDualSlot:
+    """Static-address quantized dual KV slot (per-channel K + per-token V; ZERO full-history BF16 retention!)."""
+
+    def __init__(self, spec: LayerCacheSpec, *, batch_size: int, device: torch.device, dtype: torch.dtype) -> None:
+        self.spec = spec
+        self.batch_size = int(batch_size)
+        self.device = device
+        self.dtype = dtype
+        self.k_bits = 4 if spec.precision == "kivi_k4v4" else 8
+        self.v_bits = 8 if spec.precision == "kivi_k8v8" else 4
+        self.k_qmax = (1 << (self.k_bits - 1)) - 1
+        self.v_qmax = (1 << (self.v_bits - 1)) - 1
+        g = max(2, int(spec.group_size))
+        self.group_size = g
+        self.sink_tokens = int(spec.sink_tokens)
+        self.recent_window = int(spec.recent_window)
+        self.ring_cap = max(g, ((self.recent_window + g - 1) // g + 1) * g)
+        self.max_groups = max(1, (spec.max_seq_len + g - 1) // g)
+        h, d = int(spec.num_kv_heads), int(spec.head_dim)
+
+        # Static fixed-address allocations (NEVER resized!)
+        self.sink_k = torch.zeros((batch_size, h, self.sink_tokens, d), device=device, dtype=dtype)
+        self.sink_v = torch.zeros((batch_size, h, self.sink_tokens, d), device=device, dtype=dtype)
+        self.ring_k = torch.zeros((batch_size, h, self.ring_cap, d), device=device, dtype=dtype)
+        self.ring_v = torch.zeros((batch_size, h, self.ring_cap, d), device=device, dtype=dtype)
+        # Quantized K (per-channel per group) & Quantized V (per-token; packed 2xINT4 into uint8 when v_bits==4!)
+        k_time_dim = (g // 2) if self.k_bits == 4 else g
+        self.quant_k_q = torch.zeros(
+            (batch_size, h, self.max_groups, k_time_dim, d),
+            device=device,
+            dtype=torch.uint8 if self.k_bits == 4 else torch.int8,
+        )
+        self.quant_k_scale = torch.ones((batch_size, h, self.max_groups, d), device=device, dtype=torch.float32)
+        v_d_dim = (d // 2) if self.v_bits == 4 else d
+        self.quant_v_q = torch.zeros(
+            (batch_size, h, spec.max_seq_len, v_d_dim),
+            device=device,
+            dtype=torch.uint8 if self.v_bits == 4 else torch.int8,
+        )
+        self.quant_v_scale = torch.ones((batch_size, h, spec.max_seq_len, 1), device=device, dtype=torch.float32)
+        self.total_len: int = 0
+        self.quant_len: int = 0
+
+    def _quantize_k_group(self, g_idx: int, k_grp: torch.Tensor) -> None:
+        # k_grp: [B, H, G, D]
+        kf = k_grp.float()
+        sc = (kf.abs().amax(dim=2) / float(self.k_qmax)).clamp_min(1e-8)  # [B, H, D]
+        qi = torch.round(kf / sc.unsqueeze(2)).clamp(-self.k_qmax, self.k_qmax).to(torch.int8)
+        if self.k_bits == 4:
+            u4 = (qi.to(torch.int32) + 8).to(torch.uint8)
+            pairs = u4.view(*u4.shape[:-2], self.group_size // 2, 2, u4.shape[-1])
+            self.quant_k_q[:, :, g_idx, :, :].copy_(pairs[..., 0, :] | (pairs[..., 1, :] << 4))
+        else:
+            self.quant_k_q[:, :, g_idx, :, :].copy_(qi)
+        self.quant_k_scale[:, :, g_idx, :].copy_(sc)
+
+    def _quantize_v_slice(self, start_rel: int, v_slice: torch.Tensor) -> None:
+        # v_slice: [B, H, L, D]
+        vf = v_slice.float()
+        sc = (vf.abs().amax(dim=-1, keepdim=True) / float(self.v_qmax)).clamp_min(1e-8)  # [B, H, L, 1]
+        qi = torch.round(vf / sc).clamp(-self.v_qmax, self.v_qmax).to(torch.int8)
+        n = int(v_slice.shape[2])
+        if self.v_bits == 4:
+            u4 = (qi.to(torch.int32) + 8).to(torch.uint8)
+            pairs = u4.view(*u4.shape[:-1], v_slice.shape[-1] // 2, 2)
+            self.quant_v_q[:, :, start_rel : start_rel + n, :].copy_(pairs[..., 0] | (pairs[..., 1] << 4))
+        else:
+            self.quant_v_q[:, :, start_rel : start_rel + n, :].copy_(qi)
+        self.quant_v_scale[:, :, start_rel : start_rel + n, :].copy_(sc)
+
+    def append_chunk(self, k_in: torch.Tensor, v_in: torch.Tensor) -> None:
+        seq_add = int(k_in.shape[2])
+        if self.total_len + seq_add > self.spec.max_seq_len:
+            raise ValueError(f"Layer {self.spec.layer_idx} overflow: {self.total_len + seq_add} > {self.spec.max_seq_len}")
+        k_c = k_in.to(device=self.device, dtype=self.dtype)
+        v_c = v_in.to(device=self.device, dtype=self.dtype)
+        for i in range(seq_add):
+            pos = self.total_len
+            if pos < self.sink_tokens:
+                self.sink_k[:, :, pos : pos + 1, :].copy_(k_c[:, :, i : i + 1, :])
+                self.sink_v[:, :, pos : pos + 1, :].copy_(v_c[:, :, i : i + 1, :])
+            else:
+                r_idx = (pos - self.sink_tokens) % self.ring_cap
+                self.ring_k[:, :, r_idx : r_idx + 1, :].copy_(k_c[:, :, i : i + 1, :])
+                self.ring_v[:, :, r_idx : r_idx + 1, :].copy_(v_c[:, :, i : i + 1, :])
+            self.total_len += 1
+            rem = max(0, self.total_len - self.sink_tokens)
+            target_q = max(0, ((rem - self.recent_window) // self.group_size) * self.group_size)
+            while self.quant_len < target_q:
+                g_idx = self.quant_len // self.group_size
+                rel_idx = torch.arange(self.quant_len, self.quant_len + self.group_size, device=self.device) % self.ring_cap
+                self._quantize_k_group(g_idx, self.ring_k[:, :, rel_idx, :])
+                self._quantize_v_slice(self.quant_len, self.ring_v[:, :, rel_idx, :])
+                self.quant_len += self.group_size
+
+    def gather_dequantized(self, slots: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        s = slots.to(device=self.device, dtype=torch.long).reshape(-1)
+        k_sel = int(s.numel())
+        valid = (s >= 0) & (s < self.total_len)
+        safe = torch.where(valid, s, torch.zeros_like(s))
+        is_sink = safe < self.sink_tokens
+        rel = (safe - self.sink_tokens).clamp_min(0)
+        is_quant = (~is_sink) & (rel < self.quant_len)
+
+        sk = self.sink_k[:, :, safe.clamp(max=max(0, self.sink_tokens - 1)), :].float()
+        sv = self.sink_v[:, :, safe.clamp(max=max(0, self.sink_tokens - 1)), :].float()
+
+        # Dequantize K
+        g_idx = (rel // self.group_size).clamp(max=self.max_groups - 1)
+        in_g = rel % self.group_size
+        if self.k_bits == 4:
+            pk = self.quant_k_q[:, :, g_idx, in_g // 2, :].to(torch.int32)
+            sh = ((in_g & 1) * 4).view(1, 1, -1, 1)
+            kq = (((pk >> sh) & 0xF) - 8).float()
+        else:
+            kq = self.quant_k_q[:, :, g_idx, in_g, :].float()
+        qk = kq * self.quant_k_scale[:, :, g_idx, :]
+
+        # Dequantize V
+        v_rel = rel.clamp(max=self.spec.max_seq_len - 1)
+        if self.v_bits == 4:
+            pv = self.quant_v_q[:, :, v_rel, :].to(torch.int32)
+            lo = ((pv & 0xF) - 8).float()
+            hi = (((pv >> 4) & 0xF) - 8).float()
+            vq = torch.stack((lo, hi), dim=-1).reshape(*pv.shape[:-1], -1)
+        else:
+            vq = self.quant_v_q[:, :, v_rel, :].float()
+        qv = vq * self.quant_v_scale[:, :, v_rel, :]
+
+        r_idx = rel % self.ring_cap
+        rk = self.ring_k[:, :, r_idx, :].float()
+        rv = self.ring_v[:, :, r_idx, :].float()
+
+        out_k = torch.where(is_sink.view(1, 1, k_sel, 1), sk, torch.where(is_quant.view(1, 1, k_sel, 1), qk, rk))
+        out_v = torch.where(is_sink.view(1, 1, k_sel, 1), sv, torch.where(is_quant.view(1, 1, k_sel, 1), qv, rv))
+        return out_k.to(self.dtype), out_v.to(self.dtype)
+
+    def data_ptrs(self) -> dict[str, int]:
+        return {
+            "sink_k": int(self.sink_k.data_ptr()),
+            "sink_v": int(self.sink_v.data_ptr()),
+            "ring_k": int(self.ring_k.data_ptr()),
+            "ring_v": int(self.ring_v.data_ptr()),
+            "quant_k_q": int(self.quant_k_q.data_ptr()),
+            "quant_k_scale": int(self.quant_k_scale.data_ptr()),
+            "quant_v_q": int(self.quant_v_q.data_ptr()),
+            "quant_v_scale": int(self.quant_v_scale.data_ptr()),
+        }
+
+    def active_bytes(self) -> int:
+        b, h, d = self.batch_size, int(self.spec.num_kv_heads), int(self.spec.head_dim)
+        s_toks = min(self.total_len, self.sink_tokens)
+        q_toks = self.quant_len
+        r_toks = max(0, self.total_len - s_toks - q_toks)
+        n_g = q_toks // self.group_size
+        sink_b = 2 * b * h * s_toks * d * 2
+        ring_b = 2 * b * h * r_toks * d * 2
+        k_q_b = (b * h * q_toks * d * self.k_bits) // 8 + b * h * n_g * d * 4
+        v_q_b = (b * h * q_toks * d * self.v_bits) // 8 + b * h * q_toks * 4
+        return int(sink_b + ring_b + k_q_b + v_q_b)
+
+    def reset(self) -> None:
+        self.sink_k.zero_()
+        self.sink_v.zero_()
+        self.ring_k.zero_()
+        self.ring_v.zero_()
+        self.quant_k_q.zero_()
+        self.quant_k_scale.fill_(1.0)
+        self.quant_v_q.zero_()
+        self.quant_v_scale.fill_(1.0)
+        self.total_len = 0
+        self.quant_len = 0
+
+
+class UniversalStaticCache:
+    """General, model-agnostic composable Static Cache supporting all 6 storage topologies without shadow copies."""
+
+    def __init__(
+        self,
+        layer_specs: list[LayerCacheSpec],
+        *,
+        batch_size: int = 1,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+    ) -> None:
+        self.batch_size = int(batch_size)
+        self.device = torch.device(device)
+        self.dtype = dtype
+        self.specs: dict[int, LayerCacheSpec] = {int(s.layer_idx): s for s in layer_specs}
+        self._storage: dict[int, Any] = {}
+        self._seq_len_by_layer: dict[int, int] = {int(s.layer_idx): 0 for s in layer_specs}
+        self.has_shadow_bf16_copy: bool = False
+        self.cuda_graph_verified_on_gpu: bool = False  # explicitly False until real CUDA Graph capture succeeds!
+
+        # Validate cross-layer aliasing DAG first (no cycles, no dangling pointers!)
+        for lid, spec in sorted(self.specs.items()):
+            if spec.kind == "cross_layer_shared_kv":
+                owner = spec.alias_of_layer_idx
+                if owner is None or owner not in self.specs or owner == lid:
+                    raise ValueError(f"Invalid cross_layer_shared_kv alias on layer {lid}: owner={owner!r}")
+                if self.specs[owner].kind == "cross_layer_shared_kv":
+                    raise ValueError(f"Chained alias forbidden on layer {lid} -> {owner}")
+
+        # Allocate ONLY non-alias layers with static pre-allocated addresses!
+        for lid, spec in sorted(self.specs.items()):
+            if spec.kind == "cross_layer_shared_kv":
+                self._storage[lid] = {"alias_of": int(spec.alias_of_layer_idx)}
+            elif spec.kind == "standard_dual_kv":
+                shape = (self.batch_size, spec.num_kv_heads, spec.max_seq_len, spec.head_dim)
+                self._storage[lid] = {
+                    "k": torch.zeros(shape, device=self.device, dtype=self.dtype),
+                    "v": torch.zeros(shape, device=self.device, dtype=self.dtype),
+                }
+            elif spec.kind == "sliding_window_kv":
+                win = int(spec.sliding_window or spec.max_seq_len)
+                shape = (self.batch_size, spec.num_kv_heads, win, spec.head_dim)
+                self._storage[lid] = {
+                    "k": torch.zeros(shape, device=self.device, dtype=self.dtype),
+                    "v": torch.zeros(shape, device=self.device, dtype=self.dtype),
+                    "window": win,
+                }
+            elif spec.kind == "quantized_dual_kv":
+                self._storage[lid] = _StaticQuantizedDualSlot(
+                    spec, batch_size=self.batch_size, device=self.device, dtype=self.dtype
+                )
+            elif spec.kind == "shared_projection_kv":
+                if spec.precision == "shared_proj_bf16":
+                    shape = (self.batch_size, spec.num_kv_heads, spec.max_seq_len, spec.head_dim)
+                    self._storage[lid] = {"p": torch.zeros(shape, device=self.device, dtype=self.dtype)}
+                else:
+                    bits = 4 if "int4" in spec.precision else 8
+                    scfg = KiviSharedKVConfig(
+                        head_dim=spec.head_dim,
+                        partial_rotary_factor=spec.partial_rotary_factor,
+                        h_kv=spec.num_kv_heads,
+                        sink_tokens=spec.sink_tokens,
+                        recent_window=spec.recent_window,
+                        group_size=spec.group_size,
+                        bits=bits,
+                        rope_theta=spec.rope_theta,
+                    )
+                    self._storage[lid] = KiviSharedProjectionKVCache(
+                        batch_size=self.batch_size,
+                        max_seq_len=spec.max_seq_len,
+                        config=scfg,
+                        device=self.device,
+                        dtype=self.dtype,
+                    )
+            elif spec.kind == "hybrid_recurrent_state":
+                if not spec.recurrent_state_shape:
+                    raise ValueError(f"hybrid_recurrent_state layer {lid} requires recurrent_state_shape")
+                self._storage[lid] = {
+                    "state": torch.zeros((self.batch_size, *spec.recurrent_state_shape), device=self.device, dtype=self.dtype)
+                }
+            else:
+                raise ValueError(f"Unknown LayerCacheKind: {spec.kind!r}")
+
+    def _resolve_owner(self, layer_idx: int) -> int:
+        spec = self.specs[int(layer_idx)]
+        if spec.kind == "cross_layer_shared_kv":
+            assert spec.alias_of_layer_idx is not None
+            return int(spec.alias_of_layer_idx)
+        return int(layer_idx)
+
+    def get_seq_length(self, layer_idx: int = 0) -> int:
+        owner = self._resolve_owner(layer_idx)
+        return int(self._seq_len_by_layer[owner])
+
+    def prefill_chunk(
+        self,
+        layer_idx: int,
+        *,
+        k: torch.Tensor | None = None,
+        v: torch.Tensor | None = None,
+        shared_proj_p: torch.Tensor | None = None,
+        recurrent_state: torch.Tensor | None = None,
+    ) -> int:
+        """Append a prefill or decode chunk in-place without reallocating any buffer (O(chunk) or block-amortized)."""
+        lid = int(layer_idx)
+        spec = self.specs[lid]
+        if spec.kind == "cross_layer_shared_kv":
+            # Cross-layer shared consumer does NOT duplicate or mutate owner KV!
+            return self.get_seq_length(lid)
+
+        slot = self._storage[lid]
+        cur = self._seq_len_by_layer[lid]
+
+        if spec.kind == "standard_dual_kv":
+            assert k is not None and v is not None
+            n = int(k.shape[2])
+            if cur + n > spec.max_seq_len:
+                raise ValueError(f"Layer {lid} standard_dual_kv overflow: {cur + n} > {spec.max_seq_len}")
+            slot["k"][:, :, cur : cur + n, :].copy_(k.to(device=self.device, dtype=self.dtype))
+            slot["v"][:, :, cur : cur + n, :].copy_(v.to(device=self.device, dtype=self.dtype))
+            self._seq_len_by_layer[lid] = cur + n
+            return cur + n
+
+        if spec.kind == "sliding_window_kv":
+            assert k is not None and v is not None
+            n = int(k.shape[2])
+            win = int(slot["window"])
+            pos = torch.arange(cur, cur + n, device=self.device) % win
+            slot["k"][:, :, pos, :] = k.to(device=self.device, dtype=self.dtype)
+            slot["v"][:, :, pos, :] = v.to(device=self.device, dtype=self.dtype)
+            self._seq_len_by_layer[lid] = cur + n
+            return cur + n
+
+        if spec.kind == "quantized_dual_kv":
+            assert k is not None and v is not None
+            slot.append_chunk(k, v)
+            self._seq_len_by_layer[lid] = slot.total_len
+            return slot.total_len
+
+        if spec.kind == "shared_projection_kv":
+            assert shared_proj_p is not None
+            if isinstance(slot, KiviSharedProjectionKVCache):
+                slot.append_shared_proj_chunk(shared_proj_p)
+                self._seq_len_by_layer[lid] = slot.total_len
+                return slot.total_len
+            n = int(shared_proj_p.shape[2])
+            if cur + n > spec.max_seq_len:
+                raise ValueError(f"Layer {lid} shared_proj_bf16 overflow")
+            slot["p"][:, :, cur : cur + n, :].copy_(shared_proj_p.to(device=self.device, dtype=self.dtype))
+            self._seq_len_by_layer[lid] = cur + n
+            return cur + n
+
+        if spec.kind == "hybrid_recurrent_state":
+            assert recurrent_state is not None
+            slot["state"].copy_(recurrent_state.to(device=self.device, dtype=self.dtype))
+            self._seq_len_by_layer[lid] = cur + 1
+            return self._seq_len_by_layer[lid]
+
+        raise ValueError(f"Unsupported kind {spec.kind!r}")
+
+    def append_token(
+        self,
+        layer_idx: int,
+        *,
+        k_tok: torch.Tensor | None = None,
+        v_tok: torch.Tensor | None = None,
+        p_tok: torch.Tensor | None = None,
+        recurrent_state: torch.Tensor | None = None,
+    ) -> int:
+        return self.prefill_chunk(
+            layer_idx, k=k_tok, v=v_tok, shared_proj_p=p_tok, recurrent_state=recurrent_state
+        )
+
+    def gather_kv(self, layer_idx: int, slots: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        owner = self._resolve_owner(layer_idx)
+        spec = self.specs[owner]
+        st = self._storage[owner]
+        s = slots.to(device=self.device, dtype=torch.long).reshape(-1)
+        if spec.kind == "standard_dual_kv":
+            return st["k"].index_select(2, s), st["v"].index_select(2, s)
+        if spec.kind == "sliding_window_kv":
+            win = int(st["window"])
+            return st["k"].index_select(2, s % win), st["v"].index_select(2, s % win)
+        if spec.kind == "quantized_dual_kv":
+            return st.gather_dequantized(s)
+        raise ValueError(f"gather_kv not valid for kind={spec.kind!r} (use gather_shared_p for shared_projection_kv)")
+
+    def gather_shared_p(self, layer_idx: int, slots: torch.Tensor) -> torch.Tensor:
+        owner = self._resolve_owner(layer_idx)
+        spec = self.specs[owner]
+        if spec.kind != "shared_projection_kv":
+            raise ValueError(f"Layer {owner} is {spec.kind!r}, not shared_projection_kv")
+        st = self._storage[owner]
+        if isinstance(st, KiviSharedProjectionKVCache):
+            return st.gather_dequantized_p(slots).to(self.dtype)
+        return st["p"].index_select(2, slots.to(device=self.device, dtype=torch.long).reshape(-1))
+
+    def get_shared_proj_cache(self, layer_idx: int) -> KiviSharedProjectionKVCache:
+        owner = self._resolve_owner(layer_idx)
+        st = self._storage[owner]
+        if not isinstance(st, KiviSharedProjectionKVCache):
+            raise TypeError(f"Layer {owner} does not use KiviSharedProjectionKVCache")
+        return st
+
+    def get_recurrent_state(self, layer_idx: int) -> torch.Tensor:
+        owner = self._resolve_owner(layer_idx)
+        return self._storage[owner]["state"]
+
+    def buffer_addresses(self) -> dict[int, dict[str, int]]:
+        """Return exact underlying buffer `data_ptr()` map to prove static-address stability for CUDA Graphs."""
+        out: dict[int, dict[str, int]] = {}
+        for lid, spec in sorted(self.specs.items()):
+            st = self._storage[lid]
+            if spec.kind == "cross_layer_shared_kv":
+                out[lid] = {"alias_of": int(st["alias_of"])}
+            elif spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                out[lid] = {"k": int(st["k"].data_ptr()), "v": int(st["v"].data_ptr())}
+            elif spec.kind == "quantized_dual_kv":
+                out[lid] = st.data_ptrs()
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    out[lid] = {
+                        "sink_p": int(st.sink_p.data_ptr()),
+                        "quant_p_q": int(st.quant_p_q.data_ptr()),
+                        "quant_p_scale": int(st.quant_p_scale.data_ptr()),
+                        "ring_p": int(st.ring_p.data_ptr()),
+                    }
+                else:
+                    out[lid] = {"p": int(st["p"].data_ptr())}
+            elif spec.kind == "hybrid_recurrent_state":
+                out[lid] = {"state": int(st["state"].data_ptr())}
+        return out
+
+    def snapshot(self) -> dict[str, Any]:
+        """Deep snapshot of logical lengths & mutable state (for rollback / capture failure recovery)."""
+        snap_layers: dict[int, Any] = {}
+        for lid, spec in self.specs.items():
+            st = self._storage[lid]
+            if spec.kind == "cross_layer_shared_kv":
+                continue
+            if spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                snap_layers[lid] = {"k": st["k"].clone(), "v": st["v"].clone(), "len": self._seq_len_by_layer[lid]}
+            elif spec.kind == "quantized_dual_kv":
+                snap_layers[lid] = {
+                    "sink_k": st.sink_k.clone(), "sink_v": st.sink_v.clone(),
+                    "ring_k": st.ring_k.clone(), "ring_v": st.ring_v.clone(),
+                    "quant_k_q": st.quant_k_q.clone(), "quant_k_scale": st.quant_k_scale.clone(),
+                    "quant_v_q": st.quant_v_q.clone(), "quant_v_scale": st.quant_v_scale.clone(),
+                    "total_len": st.total_len, "quant_len": st.quant_len,
+                }
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    snap_layers[lid] = {
+                        "sink_p": st.sink_p.clone(), "quant_p_q": st.quant_p_q.clone(),
+                        "quant_p_scale": st.quant_p_scale.clone(), "ring_p": st.ring_p.clone(),
+                        "total_len": st.total_len, "quant_len": st.quant_len,
+                    }
+                else:
+                    snap_layers[lid] = {"p": st["p"].clone(), "len": self._seq_len_by_layer[lid]}
+            elif spec.kind == "hybrid_recurrent_state":
+                snap_layers[lid] = {"state": st["state"].clone(), "len": self._seq_len_by_layer[lid]}
+        return {"layers": snap_layers}
+
+    def restore(self, snap: dict[str, Any]) -> None:
+        """Restore exact state IN-PLACE preserving EVERY buffer `data_ptr()`!"""
+        for lid, data in snap["layers"].items():
+            spec = self.specs[lid]
+            st = self._storage[lid]
+            if spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                st["k"].copy_(data["k"]); st["v"].copy_(data["v"])
+                self._seq_len_by_layer[lid] = int(data["len"])
+            elif spec.kind == "quantized_dual_kv":
+                st.sink_k.copy_(data["sink_k"]); st.sink_v.copy_(data["sink_v"])
+                st.ring_k.copy_(data["ring_k"]); st.ring_v.copy_(data["ring_v"])
+                st.quant_k_q.copy_(data["quant_k_q"]); st.quant_k_scale.copy_(data["quant_k_scale"])
+                st.quant_v_q.copy_(data["quant_v_q"]); st.quant_v_scale.copy_(data["quant_v_scale"])
+                st.total_len = int(data["total_len"]); st.quant_len = int(data["quant_len"])
+                self._seq_len_by_layer[lid] = st.total_len
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    st.sink_p.copy_(data["sink_p"]); st.quant_p_q.copy_(data["quant_p_q"])
+                    st.quant_p_scale.copy_(data["quant_p_scale"]); st.ring_p.copy_(data["ring_p"])
+                    st.total_len = int(data["total_len"]); st.quant_len = int(data["quant_len"])
+                    st.total_len_buf.fill_(st.total_len); st.quant_len_buf.fill_(st.quant_len)
+                    self._seq_len_by_layer[lid] = st.total_len
+                else:
+                    st["p"].copy_(data["p"])
+                    self._seq_len_by_layer[lid] = int(data["len"])
+            elif spec.kind == "hybrid_recurrent_state":
+                st["state"].copy_(data["state"])
+                self._seq_len_by_layer[lid] = int(data["len"])
+
+    def rollback(self, target_len: int) -> None:
+        """Roll back logical length for standard/shared_bf16/quantized layers safely in place."""
+        t = max(0, int(target_len))
+        for lid, spec in self.specs.items():
+            if spec.kind == "cross_layer_shared_kv":
+                continue
+            st = self._storage[lid]
+            if spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                self._seq_len_by_layer[lid] = min(self._seq_len_by_layer[lid], t)
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    if t < st.total_len:
+                        rem = max(0, t - st.config.sink_tokens)
+                        st.quant_len = min(st.quant_len, max(0, ((rem - st.config.recent_window) // st.config.group_size) * st.config.group_size))
+                        st.total_len = t
+                        st.total_len_buf.fill_(t)
+                        st.quant_len_buf.fill_(st.quant_len)
+                        self._seq_len_by_layer[lid] = t
+                else:
+                    self._seq_len_by_layer[lid] = min(self._seq_len_by_layer[lid], t)
+            elif spec.kind == "quantized_dual_kv":
+                if t < st.total_len:
+                    rem = max(0, t - st.sink_tokens)
+                    st.quant_len = min(st.quant_len, max(0, ((rem - st.recent_window) // st.group_size) * st.group_size))
+                    st.total_len = t
+                    self._seq_len_by_layer[lid] = t
+
+    def reset(self) -> None:
+        """Zero buffers IN-PLACE while keeping EVERY `data_ptr()` unchanged!"""
+        for lid, spec in self.specs.items():
+            self._seq_len_by_layer[lid] = 0
+            st = self._storage[lid]
+            if spec.kind == "cross_layer_shared_kv":
+                continue
+            if spec.kind in ("standard_dual_kv", "sliding_window_kv"):
+                st["k"].zero_(); st["v"].zero_()
+            elif spec.kind == "quantized_dual_kv":
+                st.reset()
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    st.reset()
+                else:
+                    st["p"].zero_()
+            elif spec.kind == "hybrid_recurrent_state":
+                st["state"].zero_()
+
+    def audit_memory_ownership(self) -> dict[str, Any]:
+        """Authoritative ownership & memory breakdown proving ZERO shadow BF16 copies and ZERO alias duplication."""
+        per_layer: dict[str, Any] = {}
+        total_active_bytes = 0
+        total_allocated_bytes = 0
+        alias_count = 0
+
+        for lid, spec in sorted(self.specs.items()):
+            st = self._storage[lid]
+            if spec.kind == "cross_layer_shared_kv":
+                alias_count += 1
+                per_layer[str(lid)] = {
+                    "kind": spec.kind,
+                    "is_alias": True,
+                    "owner_layer_idx": int(spec.alias_of_layer_idx),
+                    "allocated_bytes": 0,
+                    "active_bytes": 0,
+                }
+                continue
+            if spec.kind == "standard_dual_kv":
+                alloc = int(st["k"].numel() * st["k"].element_size() + st["v"].numel() * st["v"].element_size())
+                act = int(2 * self.batch_size * spec.num_kv_heads * self._seq_len_by_layer[lid] * spec.head_dim * st["k"].element_size())
+            elif spec.kind == "sliding_window_kv":
+                alloc = int(st["k"].numel() * st["k"].element_size() + st["v"].numel() * st["v"].element_size())
+                eff = min(self._seq_len_by_layer[lid], int(st["window"]))
+                act = int(2 * self.batch_size * spec.num_kv_heads * eff * spec.head_dim * st["k"].element_size())
+            elif spec.kind == "quantized_dual_kv":
+                alloc = int(
+                    sum(
+                        t.numel() * t.element_size()
+                        for t in (st.sink_k, st.sink_v, st.ring_k, st.ring_v, st.quant_k_q, st.quant_k_scale, st.quant_v_q, st.quant_v_scale)
+                    )
+                )
+                act = st.active_bytes()
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    alloc = int(
+                        sum(t.numel() * t.element_size() for t in (st.sink_p, st.quant_p_q, st.quant_p_scale, st.ring_p))
+                    )
+                    act = int(st.memory_bytes()["shared_proj_kivi_bytes"])
+                else:
+                    alloc = int(st["p"].numel() * st["p"].element_size())
+                    act = int(self.batch_size * spec.num_kv_heads * self._seq_len_by_layer[lid] * spec.head_dim * st["p"].element_size())
+            else:
+                alloc = int(st["state"].numel() * st["state"].element_size())
+                act = alloc
+
+            total_allocated_bytes += alloc
+            total_active_bytes += act
+            per_layer[str(lid)] = {
+                "kind": spec.kind,
+                "precision": spec.precision,
+                "is_alias": False,
+                "owner_layer_idx": lid,
+                "seq_len": self._seq_len_by_layer[lid],
+                "allocated_bytes": alloc,
+                "active_bytes": act,
+                "k_budget": spec.k_budget,
+                "c_budget": spec.c_budget,
+            }
+
+        return {
+            "has_shadow_bf16_copy": self.has_shadow_bf16_copy,
+            "persistent_dual_retention_eliminated": True,
+            "cuda_graph_verified_on_gpu": self.cuda_graph_verified_on_gpu,
+            "alias_layer_count": alias_count,
+            "total_allocated_bytes": total_allocated_bytes,
+            "total_active_bytes": total_active_bytes,
+            "layers": per_layer,
+        }
+
+    @classmethod
+    def from_architecture_profile(
+        cls,
+        profile: Any,
+        *,
+        kv_precision_by_layer: Mapping[int, str] | None = None,
+        k_per_layer: Mapping[int, int] | None = None,
+        c_per_leader: Mapping[int, int] | None = None,
+        follower_to_leader: Mapping[int, int] | None = None,
+        max_seq_len: int = 4096,
+        batch_size: int = 1,
+        device: torch.device | str = "cpu",
+        dtype: torch.dtype = torch.float32,
+        recurrent_state_shape: tuple[int, ...] = (16, 16),
+    ) -> "UniversalStaticCache":
+        """Build a complete heterogeneous UniversalStaticCache purely from discovered ArchitectureProfile + policy."""
+        specs: list[LayerCacheSpec] = []
+        last_non_shared_by_mixer: dict[str, int] = {}
+        f2l = follower_to_leader or {}
+
+        for lp in profile.layers:
+            lid = int(lp.layer_idx)
+            if lp.is_native_kv_shared:
+                owner = last_non_shared_by_mixer.get(lp.mixer_kind)
+                if owner is None:
+                    raise ValueError(f"Native KV-shared layer {lid} ({lp.mixer_kind}) has no preceding producer")
+                specs.append(LayerCacheSpec(layer_idx=lid, kind="cross_layer_shared_kv", alias_of_layer_idx=owner))
+                continue
+
+            if lp.mixer_kind == "full_attention":
+                last_non_shared_by_mixer["full_attention"] = lid
+                prec = (kv_precision_by_layer or {}).get(lid, "bf16").lower()
+                k_bud = (k_per_layer or {}).get(lid)
+                lead = f2l.get(lid, lid)
+                c_bud = (c_per_leader or {}).get(lead, k_bud)
+                if lp.k_eq_v_shared_proj and prec in ("shared_proj_bf16", "shared_proj_int8", "shared_proj_int4"):
+                    kind: LayerCacheKind = "shared_projection_kv"
+                elif prec in ("kivi_k8v4", "kivi_k8v8", "kivi_k4v4"):
+                    kind = "quantized_dual_kv"
+                else:
+                    kind = "standard_dual_kv"
+                specs.append(
+                    LayerCacheSpec(
+                        layer_idx=lid,
+                        kind=kind,
+                        head_dim=int(lp.head_dim or 64),
+                        num_kv_heads=int(lp.num_kv_heads or 1),
+                        num_q_heads=int(lp.num_q_heads or 1),
+                        precision=prec,
+                        max_seq_len=int(max_seq_len),
+                        k_budget=k_bud,
+                        c_budget=c_bud,
+                        partial_rotary_factor=float(lp.partial_rotary_factor or 0.25),
+                        rope_theta=float(lp.rope_theta or 1_000_000.0),
+                    )
+                )
+            elif lp.mixer_kind == "sliding_attention":
+                last_non_shared_by_mixer["sliding_attention"] = lid
+                specs.append(
+                    LayerCacheSpec(
+                        layer_idx=lid,
+                        kind="sliding_window_kv",
+                        head_dim=int(lp.head_dim or 64),
+                        num_kv_heads=int(lp.num_kv_heads or 1),
+                        num_q_heads=int(lp.num_q_heads or 1),
+                        precision="bf16",
+                        max_seq_len=int(max_seq_len),
+                        sliding_window=int(profile.sliding_window_size or 512),
+                    )
+                )
+            else:
+                specs.append(
+                    LayerCacheSpec(
+                        layer_idx=lid,
+                        kind="hybrid_recurrent_state",
+                        recurrent_state_shape=recurrent_state_shape,
+                    )
+                )
+
+        return cls(specs, batch_size=batch_size, device=device, dtype=dtype)

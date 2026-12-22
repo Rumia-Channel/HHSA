@@ -1,0 +1,25 @@
+{
+  "schema": "hhsa_p0_2_2_invalid_experiment_audit_v1",
+  "audited_artifact": "runs/phase14_universal_gemma4_20261222/g2_gemma4_12b_target_a.json",
+  "valid_for_quality_evaluation": false,
+  "experiment_status": "failed_invalid_indexer_training",
+  "root_cause": "In G2 Stage A7, PyTorch F.kl_div(log_p, tgt) multiplied 0.0 * (-inf) = NaN on future causal-masked blocks, corrupting all Gemma4LightweightIndexer weights to NaN from step 0 (kl_loss_start=null [was NaN], kl_loss_end=null [was NaN]).",
+  "observed_failed_256k_metrics": {
+    "dense_nll": 0.09467,
+    "shared_proj_int8_nll": 5.93989,
+    "shared_proj_int8_delta_nll": 5.84522,
+    "shared_proj_int4_nll": 5.95641,
+    "shared_proj_int4_delta_nll": 5.86174,
+    "additional_confound": "256K G2 sequence tiled a shorter dev document causing verbatim copy memorization (Dense NLL=0.09467); with NaN Indexer scores, sparse selection failed to retrieve long-distance copies."
+  },
+  "preserved_non_quality_measurements_from_g2": [
+    "Stage A1-A2 real 12B architecture discovery, 0.00e+00 Dense parity, and full-byte frozen SHA-256 invariance",
+    "Stage A3/A5/A6 exact attention_k_eq_v=True raw p->K/V reconstruction & Shared-Proj INT8/INT4 cosine/L2 on real 12B hidden states",
+    "Stage A8 single-layer D=512 CUDA Graph microbenchmark (preserved strictly as microbenchmark; superseded for fair comparisons by fair_kernel_benchmark.py)",
+    "Stage A9 256K non-OOM execution feasibility & Shared-Proj KV byte compression (3.555x INT8, 6.395x INT4); device NVML corrected per P0 2.3"
+  ],
+  "remediation_implemented": [
+    "src/hhsa/core/indexer_guards.py: fail-closed NonFiniteTrainingError, InvalidIndexerCheckpointError, save_verified_indexer_checkpoint, load_verified_indexer_checkpoint, dump_strict_json (allow_nan=False)",
+    "safe_causal_kl_loss verified in G2b (KL 2.51999 -> 0.05871, all_weights_finite=True)"
+  ]
+}

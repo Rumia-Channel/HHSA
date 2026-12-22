@@ -1,0 +1,58 @@
+{
+  "schema": "hhsa_p0_2_1_pytest_audit_summary_v1",
+  "environment": {
+    "python": "3.14.8",
+    "torch": "2.16.0+cu132",
+    "transformers": "5.24.0",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "pytest": "9.2.0",
+    "scipy_added_to_pyproject_toml": true
+  },
+  "test_universal_pipeline_integration_py_collected_items": 4,
+  "previous_phase14_34_of_34_exact_scope": [
+    "tests/test_universal_pipeline_integration.py (4)",
+    "tests/test_universal_discovery_and_calibration.py (3)",
+    "tests/test_target_a_gemma4_e2b_12b_contracts.py (3)",
+    "tests/test_target_b_moe_and_gemma4_26b_contracts.py (2)",
+    "tests/test_r24_r29_pre_gpu_checks.py (5)",
+    "tests/test_r18_r21_pre_gpu_checks.py (4)",
+    "tests/test_r14_r17_pre_gpu_checks.py (4)",
+    "tests/test_external_review_and_r9_r13.py (5)",
+    "tests/test_p0_pre_gpu_gates.py (4)"
+  ],
+  "full_repo_before_request_s": {
+    "command": "PYTHONPATH=src .venv/bin/pytest tests/ --junitxml=runs/phase15_request_s_20261222/pytest_full_before_junit.xml -v --tb=short",
+    "collected": 1277,
+    "passed": 1096,
+    "failed": 6,
+    "skipped": 175,
+    "code_failures": 3,
+    "environmental_missing_local_asset_failures": 3,
+    "repaired_legacy_p0_failures": [
+      "tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_audit_reports_applied_kc_int8_kivi_splitk_memory_and_no_silent_fallback",
+      "tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_audit_detects_bf16_dual_retention_and_does_not_invent_kivi_measurements",
+      "tests/test_p0_runtime_audit_and_int8_kivi.py::test_runtime_dispatch_checks_apply_independently_of_skip_speed_and_reject_bf16_leader_calls"
+    ]
+  },
+  "full_repo_after_request_s": {
+    "command": "PYTHONPATH=src .venv/bin/pytest tests/ --junitxml=runs/phase15_request_s_20261222/pytest_full_after_junit.xml -v --tb=short",
+    "collected": 1288,
+    "passed": 1110,
+    "failed": 3,
+    "skipped": 175,
+    "code_failures": 0,
+    "environmental_missing_local_asset_failures": [
+      "tests/test_eval_harness.py::test_frozen_eval_corpus_integrity_if_present (local eval_corpus_v1 jsonl absent; sealed test.jsonl untouched)",
+      "tests/test_modal_infra.py::test_all_experiment_presets_valid_profiles_and_checkpoints (local Modal runs/phase8_mi300x/.../indexer.pt absent)",
+      "tests/test_modal_infra.py::test_cli_dry_run_and_checkpoint_sha256_and_fetch_dry_run (same absent Modal checkpoint)"
+    ]
+  },
+  "focused_request_s_and_universal_suite": {
+    "command": "PYTHONPATH=src .venv/bin/pytest tests/test_request_s_p0_and_static_cache.py tests/test_request_s_algorithms_and_decomposition.py tests/test_native_multimodal_and_portability.py tests/test_universal_pipeline_integration.py tests/test_universal_discovery_and_calibration.py tests/test_target_a_gemma4_e2b_12b_contracts.py tests/test_target_b_moe_and_gemma4_26b_contracts.py tests/test_p0_runtime_audit_and_int8_kivi.py --junitxml=runs/phase15_request_s_20261222/pytest_request_s_focused_junit.xml -v --tb=short",
+    "collected": 33,
+    "passed": 33,
+    "failed": 0,
+    "skipped": 0
+  }
+}

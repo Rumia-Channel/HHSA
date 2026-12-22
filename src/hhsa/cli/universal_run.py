@@ -17,6 +17,7 @@ from typing import Any
 import torch
 from transformers import AutoConfig, AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
+from hhsa.core.indexer_guards import dump_strict_json
 from hhsa.core.universal_pipeline import run_universal_hhsa_pipeline
 
 
@@ -76,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--total-k-budget", type=int, default=None)
     parser.add_argument("--block-size", type=int, default=4)
     parser.add_argument("--decode-steps", type=int, default=4)
+    parser.add_argument("--prefill-chunk-size", type=int, default=None, help="Unified chunked prefill size across 512..256K")
+    parser.add_argument("--indexer-checkpoint", type=Path, default=None, help="Optional verified Indexer checkpoint (fail-closed)")
     parser.add_argument("--text-file", type=Path, default=None, help="Optional dev/train text file (NEVER test.jsonl)")
     parser.add_argument("--trust-remote-code", action="store_true")
     parser.add_argument("--allow-multimodal", action="store_true")
@@ -105,12 +108,13 @@ def main(argv: list[str] | None = None) -> int:
         total_k_budget=args.total_k_budget,
         block_size=args.block_size,
         decode_steps=args.decode_steps,
+        prefill_chunk_size=args.prefill_chunk_size,
         strict_measured_only=True,
         allow_multimodal_inputs=args.allow_multimodal,
         compute_full_sha=not args.skip_full_sha,
+        indexer_checkpoint_path=args.indexer_checkpoint,
     )
-    args.output_json.parent.mkdir(parents=True, exist_ok=True)
-    args.output_json.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    dump_strict_json(args.output_json, report)
     print(
         f"OK universal_run | model={args.model} | adapter={report['adapter_selected']} "
         f"| parity={report['parity']['installed_dense_vs_native_max_abs']:.2e} "

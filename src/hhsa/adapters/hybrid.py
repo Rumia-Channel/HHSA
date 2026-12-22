@@ -172,6 +172,7 @@ def _attention_forward(
         total_kv_len=(tk if kivi_obj is not None else None),
         shared_proj_p=shared_proj_p,
         k_norm_weight=k_norm_weight,
+        honor_bidirectional_valid_mask=bool(adapter.allow_multimodal_inputs and attention_mask is not None),
     )
     result = adapter.attention_backend(inputs, adapter.query_chunk_size, adapter.observer)
     return result.output.transpose(1, 2).contiguous(), result.diagnostics.get("attn_weights")

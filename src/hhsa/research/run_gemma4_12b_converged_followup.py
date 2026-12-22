@@ -49,18 +49,13 @@ from hhsa.research.run_gemma4_real_gpu_campaign import (
 REPO_ROOT = Path(__file__).resolve().parents[3]
 
 
+from hhsa.core.indexer_curriculum import safe_causal_kl_loss as _core_safe_causal_kl_loss
+from hhsa.core.indexer_guards import save_verified_indexer_checkpoint, validate_finite_loss_and_grads
+
+
 def safe_causal_kl_loss(scores: torch.Tensor, tgt: torch.Tensor, valid_mask: torch.Tensor) -> torch.Tensor:
-    """Numerically exact causal KL(tgt || softmax(scores)) with ZERO 0 * (-inf) = NaN!"""
-    # Mask future blocks with -1e9 before log_softmax, then zero out masked entries before multiplying by tgt!
-    masked_sc = scores.masked_fill(~valid_mask, -1e9)
-    log_p = F.log_softmax(masked_sc, dim=-1)
-    safe_log_p = torch.where(valid_mask, log_p, torch.zeros_like(log_p))
-    tgt_clean = torch.where(valid_mask, tgt, torch.zeros_like(tgt))
-    tgt_clean = tgt_clean / tgt_clean.sum(dim=-1, keepdim=True).clamp(min=1e-9)
-    # Cross-entropy minus target entropy = exact KL >= 0
-    ce = -(tgt_clean * safe_log_p).sum(dim=-1)
-    ent = -(tgt_clean * tgt_clean.clamp(min=1e-9).log()).sum(dim=-1)
-    loss = (ce - ent).mean()
+    """Thin delegate to core `hhsa.core.indexer_curriculum.safe_causal_kl_loss` (eliminates script duplication!)."""
+    loss = _core_safe_causal_kl_loss(scores, tgt, valid_mask)
     if not bool(torch.isfinite(loss).item()):
         raise FloatingPointError(f"Non-finite KL loss detected: {loss.item()}")
     return loss

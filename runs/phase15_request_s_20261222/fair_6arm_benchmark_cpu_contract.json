@@ -1,0 +1,96 @@
+{
+  "schema": "hhsa_fair_6arm_4stage_benchmark_v1",
+  "device": "cpu",
+  "gpu_speed_verified": false,
+  "config": {
+    "seq_len": 256,
+    "k_tokens": 64,
+    "head_dim": 512,
+    "num_q_heads": 16,
+    "num_kv_heads": 1,
+    "d_idx": 64,
+    "block_size": 4,
+    "warmup": 1,
+    "iters": 5
+  },
+  "arms": {
+    "A_native_dense_expanded": {
+      "arm_id": "A",
+      "description": "Native Dense BF16 with explicit repeat_interleave KV expansion",
+      "uses_explicit_kv_expansion": true,
+      "uses_real_indexer_selection": false,
+      "cuda_graph_used": false,
+      "kernel_only_us": 6657.41,
+      "indexer_inclusive_us": 6657.41,
+      "attention_layer_us": 7024.26,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 0.0,
+      "kv_cache_bytes": 524288
+    },
+    "B_optimized_dense_gqa_no_expand": {
+      "arm_id": "B",
+      "description": "Optimized Dense GQA SDPA (enable_gqa=True, ZERO repeat_interleave expansion)",
+      "uses_explicit_kv_expansion": false,
+      "uses_real_indexer_selection": false,
+      "cuda_graph_used": false,
+      "kernel_only_us": 812.18,
+      "indexer_inclusive_us": 812.18,
+      "attention_layer_us": 772.98,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 0.0,
+      "kv_cache_bytes": 524288
+    },
+    "C_dense_shared_projection_bf16": {
+      "arm_id": "C",
+      "description": "Dense Shared Projection BF16 (single p buffer, full-S K/V reconstruction, zero sparsity)",
+      "uses_explicit_kv_expansion": false,
+      "uses_real_indexer_selection": false,
+      "cuda_graph_used": false,
+      "kernel_only_us": 1261.9,
+      "indexer_inclusive_us": 1261.9,
+      "attention_layer_us": 1188.68,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 0.0,
+      "kv_cache_bytes": 262144
+    },
+    "D_sparse_bf16": {
+      "arm_id": "D",
+      "description": "Sparse BF16 decode (enable_gqa=True, real Indexer selection in indexer_inclusive)",
+      "uses_explicit_kv_expansion": false,
+      "uses_real_indexer_selection": true,
+      "cuda_graph_used": false,
+      "kernel_only_us": 172.71,
+      "indexer_inclusive_us": 349.67,
+      "attention_layer_us": 820.73,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 1.387791,
+      "kv_cache_bytes": 524288
+    },
+    "E_sparse_shared_proj_int8": {
+      "arm_id": "E",
+      "description": "Sparse Shared Projection INT8 (single p buffer, real Indexer selection in indexer_inclusive)",
+      "uses_explicit_kv_expansion": false,
+      "uses_real_indexer_selection": true,
+      "cuda_graph_used": false,
+      "kernel_only_us": 1376.18,
+      "indexer_inclusive_us": 1524.47,
+      "attention_layer_us": 2085.4,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 1.387791,
+      "kv_cache_bytes": 190464
+    },
+    "F_sparse_shared_proj_int4": {
+      "arm_id": "F",
+      "description": "Sparse Shared Projection INT4 (single p buffer, real Indexer selection in indexer_inclusive)",
+      "uses_explicit_kv_expansion": false,
+      "uses_real_indexer_selection": true,
+      "cuda_graph_used": false,
+      "kernel_only_us": 1620.37,
+      "indexer_inclusive_us": 1632.53,
+      "attention_layer_us": 2407.03,
+      "whole_model_tpot_ms": null,
+      "output_rel_l2_vs_arm_b": 1.387791,
+      "kv_cache_bytes": 149504
+    }
+  }
+}

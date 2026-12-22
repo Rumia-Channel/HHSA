@@ -785,21 +785,52 @@ def measure_universal_layer_sensitivities(
     return evidence, jaccard
 
 
-def _incremental_decode(model: nn.Module, input_ids: torch.Tensor, *, cache_arg: str, decode_steps: int) -> tuple[torch.Tensor, float, float]:
-    """Run real prefill + incremental token-by-token decode and measure TTFT & TPOT (ms)."""
+from pathlib import Path
+from hhsa.cache.universal_static_cache import UniversalStaticCache
+from hhsa.core.indexer_curriculum import UniversalBlockIndexer, compute_backbone_fingerprint
+from hhsa.core.indexer_guards import (
+    load_verified_indexer_checkpoint,
+    verify_indexer_module_finite,
+)
+from hhsa.core.memory_monitor import ProcessMemoryMonitor, query_instant_nvml_separated
+
+
+def _incremental_decode(
+    model: nn.Module,
+    input_ids: torch.Tensor,
+    *,
+    cache_arg: str,
+    decode_steps: int,
+    prefill_chunk_size: int | None = None,
+    mem_monitor: ProcessMemoryMonitor | None = None,
+) -> tuple[torch.Tensor, float, float]:
+    """Unified short-to-256K chunked prefill + incremental token-by-token decode measuring TTFT & TPOT (ms)."""
     seq = int(input_ids.shape[1])
     split = max(1, seq - max(1, decode_steps))
+    chunk_sz = split if (prefill_chunk_size is None or prefill_chunk_size <= 0) else min(split, int(prefill_chunk_size))
+
+    if mem_monitor is not None:
+        mem_monitor.mark_phase("prefill")
     if input_ids.is_cuda:
         torch.cuda.synchronize()
     t0 = time.perf_counter()
-    out = model(input_ids=input_ids[:, :split], use_cache=True)
+    cache: Any = None
+    chunks: list[torch.Tensor] = []
+    for start in range(0, split, chunk_sz):
+        end = min(split, start + chunk_sz)
+        step_kwargs = {cache_arg: cache} if cache is not None else {}
+        out = model(input_ids=input_ids[:, start:end], use_cache=True, **step_kwargs)
+        if cache is None:
+            cache = getattr(out, cache_arg, None)
+            if cache is None:
+                cache = getattr(out, "past_key_values", None)
+        chunks.append(out.logits)
     if input_ids.is_cuda:
         torch.cuda.synchronize()
     ttft_ms = (time.perf_counter() - t0) * 1000.0
-    cache = getattr(out, cache_arg, None)
-    if cache is None:
-        cache = getattr(out, "past_key_values", None)
-    chunks = [out.logits]
+
+    if mem_monitor is not None:
+        mem_monitor.mark_phase("decode")
     dec_times: list[float] = []
     for pos in range(split, seq):
         if input_ids.is_cuda:
@@ -826,24 +857,61 @@ def run_universal_hhsa_pipeline(
     total_k_budget: int | None = None,
     block_size: int = 4,
     decode_steps: int = 4,
+    prefill_chunk_size: int | None = None,
     strict_measured_only: bool = True,
     allow_multimodal_inputs: bool = False,
     compute_full_sha: bool = True,
+    indexer_checkpoint_path: Path | None = None,
+    indexer_module: nn.Module | None = None,
+    adapter_override: BaseModelAdapter | None = None,
 ) -> dict[str, Any]:
-    """Execute the complete 10-stage Universal HHSA Pipeline on ANY supported model and return full audited report."""
+    """Execute the complete unified short-to-256K Universal HHSA Pipeline on ANY supported model."""
     device = input_ids.device
     seq_len = int(input_ids.shape[1])
 
     # Stage 1 & 2: Architecture discovery & weight class
     profile = discover_architecture(model)
     weight_class = classify_weight_format(profile, repo_or_name)
+    backbone_fp = compute_backbone_fingerprint(profile)
+
+    # Optional fail-closed Indexer loading/verification (NEVER passes invalid/NaN/cross-model checkpoints!)
+    verified_indexer: nn.Module | None = None
+    indexer_verification_meta: dict[str, Any] = {"mode": "attention_mass_oracle", "verified": True}
+    if indexer_checkpoint_path is not None:
+        ckpt = load_verified_indexer_checkpoint(
+            Path(indexer_checkpoint_path),
+            expected_backbone_fingerprint=backbone_fp,
+            expected_full_layers=profile.full_attention_layers,
+            expected_hidden_size=profile.hidden_size,
+        )
+        verified_indexer = UniversalBlockIndexer(
+            profile.full_attention_layers,
+            profile.hidden_size,
+            d_idx=int(ckpt["d_idx"]),
+            block_size=int(ckpt["block_size"]),
+            backbone_fingerprint=backbone_fp,
+        ).to(device)
+        verified_indexer.load_state_dict(ckpt["state_dict"])
+        verified_indexer.eval()
+        indexer_verification_meta = {
+            "mode": "verified_checkpoint",
+            "path": str(indexer_checkpoint_path),
+            "state_dict_sha256": ckpt["state_dict_sha256"],
+            "verified": True,
+        }
+    elif indexer_module is not None:
+        vmeta = verify_indexer_module_finite(indexer_module, expected_backbone_fingerprint=backbone_fp)
+        verified_indexer = indexer_module
+        indexer_verification_meta = {"mode": "verified_in_memory", **vmeta}
 
     # Stage 3 & 4: Adapter selection & capability validation
-    adapter = select_universal_adapter(profile, allow_multimodal_inputs=allow_multimodal_inputs)
+    adapter = adapter_override if adapter_override is not None else select_universal_adapter(
+        profile, allow_multimodal_inputs=allow_multimodal_inputs
+    )
     cap_val = validate_universal_capabilities(
         profile, requested_kv_mode=requested_kv_mode, requested_max_seq_len=seq_len
     )
-    if not cap_val["valid"]:
+    if adapter_override is None and not cap_val["valid"]:
         raise ValueError(f"Capability validation failed: {cap_val['errors']}")
 
     cache_arg = profile.cache_argument_name
@@ -852,13 +920,13 @@ def run_universal_hhsa_pipeline(
     backbone_sha_before = compute_full_backbone_checksum(model) if compute_full_sha else "skipped"
     moe_sha_before = compute_moe_frozen_checksum(model) if profile.is_moe else None
 
-    # Stage 5: Native Dense baseline (prefill + incremental decode + MoE probe if MoE)
+    # Stage 5: Native Dense baseline with ProcessMemoryMonitor (PID NVML + Device NVML + Prefill/Decode phases!)
     moe_probe = MoERouterProbe(model, top_k=profile.top_k_experts or 2) if profile.is_moe else None
     if moe_probe is not None:
         moe_probe.install()
 
-    if device.type == "cuda":
-        torch.cuda.reset_peak_memory_stats(device)
+    nat_mon = ProcessMemoryMonitor(device_index=(device.index or 0) if device.type == "cuda" else 0)
+    nat_mon.start(initial_phase="native_prefill_full")
     with torch.inference_mode():
         native_prefill_logits = model(input_ids=input_ids, use_cache=False).logits
         dense_router_snap = moe_probe.snapshot() if moe_probe is not None else {}
@@ -866,16 +934,27 @@ def run_universal_hhsa_pipeline(
         if moe_probe is not None:
             moe_probe.clear()
         native_dec_logits, native_ttft_ms, native_tpot_ms = _incremental_decode(
-            model, input_ids, cache_arg=cache_arg, decode_steps=decode_steps
+            model,
+            input_ids,
+            cache_arg=cache_arg,
+            decode_steps=decode_steps,
+            prefill_chunk_size=prefill_chunk_size,
+            mem_monitor=nat_mon,
         )
+    native_mem_report = nat_mon.stop().to_dict()
     native_nll = float(
         F.cross_entropy(native_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item()
     )
     native_prefill_decode_max_diff = float((native_dec_logits.float() - native_prefill_logits.float()).abs().max().item())
     native_mem = {
-        "peak_allocated_mib": round(torch.cuda.max_memory_allocated(device) / (1024**2), 2) if device.type == "cuda" else None,
-        "peak_reserved_mib": round(torch.cuda.max_memory_reserved(device) / (1024**2), 2) if device.type == "cuda" else None,
-        "nvml_mib": read_nvml_memory_mib(device.index or 0),
+        "peak_allocated_mib": native_mem_report["peak_allocated_mib"],
+        "peak_reserved_mib": native_mem_report["peak_reserved_mib"],
+        "peak_process_nvml_mib": native_mem_report["peak_process_nvml_mib"],
+        "steady_process_nvml_mib": native_mem_report["steady_process_nvml_mib"],
+        "peak_device_nvml_mib": native_mem_report["peak_device_nvml_mib"],
+        "steady_device_nvml_mib": native_mem_report["steady_device_nvml_mib"],
+        "phases": native_mem_report["phases"],
+        "allocator_config": native_mem_report["allocator_config"],
     }
 
     # Stage 6: Install Adapter -> Exact Dense Parity Check (K=C=S)
@@ -937,19 +1016,38 @@ def run_universal_hhsa_pipeline(
             strict_measured_only=strict_measured_only,
         )
 
-        # Stage 9: Universal Dispatch + ACTUAL Sparse Execution + Audit Ledger
+        # Construct authoritative UniversalStaticCache contract for memory/ownership audit
+        static_cache_contract = UniversalStaticCache.from_architecture_profile(
+            profile,
+            kv_precision_by_layer=(
+                {l: requested_kv_mode for l in profile.full_attention_layers}
+                if requested_kv_mode != "auto"
+                else policy.kv_precision_by_layer
+            ),
+            k_per_layer=policy.k_per_layer,
+            c_per_leader=policy.c_per_leader,
+            follower_to_leader=policy.follower_to_leader,
+            max_seq_len=max(seq_len + 64, 256),
+            batch_size=int(input_ids.shape[0]),
+            device="cpu",  # contract allocation audit on CPU when running hook validation
+            dtype=torch.bfloat16 if device.type == "cuda" else torch.float32,
+        )
+        static_cache_audit = static_cache_contract.audit_memory_ownership()
+
+        # Stage 9: Universal Dispatch + ACTUAL Sparse Execution + Audit Ledger + ProcessMemoryMonitor
         backend = UniversalSparseAttentionBackend(
             profile,
             policy,
             kv_mode_override=requested_kv_mode,
             block_size=block_size,
             max_seq_len=max(seq_len + 64, 256),
+            scorer_mode=("verified_learned_indexer" if verified_indexer is not None else "attention_mass_oracle"),
         )
         backend.measure_output_error = True
         adapter.set_attention_backend(backend)
 
-        if device.type == "cuda":
-            torch.cuda.reset_peak_memory_stats(device)
+        sp_mon = ProcessMemoryMonitor(device_index=(device.index or 0) if device.type == "cuda" else 0)
+        sp_mon.start(initial_phase="sparse_prefill_full")
         if moe_probe is not None:
             moe_probe.clear()
         with torch.inference_mode():
@@ -960,11 +1058,17 @@ def run_universal_hhsa_pipeline(
             backend.measure_output_error = False
             backend.reset_caches()
             sparse_dec_logits, sparse_ttft_ms, sparse_tpot_ms = _incremental_decode(
-                model, input_ids, cache_arg=cache_arg, decode_steps=decode_steps
+                model,
+                input_ids,
+                cache_arg=cache_arg,
+                decode_steps=decode_steps,
+                prefill_chunk_size=prefill_chunk_size,
+                mem_monitor=sp_mon,
             )
             if device.type == "cuda":
                 torch.cuda.synchronize()
             sparse_e2e_ms = (time.perf_counter() - t_e2e0) * 1000.0
+        sp_mem_report = sp_mon.stop().to_dict()
 
         sparse_nll = float(
             F.cross_entropy(sparse_prefill_logits[0, :-1].float(), input_ids[0, 1:]).item()
@@ -972,9 +1076,15 @@ def run_universal_hhsa_pipeline(
         delta_nll = sparse_nll - native_nll
         sparse_nan = int((~torch.isfinite(sparse_prefill_logits)).sum().item() + (~torch.isfinite(sparse_dec_logits)).sum().item())
         sparse_mem = {
-            "peak_allocated_mib": round(torch.cuda.max_memory_allocated(device) / (1024**2), 2) if device.type == "cuda" else None,
-            "peak_reserved_mib": round(torch.cuda.max_memory_reserved(device) / (1024**2), 2) if device.type == "cuda" else None,
-            "nvml_mib": read_nvml_memory_mib(device.index or 0),
+            "peak_allocated_mib": sp_mem_report["peak_allocated_mib"],
+            "peak_reserved_mib": sp_mem_report["peak_reserved_mib"],
+            "peak_process_nvml_mib": sp_mem_report["peak_process_nvml_mib"],
+            "steady_process_nvml_mib": sp_mem_report["steady_process_nvml_mib"],
+            "peak_device_nvml_mib": sp_mem_report["peak_device_nvml_mib"],
+            "steady_device_nvml_mib": sp_mem_report["steady_device_nvml_mib"],
+            "phases": sp_mem_report["phases"],
+            "allocator_config": sp_mem_report["allocator_config"],
+            "measurement_limitations": sp_mem_report["measurement_limitations"],
         }
         attn_out_err = {
             str(l): round(sum(vals) / max(1, len(vals)), 6)
@@ -1030,6 +1140,9 @@ def run_universal_hhsa_pipeline(
         "calibration_evidence": [asdict(e) for e in evidence],
         "cross_layer_jaccard": {f"{a}-{b}": v for (a, b), v in jaccard.items()},
         "calibrated_policy": policy.to_dict(),
+        "indexer_verification": indexer_verification_meta,
+        "static_cache_ownership_audit": static_cache_audit,
+        "prefill_chunk_size": prefill_chunk_size,
         "execution_audit": exec_audit,
         "quality_and_perf": {
             "native_nll": round(native_nll, 6),
