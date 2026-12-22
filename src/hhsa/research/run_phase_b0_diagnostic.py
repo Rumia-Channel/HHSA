@@ -166,6 +166,10 @@ def run_phase_b0_diagnostic(
     dev_screening_gz: Path | None = None,
     dev_per_lang: int = 4,
     seed: int = 42,
+    use_qk_norm: bool = False,
+    lr: float = 3e-3,
+    grad_accum_steps: int = 1,
+    ranking_weight: float = 0.35,
 ) -> dict[str, Any]:
     """Run Request T Phase B0 5-Arm Controlled Diagnostic (CPU tiny dry-run or live H100 Gemma 4 12B!)."""
     if not dry_run_cpu_tiny and not torch.cuda.is_available():
@@ -285,7 +289,8 @@ def run_phase_b0_diagnostic(
     # Fixed identical initial Indexer weights saved ONCE and loaded into every arm!
     init_ckpt_path = out_dir / "initial_indexer_weights.pt"
     init_indexer = UniversalBlockIndexer(
-        profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4, backbone_fingerprint=backbone_fp
+        profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4,
+        backbone_fingerprint=backbone_fp, use_qk_norm=use_qk_norm,
     ).to(device)
     torch.manual_seed(seed)
     init_sd = {k: v.detach().cpu().clone() for k, v in init_indexer.state_dict().items()}
@@ -298,7 +303,9 @@ def run_phase_b0_diagnostic(
         dense_nll_by_doc[drec["doc_id"]] = (dn, ntok)
 
     # Build verified CPU-offloaded sampled/chunked teacher cache ONCE for the nested 64 train docs + cal_val docs!
-    base_trainer = MultiStageIndexerTrainer(model, adapter, profile, d_idx=d_idx, block_size=4, device=device, seed=seed)
+    base_trainer = MultiStageIndexerTrainer(
+        model, adapter, profile, d_idx=d_idx, block_size=4, device=device, seed=seed, use_qk_norm=use_qk_norm
+    )
     t_cache0 = time.perf_counter()
     train_sup_all = base_trainer.build_verified_supervision_cache(
         train_pool, max_seq_len=train_seq_len, value_norm_mix=0.50, num_sampled_queries=32, kv_chunk_size=1024, seed=seed
@@ -308,7 +315,7 @@ def run_phase_b0_diagnostic(
     )
     teacher_cache_s = round(time.perf_counter() - t_cache0, 2)
 
-    run_ctx_fp = f"device={device.type}|dry={dry_run_cpu_tiny}|model={model_tag}|S={train_seq_len}|seed={seed}"
+    run_ctx_fp = f"device={device.type}|dry={dry_run_cpu_tiny}|model={model_tag}|S={train_seq_len}|seed={seed}|qkn={use_qk_norm}|lr={lr}|ga={grad_accum_steps}|rw={ranking_weight}"
     ledger = AtomicExperimentLedger(out_dir / "ledger", experiment_id="request_t_phase_b0", run_context_fingerprint=run_ctx_fp)
 
     def _eval_arm_multilingual(idx_mod: UniversalBlockIndexer, arm_id: str, ratios: Sequence[float]) -> dict[str, Any]:
@@ -365,7 +372,9 @@ def run_phase_b0_diagnostic(
         t0_arm = time.perf_counter()
         if device.type == "cuda":
             torch.cuda.reset_peak_memory_stats(device)
-        tr = MultiStageIndexerTrainer(model, adapter, profile, d_idx=d_idx, block_size=4, device=device, seed=seed)
+        tr = MultiStageIndexerTrainer(
+            model, adapter, profile, d_idx=d_idx, block_size=4, device=device, seed=seed, use_qk_norm=use_qk_norm
+        )
         # Load EXACT shared initial weights if starting fresh!
         if resume_from_ckpt is None:
             tr.indexer.load_state_dict({k: v.to(device) for k, v in init_sd.items()})
@@ -375,14 +384,14 @@ def run_phase_b0_diagnostic(
             name=f"{arm_id}_{n_docs}docs_{target_steps}steps",
             max_seq_len=train_seq_len,
             steps=target_steps,
-            lr=3e-3,
+            lr=float(lr),
             kl_weight=1.0,
-            ranking_weight=0.35,
+            ranking_weight=float(ranking_weight),
             value_norm_mix=0.50,
             num_sampled_queries=32,
             kv_chunk_size=1024,
             minibatch_size=1,
-            grad_accum_steps=1,
+            grad_accum_steps=int(grad_accum_steps),
         )
         nested_sup = train_sup_all[:n_docs]
         tr_res = tr.train_curriculum(
@@ -456,7 +465,8 @@ def run_phase_b0_diagnostic(
             d_ckpt = out_dir / "indexer_arm_D.pt"
             ck_d = load_verified_indexer_checkpoint(d_ckpt, expected_backbone_fingerprint=backbone_fp)
             idx_d_mod = UniversalBlockIndexer(
-                profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4, backbone_fingerprint=backbone_fp
+                profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4,
+                backbone_fingerprint=backbone_fp, use_qk_norm=bool(ck_d.get("use_qk_norm", False)),
             ).to(device)
             idx_d_mod.load_state_dict(ck_d["state_dict"])
             idx_d_mod.eval()
@@ -479,7 +489,8 @@ def run_phase_b0_diagnostic(
             best_ckpt = (out_dir / "indexer_arm_E.pt") if (out_dir / "indexer_arm_E.pt").is_file() else (out_dir / "indexer_arm_D.pt")
             ck_b = load_verified_indexer_checkpoint(best_ckpt, expected_backbone_fingerprint=backbone_fp)
             idx_b = UniversalBlockIndexer(
-                profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4, backbone_fingerprint=backbone_fp
+                profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4,
+                backbone_fingerprint=backbone_fp, use_qk_norm=bool(ck_b.get("use_qk_norm", False)),
             ).to(device)
             idx_b.load_state_dict(ck_b["state_dict"])
             idx_b.eval()
@@ -555,6 +566,10 @@ def main() -> int:
     parser.add_argument("--dev-screening-gz", type=Path, default=None)
     parser.add_argument("--dev-per-lang", type=int, default=4)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--use-qk-norm", action="store_true")
+    parser.add_argument("--lr", type=float, default=3e-3)
+    parser.add_argument("--grad-accum", type=int, default=1)
+    parser.add_argument("--ranking-weight", type=float, default=0.35)
     args = parser.parse_args()
     rep = run_phase_b0_diagnostic(
         args.out_dir,
@@ -565,6 +580,10 @@ def main() -> int:
         dev_screening_gz=args.dev_screening_gz,
         dev_per_lang=args.dev_per_lang,
         seed=args.seed,
+        use_qk_norm=args.use_qk_norm,
+        lr=args.lr,
+        grad_accum_steps=args.grad_accum,
+        ranking_weight=args.ranking_weight,
     )
     print(json.dumps(rep["manifest"], indent=2))
     return 0

@@ -110,6 +110,7 @@ def save_verified_indexer_checkpoint(
         "hidden_size": int(hidden_size),
         "d_idx": int(d_idx),
         "block_size": int(block_size),
+        "use_qk_norm": bool(getattr(module, "use_qk_norm", False)),
         "train_metrics": sanitize_json_nonfinite(train_metrics)[0],
         "state_dict": sd,
     }

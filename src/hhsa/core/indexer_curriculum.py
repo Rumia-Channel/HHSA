@@ -55,7 +55,13 @@ def compute_backbone_fingerprint(profile: ArchitectureProfile) -> str:
 
 
 class UniversalBlockIndexer(nn.Module):
-    """Model-agnostic per-full-layer block scorer (d_idx=128 default; tagged with backbone_fingerprint)."""
+    """Model-agnostic per-full-layer block scorer (d_idx=128 default; tagged with backbone_fingerprint).
+
+    When `use_qk_norm=True` (recommended for models with large/varying hidden norms like Gemma 4):
+      - Applies parameter-free RMSNorm to input hidden states AND projected Q/K vectors
+      - Multiplies Q by a bounded learnable per-layer temperature `exp(clamp(log_scale, -2, log(20)))`
+      - Guarantees dot-product logits remain well-conditioned across all architectures, layers & languages!
+    """
 
     def __init__(
         self,
@@ -65,6 +71,7 @@ class UniversalBlockIndexer(nn.Module):
         d_idx: int = 128,
         block_size: int = 4,
         backbone_fingerprint: str = "unspecified",
+        use_qk_norm: bool = False,
     ) -> None:
         super().__init__()
         self.full_layers = tuple(int(l) for l in full_layers)
@@ -72,16 +79,37 @@ class UniversalBlockIndexer(nn.Module):
         self.d_idx = int(d_idx)
         self.block_size = int(block_size)
         self.backbone_fingerprint = str(backbone_fingerprint)
+        self.use_qk_norm = bool(use_qk_norm)
         self.wq = nn.ModuleDict({str(l): nn.Linear(hidden_size, d_idx, bias=False) for l in self.full_layers})
         self.wk = nn.ModuleDict({str(l): nn.Linear(hidden_size, d_idx, bias=False) for l in self.full_layers})
+        if self.use_qk_norm:
+            # Initialized so initial temperature = 4.0 (sharp enough for 512 blocks without saturating!)
+            self.log_scale = nn.ParameterDict(
+                {str(l): nn.Parameter(torch.tensor(math.log(4.0), dtype=torch.float32)) for l in self.full_layers}
+            )
+
+    @staticmethod
+    def _rms_norm(x: torch.Tensor, eps: float = 1e-6) -> torch.Tensor:
+        xf = x.float()
+        return (xf * torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + eps)).to(x.dtype)
 
     def project_q(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         lin = self.wq[str(layer_idx)]
-        return lin(hidden.to(lin.weight.dtype))
+        h_in = self._rms_norm(hidden) if self.use_qk_norm else hidden
+        q = lin(h_in.to(lin.weight.dtype))
+        if self.use_qk_norm:
+            q = self._rms_norm(q)
+            scale = self.log_scale[str(layer_idx)].clamp(-2.0, math.log(20.0)).exp().to(q.dtype)
+            q = q * scale
+        return q
 
     def project_k(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         lin = self.wk[str(layer_idx)]
-        return lin(hidden.to(lin.weight.dtype))
+        h_in = self._rms_norm(hidden) if self.use_qk_norm else hidden
+        k = lin(h_in.to(lin.weight.dtype))
+        if self.use_qk_norm:
+            k = self._rms_norm(k)
+        return k
 
 
 def reduce_keys_with_partial_block(k_tok: torch.Tensor, block_size: int) -> torch.Tensor:
@@ -351,6 +379,7 @@ class MultiStageIndexerTrainer:
         block_size: int = 4,
         device: torch.device | str = "cpu",
         seed: int = 42,
+        use_qk_norm: bool = False,
     ) -> None:
         self.model = model
         self.adapter = adapter
@@ -359,6 +388,7 @@ class MultiStageIndexerTrainer:
         self.block_size = int(block_size)
         self.device = torch.device(device)
         self.seed = int(seed)
+        self.use_qk_norm = bool(use_qk_norm)
         self.fingerprint = compute_backbone_fingerprint(profile)
         torch.manual_seed(self.seed)
         self.indexer = UniversalBlockIndexer(
@@ -367,6 +397,7 @@ class MultiStageIndexerTrainer:
             d_idx=self.d_idx,
             block_size=self.block_size,
             backbone_fingerprint=self.fingerprint,
+            use_qk_norm=self.use_qk_norm,
         ).to(self.device)
 
     def _collect_supervision(

@@ -245,3 +245,19 @@ def test_section6_phase_b0_5arm_controlled_diagnostic_cpu_dry_run(tmp_path: Path
     assert set(m_c["train_doc_ids"]).issubset(set(m_e["train_doc_ids"]))
     # Memory invariance across 1 -> 4 -> 8 docs under minibatch_size=1!
     assert m_a["max_live_gpu_supervision_bytes"] == m_c["max_live_gpu_supervision_bytes"] == m_e["max_live_gpu_supervision_bytes"]
+
+
+def test_qknorm_indexer_prevents_large_hidden_norm_logit_blowup() -> None:
+    """Verify model-agnostic Input-RMSNorm + QK-RMSNorm stays strictly scale-invariant even at ||h|| ~ 500!"""
+    torch.manual_seed(123)
+    h_unit = torch.randn(1, 32, 64)
+    h_huge = h_unit * 500.0
+    idx_norm = ic_mod.UniversalBlockIndexer([0], 64, d_idx=32, block_size=4, use_qk_norm=True)
+    q1 = idx_norm.project_q(0, h_unit)
+    k1 = idx_norm.project_k(0, h_unit)
+    q2 = idx_norm.project_q(0, h_huge)
+    k2 = idx_norm.project_k(0, h_huge)
+    assert torch.allclose(q1, q2, atol=1e-4)
+    assert torch.allclose(k1, k2, atol=1e-4)
+    scores = torch.matmul(q2, k2.transpose(-1, -2)) / (32.0 ** 0.5)
+    assert float(scores.abs().max().item()) < 25.0  # bounded temperature, zero ±180 blowup!
