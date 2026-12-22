@@ -1,0 +1,82 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_t_phase_b0",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|S=2048|seed=42|qkn=True|lr=0.001|ga=4|rw=0.1",
+  "unit": {
+    "unit_id": "length_transfer_2k_8k_32k",
+    "context_len": 32768,
+    "arm_id": "b0_transfer",
+    "doc_id": "all",
+    "estimated_seconds": 240.0
+  },
+  "status": "ok",
+  "duration_s": 41.3083,
+  "error": null,
+  "metrics": {
+    "indexer_ckpt": "indexer_arm_E.pt",
+    "lengths": {
+      "2048": {
+        "25%": {
+          "raw_k": 512,
+          "ratio_k_over_s": 0.25,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 7.882482,
+          "sparse_nll": 7.72209,
+          "delta_nll": -0.160392
+        },
+        "12.5%": {
+          "raw_k": 256,
+          "ratio_k_over_s": 0.125,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 7.882482,
+          "sparse_nll": 8.316102,
+          "delta_nll": 0.43362
+        }
+      },
+      "8192": {
+        "25%": {
+          "raw_k": 2048,
+          "ratio_k_over_s": 0.25,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 7.199701,
+          "sparse_nll": 7.180749,
+          "delta_nll": -0.018952
+        },
+        "12.5%": {
+          "raw_k": 1024,
+          "ratio_k_over_s": 0.125,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 7.199701,
+          "sparse_nll": 7.262249,
+          "delta_nll": 0.062548
+        }
+      },
+      "32768": {
+        "25%": {
+          "raw_k": 8192,
+          "ratio_k_over_s": 0.25,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 6.596868,
+          "sparse_nll": 6.415436,
+          "delta_nll": -0.181432
+        },
+        "12.5%": {
+          "raw_k": 4096,
+          "ratio_k_over_s": 0.125,
+          "effective_eval_tokens": 128,
+          "eval_regime": "formal_screening",
+          "dense_nll": 6.596868,
+          "sparse_nll": 6.249509,
+          "delta_nll": -0.347359
+        }
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "8dd534c58e97014cf370622a0b91ac3157b1cbe78b0a8d59b826bec7b18abb9a"
+}
