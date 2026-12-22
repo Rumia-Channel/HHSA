@@ -1,0 +1,56 @@
+{
+  "record_id": "upstream_realignment_audit_20261222",
+  "recorded_at_local": "2026-12-22T11:40:32+09:00",
+  "audited_commit": "5f69b8f444d241afb71279afb9533b6e0a71996d",
+  "audited_commit_short": "5f69b8f",
+  "local_head_at_audit_time_before_docs_commit": "4e4249a1b07373f5fa23fe350b1e30df1381738f",
+  "compute_spend_usd": 0.0,
+  "review_type": "independent skeptical internal AI audit of reported Outcome; no H100 rerun; no final Gate change",
+  "verified_positive": [
+    "origin/master is real commit 5f69b8f444d241afb71279afb9533b6e0a71996d; 22 files changed, +5095/-44; historical commits b8834d1 and cf1b7fc remain ancestors.",
+    "New three test files contain 8 pytest test items and independently pass: 8 passed, 1 warning in 15.02s.",
+    "Previously existing local regression tests still pass at new HEAD: tests/test_stage_b_optimized.py + tests/test_p0_runtime_optimization.py = 24 passed, 1 warning in 9.42s.",
+    "Independent tiny real-transformers Lfm2MoeForCausalLM forward (CPU, 6 layers, 4 experts top-2) with new Lfm25MoEAdapter installed matched native logits with max_abs_diff 0.0; this partly fills an upstream test gap but is not a real LFM2.5-8B checkpoint test.",
+    "New code is substantial CPU prototype scaffolding (architecture_discovery, universal_calibrator, modality_boundary, moe_diagnostics, universal_attention_dispatch, cross_model_256k_analysis); docs14/15 and Outcome correctly state no GPU/final-target execution was performed."
+  ],
+  "test_results": [
+    {
+      "id": "new_contract_tests",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_target_a_gemma4_e2b_12b_contracts.py tests/test_target_b_moe_and_gemma4_26b_contracts.py tests/test_universal_discovery_and_calibration.py -q --disable-warnings -o console_output_style=classic",
+      "exit_code": 0,
+      "summary": "8 passed, 1 warning in 15.02s",
+      "expected_reporting": "Outcome/STATUS/docs call this 30/30 pytest green; actual collected/executed pytest items are 8, not 30",
+      "log": "pytest_new_contract_tests.log",
+      "log_sha256": "2385d11eb8616763b96982bd94b185dcb5a113f0387bcda86f9ce588af56dd9d"
+    },
+    {
+      "id": "existing_local_regression",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_stage_b_optimized.py tests/test_p0_runtime_optimization.py -q --disable-warnings -o console_output_style=classic",
+      "exit_code": 0,
+      "summary": "24 passed, 1 warning in 9.42s",
+      "log": "pytest_local_regression_at_5f69b8f.log",
+      "log_sha256": "656f150f3e9302e582fdc1b68c4a927fcb313d4c4a9ceb9ca09e13a68a5087db"
+    },
+    {
+      "id": "existing_runtime_audit",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_p0_runtime_audit_and_int8_kivi.py -q --disable-warnings -o console_output_style=classic --tb=short",
+      "exit_code": 1,
+      "summary": "3 failed, 7 passed in 7.10s",
+      "classification": "same pre-existing upstream fixture/attribute mismatch remains unfixed at 5f69b8f",
+      "log": "pytest_existing_runtime_audit_at_5f69b8f.log",
+      "log_sha256": "5d568d363ff386f46cdb62b8b13a022387b1eaf3bd9436b6263d0295d6d6bac5"
+    }
+  ],
+  "key_discrepancies": [
+    "Test-count wording: STATUS/commit message say 30/30 pytest green and docs14/15 say 30/30 passed, but actual new suite is 8 pytest items; full saved CPU green log predates this commit and old runtime_audit tests still fail 3/10.",
+    "Multimodal native-mask semantics: modality_boundary.py is referenced only by its own test, not by adapters/kernels. Its evaluate_mask_tile returns causal OR same-vision-span for every layer when bidirectional_vision=True. Installed transformers 5.24 Gemma4Unified create_masks_for_vision_model documents Global layers causal only and sliding layers AND(sliding_window, OR(causal, blockwise)); helper has no layer-type/sliding-window input and is not compared to native masks. test_target_a only asserts handcrafted expected bits on text+manual modality ids, no native processor/pixel/audio forward.",
+    "Multimodal adapter opt-in allow_multimodal_inputs is not exercised by any new test; dense parity tests use text input_ids only.",
+    "Runtime integration gap: git grep finds no production references to execute_universal_decode, select_universal_attention_route, calibrate_universal_policy, discover_architecture, compare_moe_routing outside their own modules/tests/research script. UniversalCalibrator is exercised only with handcrafted synthetic evidence dictionaries; dispatcher tests assert route labels only, not execution or GPU parity.",
+    "CapabilityMatrix over-certifies static/untested features: int8_tc_indexer and block_sparse_attention are set supported for any known-family structural match; tiny CPU Qwen3 probe returned multimodal_mask_preservation=supported though text-only; tiny E2B probe returned int8_tc_indexer=supported. architecture_discovery.py still contains model-name lists/branches in Core.",
+    "model_dependency_audit is a heuristic path/regex classifier, not proof of agnosticism; it still reports 2 F items and cannot detect model-name branches in new core discovery.",
+    "Checksum scope overstated in places: tests/_model_sha for Target A hashes only first 256 bytes per parameter (not full backbone); MoE checksum hashes full bytes of matched named_parameters only, not buffers, and matches gate_proj broadly.",
+    "Matrix labels LFM2.5 row architecture_discovery/dense_parity as CPU-Verified synthetic Tiny but upstream tests never instantiate LFM2.5 or Lfm25MoEAdapter; independent audit confirmed tiny Lfm2Moe dense forward parity only.",
+    "Pasted Outcome 256K totals (~33.7/~15.6 GiB Target A and ~63.5/~24.9 GiB Target B) do not appear in committed cross_model_and_256k_feasibility.json or docs15. Artifact instead reports Target A BF16 SharedProj INT4 steady 24.76 / peak 37.26 GiB and real-Q4_0 steady 9.28 / peak 21.78 GiB; Target B BF16 SharedProj INT4 steady 50.99 / peak 64.99 GiB and real-Q4_0 steady 17.09 / peak 31.09 GiB. All are analytical theoretical_only, not measured."
+  ],
+  "disposition": "Treat as useful CPU readiness scaffolding and genuine strategic realignment, not as verified native multimodal/MoE/runtime support or final-target evidence. Reconcile reporting counts and numeric tables, integrate and differentially test against native masks on real processor inputs, wire/validate dispatcher and calibrator, and fix or narrow over-certified capability labels before GPU campaign."
+}

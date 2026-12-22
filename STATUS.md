@@ -41,6 +41,16 @@
   3. **Real Low-Bit QAT Execution Audit (`g3`):** Strictly separated Class A/B/C/D. Tested official Class-D `google/gemma-4-E2B-it-qat-mobile-transformers` (`quant_method="gemma"`) live on H100: documented upstream Transformers 5.24 `embed_tokens_per_layer.embedding_scale` shape bug; under `ignore_mismatched_sizes=True`, achieved **`2.304 GiB` actual GPU resident memory (`-68.6%` NVML vs BF16), `0.00e+00` Dense parity, frozen SHA=`True`**, with `2.16×` slower decode due to dequant-to-BF16 matmul. Documented Class-C `Q4_0` GGUF blocker (`GGUF_ARCHS = ['lfm2','qwen35','qwen35moe']` lacks `gemma4`/`gemma4_unified`).
 - **Infrastructure & Budget:** VMs `3591c891` and `d8237d75` permanently deleted (`lor vm list == []`, `lor compute list == []`); Compute spent `$7.13 / $8.00` cap; sealed `test.jsonl` untouched.
 
+## 2026-12-22 上流 Model-Agnostic Realignment Outcome 独立検証（対象 `5f69b8f`・$0・Gate/実験結果は不変）
+
+- **位置づけ**: 提示 Outcome と上流コミット `5f69b8f` のコード・テスト・成果物を独立突合した懐疑的 CPU 監査。H100 再実行・実重み取得・最終 Gate 判定ではない。詳細: [docs/research_evaluation_20261222_realignment_audit.md](docs/research_evaluation_20261222_realignment_audit.md), [manifest.json](runs/upstream_realignment_audit_20261222/manifest.json)。
+- **確認できた成果**: 方向転換は戦略的に妥当（Qwen 単一ホスト最適化から Gemma 4 12B/26B QAT・256K への再整合）。新規 3 テストファイルは独立実行で **8 passed（15.02s）**、旧ローカル回帰は **24 passed（9.42s）**。Tiny real Gemma4 E2B/Unified の text Dense・Oracle・Prefill/Decode、LFM2.5 adapter の tiny `Lfm2MoeForCausalLM` Dense 前進一致（max abs diff 0.0、監査側の追加確認）、全パラメータバイト MoE チェックサム等は有用な CPU 足場。
+- **重大な不一致①（テスト件数）**: STATUS/コミット説明の `30/30 pytest green` や docs14/15 の `30/30 passed` に対し、新規 pytest の実収集・実行は **8 test items / 8 passed**。旧 `tests/test_p0_runtime_audit_and_int8_kivi.py` は新 HEAD でも **3 failed, 7 passed**、`scipy` 不在の5モジュール収集不能も継続。最新 HEAD の全件 green 証拠はない。
+- **重大な不一致②（native multimodal mask、最重要）**: 新 `modality_boundary.py` は自身のテスト以外から未参照。`allow_multimodal_inputs=True` を実入力で試すテストはゼロ。native Transformers 5.24 は **Global 層 causal only / Sliding 層のみ window 内 vision blockwise** だが、新 helper は全層一様に `causal OR same_vision_span` で layer_type・sliding window を持たない。native `mm_token_type_ids` 経路とも未突合。よって『Gemma 4 native mask 保全を CPU 検証済み』は未成立。
+- **重大な不一致③（実行配線）**: dispatcher/calibrator/discovery/MoE diagnostics は自身のモジュール・テスト・解析スクリプト以外から呼ばれず、Adapter の通常 forward は未接続。dispatcher テストは route 文字列のみで `execute_universal_decode` の実行テストなし。calibrator は合成的手作り evidence のみ。CapabilityMatrix は `int8_tc_indexer=supported` 等を静的条件だけで付け、tiny CPU でも未実行機能を supported と返す。Core の model_type 名分岐も残存。dependency audit は正規表現/パス主体のヒューリスティックで F 2件を計上したまま。
+- **重大な不一致④（数値）**: 提示 Outcome の 256K 合計（A ~33.7/15.6 GiB, B ~63.5/24.9 GiB）はコミット済み成果物に一致せず。正本の理論表は A BF16 SharedProj INT4 steady 24.76 / peak 37.26 GiB、real-Q4_0 steady 9.28 / peak 21.78 GiB、B BF16 steady 50.99 / peak 64.99 GiB、real-Q4_0 steady 17.09 / peak 31.09 GiB（すべて theoretical_only、未実測）。Target A テストの frozen hash は各パラメータ先頭256バイトのみ、MoE checksum は parameters のみで buffers 対象外。
+- **更新評価**: 戦略・ミッション再整合 **A-**、プロトタイプ網羅 **B-**、native multimodal 正しさ **D+**、テスト再現性 **C**、256K feasibility **C+**。最終成果物への実証到達度は **D のまま不変**（今回も GPU 実行ゼロ）。方向性は評価できるが、『realignment complete / 30/30 green / native mask 保全済み』は訂正し、P0 で native mask 差分テスト・実配線・数値/件数訂正を行うまで readiness scaffolding として扱う。
+
 ## 2026-12-22 内部研究評価（R14–R32・最終ミッションとの対比／計算費用 $0・Gate/実験結果は不変）
 
 - **位置づけ**: 既存の報告書・生 JSON/CSV・テスト環境を読む内部 AI レビュー。H100 再実行・GPU カーネル独立検証・外部査読ではなく、既存 Gate や科学的判定を変更しない。詳細: [docs/research_evaluation_20261222.md](docs/research_evaluation_20261222.md)。
@@ -638,6 +648,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 7. **未追跡データ**: `data/pg19_long_v1/{dev,test}.jsonl`、`data/train_corpus_v2/train.jsonl`、`data/recall_grid*/train_*`、`results/`、旧 run ログは未コミット（manifest は追加済み）。
 8. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み未配置。
 9. **リポジトリ検証環境の既知ギャップ（2026-12-22 統合監査・研究本線と独立）**: 上流 `cf1b7fc` の `tests/test_p0_runtime_audit_and_int8_kivi.py` に bare backend モックの `kivi_kernel_variant` 未設定による 3 failed（上流 HEAD 側の既存不整合、本統合作業はコード未変更）。現行 `.venv` と `pyproject.toml` に `scipy` がなく 5 テストモジュールが収集不能で、全件 CPU pytest は未再検証。詳細: [runs/repo_integration_20261222/README.md](runs/repo_integration_20261222/README.md)。
+10. **Model-agnostic realignment の検証可能性ギャップ（2026-12-22 独立監査・上流 `5f69b8f`）**: 新規 pytest は 8 件で上流の `30/30 green` 表記と不一致。native Gemma 4 multimodal mask は Global causal/ Sliding window の層別規則と補助 helper が不一致かつ未配線、dispatcher/calibrator は本線未接続、CapabilityMatrix の supported は未実行機能を含む。提示 256K 数値も正本の理論表と不一致。詳細: [docs/research_evaluation_20261222_realignment_audit.md](docs/research_evaluation_20261222_realignment_audit.md)。
 
 ## Next smallest task
 1. **128K 品質改善（要予算追加・最小案から）**: 128K eligible 4 books の book 002 ボトルネックに対し、L23/L27 層別対策・L7 clamp の 128K screen への追加、または 128K stage 蒸留/curriculum の設計。128K 用 train データは現行 train_corpus_v2 が最大 64K 窓のため拡張が必要。
@@ -646,6 +657,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 4. **Phase 10A 準備**: Gemma 4 E2B QAT 重み配置、attention_k_eq_v=true 実重み検証、D512 Adapter decode 実装。
 5. **未追跡データ整理・ドキュメント同期**。
 6. **リポジトリ健全性の最小修正（非 GPU・研究本線と分離）**: 上流 bare backend fixture の `kivi_kernel_variant` 不整合を最小再現付きで独立レビューし、続いて `scipy` の開発依存/optional skip 方針を決めて別コミットで修正・全 CPU pytest 再実行。Gate・既存結果・失敗記録は変更しない。
+7. **Realignment P0 是正（次期 GPU 予算前・非 GPU）**: ①上流 STATUS/docs の 30/30 表記と提示 256K 数値を実測・正本へ訂正。②`MultimodalSpanIndex` を layer_type/sliding_window 対応にし native `create_masks_for_vision_model` と差分テスト、Global causal-only・Sliding blockwise+window を固定。`allow_multimodal_inputs=True` を実 Gemma4 入力で検証。③dispatcher を Adapter から呼び tiny CPU 実行テスト、CapabilityMatrix の supported を実行済みのみへ厳格化。④Lfm25MoEAdapter と checksum buffers をテストへ追加。
 
 ## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
 
