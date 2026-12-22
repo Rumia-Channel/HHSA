@@ -1,0 +1,94 @@
+{
+  "schema": "hhsa_plan_a_3usd_campaign_report_v2_request_s2",
+  "gpu_verified": true,
+  "dry_run_cpu_tiny": false,
+  "model": "google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a",
+  "run_context_fingerprint": "device=cuda|dry_run=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|seq=2048:32768",
+  "elapsed_seconds": 410.875,
+  "budget_model": {
+    "gpu_type": "H100-80GB",
+    "usd_per_hour": 4.86,
+    "hard_cap_usd": 3.0,
+    "target_usd": 2.4,
+    "reserve_usd": 0.6,
+    "hard_expiry_minutes": 37,
+    "itemized_minutes_and_usd": {
+      "1_vm_setup_and_deps": {
+        "minutes": 2.5,
+        "usd": 0.2
+      },
+      "2_model_load_gemma4_12b_22_3gib": {
+        "minutes": 3.0,
+        "usd": 0.24
+      },
+      "3_triton_jit_warmup": {
+        "minutes": 1.0,
+        "usd": 0.08
+      },
+      "4_p1_p2_learned_indexer_and_static_cache_audit": {
+        "minutes": 3.0,
+        "usd": 0.24
+      },
+      "5_p3_fair_6arm_4stage_benchmark": {
+        "minutes": 5.0,
+        "usd": 0.41
+      },
+      "6_p4_10arm_quality_decomposition": {
+        "minutes": 8.0,
+        "usd": 0.65
+      },
+      "7_p5_fused_prefill_ttft_64k_128k": {
+        "minutes": 5.0,
+        "usd": 0.41
+      },
+      "8_artifact_copy_sha_verify_and_vm_delete": {
+        "minutes": 2.0,
+        "usd": 0.16
+      }
+    },
+    "planned_active_minutes": 29.5,
+    "planned_active_usd": 2.39,
+    "safety_reserve_minutes": 7.4,
+    "safety_reserve_usd": 0.6
+  },
+  "manifest": {
+    "schema": "hhsa_atomic_experiment_manifest_v1",
+    "experiment_id": "plan_a_3usd_campaign",
+    "overall_status": "ok",
+    "status_counts": {
+      "ok": 5
+    },
+    "units": {
+      "step1_2_learned_indexer_and_static_cache_audit": {
+        "status": "ok",
+        "duration_s": 9.7517,
+        "payload_sha256": "f72bbda36e82a89b60c6cefe688fa113fe536ea0fbfcb93300b674f10f646e09",
+        "error": null
+      },
+      "step3_fair_6arm_4stage_benchmark": {
+        "status": "ok",
+        "duration_s": 74.572,
+        "payload_sha256": "361cca0c50110f8c156ae6d4a7ea18ad28f274ca3b33825d915970a2b57f73ce",
+        "error": null
+      },
+      "step4_10arm_quality_decomp_and_6teachers": {
+        "status": "ok",
+        "duration_s": 16.9593,
+        "payload_sha256": "7677217a3fbc4c33d327ca682524eb9b26adac63f7badb62f3571a1fb1f4ff15",
+        "error": null
+      },
+      "step5_fused_prefill_verification": {
+        "status": "ok",
+        "duration_s": 93.4729,
+        "payload_sha256": "e61cde34e1f9b52a84344b6042ffe2b759e325a4e680c200fcb41835c4f9c852",
+        "error": null
+      },
+      "step6_long_context_common_runtime": {
+        "status": "ok",
+        "duration_s": 28.5571,
+        "payload_sha256": "07172a5da65825d02dfccfed334e8341015848666b3a600500583ca44d348ccc",
+        "error": null
+      }
+    }
+  }
+}

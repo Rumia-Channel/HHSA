@@ -200,8 +200,9 @@ def run_plan_a_campaign(
         rev = "b6ed86275a6a5735884e208bfed95b445a684ca2"
         model_tag = f"{repo}@{rev[:12]}"
         model = AutoModelForImageTextToText.from_pretrained(
-            repo, revision=rev, attn_implementation="eager", dtype=torch.bfloat16
-        ).eval().to(device)
+            repo, revision=rev, attn_implementation="eager", dtype=torch.bfloat16,
+            low_cpu_mem_usage=True, device_map={"": device},
+        ).eval()
         tok = AutoTokenizer.from_pretrained(repo, revision=rev)
 
         cal_p = cal_jsonl_gz if (cal_jsonl_gz and cal_jsonl_gz.exists()) else (repo_root / "data/train_corpus_v3/cal_train.jsonl.gz")

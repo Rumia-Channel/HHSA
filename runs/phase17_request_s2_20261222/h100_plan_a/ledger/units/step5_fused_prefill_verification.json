@@ -1,0 +1,83 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "plan_a_3usd_campaign",
+  "run_context_fingerprint": "device=cuda|dry_run=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|seq=2048:32768",
+  "unit": {
+    "unit_id": "step5_fused_prefill_verification",
+    "context_len": 2048,
+    "arm_id": "fused_prefill",
+    "doc_id": "all",
+    "estimated_seconds": 240.0
+  },
+  "status": "ok",
+  "duration_s": 93.4729,
+  "error": null,
+  "metrics": {
+    "audit_256k_theoretical": {
+      "schema": "hhsa_256k_prefill_code_audit_v1",
+      "observed_h100_256k_ttft_s": {
+        "dense_eager": 105.48,
+        "hhsa_legacy_g2": 553.41,
+        "slowdown_factor": 5.25
+      },
+      "root_causes_quantified": {
+        "1_repeated_kv_expansion_tb": 16.0,
+        "2_legacy_inner_q_sub_sdpa_launches": 32768,
+        "2_fused_sdpa_launches": 4096,
+        "3_duplicate_hf_dynamic_cache_shadow_gib": 4.0,
+        "4_redundant_k_proj_recomputation_calls": 4096,
+        "5_per_chunk_full_logits_mib": 256.0,
+        "6_python_hook_interceptions": 4096,
+        "7_legacy_boolean_mask_gb": 256.0,
+        "8_indexer_separate_pass_eliminated": true,
+        "9_quadratic_full_seq_allocation_eliminated": true
+      },
+      "primary_culprit": "Legacy _FastLongContextSharedProjBackend copied ~16.0 TB of K/V via repeat_interleave(16) across 4096 chunks and issued 32,768 q_sub=64 masked SDPA launches inside Python hooks!",
+      "fused_remediation": "Use F.scaled_dot_product_attention(..., enable_gqa=True) with ZERO repeat_interleave, single-call chunked SDPA, direct UniversalStaticCache.prefill_chunk() population (eliminating DynamicCache shadow), and fused block-4 Indexer key projection."
+    },
+    "real_gpu_prefill_benchmark": {
+      "schema": "hhsa_real_gpu_prefill_benchmark_v1",
+      "device": "cuda:0",
+      "lengths": {
+        "8192": {
+          "seq_len": 8192,
+          "chunk_size": 512,
+          "native_dense_ttft_ms": 1419.32,
+          "native_dense_peak_alloc_mib": 24526.15,
+          "legacy_expanded_hhsa_ttft_ms": 1608.09,
+          "legacy_expanded_hhsa_peak_alloc_mib": 24728.23,
+          "fused_gqa_hhsa_ttft_ms": 1351.21,
+          "fused_gqa_hhsa_peak_alloc_mib": 24729.24,
+          "fused_speedup_vs_legacy_hhsa": 1.19,
+          "fused_vs_native_dense_ratio": 0.95
+        },
+        "32768": {
+          "seq_len": 32768,
+          "chunk_size": 512,
+          "native_dense_ttft_ms": 5821.3,
+          "native_dense_peak_alloc_mib": 26855.69,
+          "legacy_expanded_hhsa_ttft_ms": 12014.82,
+          "legacy_expanded_hhsa_peak_alloc_mib": 25820.95,
+          "fused_gqa_hhsa_ttft_ms": 5434.3,
+          "fused_gqa_hhsa_peak_alloc_mib": 25221.85,
+          "fused_speedup_vs_legacy_hhsa": 2.21,
+          "fused_vs_native_dense_ratio": 0.93
+        },
+        "65536": {
+          "seq_len": 65536,
+          "chunk_size": 512,
+          "native_dense_ttft_ms": 13204.51,
+          "native_dense_peak_alloc_mib": 29958.76,
+          "legacy_expanded_hhsa_ttft_ms": 39656.24,
+          "legacy_expanded_hhsa_peak_alloc_mib": 27550.62,
+          "fused_gqa_hhsa_ttft_ms": 12354.84,
+          "fused_gqa_hhsa_peak_alloc_mib": 25878.85,
+          "fused_speedup_vs_legacy_hhsa": 3.21,
+          "fused_vs_native_dense_ratio": 0.94
+        }
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "e61cde34e1f9b52a84344b6042ffe2b759e325a4e680c200fcb41835c4f9c852"
+}
