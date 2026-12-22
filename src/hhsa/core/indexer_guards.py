@@ -102,6 +102,7 @@ def save_verified_indexer_checkpoint(
     sd_sha = compute_state_dict_sha256(sd)
     payload = {
         "schema": "hhsa_verified_indexer_checkpoint_v1",
+        "arch_version": str(getattr(module, "arch_version", "universal_block_indexer_v2")),
         "status": "valid",
         "finite_verified": True,
         "state_dict_sha256": sd_sha,
@@ -110,7 +111,10 @@ def save_verified_indexer_checkpoint(
         "hidden_size": int(hidden_size),
         "d_idx": int(d_idx),
         "block_size": int(block_size),
+        "use_input_norm": bool(getattr(module, "use_input_norm", getattr(module, "use_qk_norm", False))),
         "use_qk_norm": bool(getattr(module, "use_qk_norm", False)),
+        "temperature_mode": str(getattr(module, "temperature_mode", "learned" if getattr(module, "use_qk_norm", False) else "none")),
+        "fixed_temperature": float(getattr(module, "fixed_temperature", 4.0)),
         "train_metrics": sanitize_json_nonfinite(train_metrics)[0],
         "state_dict": sd,
     }

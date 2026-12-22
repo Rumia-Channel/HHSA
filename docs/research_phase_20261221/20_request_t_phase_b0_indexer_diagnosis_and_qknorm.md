@@ -1,5 +1,18 @@
 # Request T (Phase B0 + B0.1) Final Scientific Report — Controlled Diagnosis of Learned Indexer Quality, Memory-Bounded GQA Curriculum & `train_corpus_v3.1` (`78.56M` Tokens)
 
+> **Scientific Integrity Reconciliations (Request T.1 Section 1 — Independent Audit, 2026-12-22):**
+> 1. **1.1 Combined Intervention Scope (`B0 -> B0.1`):** Phase B0.1 simultaneously altered **6 variables** relative to Phase B0: (a) Input RMSNorm (`False -> True`), (b) QK RMSNorm (`False -> True`), (c) learned bounded temperature (`False -> True`), (d) learning rate (`3e-3 -> 1e-3`), (e) gradient accumulation (`1 -> 4`), and (f) **`ranking_weight` (`0.35 -> 0.10`)**. Accordingly, the `195×–272×` validation KL reduction is strictly a **combined intervention result**, NOT isolated causal proof of QK-RMSNorm alone (causally decomposed in Request T.1 B1-A & B1-B).
+> 2. **1.2 Formal Non-Inferiority Criteria (`Mean <= +0.03` AND `Paired Boot95 CIu <= +0.03` AND `Retrieval drop <= 2pp`):**
+>    - B0.1 `@25%` (`K=512/2048`): **Arm D** (`mean = -0.023329`, **`Boot95 CIu = +0.125054`**, `worst = +0.361416`) and **Arm E** (`mean = +0.020789`, **`Boot95 CIu = +0.234196`**, `worst = +0.555177`) are **BOTH UNMET** for formal NLL non-inferiority (`CIu > +0.03`).
+>    - B0.1 `@50%` (`K=1024/2048`): **Arm D** (`mean = -0.072720`, `Boot95 CIu = +0.007249 <= +0.03`) is strictly an **NLL-only screening PASS** (retrieval untested; not formal full-quality confirmation).
+> 3. **1.3 `H7: Proxy / Downstream Objective Mismatch` Registered:** Validation KL and Top-K agreement improved monotonically from Arm D (`val_kl = 0.808, topK25 = 0.545`) to Arm E (`val_kl = 0.553, topK25 = 0.568`), yet downstream `@25%` & `@12.5%` ΔNLL did NOT improve monotonically (`Arm D: -0.0233 / +0.1550` vs `Arm E: +0.0208 / +0.3160`). Proxy improvements must never be equated with downstream NLL improvements.
+> 4. **1.4 Exact Phase B0.1 Training Accounting:** Per arm at `S=2,048`, `minibatch_size=1`, `grad_accum=4` (`effective_batch = 4` doc samples/step, `32` supervised queries/doc -> `128` supervised queries/step, `8,192` doc tokens/step), constant `AdamW(lr=1e-3, wd=1e-4)`, `ranking_weight=0.10`, teacher=`0.5*attn_mass + 0.5*(p*||v||)` (equivalent to pure `attn_mass` on Gemma 4 due to `V_norm`):
+>    - Arm A (`1` unique doc, `80` opt steps): `320` processed doc-samples (`10,240` supervised queries, `655,360` tokens).
+>    - Arm B (`1` unique doc, `320` opt steps, resumed from A): `1,280` processed doc-samples (`40,960` supervised queries, `2,621,440` tokens).
+>    - Arm C (`16` unique docs, `80` opt steps): `320` processed doc-samples (`20.0` eff. epochs, `10,240` queries, `655,360` tokens).
+>    - Arm D (`16` unique docs, `320` opt steps, resumed from C): `1,280` processed doc-samples (`80.0` eff. epochs, `40,960` queries, `2,621,440` tokens).
+>    - Arm E (`64` unique docs, `320` opt steps): `1,280` processed doc-samples (`20.0` eff. epochs, `40,960` queries, `2,621,440` tokens).
+
 **Date:** 2026-12-22
 **Target Backbone (Frozen, Verified Exact Match):** `google/gemma-4-12B-it-qat-q4_0-unquantized` (`b6ed86275a6a5735884e208bfed95b445a684ca2`), `d_idx=128`, `block_size=4`.
 **Total Request T Compute Spent:** **`$1.20` / `$3.00` hard cap** (B0 Run 1 `$0.60` + B0.1 Discriminating Run 2 `$0.60`; **60% under cap**; all VMs immediately deleted and verified `vms: []`).

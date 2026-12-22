@@ -54,14 +54,23 @@ def compute_backbone_fingerprint(profile: ArchitectureProfile) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
-class UniversalBlockIndexer(nn.Module):
-    """Model-agnostic per-full-layer block scorer (d_idx=128 default; tagged with backbone_fingerprint).
+SUPPORTED_INDEXER_ARCH_VERSIONS = frozenset({"universal_block_indexer_v1", "universal_block_indexer_v2"})
+SUPPORTED_TEMPERATURE_MODES = frozenset({"none", "fixed", "learned"})
+SUPPORTED_TEACHER_MODES = frozenset({"attn_mass", "value_norm", "mass_valnorm_blend", "block_loo", "hybrid_mass_loo"})
 
-    When `use_qk_norm=True` (recommended for models with large/varying hidden norms like Gemma 4):
-      - Applies parameter-free RMSNorm to input hidden states AND projected Q/K vectors
-      - Multiplies Q by a bounded learnable per-layer temperature `exp(clamp(log_scale, -2, log(20)))`
-      - Guarantees dot-product logits remain well-conditioned across all architectures, layers & languages!
+
+class UniversalBlockIndexer(nn.Module):
+    """Model-agnostic per-full-layer block scorer supporting granular N0..N4 normalization modes.
+
+    Normalization modes (zero hardcoded model names, layers, or hidden scales):
+      - N0: `use_input_norm=False, use_qk_norm=False, temperature_mode="none"` (unnormalized legacy baseline)
+      - N1: `use_input_norm=True,  use_qk_norm=False, temperature_mode="none"` (Input RMSNorm only)
+      - N2: `use_input_norm=False, use_qk_norm=True,  temperature_mode="none"` (QK RMSNorm only)
+      - N3: `use_input_norm=True,  use_qk_norm=True,  temperature_mode="fixed"` (Input+QK RMSNorm + fixed temp)
+      - N4: `use_input_norm=True,  use_qk_norm=True,  temperature_mode="learned"` (Input+QK RMSNorm + bounded learned temp)
     """
+
+    arch_version: str = "universal_block_indexer_v2"
 
     def __init__(
         self,
@@ -72,6 +81,9 @@ class UniversalBlockIndexer(nn.Module):
         block_size: int = 4,
         backbone_fingerprint: str = "unspecified",
         use_qk_norm: bool = False,
+        use_input_norm: bool | None = None,
+        temperature_mode: str | None = None,
+        fixed_temperature: float = 4.0,
     ) -> None:
         super().__init__()
         self.full_layers = tuple(int(l) for l in full_layers)
@@ -80,12 +92,20 @@ class UniversalBlockIndexer(nn.Module):
         self.block_size = int(block_size)
         self.backbone_fingerprint = str(backbone_fingerprint)
         self.use_qk_norm = bool(use_qk_norm)
+        # Backward-compatible resolution: `use_qk_norm=True` alone enables N4 bundle unless caller specifies granular flags!
+        self.use_input_norm = bool(self.use_qk_norm if use_input_norm is None else use_input_norm)
+        t_mode = ("learned" if self.use_qk_norm else "none") if temperature_mode is None else str(temperature_mode)
+        if t_mode not in SUPPORTED_TEMPERATURE_MODES:
+            raise ValueError(f"Unsupported temperature_mode={t_mode!r}; expected one of {sorted(SUPPORTED_TEMPERATURE_MODES)}")
+        self.temperature_mode: str = t_mode
+        self.fixed_temperature: float = float(fixed_temperature)
+
         self.wq = nn.ModuleDict({str(l): nn.Linear(hidden_size, d_idx, bias=False) for l in self.full_layers})
         self.wk = nn.ModuleDict({str(l): nn.Linear(hidden_size, d_idx, bias=False) for l in self.full_layers})
-        if self.use_qk_norm:
-            # Initialized so initial temperature = 4.0 (sharp enough for 512 blocks without saturating!)
+        if self.temperature_mode == "learned":
+            init_t = max(0.25, min(20.0, self.fixed_temperature))
             self.log_scale = nn.ParameterDict(
-                {str(l): nn.Parameter(torch.tensor(math.log(4.0), dtype=torch.float32)) for l in self.full_layers}
+                {str(l): nn.Parameter(torch.tensor(math.log(init_t), dtype=torch.float32)) for l in self.full_layers}
             )
 
     @staticmethod
@@ -93,23 +113,113 @@ class UniversalBlockIndexer(nn.Module):
         xf = x.float()
         return (xf * torch.rsqrt(xf.pow(2).mean(dim=-1, keepdim=True) + eps)).to(x.dtype)
 
+    def get_layer_temperature(self, layer_idx: int) -> float:
+        if self.temperature_mode == "learned":
+            return float(self.log_scale[str(layer_idx)].clamp(-2.0, math.log(20.0)).exp().item())
+        if self.temperature_mode == "fixed":
+            return float(self.fixed_temperature)
+        return 1.0
+
+    def get_layer_temperatures(self) -> dict[int, float]:
+        return {l: round(self.get_layer_temperature(l), 5) for l in self.full_layers}
+
+    def normalization_config(self) -> dict[str, Any]:
+        return {
+            "arch_version": self.arch_version,
+            "use_input_norm": self.use_input_norm,
+            "use_qk_norm": self.use_qk_norm,
+            "temperature_mode": self.temperature_mode,
+            "fixed_temperature": self.fixed_temperature,
+        }
+
     def project_q(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         lin = self.wq[str(layer_idx)]
-        h_in = self._rms_norm(hidden) if self.use_qk_norm else hidden
+        h_in = self._rms_norm(hidden) if self.use_input_norm else hidden
         q = lin(h_in.to(lin.weight.dtype))
         if self.use_qk_norm:
             q = self._rms_norm(q)
+        if self.temperature_mode == "learned":
             scale = self.log_scale[str(layer_idx)].clamp(-2.0, math.log(20.0)).exp().to(q.dtype)
             q = q * scale
+        elif self.temperature_mode == "fixed":
+            q = q * self.fixed_temperature
         return q
 
     def project_k(self, layer_idx: int, hidden: torch.Tensor) -> torch.Tensor:
         lin = self.wk[str(layer_idx)]
-        h_in = self._rms_norm(hidden) if self.use_qk_norm else hidden
+        h_in = self._rms_norm(hidden) if self.use_input_norm else hidden
         k = lin(h_in.to(lin.weight.dtype))
         if self.use_qk_norm:
             k = self._rms_norm(k)
         return k
+
+
+def build_indexer_from_verified_checkpoint(
+    checkpoint_path: Path,
+    *,
+    expected_backbone_fingerprint: str | None = None,
+    expected_full_layers: tuple[int, ...] | None = None,
+    expected_hidden_size: int | None = None,
+    expected_block_size: int | None = None,
+    device: torch.device | str = "cpu",
+    dtype: torch.dtype | None = None,
+) -> tuple[UniversalBlockIndexer, dict[str, Any]]:
+    """Canonical fail-closed factory reconstructing any v1/v2 UniversalBlockIndexer with strict=True!"""
+    from hhsa.core.indexer_guards import InvalidIndexerCheckpointError, verify_indexer_module_finite
+
+    ckpt = load_verified_indexer_checkpoint(
+        Path(checkpoint_path),
+        expected_backbone_fingerprint=expected_backbone_fingerprint,
+        expected_full_layers=expected_full_layers,
+        expected_hidden_size=expected_hidden_size,
+    )
+    arch_ver = ckpt.get("arch_version")
+    if arch_ver is not None and str(arch_ver) not in SUPPORTED_INDEXER_ARCH_VERSIONS:
+        raise InvalidIndexerCheckpointError(
+            f"Unsupported Indexer arch_version={arch_ver!r}; supported={sorted(SUPPORTED_INDEXER_ARCH_VERSIONS)}"
+        )
+    if expected_block_size is not None and int(ckpt["block_size"]) != int(expected_block_size):
+        raise InvalidIndexerCheckpointError(
+            f"Checkpoint block_size={ckpt['block_size']} != expected block_size={expected_block_size}"
+        )
+
+    # Resolve legacy v1 vs granular v2 normalization metadata (fail-closed on unknown temperature_mode!)
+    sd = ckpt["state_dict"]
+    has_log_scale = any(str(k).startswith("log_scale.") for k in sd.keys())
+    use_qk = bool(ckpt.get("use_qk_norm", has_log_scale))
+    use_in = bool(ckpt.get("use_input_norm", use_qk))
+    t_mode = str(ckpt.get("temperature_mode", "learned" if (has_log_scale or use_qk) else "none"))
+    if t_mode not in SUPPORTED_TEMPERATURE_MODES:
+        raise InvalidIndexerCheckpointError(f"Unknown checkpoint temperature_mode={t_mode!r}")
+    fixed_t = float(ckpt.get("fixed_temperature", 4.0))
+
+    fl = tuple(int(x) for x in ckpt["full_attention_layers"])
+    h_sz = int(ckpt["hidden_size"])
+    d_idx = int(ckpt["d_idx"])
+    bs = int(ckpt["block_size"])
+    fp = str(ckpt["backbone_fingerprint"])
+
+    idx = UniversalBlockIndexer(
+        fl,
+        h_sz,
+        d_idx=d_idx,
+        block_size=bs,
+        backbone_fingerprint=fp,
+        use_qk_norm=use_qk,
+        use_input_norm=use_in,
+        temperature_mode=t_mode,
+        fixed_temperature=fixed_t,
+    )
+    try:
+        idx.load_state_dict(sd, strict=True)
+    except RuntimeError as exc:
+        raise InvalidIndexerCheckpointError(f"Strict state_dict load failed for {checkpoint_path}: {exc}") from exc
+
+    dev = torch.device(device)
+    idx = idx.to(device=dev, dtype=dtype) if dtype is not None else idx.to(device=dev)
+    idx.eval()
+    verify_indexer_module_finite(idx, expected_backbone_fingerprint=expected_backbone_fingerprint)
+    return idx, ckpt
 
 
 def reduce_keys_with_partial_block(k_tok: torch.Tensor, block_size: int) -> torch.Tensor:
@@ -331,6 +441,225 @@ def compute_sampled_chunked_teacher_targets(
     out_blk = out_blk / out_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
     blended = (1.0 - float(value_norm_mix)) * mass_blk + float(value_norm_mix) * out_blk
     return q_idx, blended
+
+
+def compute_all_sampled_teacher_targets(
+    q: torch.Tensor,          # [B, Hq, Tq, D]
+    k: torch.Tensor,          # [B, Hkv, Tk, D]
+    v: torch.Tensor,          # [B, Hkv, Tk, D]
+    *,
+    scaling: float,
+    block_size: int = 4,
+    num_sampled_queries: int = 32,
+    kv_chunk_size: int = 1024,
+    query_positions: torch.Tensor | None = None,
+    key_positions: torch.Tensor | None = None,
+) -> tuple[torch.Tensor, dict[str, torch.Tensor]]:
+    """Request T.1 Section 6 — Single KV-head-aware chunked pass computing T0 (mass), T1 (p*||v||), T2 (exact block LOO), T3 (hybrid)!
+
+    Exact blockwise leave-one-out removal error (ZERO `repeat_interleave`, ZERO O(S^2) matrix):
+      `o = sum_j p_j v_j`, `P_B = sum_{j in B} p_j`, `M_B = sum_{j in B} p_j v_j`
+      `||o - o_{-B}||_2 = ||M_B - P_B * o||_2 / clamp(1 - P_B, min=1e-4)` (numerically stable as P_B -> 1!).
+    """
+    _b, hq, tq, d = q.shape
+    hkv, tk = int(k.shape[1]), int(k.shape[2])
+    r = max(1, int(block_size))
+    n_blk = (tk + r - 1) // r
+    if n_blk < 2:
+        raise ValueError(f"Sequence too short for block teacher (tk={tk}, r={r})")
+    n_rep = hq // hkv
+
+    qs = min(tq, max(1, int(num_sampled_queries)))
+    span = min(tq, max(qs * 4, 16))
+    q_idx = torch.linspace(max(0, tq - span), tq - 1, steps=qs, device=q.device).long().unique()
+    n_qs = int(q_idx.numel())
+    q_sel_g = q[0, :, q_idx, :].float().view(hkv, n_rep, n_qs, d)
+    q_abs = query_positions[0, q_idx].to(device=q.device, dtype=torch.long) if query_positions is not None else ((tk - tq) + q_idx)
+    k_abs_all = key_positions[0, :tk].to(device=q.device, dtype=torch.long) if key_positions is not None else torch.arange(tk, device=q.device, dtype=torch.long)
+
+    c_sz = max(r, (int(kv_chunk_size) // r) * r)
+
+    # Pass 1: Online LSE
+    lse = torch.full((hkv, n_rep, n_qs), float("-inf"), device=q.device, dtype=torch.float32)
+    for start in range(0, tk, c_sz):
+        end = min(tk, start + c_sz)
+        kc = k[0, :, start:end, :].float().unsqueeze(1)
+        sc = torch.matmul(q_sel_g, kc.transpose(-1, -2)) * float(scaling)
+        cm = (k_abs_all[start:end][None, :] <= q_abs[:, None]).view(1, 1, n_qs, end - start)
+        lse = torch.logaddexp(lse, torch.logsumexp(sc.masked_fill(~cm, float("-inf")), dim=-1))
+
+    # Pass 2: Exact dense output o [Hkv, n_rep, Qs, D] + T0 mass + T1 value-norm + per-block P_B & M_B!
+    o_exact = torch.zeros((hkv, n_rep, n_qs, d), device=q.device, dtype=torch.float32)
+    p_blk_h = torch.zeros((hkv, n_rep, n_qs, n_blk), device=q.device, dtype=torch.float32)
+    m_blk_h = torch.zeros((hkv, n_rep, n_qs, n_blk, d), device=q.device, dtype=torch.float32)
+    pv_blk = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
+
+    for start in range(0, tk, c_sz):
+        end = min(tk, start + c_sz)
+        clen = end - start
+        kc = k[0, :, start:end, :].float().unsqueeze(1)  # [Hkv, 1, clen, D]
+        vc = v[0, :, start:end, :].float().unsqueeze(1)  # [Hkv, 1, clen, D]
+        sc = torch.matmul(q_sel_g, kc.transpose(-1, -2)) * float(scaling)
+        cm = (k_abs_all[start:end][None, :] <= q_abs[:, None]).view(1, 1, n_qs, clen)
+        probs = torch.where(cm, torch.exp(sc - lse.unsqueeze(-1)), torch.zeros_like(sc))  # [Hkv, n_rep, Qs, clen]
+        o_exact.add_(torch.matmul(probs, vc))  # [Hkv, n_rep, Qs, D]
+
+        vc_norm = torch.linalg.norm(vc, dim=-1).unsqueeze(2)  # [Hkv, 1, 1, clen]
+        pv_mean = (probs * vc_norm).mean(dim=(0, 1))          # [Qs, clen]
+
+        b0 = start // r
+        n_full_c = clen // r
+        rem_c = clen - n_full_c * r
+        if n_full_c > 0:
+            nf_end = n_full_c * r
+            p_sub = probs[:, :, :, :nf_end].view(hkv, n_rep, n_qs, n_full_c, r)
+            v_sub = vc[:, :, :nf_end, :].view(hkv, 1, 1, n_full_c, r, d)
+            p_blk_h[:, :, :, b0 : b0 + n_full_c] = p_sub.sum(dim=-1)
+            m_blk_h[:, :, :, b0 : b0 + n_full_c, :] = (p_sub.unsqueeze(-1) * v_sub).sum(dim=-2)
+            pv_blk[:, b0 : b0 + n_full_c] = pv_mean[:, :nf_end].view(n_qs, n_full_c, r).sum(dim=-1)
+        if rem_c > 0:
+            p_tail = probs[:, :, :, n_full_c * r :]
+            v_tail = vc[:, :, n_full_c * r :, :].unsqueeze(2)
+            p_blk_h[:, :, :, b0 + n_full_c] = p_tail.sum(dim=-1)
+            m_blk_h[:, :, :, b0 + n_full_c, :] = (p_tail.unsqueeze(-1) * v_tail).sum(dim=-2)
+            pv_blk[:, b0 + n_full_c] = pv_mean[:, n_full_c * r :].sum(dim=-1)
+
+    # Exact blockwise leave-one-out: ||M_B - P_B * o|| / max(1 - P_B, 1e-4)
+    denom = (1.0 - p_blk_h).clamp(min=1e-4).unsqueeze(-1)
+    delta_o = (m_blk_h - p_blk_h.unsqueeze(-1) * o_exact.unsqueeze(-2)) / denom  # [Hkv, n_rep, Qs, n_blk, D]
+    loo_raw = torch.linalg.norm(delta_o, dim=-1).mean(dim=(0, 1))                # [Qs, n_blk]
+
+    t0_mass = p_blk_h.mean(dim=(0, 1))
+    t0_mass = t0_mass / t0_mass.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    t1_vnorm = pv_blk / pv_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    t2_loo = loo_raw / loo_raw.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    t3_hybrid = 0.5 * t0_mass + 0.5 * t2_loo
+
+    return q_idx, {
+        "T0_attn_mass": t0_mass,
+        "T1_value_norm": t1_vnorm,
+        "T2_block_loo": t2_loo,
+        "T3_hybrid_mass_loo": t3_hybrid,
+    }
+
+
+class DiskBackedSupervisionCache:
+    """Bounded-RAM disk-backed per-document multi-teacher supervision store (supports 256-1024+ docs in <3 GiB RAM!)."""
+
+    def __init__(self, cache_dir: Path, *, max_ram_docs: int = 24) -> None:
+        self.cache_dir = Path(cache_dir)
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.max_ram_docs = max(1, int(max_ram_docs))
+        self._doc_paths: dict[str, Path] = {}
+        self._doc_order: list[str] = []
+        self._ram_lru: dict[str, dict[str, Any]] = {}
+        self._lru_order: list[str] = []
+
+    def put(self, doc_id: str, payload: dict[str, Any]) -> Path:
+        safe = hashlib.sha256(doc_id.encode("utf-8")).hexdigest()[:16]
+        p = self.cache_dir / f"sup_{safe}.pt"
+        torch.save(payload, p)
+        if doc_id not in self._doc_paths:
+            self._doc_order.append(doc_id)
+        self._doc_paths[doc_id] = p
+        return p
+
+    def get(self, doc_id: str) -> dict[str, Any]:
+        if doc_id in self._ram_lru:
+            return self._ram_lru[doc_id]
+        obj = torch.load(self._doc_paths[doc_id], map_location="cpu", weights_only=False)
+        self._ram_lru[doc_id] = obj
+        self._lru_order.append(doc_id)
+        while len(self._lru_order) > self.max_ram_docs:
+            evict = self._lru_order.pop(0)
+            self._ram_lru.pop(evict, None)
+        return obj
+
+    def doc_ids(self) -> list[str]:
+        return list(self._doc_order)
+
+    def __len__(self) -> int:
+        return len(self._doc_order)
+
+    def extract_and_store(
+        self,
+        model: nn.Module,
+        adapter: Any,
+        profile: ArchitectureProfile,
+        examples: Sequence[CurriculumExample],
+        *,
+        max_seq_len: int,
+        block_size: int = 4,
+        num_sampled_queries: int = 32,
+        kv_chunk_size: int = 1024,
+        device: torch.device | str = "cpu",
+    ) -> dict[str, Any]:
+        """Stream-extract ONE document at a time, save all 4 teachers (T0..T3) + compact BF16 hidden states to disk!"""
+        dev = torch.device(device)
+        weights = balance_domain_weights(examples)
+        t0_all = time.perf_counter()
+        t0_vs_t1_diffs: list[float] = []
+        hidden_rms_acc: dict[int, list[float]] = {l: [] for l in profile.full_attention_layers}
+
+        for ex, w in zip(examples, weights, strict=True):
+            ids = ex.input_ids[:, :max_seq_len]
+            sl = int(ids.shape[1])
+            if sl < block_size * 2:
+                continue
+            by_layer: dict[int, dict[str, Any]] = {}
+
+            def _hook(inputs: AttentionInputs, qcs: Any = None, obs: Any = None) -> AttentionOutput:
+                lid = int(inputs.layer_idx)
+                if inputs.hidden_states is not None:
+                    q_idx, t_dict = compute_all_sampled_teacher_targets(
+                        inputs.query,
+                        inputs.key,
+                        inputs.value,
+                        scaling=float(inputs.scaling),
+                        block_size=block_size,
+                        num_sampled_queries=num_sampled_queries,
+                        kv_chunk_size=kv_chunk_size,
+                        query_positions=inputs.query_positions,
+                        key_positions=inputs.key_positions,
+                    )
+                    tk = int(inputs.key.shape[2])
+                    tq = int(inputs.query.shape[2])
+                    q_abs = (
+                        inputs.query_positions[0, q_idx].detach().cpu().long()
+                        if inputs.query_positions is not None
+                        else ((tk - tq) + q_idx).detach().cpu().long()
+                    )
+                    h_cpu = inputs.hidden_states[0, :tk].detach().to(device="cpu")
+                    h_rms = float(h_cpu.float().pow(2).mean().sqrt().item())
+                    hidden_rms_acc[lid].append(h_rms)
+                    t0_vs_t1_diffs.append(float((t_dict["T0_attn_mass"] - t_dict["T1_value_norm"]).abs().max().item()))
+                    by_layer[lid] = {
+                        "hidden_cpu": h_cpu,
+                        "q_idx_cpu": q_idx.detach().cpu().long(),
+                        "q_abs_pos_cpu": q_abs,
+                        "teachers_cpu": {k: v.detach().float().cpu() for k, v in t_dict.items()},
+                        "seq_len": tk,
+                        "weight": float(w),
+                        "hidden_rms": round(h_rms, 4),
+                    }
+                return _fast_oom_safe_dense_attention(inputs)
+
+            adapter.install(model)
+            try:
+                adapter.set_attention_backend(_hook)
+                with torch.no_grad():
+                    _forward_backbone_no_lm_head(model, ids.to(dev))
+            finally:
+                adapter.uninstall(model)
+            if by_layer:
+                self.put(ex.doc_id, {"doc_id": ex.doc_id, "domain": ex.domain, "seq_len": sl, "weight": float(w), "by_layer": by_layer})
+
+        return {
+            "num_docs_cached": len(self),
+            "extraction_seconds": round(time.perf_counter() - t0_all, 2),
+            "t0_vs_t1_max_abs_diff_across_corpus": round(max(t0_vs_t1_diffs), 7) if t0_vs_t1_diffs else 0.0,
+            "mean_hidden_rms_by_layer": {str(l): round(sum(v) / max(1, len(v)), 4) for l, v in sorted(hidden_rms_acc.items())},
+        }
 
 
 def _forward_backbone_no_lm_head(model: nn.Module, input_ids: torch.Tensor) -> None:

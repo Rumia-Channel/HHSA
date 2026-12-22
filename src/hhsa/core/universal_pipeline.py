@@ -47,7 +47,11 @@ from hhsa.cache.universal_static_cache import (
 )
 from hhsa.core.architecture_discovery import ArchitectureProfile, discover_architecture
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
-from hhsa.core.indexer_curriculum import UniversalBlockIndexer, compute_backbone_fingerprint
+from hhsa.core.indexer_curriculum import (
+    UniversalBlockIndexer,
+    build_indexer_from_verified_checkpoint,
+    compute_backbone_fingerprint,
+)
 from hhsa.core.indexer_guards import (
     InvalidIndexerCheckpointError,
     load_verified_indexer_checkpoint,
@@ -1127,25 +1131,14 @@ def run_universal_hhsa_pipeline(
     verified_indexer: nn.Module | None = None
     ckpt_sha: str | None = None
     if indexer_checkpoint_path is not None:
-        ckpt = load_verified_indexer_checkpoint(
+        verified_indexer, ckpt = build_indexer_from_verified_checkpoint(
             Path(indexer_checkpoint_path),
             expected_backbone_fingerprint=backbone_fp,
             expected_full_layers=profile.full_attention_layers,
             expected_hidden_size=profile.hidden_size,
+            expected_block_size=int(block_size),
+            device=device,
         )
-        if int(ckpt["block_size"]) != int(block_size):
-            raise InvalidIndexerCheckpointError(
-                f"Checkpoint block_size={ckpt['block_size']} != pipeline block_size={block_size}"
-            )
-        verified_indexer = UniversalBlockIndexer(
-            profile.full_attention_layers,
-            profile.hidden_size,
-            d_idx=int(ckpt["d_idx"]),
-            block_size=int(ckpt["block_size"]),
-            backbone_fingerprint=backbone_fp,
-        ).to(device)
-        verified_indexer.load_state_dict(ckpt["state_dict"])
-        verified_indexer.eval()
         ckpt_sha = str(ckpt["state_dict_sha256"])
         eff_scorer: ScorerMode = requested_scorer or "learned_indexer"
         indexer_verification_meta: dict[str, Any] = {
@@ -1153,6 +1146,8 @@ def run_universal_hhsa_pipeline(
             "path": str(indexer_checkpoint_path),
             "state_dict_sha256": ckpt_sha,
             "verified": True,
+            **verified_indexer.normalization_config(),
+            "layer_temperatures": verified_indexer.get_layer_temperatures(),
         }
     elif indexer_module is not None:
         vmeta = verify_indexer_module_finite(indexer_module, expected_backbone_fingerprint=backbone_fp)
