@@ -73,7 +73,7 @@ def compute_full_backbone_checksum(model: nn.Module) -> str:
         h.update(name.encode("utf-8"))
         h.update(str(tuple(p.shape)).encode("utf-8"))
         h.update(str(p.dtype).encode("utf-8"))
-        t_cpu = p.detach().contiguous().cpu().view(torch.uint8)
+        t_cpu = p.detach().reshape(-1).contiguous().cpu().view(torch.uint8)
         h.update(t_cpu.numpy().tobytes())
         count += 1
     h.update(f"param_count={count}".encode("utf-8"))

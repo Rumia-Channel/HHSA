@@ -911,7 +911,7 @@ def d512_kivi_shared_kv_sparse_decode(
                 HALF_D=256,
                 QUANT_BITS=int(c.bits),
             )
-            return out_4d
+            return out_4d.to(q.dtype)
 
         ws = splitk_workspace
         if ws is None:
@@ -984,7 +984,7 @@ def d512_kivi_shared_kv_sparse_decode(
             D=d,
             BLOCK_D=512,
         )
-        return out_4d
+        return out_4d.to(q.dtype)
 
     # Exact PyTorch reference: gather & dequantize ONLY K_sel slots, then fuse K/V reconstruction
     slots = slot_ids.to(torch.int64).to(q.device)

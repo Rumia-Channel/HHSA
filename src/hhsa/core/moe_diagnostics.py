@@ -33,7 +33,7 @@ def compute_moe_frozen_checksum(model: nn.Module) -> str:
     for name, p in sorted(model.named_parameters()):
         low = name.lower()
         if any(tok in low for tok in ("router", "expert", "moe", "gate")):
-            raw_bytes = p.detach().contiguous().cpu().view(torch.uint8).numpy().tobytes()
+            raw_bytes = p.detach().reshape(-1).contiguous().cpu().view(torch.uint8).numpy().tobytes()
             h.update(name.encode("utf-8"))
             h.update(str(tuple(p.shape)).encode("utf-8"))
             h.update(str(p.dtype).encode("utf-8"))

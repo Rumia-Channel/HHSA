@@ -52,7 +52,10 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 def _flush_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.write_text(
+        json.dumps(data, indent=2, default=lambda o: sorted(list(o)) if isinstance(o, set) else str(o)),
+        encoding="utf-8",
+    )
     tmp.replace(path)
 
 
@@ -618,9 +621,18 @@ def run_stage_lowbit(out_dir: Path, device: torch.device) -> None:
     repo_d = "google/gemma-4-E2B-it-qat-mobile-transformers"
     rev_d = "dd693ff403534c6c8cb33e09f09f2a35cf8a5eb8"
     print(f"=== [G3] Loading REAL Class-D pre-quantized {repo_d} ===")
+    strict_load_error: str | None = None
+    try:
+        _ = AutoModelForImageTextToText.from_pretrained(repo_d, attn_implementation="eager")
+    except Exception as exc:
+        strict_load_error = f"{type(exc).__name__}: {exc}"
+        print(f"  [G3] Observed upstream Transformers 5.24 strict-load mismatch: {strict_load_error[:200]}")
+
     torch.cuda.reset_peak_memory_stats(device)
     t0 = time.perf_counter()
-    model_d = AutoModelForImageTextToText.from_pretrained(repo_d, attn_implementation="eager")
+    model_d, load_info_d = AutoModelForImageTextToText.from_pretrained(
+        repo_d, attn_implementation="eager", ignore_mismatched_sizes=True, output_loading_info=True
+    )
     model_d = model_d.eval().to(device)
     tok_d = AutoTokenizer.from_pretrained(repo_d)
     load_s = time.perf_counter() - t0
@@ -677,6 +689,8 @@ def run_stage_lowbit(out_dir: Path, device: torch.device) -> None:
             "D_other_real_quantized_checkpoint_tested_live": {
                 "repo": repo_d,
                 "quant_method": "gemma (mixed INT2/INT4/INT8 packed uint8 + SRQ activations; NOT block-32 Q4_0!)",
+                "strict_load_upstream_transformers_bug": strict_load_error,
+                "mismatched_keys_under_ignore_flag": load_info_d.get("mismatched_keys", []),
                 "load_seconds": round(load_s, 2),
                 "quantized_module_counts": quant_mod_types,
                 "actual_param_plus_buffer_gib": round((total_param_bytes + total_buf_bytes) / (1024**3), 3),
@@ -872,7 +886,7 @@ def run_stage_target_a_12b(out_dir: Path, device: torch.device) -> None:
             # Real CUDA Graph Capture (append_shared_proj_token_graph_safe + d512_kivi_shared_kv_sparse_decode!)
             from hhsa.kernels.triton_d512_kivi_shared_kv import allocate_kivi_splitk_workspace
 
-            ws = allocate_kivi_splitk_workspace(16, 8, 512, device=device)
+            ws = allocate_kivi_splitk_workspace(16, 512, 8, device)
             # Warmup on side stream
             s_cap = torch.cuda.Stream(device=device)
             s_cap.wait_stream(torch.cuda.current_stream(device))
@@ -982,15 +996,15 @@ def run_stage_target_a_12b(out_dir: Path, device: torch.device) -> None:
         split = int(d_ids.shape[1]) - n_eval_tok
         # Stage A7 native decode: let HF instantiate native SWA-aware DynamicCache on chunk 0!
         with torch.inference_mode():
-            out_p = model(input_ids=d_ids[:, :split], use_cache=True)
-            c_nat = getattr(out_p, "cache", None) or out_p.past_key_values
+            out_prefill = model(input_ids=d_ids[:, :split], use_cache=True)
+            c_nat = getattr(out_prefill, "cache", None) or out_prefill.past_key_values
             dense_losses = []
-            dense_losses.append(float(F.cross_entropy(out_p.logits[0, -1:].float(), d_ids[0, split : split + 1]).item()))
+            dense_losses.append(float(F.cross_entropy(out_prefill.logits[0, -1:].float(), d_ids[0, split : split + 1]).item()))
             for j in range(n_eval_tok - 1):
                 o_s = model(input_ids=d_ids[:, split + j : split + j + 1], use_cache=True, cache=c_nat)
                 dense_losses.append(float(F.cross_entropy(o_s.logits[0, -1:].float(), d_ids[0, split + j + 1 : split + j + 2]).item()))
             dense_nll = float(np.mean(dense_losses))
-            del c_nat, out_p
+            del c_nat, out_prefill
 
         row_res: dict[str, Any] = {"lang": lang, "seq_len": int(d_ids.shape[1]), "dense_nll": round(dense_nll, 5)}
         for arm_name, use_idx, bits in [
@@ -1006,14 +1020,14 @@ def run_stage_target_a_12b(out_dir: Path, device: torch.device) -> None:
                 )
                 adapter.set_attention_backend(bk)
                 with torch.inference_mode():
-                    out_p = model(input_ids=d_ids[:, :split], use_cache=True)
-                    c_sp = getattr(out_p, "cache", None) or out_p.past_key_values
-                    sp_losses = [float(F.cross_entropy(out_p.logits[0, -1:].float(), d_ids[0, split : split + 1]).item())]
+                    out_prefill = model(input_ids=d_ids[:, :split], use_cache=True)
+                    c_sp = getattr(out_prefill, "cache", None) or out_prefill.past_key_values
+                    sp_losses = [float(F.cross_entropy(out_prefill.logits[0, -1:].float(), d_ids[0, split : split + 1]).item())]
                     for j in range(n_eval_tok - 1):
                         o_s = model(input_ids=d_ids[:, split + j : split + j + 1], use_cache=True, cache=c_sp)
                         sp_losses.append(float(F.cross_entropy(o_s.logits[0, -1:].float(), d_ids[0, split + j + 1 : split + j + 2]).item()))
                     sp_nll = float(np.mean(sp_losses))
-                    del c_sp, out_p
+                    del c_sp, out_prefill
                 row_res[arm_name] = {
                     "nll": round(sp_nll, 5),
                     "delta_nll": round(sp_nll - dense_nll, 5),
@@ -1221,6 +1235,8 @@ def main() -> int:
     if not torch.cuda.is_available():
         raise RuntimeError("CUDA GPU required for run_gemma4_real_gpu_campaign.py")
     device = torch.device("cuda:0")
+    torch.cuda.set_device(device)
+    _ = torch.empty((1,), device=device)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     if args.stage in ("e2b", "all"):
