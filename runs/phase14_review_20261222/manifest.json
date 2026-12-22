@@ -1,0 +1,154 @@
+{
+  "record_id": "phase14_review_20261222",
+  "recorded_at_local": "2026-12-22T14:31:42+09:00",
+  "audited_remote_master": "9ec8ca4fc09724cf3b619ec79c7e00fa4a2a4264",
+  "audited_new_commits": [
+    "179cbb6",
+    "5868efb",
+    "9ec8ca4"
+  ],
+  "previous_audited_commit": "5f69b8f444d241afb71279afb9533b6e0a71996d",
+  "review_type": "second independent skeptical internal AI review after real-GPU update; CPU tests + raw GPU artifact consistency audit; no H100 rerun",
+  "compute_spend_usd": 0.0,
+  "verified_positive": [
+    "Upstream advanced from 5f69b8f to 9ec8ca4 (3 commits); local audit records rebased with STATUS conflicts resolved preserving latest upstream section and prior local audit sections.",
+    "Real H100 raw artifacts exist for pinned official Gemma4 E2B and 12B QAT-unquantized checkpoints; raw JSON records missing/mismatched keys [] for both, full-backbone checksum invariance True, and installed/uninstalled prefill parity 0.0.",
+    "Raw G2 confirms all 8 real 12B Global layers tested for raw p->K/V reconstruction and INT8/INT4 shared-projection attention accuracy; raw A8 confirms CUDA Graph captured/replayed at 8K..256K with 0.0 graph-vs-eager max diff and measured single-layer latencies.",
+    "Raw G2b confirms a 7.86M-param d_idx=128 Gemma4 Indexer prototype trained 220 steps in 15.77s on 16 train docs, finite weights, KL 2.51999->0.05871; 64K single-prompt retrieval hit True.",
+    "Commit 179cbb6 wires run_universal_hhsa_pipeline/CLI and strict measured-only calibration; integration test file executes across tiny real Qwen3, Gemma4 E2B, 12B Unified and 26B-MoE-style configs. Report16 candidly discloses prototype quality failure, broken G2 256K quality run, timeout of non-repeating 256K, slower eager E2E, and blocked Q4_0 GGUF."
+  ],
+  "independent_test_results": [
+    {
+      "id": "new_universal_pipeline_tests",
+      "command": ".venv/Scripts/python.exe -m pytest tests/test_universal_pipeline_integration.py -q --disable-warnings -o console_output_style=classic",
+      "collected_test_items": 4,
+      "passed": 4,
+      "exit_code": 0,
+      "summary": "4 passed, 1 warning in 13.01s",
+      "reporting_note": "STATUS/report16/commit call this 34/34 tests green; pytest actually collects and runs 4 test functions (possibly 34 internal checks)",
+      "log": "pytest_universal_pipeline_integration.log",
+      "log_sha256": "ad99b48ed1d32539962848ed0755c23b10926d29cc1746a18ef650383f8a1739"
+    },
+    {
+      "id": "previous_contract_tests",
+      "collected_test_items": 8,
+      "passed": 8,
+      "exit_code": 0,
+      "summary": "8 passed, 1 warning in 7.34s",
+      "log": "pytest_previous_contract_tests.log",
+      "log_sha256": "ba31f9b94a48a7c377e593bbdf588fc66156f798f0d1622ee3691ea2f8220405"
+    },
+    {
+      "id": "local_regression",
+      "collected_test_items": 24,
+      "passed": 24,
+      "exit_code": 0,
+      "summary": "24 passed, 1 warning in 5.92s",
+      "log": "pytest_local_regression.log",
+      "log_sha256": "417a04a1dcb3c60496a89a3e94a0a17ad69c9c6074ded3c4a35632e6e15bdbd3"
+    },
+    {
+      "id": "existing_runtime_audit",
+      "exit_code": 1,
+      "summary": "3 failed, 7 passed in 4.56s",
+      "classification": "pre-existing bare-backend fixture missing kivi_kernel_variant remains unfixed",
+      "log": "pytest_existing_runtime_audit.log",
+      "log_sha256": "5bd879b517f9c89814659617472b0957bbc5aabf2af169fbd336729735b02047"
+    }
+  ],
+  "raw_gpu_consistency_findings": {
+    "e2b_g1": {
+      "raw": "runs/phase14_universal_gemma4_20261222/g1_gemma4_e2b_validation.json",
+      "sha256": "25516d89b4bef36c3ce58f2819bdd8ff6662d04831fb612568535cc8355c14bd",
+      "prefill_parity_installed_uninstalled": "0.0 / 0.0",
+      "native_prefill_decode_max_abs": [
+        2.390625,
+        4.8125
+      ],
+      "sparse_memory_nvml_mib": [
+        15725.75,
+        33353.75
+      ],
+      "native_memory_nvml_mib": [
+        12985.75,
+        19285.75
+      ],
+      "note": "E2B sparse process NVML is higher than native in both reported runs; correctness/plumbing evidence only, not memory gain."
+    },
+    "target_a_g2": {
+      "raw": "runs/phase14_universal_gemma4_20261222/g2_gemma4_12b_target_a.json",
+      "sha256": "bf6376ea93641552b368b0f8cb982a42c467dd8e73978d3ffa67d7d8ece12050",
+      "prefill_parity_installed_uninstalled": "0.0 / 0.0",
+      "native_prefill_decode_max_abs": 4.28125,
+      "a8_single_layer_graph_vs_eager": "0.0 at all 10 runs",
+      "a8_s262144_k4096_int8_us": 535.2,
+      "dense_bf16_sdpa_single_layer_us": 23706.07,
+      "ratio": 44.29,
+      "a9_262144_int8_delta_nll": 5.84522,
+      "a9_262144_dense_nvml_mib": 52453.75,
+      "a9_262144_int8_nvml_mib": 41245.75,
+      "a9_262144_int4_nvml_mib": 40765.75,
+      "a9_262144_dense_retrieval": "skipped",
+      "a9_262144_eager_tpot_ms": [
+        80.732,
+        91.406,
+        90.166
+      ],
+      "note": "A8 is single-layer kernel timing vs PyTorch BF16 SDPA, not end-to-end. 256K G2 run has catastrophic quality and repeated/copy-corrupted dense baseline per report16 footnote; memory measurement real but not a quality+memory Pareto proof."
+    },
+    "converged_g2b": {
+      "raw": "runs/phase14_universal_gemma4_20261222/g2b_gemma4_12b_converged_indexer_and_longctx.json",
+      "sha256": "394dfdb678cdc482acb03b9867d7416bb4f5210148c48d33778df4916ddad26b",
+      "dev16_oracle_int8": "mean +0.02838, CIu +0.10847, mean pass true, CIu pass false",
+      "dev16_indexer_int8": "mean +0.06401, CIu +0.18664, fail",
+      "dev16_indexer_int4": "mean +0.05532, CIu +0.17894, fail",
+      "ctx64k_single": "converged INT8 deltaNLL -0.10957, retrieval_hit true, process NVML 29453.75 vs dense 31893.75 MiB",
+      "note": "16-doc formal mean/CI noninferiority not passed; 64K is a single prompt case, not a formal Gate. G2b 256K non-repeating run hit timeout without result."
+    },
+    "lowbit_g3": {
+      "raw": "runs/phase14_universal_gemma4_20261222/g3_real_lowbit_qat_feasibility.json",
+      "sha256": "834299fed944e49753662e23c72e9dfda9d6a220a89d09606d99939bc958a7a7",
+      "repo": "google/gemma-4-E2B-it-qat-mobile-transformers",
+      "mismatch": "model.language_model.embed_tokens_per_layer.embedding_scale checkpoint [262144,35] vs model [262144,1]; ignore_mismatched_sizes=True log says Reinit due to size mismatch",
+      "actual_memory_mib": 2359.38,
+      "quantized_modules": "508 QuantizedLinear + 2 QuantizedEmbedding",
+      "runtime": "dequant uint8 -> BF16 -> F.linear, report says 2.16x slower decode; not fused W4A16/Q4_0",
+      "recorded_weight_format_class": "A_standard_bf16_or_fp / is_real_low_bit_runtime False (misclassified despite real_quantized:QuantizationMethod.GEMMA)",
+      "native_prefill_decode_max_abs": 3.81838,
+      "note": "Not a faithful strict load of the official checkpoint because one checkpoint tensor is reinitialized; parity/frozen SHA are relative to the modified loaded model. Class-C official Q4_0 GGUF not executed (unsupported converter)."
+    }
+  },
+  "prior_audit_items_status": [
+    {
+      "item": "universal pipeline/calibrator wiring",
+      "status": "partially resolved",
+      "evidence": "run_universal_hhsa_pipeline wired to CLI and called by real campaign; execute_universal_decode still has no callers; real weights pipeline validation is genuine for prefill plumbing/quantized math."
+    },
+    {
+      "item": "test-count reporting",
+      "status": "still inaccurate",
+      "evidence": "34/34 wording vs 4 actual pytest items in new file; old runtime audit 3 failed persists."
+    },
+    {
+      "item": "native Gemma4 multimodal mask preservation",
+      "status": "not resolved",
+      "evidence": "modality_boundary.py still referenced only by its own tests/research cost formula; no native differential test; helper all-layer bidirectional vs native global causal-only mismatch remains; no real multimodal GPU test."
+    },
+    {
+      "item": "capability matrix over-certification",
+      "status": "not resolved",
+      "evidence": "architecture_discovery.py unchanged; matrix still labels multimodal_preservation CPU-Verified for E2B/12B from helper-only tests."
+    },
+    {
+      "item": "256K theoretical table mismatch",
+      "status": "largely resolved for new canonical v2",
+      "evidence": "canonical_256k_memory_feasibility_v2.json exists, labeled theoretical_only and reconciles old estimates; report16 table matches it. Still theory, not measurement."
+    },
+    {
+      "item": "low-bit classification/checksum",
+      "status": "partially resolved",
+      "evidence": "MoE checksum handles 0-D scalars and tuple router probs/native topk test added; still named_parameters only; pipeline misclassifies Class-D quantized GEMMA enum as A standard BF16."
+    }
+  ],
+  "updated_verdict": "Major genuine progress: first real H100 execution on official Gemma4 E2B and 12B weights, exact prefill parity, full-byte freeze, all-8-layer D512 shared-proj validation, exact CUDA Graph kernel parity and large single-layer speedup, real memory reduction and a trained Gemma4 Indexer prototype. However final mission remains unmet: formal quality not passed (prototype +0.064 INT8/+0.055 INT4 and CI far above0.03), 256K quality run invalid and non-repeating256K timed out, end-to-end eager TPOT slower than dense, real Q4_0 blocked, TargetB MoE and real multimodal GPU unvalidated. Additional newly identified critical concern: raw pipeline native_prefill_decode_max_abs 2.39-4.81 logits at512/2K is undisclosed and prevents claiming Gate0 prefill/decode consistency."
+}

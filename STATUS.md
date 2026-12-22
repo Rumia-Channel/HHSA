@@ -25,6 +25,18 @@
   - **Native Multimodal Differential Tests (`core/modality_boundary.py`, `kernels/torch_reference.py`, `tests/test_native_multimodal_and_portability.py`):** Discovered upstream `transformers 5.24.0` split (`Gemma4Model` Global=causal only vs `Gemma4UnifiedModel` Global=causal|vision); fixed `torch_reference.py` via `honor_bidirectional_valid_mask`, achieving bit-exact differential match & `<1e-5` real multimodal parity on BOTH classes + 6-architecture / 10-axis metamorphic rename portability!
   - **Atomic Crash-Resilient Runner (`core/experiment_runner.py`):** Per-unit atomic `fsync` persistence, SHA-256 resume, explicit failure taxonomy, and cost/wall-time scheduler. Next GPU Plans A (`$3`), B (`$5`), C (`$8`) documented in Report 17.
 
+## 2026-12-22 Phase14更新後 再評価（対象 `origin/master=9ec8ca4`・ローカルCPU/成果物監査 $0・既存Gate/結果は不変）
+
+- **位置づけ**: `5f69b8f` の前回監査後に追加された `179cbb6`→`5868efb`→`9ec8ca4` をローカルへ rebase して再評価した独立 AI レビュー。H100 再実行ではなく、コミット済み raw JSON/ログの内部整合と CPU テストのみ。詳細: [docs/research_evaluation_20261222_phase14_update.md](docs/research_evaluation_20261222_phase14_update.md), [manifest.json](runs/phase14_review_20261222/manifest.json)。
+- **総合判定: B（約7.0/10、前回 B- 6.5 から上方修正）**。『実重み・GPU実証ゼロ』という前回の主要批判は解消。公式 Gemma 4 E2B/12B 実重みの prefill parity 0.0・full-byte freeze True、全8 Global層の Shared-Proj 実データ検証、A8単層 CUDA Graph 10/10 exact parity、軽量 Gemma4 Indexer 学習など、実機で動く証拠が得られた。
+- **raw成果物で確認した前進**: E2B `@6befbaca`/12B `@b6ed8627` missing・mismatched keys 空、installed/uninstalled Dense prefill parity 0.0、full-backbone checksum 不変。12B全8層 INT8 attention cosine 0.999990–0.999997 / INT4 0.9968–0.99997。A8 256K INT8 535.2µs・INT4 596.1µs 対 PyTorch Dense BF16 SDPA単層23.7ms、全10実行 graph-vs-eager 0.0。G2b Indexer 7.86M params, 220 steps, KL 2.52→0.0587。
+- **新規の重大懸念① Prefill/Decode 生ログ差**: raw `native_prefill_decode_max_abs` は E2B 512/2Kで2.390625/4.8125、12B512で4.28125、Class-D512で3.81838。報告の0.0は prefill同士のみで、AGENTS Gate0の Prefill/Decode一致ではない。native cache/attention/dtype/評価コードの原因切り分けを最優先とし、解決まで Eager TPOT/NLLの確定解釈を保留。
+- **新規の重大懸念② 256K・44.29×の限定**: `-11.4 GiB` Peak NVML は raw 51.22→40.28/39.81 GiB と一致する実測だが、同時刻の G2 sparse NLL 5.94 vs dense0.0947（ΔNLL +5.845）で品質破綻・反復コピー。G2b非反復256Kは期限切れで結果なし。44.29×は単層append+decodeの PyTorch SDPA比でE2Eではない。raw Eager TPOTは256K Dense80.73ms対HHSA91.41/90.17ms、64K G2b Dense37.86対HHSA48.48msで依然遅い。
+- **新規の重大懸念③ 品質未達**: G2b 16文書 S=2048で Oracle+INT8平均+0.02838だが CIu+0.10847不合格。収束Indexer+INT8平均+0.06401 (CIu+0.18664)、INT4平均+0.05532 (CIu+0.17894) で平均・CIとも不合格。64K Retrieval=True/ΔNLL−0.1096/−2.38GiBは単一プロンプトの探索例であり正式Gateではない。
+- **新規の重大懸念④ Real low-bit**: Class-D mobile E2B は上流形状不一致で `embedding_scale` が Reinit（log明記）。parity0/frozenTrueは改変ロード済みモデル内の比較であり公式チェックポイント忠実実行ではない。2.304GiBは実測だがuint8→BF16逆量子化で約2.16×遅く融合Q4_0でない。raw pipeline は `real_quantized:QuantizationMethod.GEMMA` を Class-A BF16/false と誤分類。Class-C Q4_0 GGUFは未実行。
+- **未解消の前回指摘**: 新規統合テストは独立実行で **4 pytest items / 4 passed**（34/34表記は内部チェック数で、pytest件数と不一致）。既存 runtime audit **3 failed/7 passed** と scipy 5収集エラーは残存。native multimodal mask の層別不整合・未配線、実マルチモーダルGPU未検証、CapabilityMatrix過剰認定は継続。正本256K理論表はv2で整合し旧乖離は解消。LFM2.5/26B実GPUは未着手。
+- **次の最優先（次期GPU予算前）**: ①prefill/decode差の原因解明とGate0再確認、②256Kを品質INVALID/未検証として扱い非反復評価を完走、③16文書Indexerを全train_corpus_v2へ拡大し確認的Gate、④Class-D忠実ロードとweight分類修正・本物Q4_0は融合カーネルなしに性能主張しない、⑤StaticSharedProjCache/whole-model Graphで単層速度をE2Eへ。更新は明確に前進だが最終成果物の完成宣言ではない。
+
 ## 2026-12-22 Universal HHSA Integration & Gemma 4 Real-Model Portability Validation (H100 Real Weights; $7.13 / $8.00 Compute; All VMs Deleted)
 
 - **Universal Integration & External Review Reconciliation (`34/34` CPU tests green):**
@@ -649,6 +661,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 8. **Phase 8D/8E/9〜11 未着手**、Gemma 4 実重み未配置。
 9. **リポジトリ検証環境の既知ギャップ（2026-12-22 統合監査・研究本線と独立）**: 上流 `cf1b7fc` の `tests/test_p0_runtime_audit_and_int8_kivi.py` に bare backend モックの `kivi_kernel_variant` 未設定による 3 failed（上流 HEAD 側の既存不整合、本統合作業はコード未変更）。現行 `.venv` と `pyproject.toml` に `scipy` がなく 5 テストモジュールが収集不能で、全件 CPU pytest は未再検証。詳細: [runs/repo_integration_20261222/README.md](runs/repo_integration_20261222/README.md)。
 10. **Model-agnostic realignment の検証可能性ギャップ（2026-12-22 独立監査・上流 `5f69b8f`）**: 新規 pytest は 8 件で上流の `30/30 green` 表記と不一致。native Gemma 4 multimodal mask は Global causal/ Sliding window の層別規則と補助 helper が不一致かつ未配線、dispatcher/calibrator は本線未接続、CapabilityMatrix の supported は未実行機能を含む。提示 256K 数値も正本の理論表と不一致。詳細: [docs/research_evaluation_20261222_realignment_audit.md](docs/research_evaluation_20261222_realignment_audit.md)。
+11. **Phase14実機成果物の未解消・限定（2026-12-22 再評価・対象 `9ec8ca4`）**: 実Gemma4 E2B/12B prefill検証とIndexer学習は前進だが、raw pipeline `native_prefill_decode_max_abs` が2.39–4.81 logitsで報告書未記載（Gate0 prefill/decode一致未証明）。256K G2はΔNLL+5.845の品質破綻、非反復256Kはタイムアウト未結果。Indexer16文書平均+0.064 INT8/+0.055 INT4で正式Gate不合格。Class-D mobileは`embedding_scale`再初期化で公式忠実ロードでなくpipeline weight class誤分類、Class-C Q4_0未実行。multimodal helper未配線・旧3 failed/scipy収集不能・34/34表記対実4 pytest itemsも継続。詳細: [docs/research_evaluation_20261222_phase14_update.md](docs/research_evaluation_20261222_phase14_update.md)。
 
 ## Next smallest task
 1. **128K 品質改善（要予算追加・最小案から）**: 128K eligible 4 books の book 002 ボトルネックに対し、L23/L27 層別対策・L7 clamp の 128K screen への追加、または 128K stage 蒸留/curriculum の設計。128K 用 train データは現行 train_corpus_v2 が最大 64K 窓のため拡張が必要。
@@ -658,6 +671,7 @@ PYTHONPATH=src python -m hhsa.eval.hybrid_quality qwen35 \
 5. **未追跡データ整理・ドキュメント同期**。
 6. **リポジトリ健全性の最小修正（非 GPU・研究本線と分離）**: 上流 bare backend fixture の `kivi_kernel_variant` 不整合を最小再現付きで独立レビューし、続いて `scipy` の開発依存/optional skip 方針を決めて別コミットで修正・全 CPU pytest 再実行。Gate・既存結果・失敗記録は変更しない。
 7. **Realignment P0 是正（次期 GPU 予算前・非 GPU）**: ①上流 STATUS/docs の 30/30 表記と提示 256K 数値を実測・正本へ訂正。②`MultimodalSpanIndex` を layer_type/sliding_window 対応にし native `create_masks_for_vision_model` と差分テスト、Global causal-only・Sliding blockwise+window を固定。`allow_multimodal_inputs=True` を実 Gemma4 入力で検証。③dispatcher を Adapter から呼び tiny CPU 実行テスト、CapabilityMatrix の supported を実行済みのみへ厳格化。④Lfm25MoEAdapter と checksum buffers をテストへ追加。
+8. **Phase14 P0 是正（最優先・次期GPU予算前）**: ①raw `native_prefill_decode_max_abs` 2.39–4.81の原因を切り分け Gate0 Prefill/Decode 一致を再確立。②256K G2を品質INVALIDとして記録し非反復256K・n≥25文書/250 trialsの正式評価設計。③Gemma4 Indexerを全train_corpus_v2・多段curriculumへ拡大し平均/CI非劣性を満たす。④Class-Dの忠実ロード（embedding_scale形状）と`classify_weight_format`修正、実Q4_0/W4A16融合は別途検証。⑤StaticSharedProjCache+whole-model CUDA GraphでE2E TPOT/P95/P99・Peak/Steady NVMLを複数反復計測。⑥native multimodal mask差分・実画像/音声入力、LFM2.5/26B実GPU、34/34表記・旧テスト/環境整備。
 
 ## 2026-12-11 サルベージ回収・統合監査および Modal CUDA 実験基盤整備（非課金ローカル作業）
 
