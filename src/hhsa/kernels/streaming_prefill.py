@@ -159,7 +159,16 @@ class BoundedPrefillStagingBuffer:
         v_chunk: torch.Tensor,   # [B, Hkv, Tq, D]
         scaling: float,
     ) -> torch.Tensor:
-        """Append incoming chunk into contiguous staging and run native split-causal Flash/SDPA (ZERO mask allocation!)."""
+        """Append incoming chunk into contiguous staging and run ZERO-MASK Memory-Efficient/Flash SDPA.
+
+        CRITICAL CUDA FIX (Phase D2): On PyTorch CUDA, `enable_gqa=True` with `D > 256` (e.g. Gemma 4 `D=512`)
+        OR any explicit boolean `attn_mask` falls back to the slow `O(Tq * S)` MATH kernel (37.4s @ 64K!).
+        Instead, for `past > 0` we split into TWO zero-mask hardware-accelerated calls merged via exact LSE:
+          1. History `[:past]` (`is_causal=False`, ZERO mask): `pack_gqa` `q -> [B, Hkv, N_REP * Tq, D]` so `K/V`
+             require ZERO `repeat_interleave` and `enable_gqa=False` dispatches directly to CUTLASS MemEff/Flash!
+          2. Current chunk `[past:end]` (`is_causal=True`, ZERO mask): expand only the tiny `Tq` chunk (`~16 MiB`)
+             with `enable_gqa=False` -> 100% CUTLASS MemEff/Flash!
+        """
         b, hq, tq, d = q_chunk.shape
         hkv = int(k_chunk.shape[1])
         n_rep = hq // hkv
@@ -173,32 +182,53 @@ class BoundedPrefillStagingBuffer:
         self.length = end
 
         if past == 0:
-            # Pure causal Flash/SDPA with ZERO explicit attention mask tensor!
+            if q_chunk.is_cuda and d > 256 and n_rep > 1:
+                kc_e = self.k_buf[:, :, :end, :].repeat_interleave(n_rep, dim=1)
+                vc_e = self.v_buf[:, :, :end, :].repeat_interleave(n_rep, dim=1)
+                return F.scaled_dot_product_attention(q_chunk, kc_e, vc_e, is_causal=True, scale=float(scaling))
             return F.scaled_dot_product_attention(
-                q_chunk,
-                self.k_buf[:, :, :end, :],
-                self.v_buf[:, :, :end, :],
-                is_causal=True,
-                scale=float(scaling),
-                enable_gqa=(n_rep > 1),
+                q_chunk, self.k_buf[:, :, :end, :], self.v_buf[:, :, :end, :],
+                is_causal=True, scale=float(scaling), enable_gqa=(n_rep > 1),
             )
 
-        # General multi-chunk prefill (past > 0): construct minimal [1, 1, Tq, end] causal mask ONLY over [past:end]
-        # or use exact Flash/SDPA with explicit causal band (PyTorch Flash/MemEff SDPA handles small Tq efficiently).
-        # Even better: split into 2 ZERO-MASK Flash/SDPA calls via online LSE merge when past >= 1024 on CUDA,
-        # avoiding ANY [1, 1, Tq, end] mask allocation that could force the slow MATH SDPA backend!
+        # CUDA fast path: ZERO-MASK 2-way CUTLASS Efficient Attention with exact LSE merge!
+        if q_chunk.is_cuda and hasattr(torch.ops.aten, "_scaled_dot_product_efficient_attention"):
+            # 1. History [:past] using zero-copy pack_gqa (NO K/V repeat_interleave!)
+            if n_rep > 1:
+                q_pack = q_chunk.contiguous().view(b, hkv, n_rep * tq, d)
+            else:
+                q_pack = q_chunk.contiguous()
+            out_h_pack, lse_h_pack, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+                q_pack, self.k_buf[:, :, :past, :], self.v_buf[:, :, :past, :],
+                None, True, 0.0, False, scale=float(scaling),
+            )
+            out_h = out_h_pack.view(b, hq, tq, d).float()
+            lse_h = lse_h_pack[:, :, : n_rep * tq].view(b, hq, tq, 1).float()
+
+            # 2. Current chunk [past:end] strictly causal (expand only tiny Tq tokens!)
+            kc_e = self.k_buf[:, :, past:end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.k_buf[:, :, past:end, :]
+            vc_e = self.v_buf[:, :, past:end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.v_buf[:, :, past:end, :]
+            out_c, lse_c_raw, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+                q_chunk.contiguous(), kc_e, vc_e,
+                None, True, 0.0, True, scale=float(scaling),
+            )
+            out_c = out_c.float()
+            lse_c = lse_c_raw[:, :, :tq].unsqueeze(-1).float()
+
+            # 3. Exact 2-way log-sum-exp online merge
+            m = torch.maximum(lse_h, lse_c)
+            wh = torch.exp(lse_h - m)
+            wc = torch.exp(lse_c - m)
+            return ((wh * out_h + wc * out_c) / (wh + wc)).to(q_chunk.dtype)
+
+        # Exact CPU / generic fallback
         k_hist = self.k_buf[:, :, :end, :]
         v_hist = self.v_buf[:, :, :end, :]
         q_pos = torch.arange(past, end, device=q_chunk.device, dtype=torch.long).unsqueeze(-1)
         k_pos = torch.arange(0, end, device=q_chunk.device, dtype=torch.long).unsqueeze(0)
         mask = (k_pos <= q_pos).view(1, 1, tq, end)
         return F.scaled_dot_product_attention(
-            q_chunk,
-            k_hist,
-            v_hist,
-            attn_mask=mask,
-            scale=float(scaling),
-            enable_gqa=(n_rep > 1),
+            q_chunk, k_hist, v_hist, attn_mask=mask, scale=float(scaling), enable_gqa=(n_rep > 1),
         )
 
 

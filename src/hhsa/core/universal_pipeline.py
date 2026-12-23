@@ -539,8 +539,10 @@ class UniversalSparseAttentionBackend:
         from hhsa.kernels.accelerated_hierarchical_decode import KernelInvocationLedger
         self.kernel_ledger: KernelInvocationLedger = KernelInvocationLedger()
         self.graph_decode_active: bool = False
+        self.graph_dense_bf16_mode: bool = False
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
+        self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
         self.prefill_mode: str = "streaming_bounded_staging"  # Phase D2: "eager_compressed_ref" | "streaming_tiled_compressed" | "streaming_bounded_staging"
         self._prefill_staging_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self._prefill_staging_len: dict[int, int] = {}
@@ -775,6 +777,34 @@ class UniversalSparseAttentionBackend:
             if not is_native_shared:
                 silent_fallback = True
                 fallback_reason = f"layer_{l_idx}_lacks_d512_k_eq_v"
+
+        # Phase D1 Graph-Compatible Native Dense BF16 control (apples-to-apples Whole-Model CUDA Graph vs HHSA!)
+        if (
+            self.graph_decode_active
+            and self.graph_dense_bf16_mode
+            and self.graph_device_pos is not None
+            and tq == 1
+            and b == 1
+            and active_static is not None
+            and not is_native_shared
+        ):
+            st = active_static._storage[l_idx]
+            slot = self.graph_device_pos  # [1] int64
+            st["k"].index_copy_(2, slot, k_in.to(device=st["k"].device, dtype=st["k"].dtype))
+            st["v"].index_copy_(2, slot, v_in.to(device=st["v"].device, dtype=st["v"].dtype))
+            cap = int(st["k"].shape[2])
+            pgrid = self._graph_dense_pos_grid.get(cap)
+            if pgrid is None or pgrid.device != q.device:
+                pgrid = torch.arange(cap, device=q.device, dtype=torch.long)
+                self._graph_dense_pos_grid[cap] = pgrid
+            n_rep = hq // hkv
+            # Additive float mask + zero-copy pack_gqa -> fast CUTLASS MemEff/CuDNN Dense BF16 attention inside CUDA Graph!
+            amask = torch.where(pgrid <= slot, torch.zeros((), device=q.device, dtype=q.dtype), torch.full((), -1e4, device=q.device, dtype=q.dtype)).view(1, 1, 1, cap)
+            if q.is_cuda and d > 256 and n_rep > 1:
+                out_d = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), st["k"], st["v"], attn_mask=amask, scale=float(inputs.scaling)).view(1, hq, 1, d)
+            else:
+                out_d = F.scaled_dot_product_attention(q, st["k"], st["v"], attn_mask=amask, scale=float(inputs.scaling), enable_gqa=(n_rep > 1))
+            return AttentionOutput(output=out_d, diagnostics={"graph_dense_bf16_mode": True})
 
         # Phase D1 TRUE WHOLE-MODEL CUDA GRAPH DECODE PATH (ZERO frozen Python tk, ZERO .item(), ZERO host sync!)
         if (

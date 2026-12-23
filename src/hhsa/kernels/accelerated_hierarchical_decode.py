@@ -734,7 +734,13 @@ def zero_sync_hierarchical_single_token_decode(
     with prof.stage("sparse_attention"):
         k_sel = k_buf[:, :, sel_local, :]
         v_sel = v_buf[:, :, sel_local, :]
-        out = F.scaled_dot_product_attention(q, k_sel, v_sel, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if q.is_cuda and d > 256 and n_rep > 1:
+            # Zero-copy pack_gqa avoids PyTorch CUDA `enable_gqa=True` D>256 MATH fallback!
+            out = F.scaled_dot_product_attention(
+                q.view(1, hkv, n_rep, d), k_sel, v_sel, scale=float(scaling),
+            ).view(1, hq, 1, d)
+        else:
+            out = F.scaled_dot_product_attention(q, k_sel, v_sel, scale=float(scaling), enable_gqa=(n_rep > 1))
         if ledger is not None:
             ledger.pytorch_sdpa_sparse_attn_calls += 1
     return out, sel_pos
@@ -833,7 +839,13 @@ def zero_sync_graph_safe_hierarchical_decode(
     k_sel = k_buf[:, :, sel_local, :]
     v_sel = v_buf[:, :, sel_local, :]
     sel_valid = valid_slot[sel_local].view(1, 1, 1, -1)
-    out = F.scaled_dot_product_attention(q, k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling), enable_gqa=(n_rep > 1))
+    if q.is_cuda and d > 256 and n_rep > 1:
+        # Zero-copy pack_gqa + additive mask avoids D>256 enable_gqa MATH fallback!
+        out = F.scaled_dot_product_attention(
+            q.view(1, hkv, n_rep, d), k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling),
+        ).view(1, hq, 1, d)
+    else:
+        out = F.scaled_dot_product_attention(q, k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling), enable_gqa=(n_rep > 1))
     if ledger is not None:
         ledger.pytorch_sdpa_sparse_attn_calls += 1
     return out, sel_pos

@@ -88,22 +88,25 @@ def _sync(dev: torch.device) -> None:
         torch.cuda.synchronize(dev)
 
 
-def _snapshot_hf_dense_cache(cache: Any, p_len: int) -> dict[int, tuple[torch.Tensor, torch.Tensor, int]]:
-    snap: dict[int, tuple[torch.Tensor, torch.Tensor, int]] = {}
+def _snapshot_hf_dense_cache(cache: Any, p_len: int) -> dict[str, Any]:
+    layers_snap: dict[int, tuple[torch.Tensor, torch.Tensor, int]] = {}
     if cache is not None and hasattr(cache, "layers"):
         for li, lay in enumerate(cache.layers):
             if getattr(lay, "sliding_window", None) is not None and getattr(lay, "keys", None) is not None:
-                snap[li] = (lay.keys.detach().clone(), lay.values.detach().clone(), int(getattr(lay, "cumulative_length", p_len)))
-    return snap
+                layers_snap[li] = (lay.keys.detach().clone(), lay.values.detach().clone(), int(getattr(lay, "cumulative_length", p_len)))
+    conv_snap = [t.detach().clone() if isinstance(t, torch.Tensor) else None for t in (getattr(cache, "conv_states", None) or [])]
+    rec_snap = [t.detach().clone() if isinstance(t, torch.Tensor) else None for t in (getattr(cache, "recurrent_states", None) or [])]
+    return {"layers": layers_snap, "conv_states": conv_snap, "recurrent_states": rec_snap}
 
 
-def _restore_hf_dense_cache(cache: Any, snap: dict[int, tuple[torch.Tensor, torch.Tensor, int]], p_len: int) -> None:
+def _restore_hf_dense_cache(cache: Any, snap: dict[str, Any], p_len: int) -> None:
     if cache is None:
         return
+    layers_snap = snap.get("layers", {})
     if hasattr(cache, "layers"):
         for li, lay in enumerate(cache.layers):
-            if li in snap:
-                sk, sv, scum = snap[li]
+            if li in layers_snap:
+                sk, sv, scum = layers_snap[li]
                 lay.keys = sk.clone()
                 lay.values = sv.clone()
                 if hasattr(lay, "cumulative_length"):
@@ -113,6 +116,14 @@ def _restore_hf_dense_cache(cache: Any, snap: dict[int, tuple[torch.Tensor, torc
                 lay.values = lay.values[:, :, :p_len, :].contiguous()
     elif hasattr(cache, "crop"):
         cache.crop(p_len)
+    if getattr(cache, "conv_states", None) is not None and snap.get("conv_states"):
+        for i, t in enumerate(snap["conv_states"]):
+            if t is not None and i < len(cache.conv_states) and isinstance(cache.conv_states[i], torch.Tensor):
+                cache.conv_states[i].copy_(t)
+    if getattr(cache, "recurrent_states", None) is not None and snap.get("recurrent_states"):
+        for i, t in enumerate(snap["recurrent_states"]):
+            if t is not None and i < len(cache.recurrent_states) and isinstance(cache.recurrent_states[i], torch.Tensor):
+                cache.recurrent_states[i].copy_(t)
 
 
 def _clean_bench_arm_exact_restore(
