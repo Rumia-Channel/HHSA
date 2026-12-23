@@ -1,0 +1,89 @@
+{
+  "phase_e2_12arm_decomposition": {
+    "pg19_dev3_2124_97e2eb3c81": {
+      "language": "en",
+      "layers": {}
+    },
+    "aozora_dev3_004695": {
+      "language": "ja",
+      "layers": {}
+    }
+  },
+  "phase_e4_6arm_factorial": {
+    "schema": "hhsa_phase_e4_prefill_decode_factorial_v1",
+    "prompt_len": 8128,
+    "eval_tokens": 64,
+    "k_sparse": 512,
+    "arms": {
+      "A_dense_prefill__dense_decode": {
+        "nll": 4.242872,
+        "delta_nll": 0.0,
+        "top1_agreement": 1.0,
+        "output_kl_vs_ref": 0.0,
+        "early_steps_nll": 5.296595,
+        "late_steps_nll": 3.891631
+      },
+      "B_dense_prefill__full_ret_decode": {
+        "nll": 4.240819,
+        "delta_nll": -0.002053,
+        "top1_agreement": 0.9375,
+        "output_kl_vs_ref": 0.004477,
+        "early_steps_delta_nll": 0.029666,
+        "late_steps_delta_nll": -0.012625,
+        "logit_rms_ratio_vs_dense": 1.00006
+      },
+      "C_dense_prefill__sparse_decode": {
+        "nll": 4.352616,
+        "delta_nll": 0.109744,
+        "top1_agreement": 0.71875,
+        "output_kl_vs_ref": 0.198881,
+        "early_steps_delta_nll": -0.115211,
+        "late_steps_delta_nll": 0.184729,
+        "logit_rms_ratio_vs_dense": 0.99225
+      },
+      "D_sparse_prefill__sparse_decode": {
+        "nll": 3.907331,
+        "delta_nll": -0.335542,
+        "top1_agreement": 0.6875,
+        "output_kl_vs_ref": 0.656182,
+        "early_steps_delta_nll": -0.60429,
+        "late_steps_delta_nll": -0.245958,
+        "logit_rms_ratio_vs_dense": 0.96288
+      },
+      "E_sparse_prefill__full_ret_decode": {
+        "nll": 3.767185,
+        "delta_nll": -0.475688,
+        "top1_agreement": 0.671875,
+        "output_kl_vs_ref": 0.445027,
+        "early_steps_delta_nll": -0.597325,
+        "late_steps_delta_nll": -0.435141,
+        "logit_rms_ratio_vs_dense": 0.97586
+      },
+      "F_progressive_dense_to_sparse": {
+        "nll": 4.338039,
+        "delta_nll": 0.095167,
+        "top1_agreement": 0.75,
+        "output_kl_vs_ref": 0.166446,
+        "early_steps_delta_nll": -0.099751,
+        "late_steps_delta_nll": 0.16014,
+        "logit_rms_ratio_vs_dense": 0.99262
+      }
+    }
+  },
+  "phase_e6_grouped_heads": {
+    "pg19_dev3_2124_97e2eb3c81": {
+      "language": "en",
+      "layers": {}
+    },
+    "aozora_dev3_004695": {
+      "language": "ja",
+      "layers": {}
+    }
+  },
+  "phase_e8_corr": {
+    "n": 0,
+    "pearson_r": 0.0,
+    "spearman_rho": 0.0
+  },
+  "duration_s": 78.01
+}

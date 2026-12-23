@@ -1,0 +1,75 @@
+{
+  "schema": "hhsa_phase_e5_long_context_curriculum_v1",
+  "unique_docs": 30,
+  "unique_tokens": 365494,
+  "total_teacher_queries": 1024,
+  "total_optimizer_steps": 400,
+  "train_time_s": 347.22,
+  "est_cost_usd": 0.4566,
+  "stages": [
+    {
+      "stage": "stage1_4k",
+      "seq_len": 4096,
+      "docs_used": 9,
+      "lang_counts": {
+        "en": 4,
+        "ja": 4,
+        "code": 1
+      },
+      "teacher_queries": 288,
+      "optimizer_steps": 80,
+      "effective_epochs": 35.56,
+      "cal_val_kl": 0.75893,
+      "gpu_peak_alloc_mib": 24746.8,
+      "duration_s": 28.93
+    },
+    {
+      "stage": "stage2_8k",
+      "seq_len": 8192,
+      "docs_used": 9,
+      "lang_counts": {
+        "en": 4,
+        "ja": 4,
+        "code": 1
+      },
+      "teacher_queries": 288,
+      "optimizer_steps": 100,
+      "effective_epochs": 44.44,
+      "cal_val_kl": 0.66212,
+      "gpu_peak_alloc_mib": 25080.7,
+      "duration_s": 43.58
+    },
+    {
+      "stage": "stage3_16k",
+      "seq_len": 16384,
+      "docs_used": 8,
+      "lang_counts": {
+        "en": 4,
+        "ja": 4,
+        "code": 0
+      },
+      "teacher_queries": 256,
+      "optimizer_steps": 120,
+      "effective_epochs": 60.0,
+      "cal_val_kl": 0.59416,
+      "gpu_peak_alloc_mib": 26252.9,
+      "duration_s": 89.14
+    },
+    {
+      "stage": "stage4_32k",
+      "seq_len": 32768,
+      "docs_used": 6,
+      "lang_counts": {
+        "en": 3,
+        "ja": 3,
+        "code": 0
+      },
+      "teacher_queries": 192,
+      "optimizer_steps": 100,
+      "effective_epochs": 66.67,
+      "cal_val_kl": 0.59014,
+      "gpu_peak_alloc_mib": 31819.2,
+      "duration_s": 157.94
+    }
+  ]
+}

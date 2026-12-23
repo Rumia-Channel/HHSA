@@ -321,8 +321,10 @@ def _wide_k_quality_sweep_with_snapshot_reuse(
         s_k = summarize_multilingual_eval_records(by_k_recs[k_val], seq_len=seq_len, k_budget=k_val, seed=seed) if by_k_recs[k_val] else {}
         if s_k:
             # Strict Request X quality gate: Mean dNLL <= +0.03 AND 95% CI upper <= +0.03!
-            s_k["strict_003_mean_pass"] = bool(s_k.get("mean_delta_nll", 99.0) <= 0.03)
-            s_k["strict_003_ci_upper_pass"] = bool(s_k.get("paired_bootstrap_ci95_upper", 99.0) <= 0.03)
+            mean_d = float(s_k.get("overall_mean_delta_nll", 99.0))
+            ci_hi = float(s_k.get("overall_paired_bootstrap_95ci", {}).get("ci_high", 99.0))
+            s_k["strict_003_mean_pass"] = bool(mean_d <= 0.03)
+            s_k["strict_003_ci_upper_pass"] = bool(ci_hi <= 0.03)
             s_k["strict_003_gate_pass"] = bool(s_k["strict_003_mean_pass"] and s_k["strict_003_ci_upper_pass"])
         summaries[f"K_{k_val}"] = s_k
     return summaries

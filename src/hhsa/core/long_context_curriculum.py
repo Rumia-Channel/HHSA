@@ -23,6 +23,7 @@ import torch
 
 from hhsa.core.architecture_discovery import ArchitectureProfile
 from hhsa.core.indexer_curriculum import (
+    CurriculumExample,
     DiskBackedSupervisionCache,
     UniversalBlockIndexer,
 )
@@ -95,12 +96,12 @@ def load_balanced_long_curriculum_examples(
                 idx_map[lg] += 1
                 ids = tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=seq_len, return_tensors="pt").input_ids
                 if int(ids.shape[1]) >= max(512, seq_len // 2):
-                    picked.append({
-                        "doc_id": r["doc_id"],
-                        "language": lg,
-                        "domain": r.get("domain", lg),
-                        "input_ids": ids,
-                    })
+                    picked.append(CurriculumExample(
+                        input_ids=ids,
+                        domain=lg,
+                        weight=1.0,
+                        doc_id=str(r["doc_id"]),
+                    ))
                     added = True
         if not added:
             break
@@ -153,9 +154,9 @@ def run_progressive_long_context_curriculum(
             stage_reports.append({"stage": st.stage_name, "status": "SKIPPED_NO_DOCS"})
             continue
         for ex in tr_exs:
-            if ex["doc_id"] not in unique_doc_ids:
-                unique_doc_ids.add(ex["doc_id"])
-                total_unique_tokens += int(ex["input_ids"].shape[1])
+            if ex.doc_id not in unique_doc_ids:
+                unique_doc_ids.add(ex.doc_id)
+                total_unique_tokens += int(ex.input_ids.shape[1])
         dc_tr = DiskBackedSupervisionCache(work_dir / f"dc_{st.stage_name}", max_ram_docs=12)
         dc_tr.extract_and_store(
             model, adapter, profile, tr_exs, max_seq_len=st.seq_len, block_size=indexer.block_size,
@@ -174,7 +175,7 @@ def run_progressive_long_context_curriculum(
             "stage": st.stage_name,
             "seq_len": st.seq_len,
             "docs_used": len(tr_exs),
-            "lang_counts": {lg: sum(1 for e in tr_exs if e["language"] == lg) for lg in ("en", "ja", "code")},
+            "lang_counts": {lg: sum(1 for e in tr_exs if e.domain == lg) for lg in ("en", "ja", "code")},
             "teacher_queries": len(tr_exs) * st.num_sampled_queries,
             "optimizer_steps": st.steps,
             "effective_epochs": round((st.steps * 4) / max(1, len(tr_exs)), 2),

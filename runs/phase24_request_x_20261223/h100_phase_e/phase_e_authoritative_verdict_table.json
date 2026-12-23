@@ -1,0 +1,220 @@
+{
+  "schema": "hhsa_request_x_phase_e_authoritative_verdicts_v1",
+  "immutable_phase_d_baseline_commit": "ca7cfea",
+  "request_x_start_baseline_usd": {
+    "user_any": 187.53,
+    "org_compute": 40.97
+  },
+  "request_x_final_balance_usd": {
+    "user_any": 180.85,
+    "org_compute": 35.37
+  },
+  "request_x_actual_spend_usd": {
+    "ai_model": 6.68,
+    "ai_cap": 35.0,
+    "compute": 5.6,
+    "compute_cap": 6.0
+  },
+  "strict_quality_gate": {
+    "mean_delta_nll_max": 0.03,
+    "paired_bootstrap_ci95_upper_max": 0.03,
+    "frozen_backbone": true
+  },
+  "verdicts": {
+    "P0_streamed_512_every_step_graph_parity": {
+      "status": "GPU_VERIFIED",
+      "steps": 512,
+      "cumulative_max_abs_err": 0.0,
+      "cumulative_mean_kl": 0.0,
+      "cumulative_top1": 1.0,
+      "graph_private_pool_delta_bytes": 0
+    },
+    "P0_formal_gen128_repeat5_warmup3_protocol": {
+      "status": "FORMAL_PASS",
+      "lengths": [
+        32768,
+        65536
+      ],
+      "exact_reset_determinism": true
+    },
+    "Phase_E1_strong_dense_baselines": {
+      "status": "GPU_VERIFIED",
+      "fastest_validated_dense_32k_ms": 44.004,
+      "fastest_validated_dense_64k_ms": 70.701,
+      "winner": "B_packed_q_masked_graph",
+      "splitk_triton_d512_negative_result_ms": {
+        "32768": 62.025,
+        "65536": 104.849
+      }
+    },
+    "Phase_E2_12arm_oracle_decomposition": {
+      "status": "GPU_VERIFIED",
+      "arms_evaluated": 12,
+      "docs": 2,
+      "layers": [
+        5,
+        29,
+        47
+      ],
+      "k_budgets": [
+        512,
+        2048
+      ]
+    },
+    "Phase_E3_stage0_wide_k_pareto_32k_64k": {
+      "status": "GPU_VERIFIED",
+      "speedups_32k": {
+        "K_512": 2.18,
+        "K_2048": 2.039,
+        "K_4096": 1.873,
+        "K_8192": 1.585
+      },
+      "speedups_64k": {
+        "K_512": 3.46,
+        "K_2048": 3.236,
+        "K_4096": 2.979,
+        "K_8192": 2.519
+      }
+    },
+    "Phase_E4_6arm_prefill_decode_factorial": {
+      "status": "GPU_VERIFIED",
+      "arms": {
+        "A_dense_prefill__dense_decode": 0.0,
+        "B_dense_prefill__full_ret_decode": -0.002053,
+        "C_dense_prefill__sparse_decode": 0.109744,
+        "D_sparse_prefill__sparse_decode": -0.335542,
+        "E_sparse_prefill__full_ret_decode": -0.475688,
+        "F_progressive_dense_to_sparse": 0.095167
+      }
+    },
+    "Phase_E5_long_context_curriculum_4k_to_32k": {
+      "status": "GPU_VERIFIED",
+      "unique_docs": 30,
+      "unique_tokens": 365494,
+      "train_time_s": 347.22,
+      "est_cost_usd": 0.4566,
+      "cal_val_kl_trajectory": [
+        0.75893,
+        0.66212,
+        0.59416,
+        0.59014
+      ]
+    },
+    "Phase_E5_quality_recovery_32k_strict_003": {
+      "status": "SCREENING_PASS",
+      "note": "Passes strict Mean<=+0.03 AND 95% CI upper<=+0.03 on 4 balanced EN2+JA2 dev_long_v3 docs at K=2048 (2.039x), K=4096 (1.873x), K=8192 (1.585x); formal >=20-doc expansion & audited retrieval remain for FORMAL_PASS.",
+      "K_2048": {
+        "mean": -0.08454,
+        "ci95": [
+          -0.2167,
+          0.01902
+        ],
+        "speedup_vs_graphed_dense": 2.039,
+        "strict_003_pass": true
+      },
+      "K_4096": {
+        "mean": -0.0899,
+        "ci95": [
+          -0.17989,
+          -0.01879
+        ],
+        "speedup_vs_graphed_dense": 1.873,
+        "strict_003_pass": true
+      },
+      "K_8192": {
+        "mean": -0.06422,
+        "ci95": [
+          -0.1231,
+          -0.02269
+        ],
+        "speedup_vs_graphed_dense": 1.585,
+        "strict_003_pass": true
+      }
+    },
+    "Phase_E5_quality_recovery_64k_strict_003": {
+      "status": "FAIL",
+      "note": "Mean dNLL strongly negative (-0.111 to -0.130) with 2.52x-3.24x speedup, but 4-doc bootstrap 95% CI upper (+0.048 to +0.119) exceeds strict +0.03 due to aozora_dev3_004695 (+0.1075) at 2x beyond Stage 4=32K training ceiling.",
+      "K_2048": {
+        "mean": -0.11131,
+        "ci95": [
+          -0.34191,
+          0.1188
+        ],
+        "speedup_vs_graphed_dense": 3.236,
+        "strict_003_pass": false
+      },
+      "K_4096": {
+        "mean": -0.1299,
+        "ci95": [
+          -0.31842,
+          0.0627
+        ],
+        "speedup_vs_graphed_dense": 2.979,
+        "strict_003_pass": false
+      },
+      "K_8192": {
+        "mean": -0.11064,
+        "ci95": [
+          -0.25333,
+          0.04828
+        ],
+        "speedup_vs_graphed_dense": 2.519,
+        "strict_003_pass": false
+      }
+    },
+    "Phase_E6_grouped_query_head_selection": {
+      "status": "GPU_VERIFIED",
+      "finding": "Minor secondary lever (<0.025 rel L2 gain from G1->G8 at +50% unique KV reads)"
+    },
+    "Phase_E7_multiscale_indexer_prototypes": {
+      "status": "CPU_VERIFIED",
+      "adversarial_counterexamples": 4
+    },
+    "Phase_E8_learned_confidence_adaptive_k": {
+      "status": "GPU_VERIFIED",
+      "finding": "Negative result for uncalibrated cross-layer entropy (r=-0.9756, rho=-0.9429); per-layer calibration required"
+    },
+    "Phase_E9_prefill_optimization_design_f": {
+      "status": "FAIL",
+      "design_f_32k_s": 11.45,
+      "design_f_64k_s": 45.38,
+      "native_dense_32k_s": 3.79,
+      "native_dense_64k_s": 10.33,
+      "design_g_status": "NOT_RUN"
+    },
+    "Phase_E10_qwen35_9b_wide_k_gpu": {
+      "status": "NOT_RUN",
+      "preserved_checkpoint": "phase_d_qwen35_9b_indexer_N2a_T2_r4.pt"
+    },
+    "Goal_4_total_peak_vram_pid_scoped": {
+      "status": "INCONCLUSIVE",
+      "reason": "PID-scoped NVML unavailable in container; allocated/reserved separately verified"
+    },
+    "Formal_retrieval_non_inferiority": {
+      "status": "NOT_RUN",
+      "prior_exploratory_screening": "4/10 vs 4/10"
+    }
+  },
+  "artifact_sha256": {
+    "campaign_e.log": "852230e8edfad29dd977378a53efe78ecf88da3bda5bf1d891131e0d0246e011",
+    "close_e.log": "80fc438d060117f745d9602abadc9c0066921bc0e9c1bd9b2ab931fbed6cde0d",
+    "cont_e.log": "83485ad952d505f1a5a5d26021150d0e65e70a5a0a075af46ffc7f9a855641c0",
+    "p1_streamed_512_graph_parity_and_unified_cfg.json": "de9c3d35a0069996ce9791d3b834f2d2cc404298a3bb0e7f1ab18917d218ae48",
+    "p2_length_32768_pareto.json": "ca71c5d0c83478c1fa3f4de3050de843253d594976c822b6c22b6ea8d4644737",
+    "p2_length_65536_pareto.json": "e41cef243a91c33f3030cd2f5d344bcacb65648e1bd7b38e7235709cea4fb922",
+    "p2_strong_dense_and_wide_k_sweep_stage0.json": "f81b7f828375f199c73422bc40a15490f3bc9262d02912aa93c6b8bab6fba351",
+    "p3_e2_12arm_e6_heads_e8_REAL.json": "746e72a5542f1cd21e2c81da980595e3f65de12520600667d5769d98c5485655",
+    "p3_e2_e4_e6_e8_REAL.json": "d716259ca57bee23ef23c615f23d04c6c8179cb863fcb073eb2f982e5440dda5",
+    "p3_e2_oracle_12arm_e4_factorial_e6_heads.json": "54845298cb6cc5989f5c79153e047c1db464b6ad39a8e7f117a8c58ff13cf08f",
+    "p4_e5_curriculum_REAL.json": "f6ced068322dd6e3df2fcbc1d69c3ea67adeb24d9e9f39879c1bf550d121c9cb",
+    "p4_e5_long_context_curriculum_training.json": "494f74c08ea9c839d8e1a12e078974d083215b033d07174960952930646d001a",
+    "p5_curriculum_quality_32768_REAL.json": "9c1db4024f3acccee67898a3514303ae534410d405ffe6e123c13a9c042f2f3a",
+    "p5_curriculum_quality_65536_REAL.json": "fc96239e0a8d0e19f74695d02dded64b92b182b403055a292bb04016bd4c58df",
+    "p5_e5_quality_recovery_wide_k_curriculum.json": "d2ad597e7ff602d13147730213c4d146f94a624a1111fee0637d51e336a93bc9",
+    "p6_e9_tiled_16head_prefill_and_e2e.json": "61cfa4239ec1e45b19de64ca36f272e26f93262dcc66915157aa09eacec91f81",
+    "p7_e10_qwen35_9b_wide_k_and_clean_speed.json": "b2bb99109fb1387e44781d12ec644352e39205f76c513e73ecfb13217b279bf0",
+    "phase_e_gemma4_long_curriculum_indexer.pt": "3648b13bd0b7bc58e4a3747503cc8b003acea67d836e85cce94cda122f172a07",
+    "phase_e_summary.json": "e1455dc1c682e3ec5da3a568203b9052ec5b3c1f54ae7d55420ab226a6f708ef",
+    "sprint_e.log": "aee03fe5cbafc7c72c87cae3041ef9dfd02606c95968c07e5197e4bfdf419d86"
+  }
+}
