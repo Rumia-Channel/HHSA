@@ -268,8 +268,9 @@ def measure_multi_signal_calibration_evidence(
     *,
     candidate_k_grid: Sequence[int],
     block_size: int = 4,
+    enforce_non_saturated_cal_len: bool = True,
 ) -> list[MultiSignalLayerProfile]:
-    """P0 Section 8 — Measure REAL per-layer gradient, entropy, k_for_95pct_mass, output_error_by_k & quant_error_by_prec from cal split ONLY!"""
+    """P0 Section 7 — Measure REAL per-layer calibration evidence strictly on cal split (enforcing cal_len >= 2 * max(k_grid)!)."""
     import math
     import torch
     import torch.nn.functional as F
@@ -278,6 +279,12 @@ def measure_multi_signal_calibration_evidence(
     from hhsa.kernels.torch_reference import dense_attention_reference
 
     grid = sorted(set(int(k) for k in candidate_k_grid if int(k) > 0))
+    cal_len = int(cal_ids.shape[1])
+    if enforce_non_saturated_cal_len and cal_len < 2 * max(grid):
+        raise ValueError(
+            f"Candidate K saturation guard triggered: calibration length {cal_len} < 2 * max(k_grid)={2 * max(grid)}! "
+            f"Supply longer calibration context or smaller candidate_k_grid."
+        )
     full_layers = profile.full_attention_layers
     lp_map = {lp.layer_idx: lp for lp in profile.layers}
 
@@ -414,15 +421,44 @@ def compare_four_allocation_policies(
         layers, seq_len=seq_len, candidate_k_grid=grid, allowed_precisions=("int8",),
         max_total_k=total_k_budget, max_total_kv_bytes=max_total_kv_bytes,
     )
-    # D: Joint Adaptive K + Mixed Precision ({bf16, int8, int4})
+    # D: Joint Adaptive K + Mixed Precision ({bf16, int8, int4}) with EXPLICIT BINDING KV byte cap when omitted!
+    if max_total_kv_bytes is None:
+        int8_uniform_bytes = sum(
+            estimate_layer_kv_bytes(
+                seq_len=seq_len, head_dim=lp.head_dim, num_kv_heads=lp.num_kv_heads,
+                attention_k_eq_v=lp.attention_k_eq_v, precision="int8",
+            )
+            for lp in layers
+        )
+        int4_min_bytes = sum(
+            estimate_layer_kv_bytes(
+                seq_len=seq_len, head_dim=lp.head_dim, num_kv_heads=lp.num_kv_heads,
+                attention_k_eq_v=lp.attention_k_eq_v, precision="int4",
+            )
+            for lp in layers
+        )
+        # Feasible binding cap between int4 floor and 90% of uniform int8 (forces active mixed precision when seq_len > ring!)
+        binding_cap = max(int4_min_bytes, int(round(int8_uniform_bytes * 0.90)))
+    else:
+        binding_cap = int(max_total_kv_bytes)
     pol_d = optimize_joint_budget_and_precision(
         layers, seq_len=seq_len, candidate_k_grid=grid, allowed_precisions=("bf16", "int8", "int4"),
-        max_total_k=total_k_budget, max_total_kv_bytes=max_total_kv_bytes,
+        max_total_k=total_k_budget, max_total_kv_bytes=binding_cap,
     )
+    # E: Hierarchical Adaptive (K_l, C_l) policy — allocate wider candidate multiplier C/K=4 to high-sensitivity layers, 2 to low!
+    sens_sorted = sorted(layers, key=lambda lp: lp.gradient_weight * (1.0 + lp.attention_entropy), reverse=True)
+    top_half = {lp.layer_idx for lp in sens_sorted[: max(1, n_l // 2)]}
+    hier_c_mult = {lp.layer_idx: (4.0 if lp.layer_idx in top_half else 2.0) for lp in layers}
     return {
-        "schema": "hhsa_section8_four_policy_comparison_v1",
+        "schema": "hhsa_section7_five_policy_comparison_v2",
+        "binding_max_total_kv_bytes": binding_cap,
         "A_uniform_k_int8": pol_a.to_dict(),
         "B_fixed_nonuniform_control_k": fixed_k_map,
         "C_measured_adaptive_k_int8": pol_c.to_dict(),
         "D_joint_adaptive_k_and_precision": pol_d.to_dict(),
+        "E_hierarchical_adaptive_k_and_c": {
+            "k_per_layer": dict(pol_c.k_per_layer),
+            "candidate_multiplier_per_layer": hier_c_mult,
+            "c_per_layer": {l: min(int(seq_len), int(round(pol_c.k_per_layer[l] * hier_c_mult[l]))) for l in pol_c.k_per_layer},
+        },
     }

@@ -35,13 +35,14 @@ class _LayerBlockSlot:
     d_idx: int
     max_blocks: int
     precision: BlockStoragePrecision
-    block_keys: torch.Tensor          # [B, max_blocks, d_idx] (fp32 | bf16 | int8)
-    block_scales: torch.Tensor | None # [B, max_blocks, 1] fp32 (only for int8)
-    partial_sum: torch.Tensor         # [B, d_idx] fp32
+    block_keys: torch.Tensor           # [B, max_blocks, d_idx] (fp32 | bf16 | int8)
+    block_scales: torch.Tensor | None  # [B, max_blocks, 1] fp32 (only for int8)
+    block_spreads: torch.Tensor | None # [B, max_blocks, 1] fp32 (H4 mean_plus_var: +4 B/block intra-block L2 spread!)
+    partial_sum: torch.Tensor          # [B, d_idx] fp32
+    partial_sq_sum: torch.Tensor       # [B, 1] fp32 (running sum of ||k||^2 for exact O(1) incremental intra-block spread!)
     partial_count: int = 0
     num_completed_blocks: int = 0
     total_tokens: int = 0
-    # History of completed partial sums ONLY if rollback into a completed block is requested (optional, off by default!)
 
 
 class UniversalIncrementalBlockIndexerCache:
@@ -56,10 +57,14 @@ class UniversalIncrementalBlockIndexerCache:
         max_seq_len: int = 262144,
         batch_size: int = 1,
         precision: BlockStoragePrecision = "fp32",
+        summary_mode: Literal["mean", "mean_plus_var"] = "mean",
+        spread_bonus_alpha: float = 0.25,
         device: torch.device | str = "cpu",
     ) -> None:
         if precision not in ("fp32", "bf16", "int8"):
             raise ValueError(f"Unsupported block storage precision: {precision!r}")
+        if summary_mode not in ("mean", "mean_plus_var"):
+            raise ValueError(f"Unsupported summary_mode: {summary_mode!r}")
         self.full_layers = tuple(int(l) for l in full_layers)
         self.d_idx = int(d_idx)
         self.block_size = max(1, int(block_size))
@@ -67,6 +72,8 @@ class UniversalIncrementalBlockIndexerCache:
         self.max_blocks = max(1, (self.max_seq_len + self.block_size - 1) // self.block_size)
         self.batch_size = int(batch_size)
         self.precision: BlockStoragePrecision = precision
+        self.summary_mode: Literal["mean", "mean_plus_var"] = summary_mode
+        self.spread_bonus_alpha = float(spread_bonus_alpha)
         self.device = torch.device(device)
 
         store_dtype = torch.float32 if precision == "fp32" else (torch.bfloat16 if precision == "bf16" else torch.int8)
@@ -78,7 +85,13 @@ class UniversalIncrementalBlockIndexerCache:
                 if precision == "int8"
                 else None
             )
+            bsp = (
+                torch.zeros((self.batch_size, self.max_blocks, 1), device=self.device, dtype=torch.float32)
+                if summary_mode == "mean_plus_var"
+                else None
+            )
             psum = torch.zeros((self.batch_size, self.d_idx), device=self.device, dtype=torch.float32)
+            psq = torch.zeros((self.batch_size, 1), device=self.device, dtype=torch.float32)
             self._slots[lid] = _LayerBlockSlot(
                 layer_idx=lid,
                 block_size=self.block_size,
@@ -87,7 +100,9 @@ class UniversalIncrementalBlockIndexerCache:
                 precision=precision,
                 block_keys=bk,
                 block_scales=bs,
+                block_spreads=bsp,
                 partial_sum=psum,
+                partial_sq_sum=psq,
             )
 
         self.append_calls_by_layer: dict[int, int] = {l: 0 for l in self.full_layers}
@@ -135,12 +150,20 @@ class UniversalIncrementalBlockIndexerCache:
         if slot.partial_count > 0:
             need = r - slot.partial_count
             take = min(need, tq)
-            slot.partial_sum.add_(kf[:, :take, :].sum(dim=1))
+            sub = kf[:, :take, :]
+            slot.partial_sum.add_(sub.sum(dim=1))
+            if slot.block_spreads is not None:
+                slot.partial_sq_sum.add_(sub.pow(2).sum(dim=-1).sum(dim=1, keepdim=True))
             slot.partial_count += take
             offset += take
             if slot.partial_count == r:
                 mean_blk = (slot.partial_sum / float(r)).unsqueeze(1)  # [B, 1, d_idx]
                 self._write_completed_blocks(slot, slot.num_completed_blocks, mean_blk)
+                if slot.block_spreads is not None:
+                    # Exact identity: mean(||k - mu||^2) = mean(||k||^2) - ||mu||^2 >= 0!
+                    var_b = (slot.partial_sq_sum / float(r) - mean_blk.squeeze(1).pow(2).sum(dim=-1, keepdim=True)).clamp_min(0.0).sqrt()
+                    slot.block_spreads[:, slot.num_completed_blocks : slot.num_completed_blocks + 1, :].copy_(var_b.unsqueeze(1))
+                    slot.partial_sq_sum.zero_()
                 slot.num_completed_blocks += 1
                 slot.partial_sum.zero_()
                 slot.partial_count = 0
@@ -150,15 +173,22 @@ class UniversalIncrementalBlockIndexerCache:
         n_full = rem // r
         if n_full > 0:
             end_full = offset + n_full * r
-            means = kf[:, offset:end_full, :].view(self.batch_size, n_full, r, self.d_idx).mean(dim=2)
+            blk_v = kf[:, offset:end_full, :].view(self.batch_size, n_full, r, self.d_idx)
+            means = blk_v.mean(dim=2)
             self._write_completed_blocks(slot, slot.num_completed_blocks, means)
+            if slot.block_spreads is not None:
+                sp = (blk_v - means.unsqueeze(2)).pow(2).sum(dim=-1).mean(dim=2, keepdim=True).clamp_min(0.0).sqrt()  # [B, n_full, 1]
+                slot.block_spreads[:, slot.num_completed_blocks : slot.num_completed_blocks + n_full, :].copy_(sp)
             slot.num_completed_blocks += n_full
             offset = end_full
 
         # Step 3: Accumulate trailing partial block (< r tokens)
         tail = tq - offset
         if tail > 0:
-            slot.partial_sum.add_(kf[:, offset:, :].sum(dim=1))
+            sub_t = kf[:, offset:, :]
+            slot.partial_sum.add_(sub_t.sum(dim=1))
+            if slot.block_spreads is not None:
+                slot.partial_sq_sum.add_(sub_t.pow(2).sum(dim=-1).sum(dim=1, keepdim=True))
             slot.partial_count += tail
 
         slot.total_tokens += tq
@@ -216,8 +246,20 @@ class UniversalIncrementalBlockIndexerCache:
         else:
             all_blk_k = comp_k
 
-        # O(Tq * (S/r) * d_idx) block dot-product scoring
-        blk_scores = torch.matmul(q_idx.to(device=self.device, dtype=torch.float32), all_blk_k.transpose(-1, -2)) / (float(self.d_idx) ** 0.5)
+        # O(Tq * (S/r) * d_idx) block dot-product scoring (+ optional H4 mean_plus_var intra-block spread bonus!)
+        qf = q_idx.to(device=self.device, dtype=torch.float32)
+        blk_scores = torch.matmul(qf, all_blk_k.transpose(-1, -2)) / (float(self.d_idx) ** 0.5)
+        if slot.block_spreads is not None and self.spread_bonus_alpha > 0.0:
+            nb_c = slot.num_completed_blocks
+            comp_sp = slot.block_spreads[:, :nb_c, 0]  # [B, n_comp]
+            if slot.partial_count > 0:
+                pm_sq = (slot.partial_sum / float(slot.partial_count)).pow(2).sum(dim=-1, keepdim=True)
+                part_sp = (slot.partial_sq_sum / float(slot.partial_count) - pm_sq).clamp_min(0.0).sqrt()  # [B, 1]
+                all_sp = torch.cat([comp_sp, part_sp], dim=1) if nb_c > 0 else part_sp
+            else:
+                all_sp = comp_sp
+            q_norms = torch.linalg.norm(qf, dim=-1, keepdim=True) / (float(self.d_idx) ** 0.5)  # [B, Tq, 1]
+            blk_scores = blk_scores + (self.spread_bonus_alpha * q_norms * all_sp.unsqueeze(1))
 
         if query_positions is not None:
             q_pos = query_positions.to(device=self.device, dtype=torch.long)
@@ -285,6 +327,7 @@ class UniversalIncrementalBlockIndexerCache:
             if tb <= sl.num_completed_blocks:
                 sl.num_completed_blocks = tb
                 sl.partial_sum.zero_()
+                sl.partial_sq_sum.zero_()
                 sl.partial_count = 0
                 sl.total_tokens = tb * sl.block_size
 
@@ -293,7 +336,10 @@ class UniversalIncrementalBlockIndexerCache:
             sl.block_keys.zero_()
             if sl.block_scales is not None:
                 sl.block_scales.fill_(1.0)
+            if sl.block_spreads is not None:
+                sl.block_spreads.zero_()
             sl.partial_sum.zero_()
+            sl.partial_sq_sum.zero_()
             sl.partial_count = 0
             sl.num_completed_blocks = 0
             sl.total_tokens = 0
@@ -310,10 +356,12 @@ class UniversalIncrementalBlockIndexerCache:
         for sl in self._slots.values():
             alloc_payload += int(sl.block_keys.numel() * sl.block_keys.element_size())
             alloc_scales += int(sl.block_scales.numel() * sl.block_scales.element_size()) if sl.block_scales is not None else 0
-            alloc_partial += int(sl.partial_sum.numel() * sl.partial_sum.element_size()) + 24  # int metadata
+            alloc_scales += int(sl.block_spreads.numel() * sl.block_spreads.element_size()) if sl.block_spreads is not None else 0
+            alloc_partial += int(sl.partial_sum.numel() * sl.partial_sum.element_size()) + 28  # int + sq_sum metadata
             active_payload += int(self.batch_size * sl.num_completed_blocks * self.d_idx * sl.block_keys.element_size())
             active_scales += int(self.batch_size * sl.num_completed_blocks * 4) if sl.block_scales is not None else 0
-            active_partial += int(sl.partial_sum.numel() * sl.partial_sum.element_size()) + 24
+            active_scales += int(self.batch_size * sl.num_completed_blocks * 4) if sl.block_spreads is not None else 0
+            active_partial += int(sl.partial_sum.numel() * sl.partial_sum.element_size()) + 28
             fp32_token_baseline += int(self.batch_size * sl.total_tokens * self.d_idx * 4)
         tot_active = active_payload + active_scales + active_partial
         tot_alloc = alloc_payload + alloc_scales + alloc_partial

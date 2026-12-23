@@ -1,5 +1,12 @@
 # Request T.1 (Phase B1) Final Scientific Report — Causal Isolation of Indexer Stabilization, Teacher Objective Alignment, Data Scaling, Block Granularity & Quality-Constrained Sparsity
 
+> **Independent Audit Corrections (Request U Section 1, 2026-12-22):**
+> 1. **1.1 B1-F Language Sampling Bias (`EN 8 / JA 0`):** Because `select_stratified_multilingual_records()` appended all 8 EN docs before all 8 JA docs, `dev_docs[:min(8, len(dev_docs))]` inside `B1-F` evaluated strictly **`EN 8 / JA 0`** (NOT bilingual!). Therefore B1-F's `r=1` superiority (`+0.0182` vs `r=4: +0.1110`) is **EN-only** and MUST NOT be cited as multilingual-proven until balanced `EN 8 + JA 8` replication (`B2-B`). Raw prefix slicing `[:N]` has been abolished across all eval paths in Request U with mandatory language-count assertions.
+> 2. **1.2 B1-F Exact Configuration Scope:** B1-F used **`N4` (Input+QK RMSNorm + learned temp), `T0` (attention mass teacher), `16` training docs, `160` optimizer steps, `EN 8` dev docs** — NOT `N2 + T2 + 256 docs`.
+> 3. **1.3 Normalization Seed & Factor Scope:** B1-A's 3-seed confirmation (`42, 123, 2026`) tested the combined `N4` normalization bundle (`ON` vs `OFF`), NOT `N2` alone; and `N2` vs `N3` simultaneously varied `use_input_norm` (`False -> True`) and `temperature` (`1.0 -> 4.0`). Isolated in Request U `B2-A` (`N2a..N2d` + 3 seeds on `N2a`).
+> 4. **1.4 Cross-Teacher & Cross-Block-Size KL Non-Comparability:** Validation KL values across different teachers (`T0..T4`) or different block counts (`r=1/2/4/8`) are NOT directly comparable as a final winner criterion; Request U uses common token-space output rel-L2, retained token mass, and downstream NLL.
+> 5. **1.5 `dev_long_v3` Exact Length Eligibility & Single-Doc Caution:** `dev_long_v3` contains **`73` independent `>=64K` docs** (`EN: 56 >=64K / 28 >=128K / 14 >=256K`; `JA: 17 >=64K / 1 >=128K / 0 >=256K`). Single-doc `8K/32K` findings in `B1-E` do NOT establish an absolute `K` floor until replicated on multi-document `EN 4 + JA 4` matched-tail `B2-G`.
+
 **Date:** 2026-12-22
 **Target Backbone (Frozen, Verified Exact Match):** `google/gemma-4-12B-it-qat-q4_0-unquantized` (`b6ed86275a6a5735884e208bfed95b445a684ca2`).
 **Evaluation Standard:** Full stratified **`8 EN + 8 JA` = 16-document `dev_screening`** (`128` effective evaluation tokens/document = `formal_screening`), paired & language-stratified bootstrap 95% CI, worst-document tracking (`> +0.10` flagged for root-cause analysis).

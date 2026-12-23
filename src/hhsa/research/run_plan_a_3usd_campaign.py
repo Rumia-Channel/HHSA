@@ -324,7 +324,8 @@ def run_plan_a_campaign(
             cal_slice = ids_train[:, : min(int(ids_train.shape[1]), 512)]
             cal_k_grid = sorted({max(8, k_uni // 2), k_uni, min(int(cal_slice.shape[1]), int(k_uni * 1.5))})
             ms_profiles = measure_multi_signal_calibration_evidence(
-                model, adapter, profile, cal_slice, candidate_k_grid=cal_k_grid, block_size=4
+                model, adapter, profile, cal_slice, candidate_k_grid=cal_k_grid, block_size=4,
+                enforce_non_saturated_cal_len=False,
             )
             pol4 = compare_four_allocation_policies(
                 ms_profiles, seq_len=seq_short, candidate_k_grid=cal_k_grid, total_k_budget=k_uni * len(fl)

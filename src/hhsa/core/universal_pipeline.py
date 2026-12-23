@@ -47,6 +47,11 @@ from hhsa.cache.universal_static_cache import (
 )
 from hhsa.core.architecture_discovery import ArchitectureProfile, discover_architecture
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
+from hhsa.core.hierarchical_selection import (
+    HierarchicalSelectionAudit,
+    RerankMode,
+    hierarchical_coarse_to_fine_select,
+)
 from hhsa.core.indexer_curriculum import (
     UniversalBlockIndexer,
     build_indexer_from_verified_checkpoint,
@@ -498,6 +503,10 @@ class UniversalSparseAttentionBackend:
         indexer_checkpoint_sha256: str | None = None,
         backbone_fingerprint: str | None = None,
         indexer_cache_precision: BlockStoragePrecision = "fp32",
+        indexer_summary_mode: Literal["mean", "mean_plus_var"] = "mean",
+        rerank_mode: RerankMode = "none",
+        candidate_multiplier: float = 2.0,
+        candidate_multiplier_by_layer: Mapping[int, float] | None = None,
     ) -> None:
         self.profile = profile
         self.policy = policy
@@ -509,6 +518,13 @@ class UniversalSparseAttentionBackend:
         self.indexer_module = indexer_module
         self.indexer_checkpoint_sha256 = indexer_checkpoint_sha256
         self.indexer_cache_precision: BlockStoragePrecision = indexer_cache_precision
+        self.indexer_summary_mode: Literal["mean", "mean_plus_var"] = indexer_summary_mode
+        self.rerank_mode: RerankMode = rerank_mode
+        self.candidate_multiplier: float = float(candidate_multiplier)
+        self.candidate_multiplier_by_layer: dict[int, float] = {
+            int(k): float(v) for k, v in (candidate_multiplier_by_layer or {}).items()
+        }
+        self.last_hierarchical_audit_by_layer: dict[int, HierarchicalSelectionAudit] = {}
 
         # Fail-closed validation at construction time!
         if self.requested_scorer not in ("learned_indexer", "attention_mass_oracle"):
@@ -600,6 +616,7 @@ class UniversalSparseAttentionBackend:
                         max_seq_len=max(self.max_seq_len, tk + 64),
                         batch_size=int(q.shape[0]),
                         precision=self.indexer_cache_precision,
+                        summary_mode=self.indexer_summary_mode,
                         device=q.device,
                     )
                     self._inc_indexer_caches[inputs.request_id] = ic
@@ -613,13 +630,21 @@ class UniversalSparseAttentionBackend:
                     else:
                         raise RuntimeError(f"IncrementalBlockIndexerCache desync on L{l_idx}: cur={cur_toks}, new={k_new.shape[1]}, tk={tk}")
                 ic.append_keys(l_idx, k_new)
-                keep_mask, _blk_sc = ic.score_and_select_causal(
+                keep_mask, blk_sc = ic.score_and_select_causal(
                     l_idx, q_idx, valid, k_budget=k_budget, query_positions=inputs.query_positions
                 )
+                if self.rerank_mode != "none" and k_budget < tk and self.block_size > 1:
+                    c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+                    keep_mask, h_aud = hierarchical_coarse_to_fine_select(
+                        q=q, k_hist=k_hist, valid=valid, coarse_block_scores=blk_sc,
+                        scaling=float(inputs.scaling), k_budget=k_budget, block_size=self.block_size,
+                        candidate_multiplier=c_m, rerank_mode=self.rerank_mode,
+                    )
+                    self.last_hierarchical_audit_by_layer[l_idx] = h_aud
                 return keep_mask, "learned_indexer", 1, 0, 1, 1
 
             # Stateless pass (use_cache=False): call canonical select_learned_indexer_slots directly!
-            keep_mask, _blk_sc, calls = select_learned_indexer_slots(
+            keep_mask, blk_sc, calls = select_learned_indexer_slots(
                 self.indexer_module,
                 l_idx,
                 inputs.hidden_states,
@@ -629,6 +654,14 @@ class UniversalSparseAttentionBackend:
                 block_size=self.block_size,
                 query_positions=inputs.query_positions,
             )
+            if self.rerank_mode != "none" and k_budget < tk and self.block_size > 1:
+                c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+                keep_mask, h_aud = hierarchical_coarse_to_fine_select(
+                    q=q, k_hist=k_hist, valid=valid, coarse_block_scores=blk_sc,
+                    scaling=float(inputs.scaling), k_budget=k_budget, block_size=self.block_size,
+                    candidate_multiplier=c_m, rerank_mode=self.rerank_mode,
+                )
+                self.last_hierarchical_audit_by_layer[l_idx] = h_aud
             return keep_mask, "learned_indexer", 1, 0, calls["project_q_calls"], calls["project_k_calls"]
 
         if self.requested_scorer != "attention_mass_oracle":

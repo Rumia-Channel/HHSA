@@ -58,6 +58,8 @@ def select_stratified_multilingual_records(
         "en": ("en_long_book", "en_technical_pdf", "en_wikipedia", "en_fineweb_edu", "technical_qa"),
         "ja": ("ja_literature", "ja_technical_pdf", "ja_parliamentary_dialogue", "ja_wikipedia"),
     }
+    # Interleave EN and JA deterministically (round-robin!) so NO consumer can ever accidentally get EN-only!
+    picked_by_lang: dict[str, list[dict[str, Any]]] = {}
     for lg in ("en", "ja"):
         rng = random.Random(seed + (0 if lg == "en" else 17))
         dom_buckets = by_lang_domain[lg]
@@ -80,8 +82,55 @@ def select_stratified_multilingual_records(
                     progressed = True
             if not progressed:
                 break
-        selected.extend(picked_lg)
+        picked_by_lang[lg] = picked_lg
+
+    max_len = max((len(v) for v in picked_by_lang.values()), default=0)
+    for idx_i in range(max_len):
+        for lg in ("en", "ja"):
+            if idx_i < len(picked_by_lang[lg]):
+                selected.append(picked_by_lang[lg][idx_i])
     return selected
+
+
+def assert_stratified_language_balance(
+    docs: Sequence[Mapping[str, Any]],
+    *,
+    expected_per_language: Mapping[str, int],
+    context_label: str = "eval",
+) -> dict[str, int]:
+    """Fail-closed pre-evaluation guard asserting exact expected EN/JA document counts (abolishes accidental [:N] bias!)."""
+    counts: dict[str, int] = {}
+    for d in docs:
+        lg = str(d.get("language", "unknown"))
+        counts[lg] = counts.get(lg, 0) + 1
+    for lg, req_n in expected_per_language.items():
+        got = counts.get(lg, 0)
+        if got != int(req_n):
+            raise ValueError(
+                f"[{context_label}] Stratified language balance violation: expected {lg}={req_n}, got {got} (full counts={counts})"
+            )
+    return counts
+
+
+def select_stratified_subset(
+    docs: Sequence[Mapping[str, Any]],
+    *,
+    per_language_count: int,
+    languages: tuple[str, ...] = ("en", "ja"),
+) -> list[dict[str, Any]]:
+    """Deterministic stratified subsetter replacing ALL raw `docs[:N]` slices across evaluation paths!"""
+    buckets: dict[str, list[dict[str, Any]]] = {lg: [] for lg in languages}
+    for d in docs:
+        lg = str(d.get("language", ""))
+        if lg in buckets and len(buckets[lg]) < per_language_count:
+            buckets[lg].append(dict(d))
+    out: list[dict[str, Any]] = []
+    for i in range(per_language_count):
+        for lg in languages:
+            if i < len(buckets[lg]):
+                out.append(buckets[lg][i])
+    assert_stratified_language_balance(out, expected_per_language={lg: min(per_language_count, len(buckets[lg])) for lg in languages}, context_label="select_stratified_subset")
+    return out
 
 
 def paired_document_bootstrap_ci(

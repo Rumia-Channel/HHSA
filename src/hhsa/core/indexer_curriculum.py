@@ -488,11 +488,22 @@ def compute_all_sampled_teacher_targets(
         cm = (k_abs_all[start:end][None, :] <= q_abs[:, None]).view(1, 1, n_qs, end - start)
         lse = torch.logaddexp(lse, torch.logsumexp(sc.masked_fill(~cm, float("-inf")), dim=-1))
 
-    # Pass 2: Exact dense output o [Hkv, n_rep, Qs, D] + T0 mass + T1 value-norm + per-block P_B & M_B!
+    # Pass 2: Streaming exact dense output o_exact [Hkv, n_rep, Qs, D] (~1 MiB even at 256K — ZERO [.., n_blk, D] allocation!)
     o_exact = torch.zeros((hkv, n_rep, n_qs, d), device=q.device, dtype=torch.float32)
-    p_blk_h = torch.zeros((hkv, n_rep, n_qs, n_blk), device=q.device, dtype=torch.float32)
-    m_blk_h = torch.zeros((hkv, n_rep, n_qs, n_blk, d), device=q.device, dtype=torch.float32)
+    for start in range(0, tk, c_sz):
+        end = min(tk, start + c_sz)
+        clen = end - start
+        kc = k[0, :, start:end, :].float().unsqueeze(1)
+        vc = v[0, :, start:end, :].float().unsqueeze(1)
+        sc = torch.matmul(q_sel_g, kc.transpose(-1, -2)) * float(scaling)
+        cm = (k_abs_all[start:end][None, :] <= q_abs[:, None]).view(1, 1, n_qs, clen)
+        probs = torch.where(cm, torch.exp(sc - lse.unsqueeze(-1)), torch.zeros_like(sc))
+        o_exact.add_(torch.matmul(probs, vc))
+
+    # Pass 3: Streaming per-chunk T0 mass, T1 value-norm, AND exact T2 blockwise LOO (O(chunk_blks * D) peak memory — 256K safe!)
+    t0_blk = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
     pv_blk = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
+    loo_raw = torch.zeros((n_qs, n_blk), device=q.device, dtype=torch.float32)
 
     for start in range(0, tk, c_sz):
         end = min(tk, start + c_sz)
@@ -502,7 +513,6 @@ def compute_all_sampled_teacher_targets(
         sc = torch.matmul(q_sel_g, kc.transpose(-1, -2)) * float(scaling)
         cm = (k_abs_all[start:end][None, :] <= q_abs[:, None]).view(1, 1, n_qs, clen)
         probs = torch.where(cm, torch.exp(sc - lse.unsqueeze(-1)), torch.zeros_like(sc))  # [Hkv, n_rep, Qs, clen]
-        o_exact.add_(torch.matmul(probs, vc))  # [Hkv, n_rep, Qs, D]
 
         vc_norm = torch.linalg.norm(vc, dim=-1).unsqueeze(2)  # [Hkv, 1, 1, clen]
         pv_mean = (probs * vc_norm).mean(dim=(0, 1))          # [Qs, clen]
@@ -514,23 +524,25 @@ def compute_all_sampled_teacher_targets(
             nf_end = n_full_c * r
             p_sub = probs[:, :, :, :nf_end].view(hkv, n_rep, n_qs, n_full_c, r)
             v_sub = vc[:, :, :nf_end, :].view(hkv, 1, 1, n_full_c, r, d)
-            p_blk_h[:, :, :, b0 : b0 + n_full_c] = p_sub.sum(dim=-1)
-            m_blk_h[:, :, :, b0 : b0 + n_full_c, :] = (p_sub.unsqueeze(-1) * v_sub).sum(dim=-2)
+            p_chunk = p_sub.sum(dim=-1)                                          # [Hkv, n_rep, Qs, n_full_c]
+            m_chunk = (p_sub.unsqueeze(-1) * v_sub).sum(dim=-2)                  # [Hkv, n_rep, Qs, n_full_c, D]
+            denom_c = (1.0 - p_chunk).clamp(min=1e-4).unsqueeze(-1)
+            delta_c = (m_chunk - p_chunk.unsqueeze(-1) * o_exact.unsqueeze(-2)) / denom_c
+            t0_blk[:, b0 : b0 + n_full_c] = p_chunk.mean(dim=(0, 1))
             pv_blk[:, b0 : b0 + n_full_c] = pv_mean[:, :nf_end].view(n_qs, n_full_c, r).sum(dim=-1)
+            loo_raw[:, b0 : b0 + n_full_c] = torch.linalg.norm(delta_c, dim=-1).mean(dim=(0, 1))
+            del p_sub, v_sub, p_chunk, m_chunk, delta_c
         if rem_c > 0:
             p_tail = probs[:, :, :, n_full_c * r :]
             v_tail = vc[:, :, n_full_c * r :, :].unsqueeze(2)
-            p_blk_h[:, :, :, b0 + n_full_c] = p_tail.sum(dim=-1)
-            m_blk_h[:, :, :, b0 + n_full_c, :] = (p_tail.unsqueeze(-1) * v_tail).sum(dim=-2)
+            p_t = p_tail.sum(dim=-1)                                             # [Hkv, n_rep, Qs]
+            m_t = (p_tail.unsqueeze(-1) * v_tail).sum(dim=-2)                    # [Hkv, n_rep, Qs, D]
+            delta_t = (m_t - p_t.unsqueeze(-1) * o_exact) / (1.0 - p_t).clamp(min=1e-4).unsqueeze(-1)
+            t0_blk[:, b0 + n_full_c] = p_t.mean(dim=(0, 1))
             pv_blk[:, b0 + n_full_c] = pv_mean[:, n_full_c * r :].sum(dim=-1)
+            loo_raw[:, b0 + n_full_c] = torch.linalg.norm(delta_t, dim=-1).mean(dim=(0, 1))
 
-    # Exact blockwise leave-one-out: ||M_B - P_B * o|| / max(1 - P_B, 1e-4)
-    denom = (1.0 - p_blk_h).clamp(min=1e-4).unsqueeze(-1)
-    delta_o = (m_blk_h - p_blk_h.unsqueeze(-1) * o_exact.unsqueeze(-2)) / denom  # [Hkv, n_rep, Qs, n_blk, D]
-    loo_raw = torch.linalg.norm(delta_o, dim=-1).mean(dim=(0, 1))                # [Qs, n_blk]
-
-    t0_mass = p_blk_h.mean(dim=(0, 1))
-    t0_mass = t0_mass / t0_mass.sum(dim=-1, keepdim=True).clamp(min=1e-9)
+    t0_mass = t0_blk / t0_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
     t1_vnorm = pv_blk / pv_blk.sum(dim=-1, keepdim=True).clamp(min=1e-9)
     t2_loo = loo_raw / loo_raw.sum(dim=-1, keepdim=True).clamp(min=1e-9)
     t3_hybrid = 0.5 * t0_mass + 0.5 * t2_loo
@@ -540,6 +552,32 @@ def compute_all_sampled_teacher_targets(
         "T1_value_norm": t1_vnorm,
         "T2_block_loo": t2_loo,
         "T3_hybrid_mass_loo": t3_hybrid,
+    }
+
+
+def estimate_256k_teacher_peak_bytes(
+    *,
+    num_q_heads: int = 16,
+    head_dim: int = 512,
+    num_sampled_queries: int = 32,
+    seq_len: int = 262144,
+    block_size: int = 4,
+    kv_chunk_size: int = 1024,
+) -> dict[str, Any]:
+    """Audit Section 6 peak teacher memory at 256K: legacy full `m_blk_h` vs new 2-pass streaming reduction!"""
+    n_blk = (seq_len + block_size - 1) // block_size
+    chunk_blks = max(1, kv_chunk_size // block_size)
+    legacy_m_blk_bytes = int(num_q_heads * num_sampled_queries * n_blk * head_dim * 4)
+    streaming_chunk_bytes = int(num_q_heads * num_sampled_queries * chunk_blks * head_dim * 4)
+    o_exact_bytes = int(num_q_heads * num_sampled_queries * head_dim * 4)
+    out_targets_bytes = int(4 * num_sampled_queries * n_blk * 4)
+    streaming_peak = streaming_chunk_bytes + o_exact_bytes + out_targets_bytes
+    return {
+        "seq_len": seq_len,
+        "n_blocks": n_blk,
+        "legacy_full_m_blk_h_mib": round(legacy_m_blk_bytes / (1024**2), 2),
+        "streaming_peak_mib": round(streaming_peak / (1024**2), 2),
+        "memory_reduction_factor": round(legacy_m_blk_bytes / max(1, streaming_peak), 1),
     }
 
 

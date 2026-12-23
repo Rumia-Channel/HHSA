@@ -172,9 +172,9 @@ def test_real_teacher_signals_and_real_4policy_adaptive_allocation() -> None:
             "D_exact_blockwise_loo", "E_grad_weighted_blockwise_loo", "F_learned_indexer_baseline",
         }
 
-    ms = measure_multi_signal_calibration_evidence(model, adapter, profile, ids, candidate_k_grid=[8, 16, 32], block_size=4)
+    ms = measure_multi_signal_calibration_evidence(model, adapter, profile, ids, candidate_k_grid=[8, 16, 24], block_size=4)
     assert len(ms) == len(profile.full_attention_layers)
-    pol4 = compare_four_allocation_policies(ms, seq_len=48, candidate_k_grid=[8, 16, 32], total_k_budget=32)
+    pol4 = compare_four_allocation_policies(ms, seq_len=48, candidate_k_grid=[8, 16, 24], total_k_budget=32)
     assert set(pol4.keys()) >= {"A_uniform_k_int8", "B_fixed_nonuniform_control_k", "C_measured_adaptive_k_int8", "D_joint_adaptive_k_and_precision"}
 
 
