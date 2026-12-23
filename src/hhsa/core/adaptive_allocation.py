@@ -462,3 +462,222 @@ def compare_four_allocation_policies(
             "c_per_layer": {l: min(int(seq_len), int(round(pol_c.k_per_layer[l] * hier_c_mult[l]))) for l in pol_c.k_per_layer},
         },
     }
+
+
+def measure_learned_indexer_calibration_evidence(
+    model: Any,
+    adapter: Any,
+    profile: Any,
+    cal_train_ids_list: Sequence[Any],
+    *,
+    indexer_module: Any,
+    candidate_k_grid: Sequence[int],
+    block_size: int = 4,
+    rerank_mode: str = "R1_compressed_kv_qk",
+    candidate_multiplier: float = 2.0,
+    enforce_non_saturated_cal_len: bool = True,
+) -> list[MultiSignalLayerProfile]:
+    """Request U.1 Section 5 — Calibrate E_l(K, C, b) against ACTUAL Learned Indexer + R1 reranker + INT8 KV on cal_train ONLY!
+
+    Fixes B2-F's Oracle-calibration mismatch (which starved upper layers L29-L47 to K=256!) by measuring
+    actual per-layer relative output L2 error using the real trained Learned Indexer + R1 candidate reranking
+    across multiple bilingual `cal_train` documents (using robust 75th-percentile / mean blend!).
+    """
+    import math
+    import torch
+    import torch.nn.functional as F
+    from hhsa.core.contracts import AttentionInputs, AttentionOutput
+    from hhsa.core.hierarchical_selection import hierarchical_coarse_to_fine_select
+    from hhsa.core.universal_pipeline import select_learned_indexer_slots
+    from hhsa.kernels.torch_reference import dense_attention_reference
+
+    if not cal_train_ids_list:
+        raise ValueError("cal_train_ids_list must be non-empty")
+    grid = sorted(set(int(k) for k in candidate_k_grid if int(k) > 0))
+    min_cal_len = min(int(x.shape[1]) for x in cal_train_ids_list)
+    if enforce_non_saturated_cal_len and min_cal_len < 2 * max(grid):
+        raise ValueError(f"Saturation guard: min cal_len={min_cal_len} < 2 * max(k_grid)={2 * max(grid)}")
+
+    full_layers = profile.full_attention_layers
+    lp_map = {lp.layer_idx: lp for lp in profile.layers}
+
+    # 1. Measure activation gradient sensitivity on cal_train[0] (frozen backbone!)
+    saved_req = {p: p.requires_grad for p in model.parameters()}
+    for p in model.parameters():
+        p.requires_grad_(False)
+    grad_w: dict[int, float] = {l: 1.0 for l in full_layers}
+    acts: dict[int, torch.Tensor] = {}
+
+    def _grad_bk(inputs: AttentionInputs, qcs: Any = None, obs: Any = None) -> AttentionOutput:
+        res = dense_attention_reference(inputs, query_chunk_size=128)
+        a = res.output.detach().clone().requires_grad_(True)
+        acts[int(inputs.layer_idx)] = a
+        return AttentionOutput(output=a, diagnostics=res.diagnostics)
+
+    # 2. Accumulate ACTUAL Learned Indexer (+ R1) output rel-L2 across all cal_train docs!
+    err_k_docs: dict[int, dict[int, list[float]]] = {l: {ck: [] for ck in grid} for l in full_layers}
+    qerr_docs: dict[int, dict[str, list[float]]] = {l: {"bf16": [], "int8": [], "int4": []} for l in full_layers}
+    ent_docs: dict[int, list[float]] = {l: [] for l in full_layers}
+    k95_docs: dict[int, list[int]] = {l: [] for l in full_layers}
+
+    adapter.install(model)
+    try:
+        adapter.set_attention_backend(_grad_bk)
+        g_ids = cal_train_ids_list[0][:, : min(int(cal_train_ids_list[0].shape[1]), 512)]
+        with torch.enable_grad():
+            lg = model(input_ids=g_ids, use_cache=False).logits
+            loss = F.cross_entropy(lg[:, :-1, :].float().reshape(-1, lg.shape[-1]), g_ids[:, 1:].reshape(-1))
+            loss.backward()
+        for lid, a in acts.items():
+            if a.grad is not None:
+                grad_w[lid] = max(1e-6, float(torch.linalg.norm(a.grad.float()).item() * torch.linalg.norm(a.detach().float()).item()))
+        acts.clear()
+
+        def _learned_probe_bk(inputs: AttentionInputs, qcs: Any = None, obs: Any = None) -> AttentionOutput:
+            lid = int(inputs.layer_idx)
+            q, k, v = inputs.query, inputs.key, inputs.value
+            ref_res = dense_attention_reference(inputs, query_chunk_size=128)
+            # Evaluate on last 64 query positions (memory-safe & directly matches tail NLL!)
+            tq, tk = int(q.shape[2]), int(k.shape[2])
+            qt = min(64, tq)
+            q_sub = q[:, :, -qt:, :]
+            ref_sub = ref_res.output[:, :, -qt:, :]
+            ref_norm = max(1e-9, float(torch.linalg.norm(ref_sub.float()).item()))
+            q_pos_sub = inputs.query_positions[:, -qt:] if inputs.query_positions is not None else torch.arange(tk - qt, tk, device=q.device).unsqueeze(0)
+            k_pos = inputs.key_positions if inputs.key_positions is not None else torch.arange(tk, device=q.device).unsqueeze(0)
+            valid_sub = q_pos_sub.unsqueeze(-1) >= k_pos.unsqueeze(-2)
+            n_rep = int(q.shape[1]) // int(k.shape[1])
+
+            # Compute exact dense probs on tail queries for entropy & k95
+            k_exp = k.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k
+            v_exp = v.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v
+            sc_dense = torch.matmul(q_sub.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
+            probs_d = torch.softmax(sc_dense.masked_fill(~valid_sub.unsqueeze(1), float("-inf")), dim=-1)
+            p_last = probs_d[0, :, -1, :].mean(dim=0)
+            ent = float(-(p_last * p_last.clamp(min=1e-9).log()).sum().item()) / max(1e-6, math.log(max(2, tk)))
+            ent_docs[lid].append(max(0.0, min(1.0, ent)))
+            csum = torch.cumsum(torch.sort(p_last, descending=True).values, dim=0)
+            k95_docs[lid].append(min(tk, max(1, int((csum < 0.95).sum().item()) + 1)))
+
+            # Real Learned Indexer block scores on full hidden_states!
+            assert inputs.hidden_states is not None
+            _, blk_sc_full, _ = select_learned_indexer_slots(
+                indexer_module, lid, inputs.hidden_states,
+                torch.tril(torch.ones((1, tk, tk), dtype=torch.bool, device=q.device)),
+                tk=tk, k_budget=max(4, grid[0]), block_size=block_size,
+            )
+            blk_sc_sub = blk_sc_full[:, -qt:, :]
+
+            # Measure ACTUAL Learned Indexer (+ R1) output rel-L2 at each candidate K!
+            for ck in grid:
+                km, _ = hierarchical_coarse_to_fine_select(
+                    q=q_sub, tk=tk, num_kv_heads=int(k.shape[1]), valid=valid_sub,
+                    coarse_block_scores=blk_sc_sub, scaling=float(inputs.scaling),
+                    k_budget=ck, block_size=block_size, candidate_multiplier=candidate_multiplier,
+                    rerank_mode=rerank_mode, k_hist=k,  # type: ignore[arg-type]
+                )
+                pr_s = torch.softmax(sc_dense.masked_fill(~km.unsqueeze(1), float("-inf")), dim=-1).to(q.dtype)
+                o_sp = torch.matmul(pr_s, v_exp)
+                err_k_docs[lid][ck].append(float(torch.linalg.norm((o_sp - ref_sub).float()).item()) / ref_norm)
+
+            # Quantization sensitivity (bf16 / int8 / int4)
+            qerr_docs[lid]["bf16"].append(0.0)
+            for pr_name, qmax in (("int8", 127.0), ("int4", 7.0)):
+                ks = (k.float().abs().amax(dim=-1, keepdim=True) / qmax).clamp_min(1e-8)
+                vs = (v.float().abs().amax(dim=-1, keepdim=True) / qmax).clamp_min(1e-8)
+                kq = (torch.round(k.float() / ks).clamp(-qmax, qmax) * ks).to(q.dtype)
+                vq = (torch.round(v.float() / vs).clamp(-qmax, qmax) * vs).to(q.dtype)
+                kqe = kq.repeat_interleave(n_rep, dim=1) if n_rep > 1 else kq
+                vqe = vq.repeat_interleave(n_rep, dim=1) if n_rep > 1 else vq
+                scq = torch.matmul(q_sub.float(), kqe.float().transpose(-1, -2)) * float(inputs.scaling)
+                oq = torch.matmul(torch.softmax(scq.masked_fill(~valid_sub.unsqueeze(1), float("-inf")), dim=-1).to(q.dtype), vqe)
+                qerr_docs[lid][pr_name].append(float(torch.linalg.norm((oq - ref_sub).float()).item()) / ref_norm)
+            return ref_res
+
+        adapter.set_attention_backend(_learned_probe_bk)
+        with torch.no_grad():
+            for c_ids in cal_train_ids_list:
+                _ = model(input_ids=c_ids, use_cache=False)
+    finally:
+        adapter.uninstall(model)
+        for p, flag in saved_req.items():
+            p.requires_grad_(flag)
+
+    def _robust_stat(xs: list[float]) -> float:
+        if not xs:
+            return 0.0
+        sx = sorted(xs)
+        mean_v = sum(sx) / len(sx)
+        q75 = sx[min(len(sx) - 1, int(0.75 * len(sx)))]
+        # Robust mean + 75th-quantile blend protects worst-case documents without starving upper layers!
+        return round(0.5 * mean_v + 0.5 * q75, 6)
+
+    out_profiles: list[MultiSignalLayerProfile] = []
+    for lid in full_layers:
+        lp = lp_map[lid]
+        out_profiles.append(
+            MultiSignalLayerProfile(
+                layer_idx=lid,
+                head_dim=int(lp.head_dim or 64),
+                num_kv_heads=int(lp.num_kv_heads or 1),
+                attention_k_eq_v=bool(lp.k_eq_v_shared_proj) and not bool(lp.is_native_kv_shared),
+                gradient_weight=grad_w[lid],
+                attention_entropy=round(sum(ent_docs[lid]) / max(1, len(ent_docs[lid])), 5),
+                k_for_95pct_mass=int(round(sum(k95_docs[lid]) / max(1, len(k95_docs[lid])))),
+                output_error_by_k={ck: _robust_stat(err_k_docs[lid][ck]) for ck in grid},
+                quant_error_by_prec={pn: _robust_stat(qerr_docs[lid][pn]) for pn in ("bf16", "int8", "int4")},
+            )
+        )
+    return out_profiles
+
+
+def optimize_learned_hierarchical_policy(
+    profiles: Sequence[MultiSignalLayerProfile],
+    *,
+    seq_len: int,
+    candidate_k_grid: Sequence[int],
+    total_k_budget: int,
+    min_layer_k_fraction_of_uniform: float = 0.75,
+    max_total_kv_bytes: int | None = None,
+) -> dict[str, Any]:
+    """Request U.1 Section 5 — Data-driven starvation-guarded learned adaptive K, C, and precision policies (P3/P4/P5)."""
+    layers = sorted(profiles, key=lambda p: p.layer_idx)
+    n_l = len(layers)
+    k_uni = total_k_budget // max(1, n_l)
+    # Data-driven minimum layer floor prevents catastrophic layer starvation (e.g. L29-L47 dropping to 0.5x K_uni)!
+    k_floor = max(min(candidate_k_grid), int(round(k_uni * float(min_layer_k_fraction_of_uniform))))
+    safe_grid = sorted({int(k) for k in candidate_k_grid if int(k) >= k_floor} | {min(candidate_k_grid, key=lambda g: abs(g - k_uni))})
+
+    p3 = optimize_joint_budget_and_precision(
+        layers, seq_len=seq_len, candidate_k_grid=safe_grid, allowed_precisions=("int8",),
+        max_total_k=total_k_budget, max_total_kv_bytes=None,
+    )
+    # P4: Learned Hierarchical (K_l, C_l) — allocate C/K=3.0 to high-error layers, C/K=1.5 to low-error layers (fixed total C ~ 2.25*K!)
+    err_at_k = [(lp.layer_idx, lp.output_error_by_k.get(p3.k_per_layer[lp.layer_idx], 0.1) * lp.gradient_weight) for lp in layers]
+    err_at_k.sort(key=lambda x: x[1], reverse=True)
+    top_half = {lid for lid, _ in err_at_k[: max(1, n_l // 2)]}
+    c_mult_map = {lp.layer_idx: (3.0 if lp.layer_idx in top_half else 1.5) for lp in layers}
+
+    # P5: Joint (K_l, C_l, precision_l) under binding KV byte budget
+    int8_b = sum(estimate_layer_kv_bytes(seq_len=seq_len, head_dim=lp.head_dim, num_kv_heads=lp.num_kv_heads, attention_k_eq_v=lp.attention_k_eq_v, precision="int8") for lp in layers)
+    int4_b = sum(estimate_layer_kv_bytes(seq_len=seq_len, head_dim=lp.head_dim, num_kv_heads=lp.num_kv_heads, attention_k_eq_v=lp.attention_k_eq_v, precision="int4") for lp in layers)
+    b_cap = int(max_total_kv_bytes) if max_total_kv_bytes is not None else max(int4_b, int(round(int8_b * 0.90)))
+    p5 = optimize_joint_budget_and_precision(
+        layers, seq_len=seq_len, candidate_k_grid=safe_grid, allowed_precisions=("bf16", "int8", "int4"),
+        max_total_k=total_k_budget, max_total_kv_bytes=b_cap,
+    )
+    return {
+        "schema": "hhsa_request_u1_learned_hierarchical_policies_v1",
+        "starvation_guard_k_floor": k_floor,
+        "safe_k_grid": safe_grid,
+        "binding_max_total_kv_bytes": b_cap,
+        "P3_learned_adaptive_k": p3.to_dict(),
+        "P4_learned_hierarchical_k_and_c": {
+            "k_per_layer": dict(p3.k_per_layer),
+            "candidate_multiplier_per_layer": c_mult_map,
+        },
+        "P5_joint_k_c_and_precision": {
+            **p5.to_dict(),
+            "candidate_multiplier_per_layer": c_mult_map,
+        },
+    }

@@ -48,6 +48,7 @@ from hhsa.cache.universal_static_cache import (
 from hhsa.core.architecture_discovery import ArchitectureProfile, discover_architecture
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
 from hhsa.core.hierarchical_selection import (
+    CandidateKeyGatherer,
     HierarchicalSelectionAudit,
     RerankMode,
     hierarchical_coarse_to_fine_select,
@@ -507,6 +508,7 @@ class UniversalSparseAttentionBackend:
         rerank_mode: RerankMode = "none",
         candidate_multiplier: float = 2.0,
         candidate_multiplier_by_layer: Mapping[int, float] | None = None,
+        strict_per_query_gather: bool = False,
     ) -> None:
         self.profile = profile
         self.policy = policy
@@ -524,6 +526,7 @@ class UniversalSparseAttentionBackend:
         self.candidate_multiplier_by_layer: dict[int, float] = {
             int(k): float(v) for k, v in (candidate_multiplier_by_layer or {}).items()
         }
+        self.strict_per_query_gather: bool = bool(strict_per_query_gather)
         self.last_hierarchical_audit_by_layer: dict[int, HierarchicalSelectionAudit] = {}
 
         # Fail-closed validation at construction time!
@@ -593,13 +596,16 @@ class UniversalSparseAttentionBackend:
         *,
         l_idx: int,
         q: torch.Tensor,
-        k_hist: torch.Tensor,
+        tk: int,
+        num_kv_heads: int,
         valid: torch.Tensor,
         inputs: AttentionInputs,
         k_budget: int,
+        k_hist: torch.Tensor | None = None,
+        candidate_key_gatherer: CandidateKeyGatherer | None = None,
     ) -> tuple[torch.Tensor, str, int, int, int, int]:
-        """Execute ONLY the requested scorer (zero silent oracle fallback! Uses O(S/r) Incremental Block Cache!)."""
-        tk = int(k_hist.shape[2])
+        """Execute ONLY the requested scorer (zero silent oracle fallback! ZERO placeholder k_hist!)."""
+        tk = int(tk)
         if self.requested_scorer == "learned_indexer":
             if self.indexer_module is None:
                 raise InvalidIndexerCheckpointError("learned_indexer missing at call time")
@@ -636,9 +642,11 @@ class UniversalSparseAttentionBackend:
                 if self.rerank_mode != "none" and k_budget < tk and self.block_size > 1:
                     c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
                     keep_mask, h_aud = hierarchical_coarse_to_fine_select(
-                        q=q, k_hist=k_hist, valid=valid, coarse_block_scores=blk_sc,
+                        q=q, tk=tk, num_kv_heads=num_kv_heads, valid=valid, coarse_block_scores=blk_sc,
                         scaling=float(inputs.scaling), k_budget=k_budget, block_size=self.block_size,
                         candidate_multiplier=c_m, rerank_mode=self.rerank_mode,
+                        k_hist=k_hist, candidate_key_gatherer=candidate_key_gatherer,
+                        strict_per_query_gather=self.strict_per_query_gather,
                     )
                     self.last_hierarchical_audit_by_layer[l_idx] = h_aud
                 return keep_mask, "learned_indexer", 1, 0, 1, 1
@@ -657,15 +665,19 @@ class UniversalSparseAttentionBackend:
             if self.rerank_mode != "none" and k_budget < tk and self.block_size > 1:
                 c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
                 keep_mask, h_aud = hierarchical_coarse_to_fine_select(
-                    q=q, k_hist=k_hist, valid=valid, coarse_block_scores=blk_sc,
+                    q=q, tk=tk, num_kv_heads=num_kv_heads, valid=valid, coarse_block_scores=blk_sc,
                     scaling=float(inputs.scaling), k_budget=k_budget, block_size=self.block_size,
                     candidate_multiplier=c_m, rerank_mode=self.rerank_mode,
+                    k_hist=k_hist, candidate_key_gatherer=candidate_key_gatherer,
+                    strict_per_query_gather=self.strict_per_query_gather,
                 )
                 self.last_hierarchical_audit_by_layer[l_idx] = h_aud
             return keep_mask, "learned_indexer", 1, 0, calls["project_q_calls"], calls["project_k_calls"]
 
         if self.requested_scorer != "attention_mass_oracle":
             raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}")
+        if k_hist is None:
+            raise RuntimeError("attention_mass_oracle requires materialized k_hist")
         # Explicit attention_mass_oracle path
         keep_mask, _blk_sc = _block_oracle_select_slots(
             q, k_hist, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
@@ -769,7 +781,7 @@ class UniversalSparseAttentionBackend:
                 actual_prec = f"int{bits}" if bits in (4, 8) else "bf16"
                 actual_cache_bytes = int(active_static.audit_memory_ownership()["layers"][str(l_idx)]["active_bytes"])
 
-                # For decode (tq==1) on KiviSharedProjectionKVCache with learned_indexer -> ZERO full-S gather needed!
+                # P0-1 Candidate-Only Single-Token Decode (ZERO full-S reconstruction, ZERO placeholder k_shape_only!)
                 if (
                     tq == 1
                     and b == 1
@@ -778,10 +790,21 @@ class UniversalSparseAttentionBackend:
                     and inputs.k_norm_weight is not None
                 ):
                     scache = active_static.get_shared_proj_cache(l_idx)
-                    # Dummy k_hist shape placeholder solely for tk (learned_indexer NEVER reads k_hist!)
-                    k_shape_only = torch.empty((b, hkv, tk, 1), device=q.device)
+                    kn_w = inputs.k_norm_weight.float().view(1, 1, 1, d)
+
+                    def _gather_shared_candidate_keys(cand_pos: torch.Tensor) -> torch.Tensor:
+                        # Reconstruct ONLY `cand_pos` from compressed INT8/INT4 shared_proj cache + exact K-norm + RoPE at absolute cand_pos!
+                        p_c = active_static.gather_shared_p(l_idx, cand_pos).float()  # [B, Hkv, C, D]
+                        rms_c = torch.rsqrt(p_c.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
+                        k_c = p_c * rms_c * kn_w
+                        c_len = int(cand_pos.numel())
+                        cos_c = cos_h[cand_pos].view(1, 1, c_len, d // 2)
+                        sin_c = sin_h[cand_pos].view(1, 1, c_len, d // 2)
+                        return apply_proportional_rope(k_c, cos_c, sin_c).to(q.dtype)
+
                     keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
-                        l_idx=l_idx, q=q, k_hist=k_shape_only, valid=valid, inputs=inputs, k_budget=k_budget
+                        l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
+                        k_hist=None, candidate_key_gatherer=_gather_shared_candidate_keys,
                     )
                     sel_slots = torch.nonzero(keep_mask[0, 0], as_tuple=False).reshape(-1).to(torch.int32)
                     out = d512_kivi_shared_kv_sparse_decode(
@@ -805,7 +828,8 @@ class UniversalSparseAttentionBackend:
                         k_normed, cos_h[:tk].view(1, 1, tk, d // 2), sin_h[:tk].view(1, 1, tk, d // 2)
                     ).to(q.dtype)
                     keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
-                        l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
+                        l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
+                        k_hist=k_hist,
                     )
                     if tq == 1 and b == 1 and bits in (4, 8):
                         scache = active_static.get_shared_proj_cache(l_idx)
@@ -843,18 +867,31 @@ class UniversalSparseAttentionBackend:
                             )
                             actual_path = f"universal_static_d512_shared_proj_kivi_prefill_gqa_int{bits}"
             else:
-                # standard_dual_kv or quantized_dual_kv -> gather EXCLUSIVELY from UniversalStaticCache!
-                k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)
-                keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
-                    l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
-                )
+                # standard_dual_kv or quantized_dual_kv -> candidate-only gather on tq==1 learned decode (ZERO full-S gather!)
                 n_rep = hq // hkv
-                k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist
-                v_exp = v_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else v_hist
-                sc = torch.matmul(q.float(), k_exp.float().transpose(-1, -2)) * float(inputs.scaling)
-                sc = sc.masked_fill(~keep_mask.unsqueeze(1), float("-inf"))
-                probs = torch.softmax(sc, dim=-1).to(q.dtype)
-                out = torch.matmul(probs, v_exp)
+                if tq == 1 and b == 1 and self.requested_scorer == "learned_indexer":
+                    def _gather_dual_cand_k(cand_pos: torch.Tensor) -> torch.Tensor:
+                        return active_static.gather_kv(l_idx, cand_pos)[0].to(q.dtype)
+
+                    keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                        l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
+                        k_hist=None, candidate_key_gatherer=_gather_dual_cand_k,
+                    )
+                    sel_slots = torch.nonzero(keep_mask[0, 0], as_tuple=False).reshape(-1)
+                    k_sel, v_sel = active_static.gather_kv(l_idx, sel_slots)
+                    out = F.scaled_dot_product_attention(
+                        q, k_sel.to(q.dtype), v_sel.to(q.dtype), scale=float(inputs.scaling), enable_gqa=(n_rep > 1)
+                    )
+                else:
+                    k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)
+                    keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
+                        l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
+                        k_hist=k_hist,
+                    )
+                    out = F.scaled_dot_product_attention(
+                        q, k_hist.to(q.dtype), v_hist.to(q.dtype),
+                        attn_mask=keep_mask.unsqueeze(1), scale=float(inputs.scaling), enable_gqa=(n_rep > 1)
+                    )
                 actual_cache_bytes = int(active_static.audit_memory_ownership()["layers"][str(l_idx)]["active_bytes"])
                 actual_kv_fmt = f"universal_static_{spec.kind}_{spec.precision}"
                 actual_prec = spec.precision
@@ -890,7 +927,8 @@ class UniversalSparseAttentionBackend:
                 k_hist, v_hist = k_in, v_in
 
             keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
-                l_idx=l_idx, q=q, k_hist=k_hist, valid=valid, inputs=inputs, k_budget=k_budget
+                l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
+                k_hist=k_hist,
             )
             n_rep = hq // hkv
             k_exp = k_hist.repeat_interleave(n_rep, dim=1) if n_rep > 1 else k_hist

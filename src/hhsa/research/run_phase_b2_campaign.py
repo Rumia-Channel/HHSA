@@ -84,8 +84,13 @@ PHASE_B2_BUDGET_MODEL: dict[str, Any] = {
 def fit_k_scaling_laws(observed_points: Sequence[tuple[int, int]]) -> dict[str, Any]:
     """Fit Section 8 K(S) scaling hypotheses (constant, log, sqrt, linear, power-law) to observed (S, K_min) pairs."""
     pts = [(float(s), float(k)) for s, k in observed_points if s > 0 and k > 0]
-    if len(pts) < 2:
-        return {"status": "INSUFFICIENT_POINTS", "points": observed_points}
+    # P0-3.5: Underdetermined comparison guard — NEVER return FIT_OK with fewer than 4 valid context lengths!
+    if len(pts) < 4:
+        return {
+            "status": "INSUFFICIENT_POINTS",
+            "reason": f"Need at least 4 valid context lengths to fit/discriminate scaling laws; observed {len(pts)} points.",
+            "points": observed_points,
+        }
     import numpy as np
 
     ss = np.array([p[0] for p in pts], dtype=np.float64)

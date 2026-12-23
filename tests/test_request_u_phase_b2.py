@@ -79,9 +79,9 @@ def test_section4_hierarchical_coarse_to_fine_legality_rerank_and_universal_pipe
     coarse_sc = torch.randn(b, tq, tk // r)
 
     keep, aud = hierarchical_coarse_to_fine_select(
-        q=q, k_hist=k_hist, valid=valid, coarse_block_scores=coarse_sc,
+        q=q, tk=tk, num_kv_heads=hkv, valid=valid, coarse_block_scores=coarse_sc,
         scaling=0.25, k_budget=16, block_size=r, candidate_multiplier=2.0,
-        rerank_mode="R1_compressed_kv_qk", sink_tokens=2, recent_tokens=4,
+        rerank_mode="R1_compressed_kv_qk", sink_tokens=2, recent_tokens=4, k_hist=k_hist,
     )
     assert aud.non_candidate_tokens_scored == 0
     assert aud.actual_selected_tokens <= 16
@@ -100,6 +100,7 @@ def test_section4_hierarchical_coarse_to_fine_legality_rerank_and_universal_pipe
         profile, pol, runtime_static_cache=sc, block_size=4, max_seq_len=96,
         requested_scorer="learned_indexer", indexer_module=idx, indexer_cache_precision="int8",
         indexer_summary_mode="mean_plus_var", rerank_mode="R1_compressed_kv_qk", candidate_multiplier=2.0,
+        strict_per_query_gather=True,
     )
     ids = torch.randint(1, 120, (1, 64))
     adapter.install(model)
@@ -152,8 +153,8 @@ def test_section6_7_8_streaming_256k_teacher_saturation_guard_and_phase_b2_cpu_d
     with pytest.raises(ValueError, match="Candidate K saturation guard triggered"):
         measure_multi_signal_calibration_evidence(model, adapter, profile, torch.randint(1, 120, (1, 32)), candidate_k_grid=[16, 32])
 
-    # Section 8: Scaling law fitter
-    fit = fit_k_scaling_laws([(2048, 512), (8192, 1024), (32768, 2048)])
+    assert fit_k_scaling_laws([(2048, 512), (8192, 1024), (32768, 2048)])["status"] == "INSUFFICIENT_POINTS"
+    fit = fit_k_scaling_laws([(2048, 512), (8192, 1024), (16384, 1536), (32768, 2048)])
     assert fit["status"] == "FIT_OK" and fit["best_fit_by_rmse"] in fit["fits"]
 
     # Full Phase B2 CPU dry-run (all 5 units!)
