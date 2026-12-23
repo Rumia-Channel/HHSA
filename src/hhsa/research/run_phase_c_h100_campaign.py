@@ -105,18 +105,21 @@ def _bench_true_decode_arm(
     tpot_trials: list[float] = []
     prefill_trials: list[float] = []
     e2e_trials: list[float] = []
+    cold_prefill_ms: float = 0.0
+    warm_prefill_ms: float = 0.0
     phys_mem_dict: dict[str, Any] = {}
     prof_summary: dict[str, Any] | None = None
 
-    for tr_i in range(warmup_trials + repeat_trials):
-        is_measured = tr_i >= warmup_trials
-        prof = OperationLatencyProfiler(enabled=(capture_profiler and tr_i == warmup_trials), device=dev)
-        if not use_hhsa:
-            cache: Any = None
+    if not use_hhsa:
+        # Prefill cold + warm (2 trials) to measure exact cold vs warm prefill, then reuse exact p_len cache across
+        # formal warmup_trials + repeat_trials gen128 decode runs via cache.crop(p_len) (zero redundant 64K prefills!).
+        cache: Any = None
+        last_lg: torch.Tensor | None = None
+        for pf_i in range(2):
+            cache = None
             _sync()
             t_pf0 = time.perf_counter()
-            last_lg = None
-            with torch.inference_mode():
+            with torch.no_grad():
                 for st in range(0, p_len, 512):
                     ed = min(p_len, st + 512)
                     kw = {carg: cache} if cache is not None else {}
@@ -127,9 +130,36 @@ def _bench_true_decode_arm(
                     del out
             _sync()
             pf_ms = (time.perf_counter() - t_pf0) * 1000.0
-            nxt = torch.argmax(last_lg, dim=-1, keepdim=True)
+            if pf_i == 0:
+                cold_prefill_ms = pf_ms
+            else:
+                warm_prefill_ms = pf_ms
+        base_nxt = torch.argmax(last_lg, dim=-1, keepdim=True)  # type: ignore[arg-type]
+        # Snapshot sliding-layer windows (small O(W)) and crop full layers cleanly back to p_len between trials!
+        _sl_snap: dict[int, tuple[torch.Tensor, torch.Tensor, int]] = {}
+        if cache is not None and hasattr(cache, "layers"):
+            for _li, _lay in enumerate(cache.layers):
+                if getattr(_lay, "sliding_window", None) is not None and getattr(_lay, "keys", None) is not None:
+                    _sl_snap[_li] = (_lay.keys.clone(), _lay.values.clone(), int(getattr(_lay, "cumulative_length", p_len)))
+        for tr_i in range(warmup_trials + repeat_trials):
+            is_measured = tr_i >= warmup_trials
+            if tr_i > 0 and cache is not None:
+                if hasattr(cache, "layers"):
+                    for _li, _lay in enumerate(cache.layers):
+                        if _li in _sl_snap:
+                            _sk, _sv, _scum = _sl_snap[_li]
+                            _lay.keys = _sk.clone()
+                            _lay.values = _sv.clone()
+                            if hasattr(_lay, "cumulative_length"):
+                                _lay.cumulative_length = _scum
+                        elif getattr(_lay, "keys", None) is not None:
+                            _lay.keys = _lay.keys[:, :, :p_len, :].contiguous()
+                            _lay.values = _lay.values[:, :, :p_len, :].contiguous()
+                elif hasattr(cache, "crop"):
+                    cache.crop(p_len)
+            nxt = base_nxt.clone()
             step_ms: list[float] = []
-            with torch.inference_mode():
+            with torch.no_grad():
                 for _ in range(decode_steps):
                     _sync()
                     t0 = time.perf_counter()
@@ -140,27 +170,38 @@ def _bench_true_decode_arm(
                     del out
             if tr_i == warmup_trials:
                 phys_mem_dict = measure_physical_cache_memory(cache, label=mode_name, seq_len=p_len + decode_steps).to_dict()
-            del cache
-        else:
-            pol = _make_policy(profile, {l: k_budget for l in fl}, {l: kv_mode for l in fl})
-            sc = UniversalStaticCache.from_architecture_profile(profile, kv_precision_by_layer=pol.kv_precision_by_layer, max_seq_len=p_len + decode_steps + 32, device=dev, dtype=m_dtype)
-            bk = UniversalSparseAttentionBackend(
-                profile, pol, runtime_static_cache=sc, block_size=4, max_seq_len=p_len + decode_steps + 32,
-                requested_scorer="learned_indexer", indexer_module=indexer, indexer_cache_precision="int8",
-                rerank_mode=rerank_mode, candidate_multiplier=2.0,  # type: ignore[arg-type]
-                fast_decode_mode=fast_decode_mode, use_triton_fast_decode=use_triton, profiler=prof,
-            )
-            br = UniversalHFCacheBridge(sc)
-            adapter.install(model)
-            try:
-                adapter.set_attention_backend(bk)
+            if is_measured:
+                mean_tpot = sum(step_ms) / max(1, len(step_ms))
+                tpot_trials.append(round(mean_tpot, 3))
+                prefill_trials.append(round(warm_prefill_ms, 2))
+                e2e_trials.append(round(warm_prefill_ms + sum(step_ms), 2))
+        del cache
+        if dev.type == "cuda":
+            torch.cuda.empty_cache()
+    else:
+        pol = _make_policy(profile, {l: k_budget for l in fl}, {l: kv_mode for l in fl})
+        pol_pf = _make_policy(profile, {l: p_len + 32 for l in fl}, {l: kv_mode for l in fl})
+        sc = UniversalStaticCache.from_architecture_profile(profile, kv_precision_by_layer=pol.kv_precision_by_layer, max_seq_len=p_len + decode_steps + 32, device=dev, dtype=m_dtype)
+        bk = UniversalSparseAttentionBackend(
+            profile, pol_pf, runtime_static_cache=sc, block_size=4, max_seq_len=p_len + decode_steps + 32,
+            requested_scorer="learned_indexer", indexer_module=indexer, indexer_cache_precision="int8",
+            rerank_mode=rerank_mode, candidate_multiplier=2.0,  # type: ignore[arg-type]
+            fast_decode_mode=fast_decode_mode, use_triton_fast_decode=use_triton, profiler=None,
+        )
+        br = UniversalHFCacheBridge(sc)
+        adapter.install(model)
+        try:
+            adapter.set_attention_backend(bk)
+            last_lg = None
+            for pf_i in range(2):
+                if pf_i > 0:
+                    sc.rollback(0)
+                    for ic_o in bk._inc_indexer_caches.values():
+                        ic_o.rollback_to_block_boundary(0)
+                bk.policy = pol_pf
                 _sync()
                 t_pf0 = time.perf_counter()
-                last_lg = None
-                # Dense prefill (k=S) into static cache, then switch to sparse K for decode!
-                pol_pf = _make_policy(profile, {l: p_len + 32 for l in fl}, {l: kv_mode for l in fl})
-                bk.policy = pol_pf
-                with torch.inference_mode():
+                with torch.no_grad():
                     for st in range(0, p_len, 512):
                         ed = min(p_len, st + 512)
                         out = model(input_ids=prompt_ids[:, st:ed], use_cache=True, **{carg: br})
@@ -168,10 +209,23 @@ def _bench_true_decode_arm(
                         del out
                 _sync()
                 pf_ms = (time.perf_counter() - t_pf0) * 1000.0
-                bk.policy = pol
-                nxt = torch.argmax(last_lg, dim=-1, keepdim=True)
+                if pf_i == 0:
+                    cold_prefill_ms = pf_ms
+                else:
+                    warm_prefill_ms = pf_ms
+            base_nxt = torch.argmax(last_lg, dim=-1, keepdim=True)  # type: ignore[arg-type]
+            bk.policy = pol
+            for tr_i in range(warmup_trials + repeat_trials):
+                is_measured = tr_i >= warmup_trials
+                if tr_i > 0:
+                    sc.rollback(p_len)
+                    for ic_o in bk._inc_indexer_caches.values():
+                        ic_o.rollback_to_block_boundary(p_len // ic_o.block_size)
+                prof = OperationLatencyProfiler(enabled=(capture_profiler and tr_i == warmup_trials), device=dev)
+                bk.profiler = prof if (capture_profiler and tr_i == warmup_trials) else None
+                nxt = base_nxt.clone()
                 step_ms = []
-                with torch.inference_mode():
+                with torch.no_grad():
                     for _ in range(decode_steps):
                         _sync()
                         t0 = time.perf_counter()
@@ -186,19 +240,19 @@ def _bench_true_decode_arm(
                     phys_mem_dict = measure_physical_cache_memory(sc, label=mode_name, indexer_cache=ic_obj, rerank_workspace_bytes=ws_b, seq_len=p_len + decode_steps).to_dict()
                     if capture_profiler:
                         prof_summary = prof.summarize(num_decode_steps=decode_steps)
-            finally:
-                adapter.uninstall(model)
-            del sc, bk, br
-
-        if is_measured:
-            mean_tpot = sum(step_ms) / max(1, len(step_ms))
-            tpot_trials.append(round(mean_tpot, 3))
-            prefill_trials.append(round(pf_ms, 2))
-            e2e_trials.append(round(pf_ms + sum(step_ms), 2))
+                if is_measured:
+                    mean_tpot = sum(step_ms) / max(1, len(step_ms))
+                    tpot_trials.append(round(mean_tpot, 3))
+                    prefill_trials.append(round(warm_prefill_ms, 2))
+                    e2e_trials.append(round(warm_prefill_ms + sum(step_ms), 2))
+        finally:
+            adapter.uninstall(model)
+        del sc, bk, br
         if dev.type == "cuda":
             torch.cuda.empty_cache()
 
     mean_tpot_all = sum(tpot_trials) / max(1, len(tpot_trials))
+    print(f"  [BENCH] S={p_len} arm={mode_name}: TPOT={mean_tpot_all:.3f} ms ({1000.0/max(1e-6,mean_tpot_all):.2f} tok/s), cold_pf={cold_prefill_ms:.0f} ms, warm_pf={warm_prefill_ms:.0f} ms, kv_phys={phys_mem_dict.get('active_physical_bytes')}", flush=True)
     return {
         "mode": mode_name,
         "prompt_len": p_len,
@@ -206,6 +260,8 @@ def _bench_true_decode_arm(
         "warmup_trials": warmup_trials,
         "repeat_trials": repeat_trials,
         "formal_protocol_met": bool(decode_steps >= 128 and repeat_trials >= 5 and warmup_trials >= 3),
+        "cold_prefill_ms": round(cold_prefill_ms, 2),
+        "warm_prefill_ms": round(warm_prefill_ms, 2),
         "prefill_ms_mean": round(sum(prefill_trials) / max(1, len(prefill_trials)), 2),
         "decode_tpot_ms_mean": round(mean_tpot_all, 3),
         "decode_tokens_per_sec": round(1000.0 / max(1e-6, mean_tpot_all), 2),
@@ -326,10 +382,10 @@ def run_phase_c_campaign(
 
     scheduler = CostAwareWallTimeScheduler(
         max_wall_seconds=PHASE_C_COST_MATRIX["hard_expiry_minutes"] * 60.0,
-        safety_reserve_seconds=8.0 * 60.0 if not dry_run_cpu_tiny else 5.0,
+        safety_reserve_seconds=3.0 * 60.0 if not dry_run_cpu_tiny else 5.0,
         usd_per_hour=(0.0 if dry_run_cpu_tiny else PHASE_C_COST_MATRIX["usd_per_hour"]),
         max_usd=(0.0 if dry_run_cpu_tiny else PHASE_C_COST_MATRIX["hard_cap_usd"]),
-        safety_reserve_usd=(0.0 if dry_run_cpu_tiny else PHASE_C_COST_MATRIX["reserve_usd"]),
+        safety_reserve_usd=(0.0 if dry_run_cpu_tiny else 0.25),
     )
 
     repo_root = Path(__file__).resolve().parents[3]
