@@ -197,6 +197,14 @@ def collect_graph_memory_ownership(
     }
 
 
+def _call_model_prefill_last_logit(model: torch.nn.Module, **kwargs: Any) -> Any:
+    """Invoke model forward with `logits_to_keep=1` when supported (eliminates 32 GiB 64K lm_head allocation)."""
+    try:
+        return model(**kwargs, logits_to_keep=1)
+    except TypeError:
+        return model(**kwargs)
+
+
 def _run_prefill_into_backend(
     model: torch.nn.Module,
     profile: ArchitectureProfile,
@@ -223,14 +231,14 @@ def _run_prefill_into_backend(
     with torch.no_grad():
         if prefill_design in ("native_g1_post_convert", "native_g2_layerwise_release", "native_g4_overlapped_stream"):
             # Full-sequence native SDPA pass (G2/G4 capture raw p and release layerwise inside backend!)
-            out = model(input_ids=prompt_ids, use_cache=True, **{carg: bridge})
+            out = _call_model_prefill_last_logit(model, input_ids=prompt_ids, use_cache=True, **{carg: bridge})
             last_lg = out.logits[:, -1:, :].float().clone()
             del out
         else:
             step = max(128, int(chunk_size))
             for st in range(0, p_len, step):
                 ed = min(p_len, st + step)
-                out = model(input_ids=prompt_ids[:, st:ed], use_cache=True, **{carg: bridge})
+                out = _call_model_prefill_last_logit(model, input_ids=prompt_ids[:, st:ed], use_cache=True, **{carg: bridge})
                 last_lg = out.logits[:, -1:, :].float().clone()
                 del out
     backend.release_prefill_staging()

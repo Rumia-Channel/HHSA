@@ -129,7 +129,10 @@ def _native_dense_reference_logits(
         last_lg = None
         for st in range(0, p_len, chunk_size):
             ed = min(p_len, st + chunk_size)
-            out = model(input_ids=full_ids[:, st:ed], past_key_values=past, use_cache=True)
+            try:
+                out = model(input_ids=full_ids[:, st:ed], past_key_values=past, use_cache=True, logits_to_keep=1)
+            except TypeError:
+                out = model(input_ids=full_ids[:, st:ed], past_key_values=past, use_cache=True)
             past = out.past_key_values
             last_lg = out.logits[:, -1:, :].float().clone()
             del out
@@ -161,7 +164,8 @@ def _run_f1_production_baseline_single_length(
     warmup_trials: int = 3,
     repeat_trials: int = 5,
     k_candidates: Sequence[int] = (4096, 2048, 8192, 512),
-    prefill_design: str = "native_g2_layerwise_release",
+    prefill_design: str = "native_g3_chunked_bounded_staging",
+    prefill_chunk_size: int = 4096,
     kv_mode: str = "shared_proj_int8",
     device: torch.device = torch.device("cuda:0"),
 ) -> dict[str, Any]:
@@ -207,14 +211,14 @@ def _run_f1_production_baseline_single_length(
     with UnifiedProductionSession(
         model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
         prompt_ids=parity_full[:, :p_len], k_budget=4096, kv_mode=kv_mode,
-        prefill_design=prefill_design, graph_mode="eager", max_new_tokens=eval_tokens + 32,
+        prefill_design=prefill_design, prefill_chunk_size=prefill_chunk_size, graph_mode="eager", max_new_tokens=eval_tokens + 32,
         use_triton=True,
     ) as s_eager:
         tf_eager = s_eager.eval_teacher_forced(parity_suffix)
     with UnifiedProductionSession(
         model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
         prompt_ids=parity_full[:, :p_len], k_budget=4096, kv_mode=kv_mode,
-        prefill_design=prefill_design, graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
+        prefill_design=prefill_design, prefill_chunk_size=prefill_chunk_size, graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
         use_triton=True, fail_closed_on_graph_error=True,
     ) as s_graph:
         tf_graph = s_graph.eval_teacher_forced(parity_suffix)
@@ -280,6 +284,7 @@ def _run_f1_production_baseline_single_length(
                 k_budget=k_val,
                 kv_mode=kv_mode,
                 prefill_design=prefill_design,
+                prefill_chunk_size=prefill_chunk_size,
                 graph_mode=gmode,
                 max_new_tokens=eval_tokens + 32,
                 use_triton=True,
@@ -367,91 +372,126 @@ def _run_f2_native_prefill_benchmark(
         pids = prompt_ids_64k[:, :sl].to(device)
         res_len: dict[str, Any] = {}
 
-        # G0: Unmodified Native Dense BF16 SDPA reference (cold + warm)
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_peak_memory_stats(device)
-            torch.cuda.synchronize(device)
-        with torch.no_grad():
-            o_cold = model(input_ids=pids, use_cache=True)
-            del o_cold
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-            torch.cuda.reset_peak_memory_stats(device)
-            torch.cuda.synchronize(device)
-        t0 = time.perf_counter()
-        with torch.no_grad():
-            o_warm = model(input_ids=pids, use_cache=True)
-        if device.type == "cuda":
-            torch.cuda.synchronize(device)
-        g0_warm_s = time.perf_counter() - t0
-        g0_peak_alloc = round(torch.cuda.max_memory_allocated(device) / (1024**2), 1) if device.type == "cuda" else 0.0
-        g0_peak_res = round(torch.cuda.max_memory_reserved(device) / (1024**2), 1) if device.type == "cuda" else 0.0
-        g0_last_lg = o_warm.logits[:, -1:, :].float().clone()
-        del o_warm
-        if device.type == "cuda":
-            torch.cuda.empty_cache()
-        res_len["G0_native_dense_sdpa"] = {
-            "warm_prefill_s": round(g0_warm_s, 4),
-            "ratio_vs_g0": 1.0,
-            "peak_alloc_mib": g0_peak_alloc,
-            "peak_reserved_mib": g0_peak_res,
-        }
-        print(f"  [F2 S={sl}] G0_native_dense_sdpa: warm={g0_warm_s:.3f}s, peak_alloc={g0_peak_alloc} MiB", flush=True)
+        # G0_full (logits_to_keep=1) and G0_chunked_4k (memory-bounded Native Dense reference!)
+        def _run_g0_dense(chunk_sz: int) -> tuple[float, float, float, torch.Tensor]:
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+                torch.cuda.reset_peak_memory_stats(device)
+                torch.cuda.synchronize(device)
+            for rep in range(2):
+                if rep == 1 and device.type == "cuda":
+                    torch.cuda.reset_peak_memory_stats(device)
+                    torch.cuda.synchronize(device)
+                t0 = time.perf_counter()
+                with torch.no_grad():
+                    past = None
+                    last_l = None
+                    for st in range(0, sl, chunk_sz):
+                        ed = min(sl, st + chunk_sz)
+                        o = model(input_ids=pids[:, st:ed], past_key_values=past, use_cache=True, logits_to_keep=1)
+                        past = o.past_key_values
+                        last_l = o.logits[:, -1:, :].float().clone()
+                        del o
+                    del past
+                if device.type == "cuda":
+                    torch.cuda.synchronize(device)
+                w_s = time.perf_counter() - t0
+                if rep == 0 and device.type == "cuda":
+                    torch.cuda.empty_cache()
+            pka = round(torch.cuda.max_memory_allocated(device) / (1024**2), 1) if device.type == "cuda" else 0.0
+            pkr = round(torch.cuda.max_memory_reserved(device) / (1024**2), 1) if device.type == "cuda" else 0.0
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+            assert last_l is not None
+            return w_s, pka, pkr, last_l
 
-        # G1, G2, G3, G4 measured on identical Stage-4 K=4096 production cache + indexer!
+        g0_c4_s, g0_c4_pa, g0_c4_pr, g0_last_lg = _run_g0_dense(4096)
+        res_len["G0_native_dense_chunked_4k"] = {
+            "warm_prefill_s": round(g0_c4_s, 4),
+            "ratio_vs_g0_chunked": 1.0,
+            "peak_alloc_mib": g0_c4_pa,
+            "peak_reserved_mib": g0_c4_pr,
+        }
+        print(f"  [F2 S={sl}] G0_native_dense_chunked_4k: warm={g0_c4_s:.3f}s, peak_alloc={g0_c4_pa} MiB", flush=True)
+
+        g0_full_s = g0_c4_s
+        try:
+            g0_f_s, g0_f_pa, g0_f_pr, _ = _run_g0_dense(sl)
+            g0_full_s = g0_f_s
+            res_len["G0_native_dense_full_l2k1"] = {
+                "warm_prefill_s": round(g0_f_s, 4),
+                "ratio_vs_g0_chunked": round(g0_f_s / max(g0_c4_s, 1e-6), 4),
+                "peak_alloc_mib": g0_f_pa,
+                "peak_reserved_mib": g0_f_pr,
+            }
+            print(f"  [F2 S={sl}] G0_native_dense_full_l2k1 : warm={g0_f_s:.3f}s, peak_alloc={g0_f_pa} MiB", flush=True)
+        except torch.OutOfMemoryError as exc:
+            torch.cuda.empty_cache()
+            res_len["G0_native_dense_full_l2k1"] = {"oom": True, "error": str(exc)[:200]}
+            print(f"  [F2 S={sl}] G0_native_dense_full_l2k1 : OOM (exceeded 80 GiB!)", flush=True)
+
+        g0_warm_s = min(g0_c4_s, g0_full_s)
+
+        # G1, G2, G3 (4K & 8K), G4 measured on identical Stage-4 K=4096 production cache + indexer!
         designs = [
             ("G1_native_post_convert", "native_g1_post_convert", sl),
             ("G2_native_layerwise_release", "native_g2_layerwise_release", sl),
+            ("G3_chunked_bounded_staging_4k", "native_g3_chunked_bounded_staging", 4096),
             ("G3_chunked_bounded_staging_8k", "native_g3_chunked_bounded_staging", 8192),
             ("G4_native_overlapped_stream", "native_g4_overlapped_stream", sl),
         ]
-        best_design_key = "G2_native_layerwise_release"
+        best_design_key = "G3_chunked_bounded_staging_4k"
         best_design_s = 1e9
         for dname, pmode, csize in designs:
             if device.type == "cuda":
                 torch.cuda.empty_cache()
                 torch.cuda.reset_peak_memory_stats(device)
-            # Warmup once, then timed run
-            for rep in range(2):
-                if rep == 1 and device.type == "cuda":
-                    torch.cuda.reset_peak_memory_stats(device)
-                with UnifiedProductionSession(
-                    model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
-                    prompt_ids=pids, k_budget=4096, kv_mode="shared_proj_int8",
-                    prefill_design=pmode, prefill_chunk_size=csize,
-                    graph_mode="eager", max_new_tokens=32, use_triton=True,
-                ) as sess:
-                    pf_s = sess.prefill_ms / 1000.0
-                    bd = dict(sess.bk.prefill_timing_breakdown) if sess.bk is not None else {}
-                    phys_kv_b = int(sess.sc.audit_memory_ownership()["total_active_bytes"]) if sess.sc is not None else 0
-                    max_lg_diff = float((sess.last_prefill_logits.float() - g0_last_lg).abs().max().item()) if sess.last_prefill_logits is not None else -1.0
-                    pk_a = round(torch.cuda.max_memory_allocated(device) / (1024**2), 1) if device.type == "cuda" else 0.0
-                    pk_r = round(torch.cuda.max_memory_reserved(device) / (1024**2), 1) if device.type == "cuda" else 0.0
-            ratio = pf_s / max(g0_warm_s, 1e-6)
-            res_len[dname] = {
-                "prefill_mode": pmode,
-                "warm_prefill_s": round(pf_s, 4),
-                "ratio_vs_g0": round(ratio, 4),
-                "passes_1_15x_target": bool(ratio <= 1.15),
-                "max_last_logit_diff_vs_g0": round(max_lg_diff, 6),
-                "breakdown_ms": {k: round(float(v), 2) for k, v in bd.items()},
-                "physical_kv_mib_post_prefill": round(phys_kv_b / (1024**2), 2),
-                "peak_alloc_mib": pk_a,
-                "peak_reserved_mib": pk_r,
-            }
-            if pf_s < best_design_s:
-                best_design_s = pf_s
-                best_design_key = dname
-            print(f"  [F2 S={sl}] {dname:30s}: warm={pf_s:.3f}s ({ratio:.3f}x <=1.15x={ratio<=1.15}) max_diff={max_lg_diff:.5f} peak_alloc={pk_a} MiB kv={phys_kv_b/(1024**2):.1f} MiB", flush=True)
+            try:
+                for rep in range(2):
+                    if rep == 1 and device.type == "cuda":
+                        torch.cuda.reset_peak_memory_stats(device)
+                    with UnifiedProductionSession(
+                        model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+                        prompt_ids=pids, k_budget=4096, kv_mode="shared_proj_int8",
+                        prefill_design=pmode, prefill_chunk_size=csize,
+                        graph_mode="eager", max_new_tokens=32, use_triton=True,
+                    ) as sess:
+                        pf_s = sess.prefill_ms / 1000.0
+                        bd = dict(sess.bk.prefill_timing_breakdown) if sess.bk is not None else {}
+                        phys_kv_b = int(sess.sc.audit_memory_ownership()["total_active_bytes"]) if sess.sc is not None else 0
+                        max_lg_diff = float((sess.last_prefill_logits.float() - g0_last_lg).abs().max().item()) if sess.last_prefill_logits is not None else -1.0
+                        pk_a = round(torch.cuda.max_memory_allocated(device) / (1024**2), 1) if device.type == "cuda" else 0.0
+                        pk_r = round(torch.cuda.max_memory_reserved(device) / (1024**2), 1) if device.type == "cuda" else 0.0
+                ratio = pf_s / max(g0_warm_s, 1e-6)
+                res_len[dname] = {
+                    "prefill_mode": pmode,
+                    "chunk_size": csize,
+                    "warm_prefill_s": round(pf_s, 4),
+                    "ratio_vs_fastest_g0": round(ratio, 4),
+                    "passes_1_15x_target": bool(ratio <= 1.15),
+                    "max_last_logit_diff_vs_g0_chunked4k": round(max_lg_diff, 6),
+                    "breakdown_ms": {k: round(float(v), 2) for k, v in bd.items()},
+                    "physical_kv_mib_post_prefill": round(phys_kv_b / (1024**2), 2),
+                    "peak_alloc_mib": pk_a,
+                    "peak_reserved_mib": pk_r,
+                }
+                if pf_s < best_design_s:
+                    best_design_s = pf_s
+                    best_design_key = dname
+                print(f"  [F2 S={sl}] {dname:30s}: warm={pf_s:.3f}s ({ratio:.3f}x <=1.15x={ratio<=1.15}) max_diff={max_lg_diff:.5f} peak_alloc={pk_a} MiB kv={phys_kv_b/(1024**2):.1f} MiB", flush=True)
+            except torch.OutOfMemoryError as exc:
+                torch.cuda.empty_cache()
+                res_len[dname] = {"prefill_mode": pmode, "oom": True, "error": str(exc)[:200]}
+                print(f"  [F2 S={sl}] {dname:30s}: OOM", flush=True)
 
         # Actual Measured E2E Latency (32, 128, 512, 1024 output tokens!) on Best Native Prefill + Captured Graph!
         best_pmode = res_len[best_design_key]["prefill_mode"]
+        best_csize = int(res_len[best_design_key].get("chunk_size", 4096))
         e2e_actual: dict[str, Any] = {}
         with UnifiedProductionSession(
             model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
             prompt_ids=pids, k_budget=4096, kv_mode="shared_proj_int8",
-            prefill_design=best_pmode, graph_mode="whole_model_cuda_graph",
+            prefill_design=best_pmode, prefill_chunk_size=best_csize, graph_mode="whole_model_cuda_graph",
             max_new_tokens=max(e2e_out_tokens) + 32, use_triton=True, fail_closed_on_graph_error=True,
         ) as sess_e2e:
             for n_out in e2e_out_tokens:
@@ -529,7 +569,7 @@ def _run_f3_qwen35_cross_model_validation(
                     model=q_mod, adapter=q_ad, profile=q_prof,
                     indexer=(None if k_val > sl else q_idx),
                     prompt_ids=p_ids, k_budget=k_val, kv_mode="kivi_k8v4",
-                    prefill_design="native_g2_layerwise_release",
+                    prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
                     graph_mode="eager", max_new_tokens=eval_toks + 32, use_triton=True,
                 ) as sess:
                     tf = sess.eval_teacher_forced(s_ids)
@@ -561,8 +601,8 @@ def _run_f3_qwen35_cross_model_validation(
             kr = _clean_bench_arm_exact_restore(
                 q_mod, qp, profile=q_prof, adapter=q_ad, indexer=q_idx,
                 mode_name="qwen35_univ_H3_K4096", use_hhsa=True, k_budget=4096,
-                kv_mode="kivi_k8v4", rerank_mode="R1_compressed_kv_qk", prefill_design="native_g2_layerwise_release",
-                prefill_chunk_size=1024, fast_decode_mode=True, use_triton=True, use_whole_model_graph=False,
+                kv_mode="kivi_k8v4", rerank_mode="R1_compressed_kv_qk", prefill_design="native_g3_chunked_bounded_staging",
+                prefill_chunk_size=4096, fast_decode_mode=True, use_triton=True, use_whole_model_graph=False,
                 decode_steps=128, warmup_trials=3, repeat_trials=5, exec_cfg_fp="f3_qwen35_k4096_32k",
             )
             speed_32k = {
@@ -668,7 +708,7 @@ def _run_f4_expanded_20doc_and_f6_generation(
                 with UnifiedProductionSession(
                     model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
                     prompt_ids=p_ids, k_budget=k_val, kv_mode="shared_proj_int8",
-                    prefill_design="native_g2_layerwise_release",
+                    prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
                     graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
                     use_triton=True, fail_closed_on_graph_error=True,
                 ) as sess:
@@ -748,7 +788,7 @@ def _run_f4_expanded_20doc_and_f6_generation(
             with UnifiedProductionSession(
                 model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
                 prompt_ids=inp, k_budget=4096, kv_mode="shared_proj_int8",
-                prefill_design="native_g2_layerwise_release",
+                prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
                 graph_mode="whole_model_cuda_graph", max_new_tokens=24,
                 use_triton=True, fail_closed_on_graph_error=True,
             ) as sess_r:
@@ -878,7 +918,7 @@ def _run_f5_stage5_controlled_training_science(
             with UnifiedProductionSession(
                 model=model, adapter=adapter, profile=profile, indexer=idx_arm,
                 prompt_ids=p_ids, k_budget=4096, kv_mode="shared_proj_int8",
-                prefill_design="native_g2_layerwise_release",
+                prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
                 graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
                 use_triton=True, fail_closed_on_graph_error=True,
             ) as sess:
@@ -969,9 +1009,14 @@ torch.cuda.reset_peak_memory_stats(dev)
 
 if arm == "dense_native":
     with torch.no_grad():
-        o = model(input_ids=pids, use_cache=True)
-        past = o.past_key_values
-        nxt = o.logits[:, -1:, :].argmax(-1)
+        past = None
+        last_l = None
+        for st in range(0, int(pids.shape[1]), 4096):
+            o = model(input_ids=pids[:, st:min(int(pids.shape[1]), st+4096)], past_key_values=past, use_cache=True, logits_to_keep=1)
+            past = o.past_key_values
+            last_l = o.logits[:, -1:, :]
+            del o
+        nxt = last_l.argmax(-1)
         for _ in range(128):
             o = model(input_ids=nxt, past_key_values=past, use_cache=True)
             past = o.past_key_values
@@ -994,10 +1039,10 @@ else:
         expected_hidden_size=prof.hidden_size, expected_block_size=4, device=dev,
     )
     idx_mib = round((torch.cuda.memory_allocated(dev) / (1024**2)) - weights_mib, 2)
-    pmode = "native_g2_layerwise_release" if arm == "hhsa_stage4_k4096_g2_graph" else "streaming_bounded_staging"
+    pmode = "native_g3_chunked_bounded_staging" if arm == "hhsa_stage4_k4096_g3_graph" else "streaming_bounded_staging"
     with UnifiedProductionSession(
         model=model, adapter=ad, profile=prof, indexer=idx, prompt_ids=pids,
-        k_budget=4096, kv_mode="shared_proj_int8", prefill_design=pmode,
+        k_budget=4096, kv_mode="shared_proj_int8", prefill_design=pmode, prefill_chunk_size=4096,
         graph_mode="whole_model_cuda_graph", max_new_tokens=160, use_triton=True, fail_closed_on_graph_error=True,
     ) as sess:
         kv_aud = sess.sc.audit_memory_ownership() if sess.sc is not None else {}
@@ -1019,7 +1064,7 @@ print("FRESH_MEM_JSON:" + json.dumps(res), flush=True)
     results = {}
     env = dict(os.environ)
     env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
-    for arm in ("dense_native", "hhsa_stage4_k4096_g2_graph"):
+    for arm in ("dense_native", "hhsa_stage4_k4096_g3_graph"):
         cp = subprocess.run(
             [sys.executable, "-c", worker_code, arm, str(stage4_ckpt_path), str(dev_long_v3_path)],
             env=env, capture_output=True, text=True, check=False,
@@ -1132,7 +1177,7 @@ def main() -> None:
                 idx_stage0=idx_s0, idx_stage4=idx_s4,
                 stage0_sha=meta_s0["file_sha256"], stage4_sha=meta_s4["file_sha256"],
                 docs=docs4, seq_len=sl, eval_tokens=128, warmup_trials=3, repeat_trials=5,
-                k_candidates=(4096, 2048, 8192, 512), prefill_design="native_g2_layerwise_release",
+                k_candidates=(4096, 2048, 8192, 512), prefill_design="native_g3_chunked_bounded_staging",
                 device=dev,
             )
             dump_strict_json(out_dir / f"f1_stage4_unified_prod_{sl}_REAL.json", f1_res)
