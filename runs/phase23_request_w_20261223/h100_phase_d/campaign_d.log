@@ -1,0 +1,108 @@
+[PHASE D] Loading Gemma 4 12B Unified (sdpa)...
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/677 [00:00<?, ?it/s]Loading weights:   0%|          | 3/677 [00:00<00:32, 20.60it/s]Loading weights:   3%|▎         | 22/677 [00:00<00:06, 99.57it/s]Loading weights:   7%|▋         | 50/677 [00:00<00:03, 166.33it/s]Loading weights:  12%|█▏        | 78/677 [00:00<00:02, 200.58it/s]Loading weights:  15%|█▌        | 104/677 [00:00<00:02, 204.35it/s]Loading weights:  19%|█▉        | 132/677 [00:00<00:02, 220.56it/s]Loading weights:  24%|██▍       | 161/677 [00:00<00:02, 233.72it/s]Loading weights:  28%|██▊       | 187/677 [00:00<00:02, 232.01it/s]Loading weights:  32%|███▏      | 215/677 [00:01<00:01, 240.41it/s]Loading weights:  36%|███▌      | 244/677 [00:01<00:01, 243.89it/s]Loading weights:  40%|███▉      | 270/677 [00:01<00:01, 240.09it/s]Loading weights:  44%|████▍     | 297/677 [00:01<00:01, 243.37it/s]Loading weights:  48%|████▊     | 325/677 [00:01<00:01, 239.94it/s]Loading weights:  52%|█████▏    | 353/677 [00:01<00:01, 242.01it/s]Loading weights:  56%|█████▋    | 381/677 [00:01<00:01, 247.84it/s]Loading weights:  60%|██████    | 408/677 [00:01<00:01, 249.89it/s]Loading weights:  64%|██████▍   | 434/677 [00:01<00:00, 250.70it/s]Loading weights:  68%|██████▊   | 460/677 [00:02<00:00, 225.21it/s]Loading weights:  71%|███████▏  | 483/677 [00:02<00:00, 214.65it/s]Loading weights:  75%|███████▍  | 505/677 [00:02<00:00, 212.44it/s]Loading weights:  79%|███████▊  | 532/677 [00:02<00:00, 221.92it/s]Loading weights:  82%|████████▏ | 555/677 [00:02<00:00, 222.80it/s]Loading weights:  85%|████████▌ | 578/677 [00:02<00:00, 217.65it/s]Loading weights:  89%|████████▉ | 602/677 [00:02<00:00, 212.64it/s]Loading weights:  92%|█████████▏| 624/677 [00:02<00:00, 211.31it/s]Loading weights:  95%|█████████▌| 646/677 [00:02<00:00, 207.29it/s]Loading weights: 100%|██████████| 677/677 [00:03<00:00, 222.24it/s]
+[P0] Running exact bounded-rollback verification + K0/K1/K3-Triton FP32 parity (INT8 & INT4) + real kernel ledger...
+  [P0] shared_proj_int8: K3_vs_K1={'max_abs_err': 1.328125, 'rel_l2': 0.0192924, 'cosine_sim': 0.9998143, 'top1_agreement': 1.0, 'output_kl_vs_ref': 0.000748, 'cand_nll': 1.019922, 'ref_nll': 1.026928, 'delta_nll': -0.007006} | ledger={'triton_int8_block_score_calls': 96, 'pytorch_block_score_fallback_calls': 0, 'triton_kivi_int8_fused_gather_norm_rope_r1_calls': 96, 'triton_kivi_int4_fused_gather_norm_rope_r1_calls': 0, 'triton_shared_proj_norm_rope_r1_calls': 0, 'pytorch_kv_reconstruct_fallback_calls': 0, 'pytorch_dual_kv_gather_calls': 0, 'pytorch_lexicographic_topk_calls': 96, 'pytorch_sdpa_sparse_attn_calls': 96}
+  [P0] shared_proj_int4: K3_vs_K1={'max_abs_err': 1.09375, 'rel_l2': 0.024596, 'cosine_sim': 0.9996976, 'top1_agreement': 1.0, 'output_kl_vs_ref': 0.002603, 'cand_nll': 0.996687, 'ref_nll': 0.971447, 'delta_nll': 0.02524} | ledger={'triton_int8_block_score_calls': 96, 'pytorch_block_score_fallback_calls': 0, 'triton_kivi_int8_fused_gather_norm_rope_r1_calls': 0, 'triton_kivi_int4_fused_gather_norm_rope_r1_calls': 96, 'triton_shared_proj_norm_rope_r1_calls': 0, 'pytorch_kv_reconstruct_fallback_calls': 0, 'pytorch_dual_kv_gather_calls': 0, 'pytorch_lexicographic_topk_calls': 96, 'pytorch_sdpa_sparse_attn_calls': 96}
+  [P0] Bounded rollback after +128 tokens: max_logit_diff=0.00000000, ptrs_preserved=True
+[P1] Testing True Whole-Model Static CUDA Graph Capture & Replay (1..257 steps)...
+  [P1] Whole-Model Graph capture: captured=True, mode=whole_model_cuda_graph, err=None
+[P2] Comparing Prefill Designs (Native Dense SDPA vs Design A Eager vs Design C Tiled vs Design E Bounded Staging)...
+  [P2] S=32768 eager_compressed_ref         ch=1024: pf=   9311ms | peak_alloc=25895.72 MiB | peak_res=26796.0 MiB
+  [P2] S=32768 streaming_tiled_compressed   ch=1024: pf=  13197ms | peak_alloc=25904.87 MiB | peak_res=26566.0 MiB
+  [P2] S=32768 streaming_bounded_staging    ch=1024: pf=   9092ms | peak_alloc=26421.87 MiB | peak_res=26690.0 MiB
+  [P2] S=32768 streaming_bounded_staging    ch=2048: pf=   8377ms | peak_alloc=27450.47 MiB | peak_res=28210.0 MiB
+  [P2] S=65536 eager_compressed_ref         ch=1024: pf=  38711ms | peak_alloc=26820.85 MiB | peak_res=27526.0 MiB
+  [P2] S=65536 streaming_tiled_compressed   ch=1024: pf=  53188ms | peak_alloc=26634.58 MiB | peak_res=27506.0 MiB
+  [P2] S=65536 streaming_bounded_staging    ch=1024: pf=  37405ms | peak_alloc=27658.83 MiB | peak_res=28080.0 MiB
+  [P2] S=65536 streaming_bounded_staging    ch=2048: pf=  28011ms | peak_alloc=28690.13 MiB | peak_res=29614.0 MiB
+[P3] Running Counterbalanced (ABBA) Clean Production Speed + SAME-CONFIG Quality + 10 Synthetic Retrieval...
+  [CLEAN BENCH] S=32768 A_native_dense_sdpa                | med= 83.346ms mean= 83.396ms std=0.175ms | pf=   3916ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=32768 B_flat_r4_streaming_triton         | med= 95.142ms mean= 95.266ms std=0.935ms | pf=   9045ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=32768 C_H3_CK2_streaming_triton          | med= 94.871ms mean= 95.067ms std=1.195ms | pf=   9006ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=32768 D_H3_CK2_whole_model_cuda_graph    | med= 20.227ms mean= 20.227ms std=0.003ms | pf=   9140ms | exact_reset=True | graph=True
+  [CLEAN BENCH] S=32768 E_flat_r4_whole_model_cuda_graph   | med= 20.177ms mean= 20.180ms std=0.009ms | pf=   9103ms | exact_reset=True | graph=True
+  [CLEAN BENCH] S=65536 A_native_dense_sdpa                | med= 88.629ms mean= 88.473ms std=0.478ms | pf=  10498ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=65536 B_flat_r4_streaming_triton         | med= 95.172ms mean= 95.869ms std=1.618ms | pf=  38228ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=65536 C_H3_CK2_streaming_triton          | med= 95.308ms mean= 95.717ms std=0.719ms | pf=  38449ms | exact_reset=True | graph=False
+  [CLEAN BENCH] S=65536 D_H3_CK2_whole_model_cuda_graph    | med= 20.478ms mean= 20.477ms std=0.003ms | pf=  37433ms | exact_reset=True | graph=True
+  [CLEAN BENCH] S=65536 E_flat_r4_whole_model_cuda_graph   | med= 20.422ms mean= 20.422ms std=0.001ms | pf=  37270ms | exact_reset=True | graph=True
+  [P3 QUAL] S=32768 pg19_dev3_2124_97e2eb3c81 (en) full_ret_int8: dNLL=+0.0121, top1=0.977, KL=0.0032
+  [P3 QUAL] S=32768 pg19_dev3_2124_97e2eb3c81 (en) flat_r4_K512: dNLL=+0.2646, top1=0.344, KL=1.1743
+  [P3 QUAL] S=32768 pg19_dev3_2124_97e2eb3c81 (en) H3_CK2_K512: dNLL=-0.0986, top1=0.523, KL=0.8046
+  [P3 QUAL] S=32768 aozora_dev3_004695 (ja) full_ret_int8: dNLL=-0.0090, top1=0.977, KL=0.0024
+  [P3 QUAL] S=32768 aozora_dev3_004695 (ja) flat_r4_K512: dNLL=+0.8739, top1=0.625, KL=0.6925
+  [P3 QUAL] S=32768 aozora_dev3_004695 (ja) H3_CK2_K512: dNLL=+0.7626, top1=0.680, KL=0.5175
+  [P3 QUAL] S=32768 finepdfs_dev3_en_5d89d58e5adb (en) full_ret_int8: dNLL=-0.0102, top1=0.969, KL=0.0011
+  [P3 QUAL] S=32768 finepdfs_dev3_en_5d89d58e5adb (en) flat_r4_K512: dNLL=+0.3609, top1=0.781, KL=0.3655
+  [P3 QUAL] S=32768 finepdfs_dev3_en_5d89d58e5adb (en) H3_CK2_K512: dNLL=+0.2231, top1=0.820, KL=0.2417
+  [P3 QUAL] S=32768 finepdfs_dev3_ja_6aaf8c7a5468 (ja) full_ret_int8: dNLL=+0.0009, top1=0.992, KL=0.0056
+  [P3 QUAL] S=32768 finepdfs_dev3_ja_6aaf8c7a5468 (ja) flat_r4_K512: dNLL=+1.1303, top1=0.727, KL=1.2375
+  [P3 QUAL] S=32768 finepdfs_dev3_ja_6aaf8c7a5468 (ja) H3_CK2_K512: dNLL=+0.5603, top1=0.766, KL=0.8171
+  [P3 QUAL] S=65536 pg19_dev3_2124_97e2eb3c81 (en) full_ret_int8: dNLL=-0.0072, top1=0.969, KL=0.0025
+  [P3 QUAL] S=65536 pg19_dev3_2124_97e2eb3c81 (en) flat_r4_K512: dNLL=+0.5414, top1=0.422, KL=1.3707
+  [P3 QUAL] S=65536 pg19_dev3_2124_97e2eb3c81 (en) H3_CK2_K512: dNLL=+0.0170, top1=0.531, KL=0.9036
+  [P3 QUAL] S=65536 aozora_dev3_004695 (ja) full_ret_int8: dNLL=+0.0351, top1=0.969, KL=0.0039
+  [P3 QUAL] S=65536 aozora_dev3_004695 (ja) flat_r4_K512: dNLL=+1.0624, top1=0.633, KL=0.6831
+  [P3 QUAL] S=65536 aozora_dev3_004695 (ja) H3_CK2_K512: dNLL=+1.0011, top1=0.680, KL=0.6672
+  [P3 QUAL] S=65536 finepdfs_dev3_en_5d89d58e5adb (en) full_ret_int8: dNLL=+0.0117, top1=0.992, KL=0.0020
+  [P3 QUAL] S=65536 finepdfs_dev3_en_5d89d58e5adb (en) flat_r4_K512: dNLL=+0.7780, top1=0.672, KL=0.8103
+  [P3 QUAL] S=65536 finepdfs_dev3_en_5d89d58e5adb (en) H3_CK2_K512: dNLL=+0.6971, top1=0.688, KL=0.7418
+  [P3 QUAL] S=65536 finepdfs_dev3_ja_6aaf8c7a5468 (ja) full_ret_int8: dNLL=-0.0316, top1=0.977, KL=0.0077
+  [P3 QUAL] S=65536 finepdfs_dev3_ja_6aaf8c7a5468 (ja) flat_r4_K512: dNLL=+0.2821, top1=0.703, KL=0.8782
+  [P3 QUAL] S=65536 finepdfs_dev3_ja_6aaf8c7a5468 (ja) H3_CK2_K512: dNLL=+0.0933, top1=0.727, KL=0.7139
+[P4] Freeing parent Gemma 4 12B & running isolated OS subprocess memory verification (default & expandable_segments)...
+  [P4 ISO] S=32768 native_dense_default            : pid=1018 alloc=24995.6 res=25420.0 kv=872677696
+  [P4 ISO] S=32768 H3_streaming_default            : pid=1264 alloc=24931.34 res=25408.0 kv=495559008
+  [P4 ISO] S=65536 native_dense_default            : pid=1868 alloc=25509.91 res=26444.0 kv=1409548608
+  [P4 ISO] S=65536 H3_streaming_default            : pid=2366 alloc=25653.85 res=25944.0 kv=655204704
+  [P4 ISO] S=65536 H3_streaming_expandable_segments: pid=4086 alloc=25651.95 res=25774.0 kv=655204704
+  [P4 ISO] S=65536 H3_tiled_compressed_default     : pid=5623 alloc=24629.1 res=25116.0 kv=655204704
+{
+  "schema": "hhsa_atomic_experiment_manifest_v1",
+  "experiment_id": "request_w_phase_d",
+  "overall_status": "partial_complete",
+  "status_counts": {
+    "ok": 4,
+    "partial_complete": 1,
+    "skipped_budget_guard": 1
+  },
+  "units": {
+    "p0_rollback_parity_and_kernel_ledger": {
+      "status": "ok",
+      "duration_s": 34.6219,
+      "payload_sha256": "9ccdb230aa69cc22ae73160aea154c339751b8f55946ae12f76440dd549d9dde",
+      "error": null
+    },
+    "p1_whole_model_cuda_graph_verification": {
+      "status": "ok",
+      "duration_s": 12.0158,
+      "payload_sha256": "bdadd7dab3cf82fa2efb40f291bcb28aca754e4cfd54957a64766472a41bca75",
+      "error": null
+    },
+    "p2_streaming_prefill_and_allocator_study": {
+      "status": "ok",
+      "duration_s": 226.9981,
+      "payload_sha256": "e7f7a214620b297cbfe72a13cc44884a20a6b272871bfba78c89c9d72f0bb756",
+      "error": null
+    },
+    "p3_clean_32k_64k_prod_speed_quality_retrieval": {
+      "status": "partial_complete",
+      "duration_s": 2035.7216,
+      "payload_sha256": "6100885bb067d7b5440fc59d58e17fc99ed5ed7d73a2b9afa1c3bc57df75e5ce",
+      "error": "RuntimeError: cannot reshape tensor of 0 elements into shape [1, 0, -1, 256] because the unspecified dimension size -1 can be any value and is ambiguous"
+    },
+    "p4_isolated_subprocess_memory_and_allocator": {
+      "status": "ok",
+      "duration_s": 274.6178,
+      "payload_sha256": "9d1788b7249402f9c730774a7c370e94ef4b4a417bffef632448a38879aef557",
+      "error": null
+    },
+    "p5_trained_qwen35_9b_natural_portability": {
+      "status": "skipped_budget_guard",
+      "duration_s": 0.0,
+      "payload_sha256": "167ef06c2d79989a60ec939f34e8436fd441924e05e9feb1c0d99a30cb78e55d",
+      "error": "wall_time_guard: predicted 692.4s + reserve 180.0s > remaining 784.4s"
+    }
+  }
+}

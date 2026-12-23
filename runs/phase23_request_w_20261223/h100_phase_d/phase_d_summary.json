@@ -1,0 +1,122 @@
+{
+  "schema": "hhsa_request_w_phase_d_summary_v1",
+  "gpu_verified": true,
+  "model": "google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a",
+  "production_config": {
+    "model_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+    "model_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+    "tokenizer_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+    "attn_implementation": "sdpa",
+    "indexer_checkpoint_sha256": "d5dafb4de9baf121bef6766fc6e4ddca9d061fb29f8777873ad50bbde4e783a2",
+    "prefill_design": "streaming_bounded_staging",
+    "prefill_chunk_size": 1024,
+    "prefill_k_policy": "dense_full",
+    "decode_k": 512,
+    "candidate_multiplier": 2.0,
+    "block_size": 4,
+    "kv_precision": "shared_proj_int8",
+    "indexer_precision": "int8",
+    "indexer_summary_mode": "mean",
+    "rerank_mode": "R1_compressed_kv_qk",
+    "fast_decode_mode": true,
+    "use_triton_fast_decode": true,
+    "graph_mode": "eager",
+    "zero_copy_sliding_decode": true,
+    "sink_tokens": 4,
+    "recent_tokens": 16,
+    "allocator_conf": "default",
+    "config_fingerprint_sha256": "1ad38f304597f51f43b2d48ffe29be03309425b564a1abdab313a4572ea79814"
+  },
+  "lowbit_deployment_audit": {
+    "backbone_weight_format": "unquantized_qat_bf16",
+    "is_genuine_packed_lowbit_backbone": false,
+    "quantization_config_detected": null,
+    "total_parameter_tensors": 629,
+    "lowbit_packed_tensors": 0,
+    "bf16_fp16_fp32_tensors": 629,
+    "estimated_backbone_weight_bytes": 23919460352,
+    "kv_cache_precision": "shared_proj_int8",
+    "indexer_cache_precision": "int8",
+    "ignore_mismatched_sizes_forbidden": true,
+    "compatible_lowbit_runtimes": [
+      "torchao_int4wo_w4a16 (hook-transparent linear projections)",
+      "bitsandbytes_nf4_w4a16 (hook-transparent linear projections)",
+      "gptq_awq_marlin_w4a16 (hook-transparent linear projections)",
+      "packed_q4_0_custom_linear (requires packed Q4_0 gemv kernel; KV & Indexer caches already decoupled)"
+    ],
+    "notes": [
+      "Checkpoint is an UNQUANTIZED BF16 QAT model (`qat-*-unquantized`): backbone weights execute in BF16, NOT packed 4-bit! Only KV cache & Indexer are low-bit compressed until paired with a packed Q4_0 / W4A16 runtime."
+    ]
+  },
+  "auto_dispatch_64k_sample": {
+    "selected_route": "hierarchical_hhsa_int8",
+    "explicit_override_honored": false,
+    "reason": "Predicted hierarchical_hhsa_int8 E2E (32685 ms) < Dense E2E (33419 ms) at S=65536, gen=256.",
+    "estimated_dense_kv_bytes": 874512384,
+    "estimated_selected_kv_bytes": 639240192,
+    "estimated_dense_e2e_ms": 33419.08,
+    "estimated_selected_e2e_ms": 32685.06,
+    "estimated_dense_ttft_ms": 11468.8,
+    "estimated_selected_ttft_ms": 12845.06,
+    "vram_headroom_bytes": 59193161728
+  },
+  "cost_matrix": {
+    "gpu_type": "H100-80GB",
+    "usd_per_hour": 4.734,
+    "active_target_usd": 4.8,
+    "reserve_usd": 1.2,
+    "hard_cap_usd": 6.0,
+    "hard_expiry_minutes": 58,
+    "planned_active_minutes": 49.0,
+    "planned_active_usd": 3.87
+  },
+  "elapsed_seconds": 2695.63,
+  "manifest": {
+    "schema": "hhsa_atomic_experiment_manifest_v1",
+    "experiment_id": "request_w_phase_d",
+    "overall_status": "partial_complete",
+    "status_counts": {
+      "ok": 4,
+      "partial_complete": 1,
+      "skipped_budget_guard": 1
+    },
+    "units": {
+      "p0_rollback_parity_and_kernel_ledger": {
+        "status": "ok",
+        "duration_s": 34.6219,
+        "payload_sha256": "9ccdb230aa69cc22ae73160aea154c339751b8f55946ae12f76440dd549d9dde",
+        "error": null
+      },
+      "p1_whole_model_cuda_graph_verification": {
+        "status": "ok",
+        "duration_s": 12.0158,
+        "payload_sha256": "bdadd7dab3cf82fa2efb40f291bcb28aca754e4cfd54957a64766472a41bca75",
+        "error": null
+      },
+      "p2_streaming_prefill_and_allocator_study": {
+        "status": "ok",
+        "duration_s": 226.9981,
+        "payload_sha256": "e7f7a214620b297cbfe72a13cc44884a20a6b272871bfba78c89c9d72f0bb756",
+        "error": null
+      },
+      "p3_clean_32k_64k_prod_speed_quality_retrieval": {
+        "status": "partial_complete",
+        "duration_s": 2035.7216,
+        "payload_sha256": "6100885bb067d7b5440fc59d58e17fc99ed5ed7d73a2b9afa1c3bc57df75e5ce",
+        "error": "RuntimeError: cannot reshape tensor of 0 elements into shape [1, 0, -1, 256] because the unspecified dimension size -1 can be any value and is ambiguous"
+      },
+      "p4_isolated_subprocess_memory_and_allocator": {
+        "status": "ok",
+        "duration_s": 274.6178,
+        "payload_sha256": "9d1788b7249402f9c730774a7c370e94ef4b4a417bffef632448a38879aef557",
+        "error": null
+      },
+      "p5_trained_qwen35_9b_natural_portability": {
+        "status": "skipped_budget_guard",
+        "duration_s": 0.0,
+        "payload_sha256": "167ef06c2d79989a60ec939f34e8436fd441924e05e9feb1c0d99a30cb78e55d",
+        "error": "wall_time_guard: predicted 692.4s + reserve 180.0s > remaining 784.4s"
+      }
+    }
+  }
+}

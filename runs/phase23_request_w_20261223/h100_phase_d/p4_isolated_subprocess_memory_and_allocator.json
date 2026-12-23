@@ -1,0 +1,311 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_w_phase_d",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|cfg=1ad38f304597|seed=42",
+  "unit": {
+    "unit_id": "p4_isolated_subprocess_memory_and_allocator",
+    "context_len": 65536,
+    "arm_id": "p4_iso_mem",
+    "doc_id": "all",
+    "estimated_seconds": 300.0
+  },
+  "status": "ok",
+  "duration_s": 274.6178,
+  "error": null,
+  "metrics": {
+    "isolated_memory": {
+      "32768": {
+        "native_dense_default": {
+          "arm": "native_dense",
+          "prefill_design": "streaming_bounded_staging",
+          "allocator_conf": "default",
+          "seq_len": 32768,
+          "isolated_os_pid": 1018,
+          "physical_cache_memory": {
+            "label": "native_dense",
+            "cache_class": "DynamicCache",
+            "seq_len": 32784,
+            "logical_bytes": 872350016,
+            "active_physical_bytes": 872677696,
+            "reserved_capacity_bytes": 872677696,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 872677376,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 872677376,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 23643.92,
+            "allocated_peak_mib": 24995.6,
+            "reserved_current_mib": 25420.0,
+            "reserved_peak_mib": 25420.0,
+            "reserved_minus_allocated_peak_mib": 424.4,
+            "inactive_split_peak_mib": 675.43,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 37
+          },
+          "peak_allocated_mib": 24995.6,
+          "peak_reserved_mib": 25420.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 52457.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        },
+        "H3_streaming_default": {
+          "arm": "H3_streaming",
+          "prefill_design": "streaming_bounded_staging",
+          "allocator_conf": "default",
+          "seq_len": 32768,
+          "isolated_os_pid": 1264,
+          "physical_cache_memory": {
+            "label": "H3_streaming",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 32784,
+            "logical_bytes": 496421600,
+            "active_physical_bytes": 495559008,
+            "reserved_capacity_bytes": 496421600,
+            "peak_temp_workspace_bytes": 2970656,
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 470026368,
+              "sink_and_recent": 917504,
+              "quant_metadata": 17072512,
+              "indexer": 8405216,
+              "rerank_workspace": 2970656
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 486899712,
+              "indexer_active": 8659296,
+              "rerank_workspace": 2970656
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 23391.78,
+            "allocated_peak_mib": 24931.34,
+            "reserved_current_mib": 25408.0,
+            "reserved_peak_mib": 25408.0,
+            "reserved_minus_allocated_peak_mib": 476.66,
+            "inactive_split_peak_mib": 734.13,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 62
+          },
+          "peak_allocated_mib": 24931.34,
+          "peak_reserved_mib": 25408.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 52447.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        }
+      },
+      "65536": {
+        "native_dense_default": {
+          "arm": "native_dense",
+          "prefill_design": "streaming_bounded_staging",
+          "allocator_conf": "default",
+          "seq_len": 65536,
+          "isolated_os_pid": 1868,
+          "physical_cache_memory": {
+            "label": "native_dense",
+            "cache_class": "DynamicCache",
+            "seq_len": 65552,
+            "logical_bytes": 1409220928,
+            "active_physical_bytes": 1409548608,
+            "reserved_capacity_bytes": 1409548608,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 1409548288,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 1409548288,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24156.17,
+            "allocated_peak_mib": 25509.91,
+            "reserved_current_mib": 26444.0,
+            "reserved_peak_mib": 26444.0,
+            "reserved_minus_allocated_peak_mib": 934.09,
+            "inactive_split_peak_mib": 1142.46,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 39
+          },
+          "peak_allocated_mib": 25509.91,
+          "peak_reserved_mib": 26444.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 53481.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        },
+        "H3_streaming_default": {
+          "arm": "H3_streaming",
+          "prefill_design": "streaming_bounded_staging",
+          "allocator_conf": "default",
+          "seq_len": 65536,
+          "isolated_os_pid": 2366,
+          "physical_cache_memory": {
+            "label": "H3_streaming",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65552,
+            "logical_bytes": 656067296,
+            "active_physical_bytes": 655204704,
+            "reserved_capacity_bytes": 656067296,
+            "peak_temp_workspace_bytes": 2970656,
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34111872,
+              "indexer": 16793824,
+              "rerank_workspace": 2970656
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637894656,
+              "indexer_active": 17310048,
+              "rerank_workspace": 2970656
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 23600.56,
+            "allocated_peak_mib": 25653.85,
+            "reserved_current_mib": 25944.0,
+            "reserved_peak_mib": 25944.0,
+            "reserved_minus_allocated_peak_mib": 290.15,
+            "inactive_split_peak_mib": 629.93,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 65
+          },
+          "peak_allocated_mib": 25653.85,
+          "peak_reserved_mib": 25944.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 52983.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        },
+        "H3_streaming_expandable_segments": {
+          "arm": "H3_streaming",
+          "prefill_design": "streaming_bounded_staging",
+          "allocator_conf": "expandable_segments:True",
+          "seq_len": 65536,
+          "isolated_os_pid": 4086,
+          "physical_cache_memory": {
+            "label": "H3_streaming",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65552,
+            "logical_bytes": 656067296,
+            "active_physical_bytes": 655204704,
+            "reserved_capacity_bytes": 656067296,
+            "peak_temp_workspace_bytes": 2970656,
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34111872,
+              "indexer": 16793824,
+              "rerank_workspace": 2970656
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637894656,
+              "indexer_active": 17310048,
+              "rerank_workspace": 2970656
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 23598.53,
+            "allocated_peak_mib": 25651.95,
+            "reserved_current_mib": 25774.0,
+            "reserved_peak_mib": 25774.0,
+            "reserved_minus_allocated_peak_mib": 122.05,
+            "inactive_split_peak_mib": 0.0,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 0
+          },
+          "peak_allocated_mib": 25651.95,
+          "peak_reserved_mib": 25774.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 52813.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        },
+        "H3_tiled_compressed_default": {
+          "arm": "H3_tiled",
+          "prefill_design": "streaming_tiled_compressed",
+          "allocator_conf": "default",
+          "seq_len": 65536,
+          "isolated_os_pid": 5623,
+          "physical_cache_memory": {
+            "label": "H3_tiled",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65552,
+            "logical_bytes": 656067296,
+            "active_physical_bytes": 655204704,
+            "reserved_capacity_bytes": 656067296,
+            "peak_temp_workspace_bytes": 2970656,
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34111872,
+              "indexer": 16793824,
+              "rerank_workspace": 2970656
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637894656,
+              "indexer_active": 17310048,
+              "rerank_workspace": 2970656
+            }
+          },
+          "allocator_diagnostics": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 23600.56,
+            "allocated_peak_mib": 24629.1,
+            "reserved_current_mib": 25116.0,
+            "reserved_peak_mib": 25116.0,
+            "reserved_minus_allocated_peak_mib": 486.9,
+            "inactive_split_peak_mib": 629.29,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 54
+          },
+          "peak_allocated_mib": 24629.1,
+          "peak_reserved_mib": 25116.0,
+          "peak_process_nvml_mib": "NOT_MEASURED",
+          "steady_process_nvml_mib": "NOT_MEASURED",
+          "peak_device_nvml_mib": 52155.38,
+          "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+        }
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "9d1788b7249402f9c730774a7c370e94ef4b4a417bffef632448a38879aef557"
+}

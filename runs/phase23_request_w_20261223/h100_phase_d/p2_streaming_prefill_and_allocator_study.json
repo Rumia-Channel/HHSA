@@ -1,0 +1,477 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_w_phase_d",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|cfg=1ad38f304597|seed=42",
+  "unit": {
+    "unit_id": "p2_streaming_prefill_and_allocator_study",
+    "context_len": 65536,
+    "arm_id": "p2_prefill",
+    "doc_id": "all",
+    "estimated_seconds": 360.0
+  },
+  "status": "ok",
+  "duration_s": 226.9981,
+  "error": null,
+  "metrics": {
+    "streaming_prefill_comparison": {
+      "32768": {
+        "native_dense_chunk1024": {
+          "prefill_ms": 3954.2,
+          "physical_cache": {
+            "label": "dense_32768",
+            "cache_class": "DynamicCache",
+            "seq_len": 32768,
+            "logical_bytes": 872087872,
+            "active_physical_bytes": 1207632192,
+            "reserved_capacity_bytes": 1207632192,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 1207631872,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 1207631872,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24336.4,
+            "allocated_peak_mib": 25368.4,
+            "reserved_current_mib": 25848.0,
+            "reserved_peak_mib": 25848.0,
+            "reserved_minus_allocated_peak_mib": 479.6,
+            "inactive_split_peak_mib": 736.1,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 57
+          }
+        },
+        "native_dense_chunk2048": {
+          "prefill_ms": 4054.13,
+          "physical_cache": {
+            "label": "dense_32768",
+            "cache_class": "DynamicCache",
+            "seq_len": 32768,
+            "logical_bytes": 872087872,
+            "active_physical_bytes": 1543176512,
+            "reserved_capacity_bytes": 1543176512,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 1543176192,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 1543176192,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24655.68,
+            "allocated_peak_mib": 26718.68,
+            "reserved_current_mib": 27844.0,
+            "reserved_peak_mib": 27844.0,
+            "reserved_minus_allocated_peak_mib": 1125.32,
+            "inactive_split_peak_mib": 1395.27,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 47
+          }
+        },
+        "eager_compressed_ref_chunk1024": {
+          "prefill_ms": 9311.26,
+          "staging_bytes_peak": 0,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "eager_compressed_ref_32768",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 32768,
+            "logical_bytes": 496425824,
+            "active_physical_bytes": 495538400,
+            "reserved_capacity_bytes": 496425824,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 470026368,
+              "sink_and_recent": 917504,
+              "quant_metadata": 17072640,
+              "indexer": 8409312
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 486883328,
+              "indexer_active": 8655072
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24863.72,
+            "allocated_peak_mib": 25895.72,
+            "reserved_current_mib": 26796.0,
+            "reserved_peak_mib": 26796.0,
+            "reserved_minus_allocated_peak_mib": 900.28,
+            "inactive_split_peak_mib": 1108.32,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 50
+          }
+        },
+        "streaming_tiled_compressed_chunk1024": {
+          "prefill_ms": 13196.55,
+          "staging_bytes_peak": 0,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_tiled_compressed_32768",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 32768,
+            "logical_bytes": 496425824,
+            "active_physical_bytes": 495538400,
+            "reserved_capacity_bytes": 496425824,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 470026368,
+              "sink_and_recent": 917504,
+              "quant_metadata": 17072640,
+              "indexer": 8409312
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 486883328,
+              "indexer_active": 8655072
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24859.05,
+            "allocated_peak_mib": 25904.87,
+            "reserved_current_mib": 26566.0,
+            "reserved_peak_mib": 26566.0,
+            "reserved_minus_allocated_peak_mib": 661.13,
+            "inactive_split_peak_mib": 970.51,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 36
+          }
+        },
+        "streaming_bounded_staging_chunk1024": {
+          "prefill_ms": 9091.79,
+          "staging_bytes_peak": 537919488,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_bounded_staging_32768",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 32768,
+            "logical_bytes": 496425824,
+            "active_physical_bytes": 495538400,
+            "reserved_capacity_bytes": 496425824,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 470026368,
+              "sink_and_recent": 917504,
+              "quant_metadata": 17072640,
+              "indexer": 8409312
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 486883328,
+              "indexer_active": 8655072
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24863.92,
+            "allocated_peak_mib": 26421.87,
+            "reserved_current_mib": 26690.0,
+            "reserved_peak_mib": 26690.0,
+            "reserved_minus_allocated_peak_mib": 268.13,
+            "inactive_split_peak_mib": 668.69,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 37
+          }
+        },
+        "streaming_bounded_staging_chunk2048": {
+          "prefill_ms": 8377.25,
+          "staging_bytes_peak": 537919488,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_bounded_staging_32768",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 32768,
+            "logical_bytes": 496425824,
+            "active_physical_bytes": 495538400,
+            "reserved_capacity_bytes": 496425824,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 470026368,
+              "sink_and_recent": 917504,
+              "quant_metadata": 17072640,
+              "indexer": 8409312
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 486883328,
+              "indexer_active": 8655072
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 24860.03,
+            "allocated_peak_mib": 27450.47,
+            "reserved_current_mib": 28210.0,
+            "reserved_peak_mib": 28210.0,
+            "reserved_minus_allocated_peak_mib": 759.53,
+            "inactive_split_peak_mib": 1495.2,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 38
+          }
+        }
+      },
+      "65536": {
+        "native_dense_chunk1024": {
+          "prefill_ms": 10572.58,
+          "physical_cache": {
+            "label": "dense_65536",
+            "cache_class": "DynamicCache",
+            "seq_len": 65536,
+            "logical_bytes": 1408958784,
+            "active_physical_bytes": 1744503104,
+            "reserved_capacity_bytes": 1744503104,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 1744502784,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 1744502784,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25054.9,
+            "allocated_peak_mib": 26086.4,
+            "reserved_current_mib": 27024.0,
+            "reserved_peak_mib": 27024.0,
+            "reserved_minus_allocated_peak_mib": 937.6,
+            "inactive_split_peak_mib": 1727.71,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 41
+          }
+        },
+        "native_dense_chunk2048": {
+          "prefill_ms": 10885.86,
+          "physical_cache": {
+            "label": "dense_65536",
+            "cache_class": "DynamicCache",
+            "seq_len": 65536,
+            "logical_bytes": 1408958784,
+            "active_physical_bytes": 2080047424,
+            "reserved_capacity_bytes": 2080047424,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 136,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 2080047104,
+              "sliding_window_kv": 320
+            },
+            "components_active_bytes": {
+              "kv_payload": 2080047104,
+              "sliding_window_kv": 320
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25372.22,
+            "allocated_peak_mib": 27435.22,
+            "reserved_current_mib": 29052.0,
+            "reserved_peak_mib": 29052.0,
+            "reserved_minus_allocated_peak_mib": 1616.78,
+            "inactive_split_peak_mib": 2255.71,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 32
+          }
+        },
+        "eager_compressed_ref_chunk1024": {
+          "prefill_ms": 38711.27,
+          "staging_bytes_peak": 0,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "eager_compressed_ref_65536",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65536,
+            "logical_bytes": 656071520,
+            "active_physical_bytes": 655184096,
+            "reserved_capacity_bytes": 656071520,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34112000,
+              "indexer": 16797920
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637878272,
+              "indexer_active": 17305824
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25585.29,
+            "allocated_peak_mib": 26820.85,
+            "reserved_current_mib": 27526.0,
+            "reserved_peak_mib": 27526.0,
+            "reserved_minus_allocated_peak_mib": 705.15,
+            "inactive_split_peak_mib": 1854.83,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 36
+          }
+        },
+        "streaming_tiled_compressed_chunk1024": {
+          "prefill_ms": 53187.87,
+          "staging_bytes_peak": 0,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_tiled_compressed_65536",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65536,
+            "logical_bytes": 656071520,
+            "active_physical_bytes": 655184096,
+            "reserved_capacity_bytes": 656071520,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34112000,
+              "indexer": 16797920
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637878272,
+              "indexer_active": 17305824
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25583.42,
+            "allocated_peak_mib": 26634.58,
+            "reserved_current_mib": 27506.0,
+            "reserved_peak_mib": 27506.0,
+            "reserved_minus_allocated_peak_mib": 871.42,
+            "inactive_split_peak_mib": 1782.39,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 35
+          }
+        },
+        "streaming_bounded_staging_chunk1024": {
+          "prefill_ms": 37405.08,
+          "staging_bytes_peak": 1074790400,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_bounded_staging_65536",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65536,
+            "logical_bytes": 656071520,
+            "active_physical_bytes": 655184096,
+            "reserved_capacity_bytes": 656071520,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34112000,
+              "indexer": 16797920
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637878272,
+              "indexer_active": 17305824
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25584.33,
+            "allocated_peak_mib": 27658.83,
+            "reserved_current_mib": 28080.0,
+            "reserved_peak_mib": 28080.0,
+            "reserved_minus_allocated_peak_mib": 421.17,
+            "inactive_split_peak_mib": 1528.79,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 35
+          }
+        },
+        "streaming_bounded_staging_chunk2048": {
+          "prefill_ms": 28011.39,
+          "staging_bytes_peak": 1074790400,
+          "staging_bytes_after_release": 0,
+          "physical_cache": {
+            "label": "streaming_bounded_staging_65536",
+            "cache_class": "UniversalStaticCache",
+            "seq_len": 65536,
+            "logical_bytes": 656071520,
+            "active_physical_bytes": 655184096,
+            "reserved_capacity_bytes": 656071520,
+            "peak_temp_workspace_bytes": "NOT_MEASURED",
+            "unique_storage_buffers": 192,
+            "aliased_tensor_views": 0,
+            "components_reserved_bytes": {
+              "kv_payload": 604244096,
+              "sink_and_recent": 917504,
+              "quant_metadata": 34112000,
+              "indexer": 16797920
+            },
+            "components_active_bytes": {
+              "universal_static_kv_active": 637878272,
+              "indexer_active": 17305824
+            }
+          },
+          "allocator": {
+            "device": "cuda:0",
+            "cuda_available": true,
+            "allocated_current_mib": 25582.6,
+            "allocated_peak_mib": 28690.13,
+            "reserved_current_mib": 29614.0,
+            "reserved_peak_mib": 29614.0,
+            "reserved_minus_allocated_peak_mib": 923.87,
+            "inactive_split_peak_mib": 1671.15,
+            "num_alloc_retries": 0,
+            "num_ooms": 0,
+            "segment_all_peak": 38
+          }
+        }
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "e7f7a214620b297cbfe72a13cc44884a20a6b272871bfba78c89c9d72f0bb756"
+}

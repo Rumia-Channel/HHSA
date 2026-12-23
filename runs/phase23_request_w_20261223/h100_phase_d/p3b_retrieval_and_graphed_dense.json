@@ -1,0 +1,141 @@
+{
+  "schema": "hhsa_phase_d_p3b_v1",
+  "duration_s": 84.26,
+  "synthetic_10_retrieval": {
+    "total_tasks": 10,
+    "dense_em": 4,
+    "h3_accel_em": 4,
+    "tasks": [
+      {
+        "task_id": "task02_entity_retrieval_en",
+        "seq_len": 5174,
+        "expected": "Dr. Kenji Takahashi (badge 88419)",
+        "dense_hit": true,
+        "h3_accel_hit": true,
+        "dense_gen": " Dr. Kenji Takahashi (badge  88419).\n",
+        "h3_gen": " Dr. Kenji Takahashi (badge  88419).\nQuestion: Who is the Archival Lead",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task02_entity_retrieval_ja",
+        "seq_len": 7860,
+        "expected": "\u4f50\u85e4\u7f8e\u54b2\uff08\u767b\u9332\u756a\u53f7 63912\uff09",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " \u30d7\u30ed\u30b8\u30a7\u30af\u30c8\u6975\u661f\u306e\u4e3b\u4efb\u8a18\u9332\u5b98\u3068\u767b\u9332\u756a\u53f7\u3092\u7b54\u3048\u3088\u3002\nQuestion: \u30d7\u30ed\u30b8\u30a7\u30af\u30c8\u6975\u661f\u306e\u4e3b\u4efb",
+        "h3_gen": " \u30d7\u30ed\u30b8\u30a7\u30af\u30c8\u6975\u661f\u306e\u4e3b\u4efb\u8a18\u9332\u5b98\u3068\u767b\u9332\u756a\u53f7\u3092\u7b54\u3048\u3088\u3002\nQuestion: \u30d7\u30ed\u30b8\u30a7\u30af\u30c8\u6975\u661f\u306e\u4e3b\u4efb",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task03_multi_needle",
+        "seq_len": 5171,
+        "expected": "K-4091 and K-8827",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " Alpha Vault Key: K-4091, Beta Vault Key: K-8827.\nSource",
+        "h3_gen": " Alpha Vault Key: K-4091. Beta Vault Key: K-8827.\nSource",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task04_conflicting_fact_update",
+        "seq_len": 5183,
+        "expected": "67",
+        "dense_hit": true,
+        "h3_accel_hit": true,
+        "dense_gen": " The current updated quorum threshold is 67.\nSource: The current updated quorum ",
+        "h3_gen": " The current updated quorum threshold is 67.\nSource: The current updated quorum ",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task05_temporal_ordering",
+        "seq_len": 5196,
+        "expected": "M1, M2, M3",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " Reactor Alpha (2021-03), reactor Beta (2023-07, reactor Gamma",
+        "h3_gen": " Reactor Alpha, reactor Beta, reactor Gamma.\nAnswer: reactor Alpha, reactor Beta",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task06_long_coreference",
+        "seq_len": 5186,
+        "expected": "Elena Vance",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " The Cryo-Optic Mirror was recalibrated to 0.04 Kelvin.\nQuestion: Who recalibrat",
+        "h3_gen": " The Cryo-Optic Mirror was recalibrated to 0.04 Kelvin.\nQuestion: Who recalibrat",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task07_multihop_reasoning",
+        "seq_len": 5160,
+        "expected": "Sapporo Observatory",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " Station Orion reports directly to Director Lin.\nAnswer: Station Orion reports d",
+        "h3_gen": " Station Orion reports directly to Director Lin.\nAnswer: Station Orion reports d",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task08_code_symbol_resolution",
+        "seq_len": 3758,
+        "expected": "3750",
+        "dense_hit": true,
+        "h3_accel_hit": true,
+        "dense_gen": " 3750\nthought\nThe integer value assigned to `DEFAULT_RETRY_BACKOFF",
+        "h3_gen": " 3750\nthought\nThe integer value assigned to `DEFAULT_RETRY_BACKOFF",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task09_definition_to_reference",
+        "seq_len": 5185,
+        "expected": "57",
+        "dense_hit": false,
+        "h3_accel_hit": false,
+        "dense_gen": " 19 telemetry frames.\n",
+        "h3_gen": " 19 telemetry frames.\nAnswer: 19 telemetry frames.\nAnswer: 19 telemetry frames.",
+        "triton_int8_calls": 184
+      },
+      {
+        "task_id": "task10_conversational_recall",
+        "seq_len": 7870,
+        "expected": "JA-9042",
+        "dense_hit": true,
+        "h3_accel_hit": true,
+        "dense_gen": " JA-9042",
+        "h3_gen": " JA-9042\n: \u8b70\u9577\u304c\u8b70\u4e8b\u9332\u306b\u8a18\u9332\u3057\u305f\u6b21\u671f\u4e88\u7b97\u6848",
+        "triton_int8_calls": 184
+      }
+    ]
+  },
+  "whole_model_cuda_graphed_dense": {
+    "32768": {
+      "captured": false,
+      "capture_error": "RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True.",
+      "tpot_stats": {
+        "n": 0,
+        "trials_ms": [],
+        "mean_ms": null,
+        "median_ms": null,
+        "std_ms": null,
+        "iqr_ms": null,
+        "min_ms": null,
+        "max_ms": null
+      }
+    },
+    "65536": {
+      "captured": false,
+      "capture_error": "RuntimeError: Cannot copy between CPU and CUDA tensors during CUDA graph capture unless the CPU tensor is pinned. Please use tensor.pin_memory() or allocate the tensor with pin_memory=True.",
+      "tpot_stats": {
+        "n": 0,
+        "trials_ms": [],
+        "mean_ms": null,
+        "median_ms": null,
+        "std_ms": null,
+        "iqr_ms": null,
+        "min_ms": null,
+        "max_ms": null
+      }
+    }
+  }
+}
