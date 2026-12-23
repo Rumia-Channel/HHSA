@@ -592,6 +592,456 @@ def _run_f3_qwen35_cross_model_validation(
     return res
 
 
+def _run_f4_expanded_20doc_and_f6_generation(
+    *,
+    model: torch.nn.Module,
+    adapter: Any,
+    profile: Any,
+    tokenizer: Any,
+    idx_stage4: Any,
+    stage4_sha: str,
+    dev_long_v3_path: Path,
+    dev_long_v4_path: Path | None,
+    multilingual_gen_tasks_path: Path | None,
+    out_dir: Path,
+    device: torch.device = torch.device("cuda:0"),
+) -> dict[str, Any]:
+    """Phase F3 (Expanded >=20-doc 32K & 64K) + Phase F6 (Audited Bilingual Generated-Text & Retrieval Suite)."""
+    import gzip
+
+    print("[F4] Building balanced >=20-doc natural evaluation panel (EN lit, EN tech, JA lit, JA tech + v4 Code)...", flush=True)
+    # Collect balanced 20 independent docs from dev_long_v3 (10 EN + 10 JA >= 65536 tok) + 4 independent >=64K Code docs from dev_long_v4!
+    by_dom: dict[str, list[dict[str, Any]]] = {}
+    with gzip.open(dev_long_v3_path, "rt", encoding="utf-8") as fh:
+        for ln in fh:
+            if not ln.strip():
+                continue
+            r = json.loads(ln)
+            if int(r.get("tokens_gemma4", 0)) >= 65536:
+                by_dom.setdefault(f"{r['language']}:{r['domain']}", []).append(r)
+
+    selected_rows: list[dict[str, Any]] = []
+    # 5 en_long_book + 5 en_technical_pdf + 5 ja_literature + 5 ja_technical_pdf = 20 strictly balanced natural docs!
+    for key, quota in [("en:en_long_book", 5), ("en:en_technical_pdf", 5), ("ja:ja_literature", 5), ("ja:ja_technical_pdf", 5)]:
+        selected_rows.extend(by_dom.get(key, [])[:quota])
+
+    # Add up to 4 independent >=64K repository-level Code documents from dev_long_v4 when present!
+    code_rows: list[dict[str, Any]] = []
+    if dev_long_v4_path is not None and dev_long_v4_path.is_file():
+        with gzip.open(dev_long_v4_path, "rt", encoding="utf-8") as fh:
+            for ln in fh:
+                if not ln.strip():
+                    continue
+                r = json.loads(ln)
+                t_g = int((r.get("token_counts_by_model") or {}).get("gemma4", r.get("gemma4_tokens", 0)))
+                if str(r.get("language", "")).lower() == "code" and t_g >= 65536:
+                    code_rows.append(r)
+                    if len(code_rows) >= 4:
+                        break
+    selected_rows.extend(code_rows)
+
+    docs_panel = [
+        {
+            "doc_id": r["doc_id"],
+            "language": str(r.get("language", "en")),
+            "domain": str(r.get("domain", "unknown")),
+            "is_exploratory_request_x_doc": r["doc_id"] in REQUEST_X_EXPLORATORY_DOC_IDS,
+            "input_ids": tokenizer(
+                r["text"], add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt"
+            ).input_ids,
+        }
+        for r in selected_rows
+    ]
+    print(f"  [F4] Selected {len(docs_panel)} independent >=64K docs (natural EN/JA={len(docs_panel)-len(code_rows)}, v4 Code={len(code_rows)})", flush=True)
+
+    eval_tokens = 128
+    expanded_by_len: dict[str, Any] = {}
+    for sl in (32768, 65536):
+        p_len = sl - eval_tokens
+        per_doc_k4096: list[dict[str, Any]] = []
+        per_doc_k2048: list[dict[str, Any]] = []
+        for drec in docs_panel:
+            fids = drec["input_ids"][:, -sl:].to(device)
+            p_ids, s_ids = fids[:, :p_len], fids[:, p_len:sl]
+            dlg, _ = _native_dense_reference_logits(model, fids, eval_tokens=eval_tokens, chunk_size=2048)
+            for k_val, out_list in [(4096, per_doc_k4096), (2048, per_doc_k2048)]:
+                with UnifiedProductionSession(
+                    model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+                    prompt_ids=p_ids, k_budget=k_val, kv_mode="shared_proj_int8",
+                    prefill_design="native_g2_layerwise_release",
+                    graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
+                    use_triton=True, fail_closed_on_graph_error=True,
+                ) as sess:
+                    tf = sess.eval_teacher_forced(s_ids)
+                    par = summarize_logit_parity(tf["logits"], dlg, s_ids)
+                    out_list.append({
+                        "doc_id": drec["doc_id"],
+                        "language": drec["language"],
+                        "domain": drec["domain"],
+                        "is_exploratory_request_x_doc": drec["is_exploratory_request_x_doc"],
+                        "seq_len": sl,
+                        "eval_tokens": eval_tokens,
+                        "prompt_token_sha256": compute_token_ids_sha256(p_ids),
+                        "target_token_sha256": tf["target_token_sha256"],
+                        "executed_on_cuda_graph": tf["executed_on_cuda_graph"],
+                        **par,
+                    })
+            del dlg
+            torch.cuda.empty_cache()
+
+        # Separate EN+JA natural 20-doc verdict from combined (EN+JA+Code) & non-exploratory subset!
+        def _bundle(rows: list[dict[str, Any]]) -> dict[str, Any]:
+            nat_rows = [x for x in rows if x["language"] in ("en", "ja")]
+            fresh_nat = [x for x in nat_rows if not x["is_exploratory_request_x_doc"]]
+            code_only = [x for x in rows if x["language"] == "code"]
+            return {
+                "natural_en_ja_20doc": recompute_multilingual_verdict_from_raw_docs(nat_rows, seed=42, is_dev_screening=True, execution_path_matched=True),
+                "natural_non_exploratory_only": recompute_multilingual_verdict_from_raw_docs(fresh_nat, seed=42, is_dev_screening=True, execution_path_matched=True) if fresh_nat else None,
+                "code_v4_only": recompute_multilingual_verdict_from_raw_docs(code_only, expected_languages=("code",), seed=42, is_dev_screening=True, execution_path_matched=True) if code_only else None,
+                "all_combined": recompute_multilingual_verdict_from_raw_docs(rows, expected_languages=("en", "ja"), seed=42, is_dev_screening=True, execution_path_matched=True),
+                "per_document": rows,
+            }
+
+        expanded_by_len[str(sl)] = {
+            "K_4096": _bundle(per_doc_k4096),
+            "K_2048": _bundle(per_doc_k2048),
+        }
+        for kv in ("K_4096", "K_2048"):
+            v = expanded_by_len[str(sl)][kv]["natural_en_ja_20doc"]["verdict"]
+            print(f"  [F4 EXPANDED S={sl}] {kv} (20 natural EN/JA): mean={v['mean_delta_nll']:+.5f} CI_hi={v['ci95_upper']:+.5f} worst={expanded_by_len[str(sl)][kv]['natural_en_ja_20doc']['worst_doc_delta_nll']:+.5f} verdict={v['verdict']}", flush=True)
+        # Immediate per-length persistence!
+        dump_strict_json(out_dir / f"f4_expanded_20doc_{sl}_REAL.json", expanded_by_len[str(sl)])
+
+    # Phase F6: Audited Bilingual Generated-Text Quality & Retrieval (16 independent docs: 8 EN + 8 JA @ ~8K, Gemma 4 chat template + BOS!)
+    print("[F4-F6] Running Audited 16-Task Bilingual Generation & Retrieval Suite (Dense vs Same-Graph Stage-4 K=4096)...", flush=True)
+    gen_rows: list[dict[str, Any]] = []
+    d_ok = h_ok = 0
+    codes = [
+        "KOBE-4192", "SAPPORO-8374", "ALPHA-6520", "DELTA-2948",
+        "KYOTO-7103", "OSAKA-5826", "SIGMA-3491", "OMEGA-9017",
+    ]
+    eos_ids = [tokenizer.eos_token_id] + ([tokenizer.convert_tokens_to_ids("<end_of_turn>")] if "<end_of_turn>" in tokenizer.get_vocab() else [])
+    en_docs_ret = [d for d in docs_panel if d["language"] == "en"][:8]
+    ja_docs_ret = [d for d in docs_panel if d["language"] == "ja"][:8]
+    for i, code in enumerate(codes):
+        for lg, drec in [("en", en_docs_ret[i % len(en_docs_ret)]), ("ja", ja_docs_ret[i % len(ja_docs_ret)])]:
+            hay = tokenizer.decode(drec["input_ids"][0, :5500], skip_special_tokens=True)
+            frac = 0.15 + 0.10 * i
+            pos = int(len(hay) * frac)
+            if lg == "en":
+                body = hay[:pos] + f"\n[ARCHIVAL RECORD] The verified registry code for this document is {code}.\n" + hay[pos:]
+                msgs = [{"role": "user", "content": f"Read the document carefully and output ONLY the verified registry code.\n\n{body}\n\nVerified registry code:"}]
+            else:
+                body = hay[:pos] + f"\n【保管記録】この文書の確認済み登録コードは {code} です。\n" + hay[pos:]
+                msgs = [{"role": "user", "content": f"以下の文書を読み、確認済み登録コードのみを出力してください。\n\n{body}\n\n確認済み登録コード："}]
+            ct = tokenizer.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, return_tensors="pt")
+            inp = (ct["input_ids"] if (isinstance(ct, dict) or hasattr(ct, "input_ids")) else ct).to(device)
+            p_len_r = int(inp.shape[1])
+
+            # Dense greedy
+            with torch.no_grad():
+                o_d = model.generate(inp, max_new_tokens=20, do_sample=False)
+            gd = tokenizer.decode(o_d[0, p_len_r:], skip_special_tokens=True).strip()
+            del o_d
+
+            # HHSA Stage-4 K=4096 inside CAPTURED Whole-Model CUDA Graph!
+            with UnifiedProductionSession(
+                model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+                prompt_ids=inp, k_budget=4096, kv_mode="shared_proj_int8",
+                prefill_design="native_g2_layerwise_release",
+                graph_mode="whole_model_cuda_graph", max_new_tokens=24,
+                use_triton=True, fail_closed_on_graph_error=True,
+            ) as sess_r:
+                g_out = sess_r.generate_greedy(max_new_tokens=20, eos_token_ids=eos_ids)
+                gh = tokenizer.decode(g_out["generated_token_ids"], skip_special_tokens=True).strip()
+                ran_graph = g_out["executed_on_cuda_graph"]
+            torch.cuda.empty_cache()
+
+            ok_d = code in gd
+            ok_h = code in gh
+            d_ok += int(ok_d)
+            h_ok += int(ok_h)
+            gen_rows.append({
+                "doc_id": drec["doc_id"], "language": lg, "expected": code,
+                "prompt_len": p_len_r, "dense_ok": ok_d, "hhsa_ok": ok_h,
+                "executed_on_cuda_graph": ran_graph,
+                "dense_out": gd[:64], "hhsa_out": gh[:64],
+            })
+
+    n_ret = max(1, len(gen_rows))
+    ret_verdict = evaluate_retrieval_verdict(
+        dense_accuracy_pct=100.0 * d_ok / n_ret,
+        hhsa_accuracy_pct=100.0 * h_ok / n_ret,
+        num_independent_docs=len({r["doc_id"] for r in gen_rows}),
+        chat_template_audited=True,
+        is_exploratory=False,
+    )
+    print(f"  [F4-F6 RETRIEVAL] Dense={d_ok}/{n_ret} ({100*d_ok/n_ret:.1f}%) | HHSA Stage4 K=4096 Graph={h_ok}/{n_ret} ({100*h_ok/n_ret:.1f}%) | verdict={ret_verdict['verdict']}", flush=True)
+    ret_bundle = {
+        "schema": "hhsa_phase_f6_audited_generation_retrieval_v1",
+        "chat_template_audited": True,
+        "bos_token_id": tokenizer.bos_token_id,
+        "eos_token_ids": eos_ids,
+        "checkpoint_sha256": stage4_sha,
+        "retrieval_verdict": ret_verdict,
+        "rows": gen_rows,
+    }
+    dump_strict_json(out_dir / "f4_audited_16doc_generation_retrieval_REAL.json", ret_bundle)
+    return {"expanded_by_length": expanded_by_len, "audited_generation_retrieval": ret_bundle}
+
+
+def _run_f5_stage5_controlled_training_science(
+    *,
+    model: torch.nn.Module,
+    adapter: Any,
+    profile: Any,
+    tokenizer: Any,
+    stage4_ckpt_path: Path,
+    dev_long_v3_path: Path,
+    dev_long_v4_path: Path | None,
+    train_v3_paths: Sequence[Path],
+    train_v4_path: Path,
+    cal_val_v4_path: Path,
+    out_dir: Path,
+    device: torch.device = torch.device("cuda:0"),
+) -> dict[str, Any]:
+    """Phase F4 Controlled Stage-5 Training Science (T0 vs T1 vs T2 vs T3 matched steps & true 64K cal_val_v4!)."""
+    import gzip
+
+    print("[F5] Running Controlled Stage-5 Training Science (T0 frozen vs T1 extra 32K vs T2 64K JA+EN vs T3 mixed JA/EN/Code v4)...", flush=True)
+    fp = compute_backbone_fingerprint(profile)
+    # Collect 4 balanced EN2+JA2 64K eval docs + 2 Code 64K docs for direct transfer & negative-transfer measurement
+    rows_nat = select_stratified_multilingual_records(dev_long_v3_path, per_language_count=2, min_gemma4_tokens=65536, seed=42)
+    eval_docs = [
+        {"doc_id": r["doc_id"], "language": r["language"], "domain": r["domain"], "input_ids": tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids}
+        for r in rows_nat
+    ]
+    if dev_long_v4_path is not None and dev_long_v4_path.is_file():
+        with gzip.open(dev_long_v4_path, "rt", encoding="utf-8") as fh:
+            for ln in fh:
+                r = json.loads(ln)
+                t_g = int((r.get("token_counts_by_model") or {}).get("gemma4", r.get("gemma4_tokens", 0)))
+                if str(r.get("language", "")).lower() == "code" and t_g >= 65536:
+                    eval_docs.append({"doc_id": r["doc_id"], "language": "code", "domain": str(r.get("domain", "code")), "input_ids": tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids})
+                    if sum(1 for x in eval_docs if x["language"] == "code") >= 2:
+                        break
+
+    eval_tokens = 128
+    sl = 65536
+    p_len = sl - eval_tokens
+    dense_refs_64k = {}
+    for drec in eval_docs:
+        fids = drec["input_ids"][:, -sl:].to(device)
+        dlg, _ = _native_dense_reference_logits(model, fids, eval_tokens=eval_tokens, chunk_size=2048)
+        dense_refs_64k[drec["doc_id"]] = dlg.cpu()
+        torch.cuda.empty_cache()
+
+    # Controlled matched budget: 100 optimizer steps across T1, T2, T3!
+    arm_configs = [
+        ("T0_frozen_stage4", [], [], {"en": 0.5, "ja": 0.5, "code": 0.0}),
+        ("T1_extra_32k_legacy", [CurriculumStageSpec("t1_extra_32k", seq_len=32768, max_docs=6, num_sampled_queries=48, steps=100, lr=1.0e-4)], list(train_v3_paths), {"en": 0.5, "ja": 0.5, "code": 0.0}),
+        ("T2_64k_ja_en_v4", [CurriculumStageSpec("t2_64k_ja_en", seq_len=65536, max_docs=6, num_sampled_queries=48, steps=100, lr=1.0e-4)], [train_v4_path] + list(train_v3_paths), {"en": 0.5, "ja": 0.5, "code": 0.0}),
+        ("T3_mixed_ja_en_code_v4", [
+            CurriculumStageSpec("t3_32k_mix", seq_len=32768, max_docs=6, num_sampled_queries=48, steps=40, lr=1.0e-4),
+            CurriculumStageSpec("t3_64k_mix", seq_len=65536, max_docs=6, num_sampled_queries=48, steps=60, lr=8.0e-5),
+        ], [train_v4_path] + list(train_v3_paths), {"ja": 0.35, "en": 0.35, "code": 0.30}),
+    ]
+
+    arm_outputs: dict[str, Any] = {}
+    for arm_name, stages, c_paths, d_mix in arm_configs:
+        idx_arm, _ = load_fail_closed_indexer_checkpoint(
+            stage4_ckpt_path, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+            expected_backbone_fingerprint=fp, expected_full_layers=profile.full_attention_layers,
+            expected_hidden_size=profile.hidden_size, expected_block_size=4, device=device,
+        )
+        curr_rep = None
+        ckpt_info = {"file_sha256": VERIFIED_STAGE4_GEMMA4_SHA256}
+        if stages:
+            curr_rep = run_progressive_long_context_curriculum(
+                model=model, adapter=adapter, profile=profile, tokenizer=tokenizer,
+                indexer=idx_arm, train_corpus_paths=c_paths, cal_val_path=[cal_val_v4_path],
+                work_dir=out_dir / f"f5_work_{arm_name}", stages=stages,
+                domain_mixture=d_mix, cal_val_seq_len=65536, seed=42, device=device,
+            )
+            ckpt_out = out_dir / f"phase_f_gemma4_{arm_name}.pt"
+            ckpt_info = save_stage_checkpoint_with_provenance(
+                out_path=ckpt_out, indexer=idx_arm, profile=profile, backbone_fingerprint=fp,
+                stage_tag=arm_name, parent_checkpoint_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+                curriculum_report=curr_rep, seed=42,
+            )
+
+        # Evaluate SAME-GRAPH Stage-5 candidate at 64K K=4096 across EN, JA, and Code!
+        doc_rows = []
+        for drec in eval_docs:
+            fids = drec["input_ids"][:, -sl:].to(device)
+            p_ids, s_ids = fids[:, :p_len], fids[:, p_len:sl]
+            with UnifiedProductionSession(
+                model=model, adapter=adapter, profile=profile, indexer=idx_arm,
+                prompt_ids=p_ids, k_budget=4096, kv_mode="shared_proj_int8",
+                prefill_design="native_g2_layerwise_release",
+                graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
+                use_triton=True, fail_closed_on_graph_error=True,
+            ) as sess:
+                tf = sess.eval_teacher_forced(s_ids)
+                par = summarize_logit_parity(tf["logits"], dense_refs_64k[drec["doc_id"]].to(device), s_ids)
+                doc_rows.append({
+                    "doc_id": drec["doc_id"], "language": drec["language"], "domain": drec["domain"],
+                    "seq_len": sl, "eval_tokens": eval_tokens,
+                    "target_token_sha256": tf["target_token_sha256"],
+                    "executed_on_cuda_graph": tf["executed_on_cuda_graph"],
+                    **par,
+                })
+            torch.cuda.empty_cache()
+
+        nat_rows = [r for r in doc_rows if r["language"] in ("en", "ja")]
+        code_rows = [r for r in doc_rows if r["language"] == "code"]
+        nat_v = recompute_multilingual_verdict_from_raw_docs(nat_rows, seed=42, is_dev_screening=True, execution_path_matched=True)
+        code_v = recompute_multilingual_verdict_from_raw_docs(code_rows, expected_languages=("code",), seed=42, is_dev_screening=True, execution_path_matched=True) if code_rows else None
+        arm_outputs[arm_name] = {
+            "checkpoint_info": ckpt_info,
+            "curriculum_report": curr_rep,
+            "eval_64k_k4096_natural_en_ja": nat_v,
+            "eval_64k_k4096_code": code_v,
+            "per_document": doc_rows,
+        }
+        print(
+            f"  [F5 {arm_name:24s}] 64K K=4096 Nat mean={nat_v['mean_delta_nll']:+.5f} CI_hi={nat_v['verdict']['ci95_upper']:+.5f} "
+            f"| Code mean={(code_v['mean_delta_nll'] if code_v else 0.0):+.5f} | cal_val_S={(curr_rep['cal_val_actual_seq_len'] if curr_rep else 0)}",
+            flush=True,
+        )
+        del idx_arm
+        torch.cuda.empty_cache()
+
+    res = {"schema": "hhsa_phase_f4_stage5_controlled_training_science_v1", "arms": arm_outputs}
+    dump_strict_json(out_dir / "f5_stage5_controlled_training_science_REAL.json", res)
+    return res
+
+
+def _run_f6_fresh_process_memory_audit(
+    *,
+    stage4_ckpt_path: Path,
+    dev_long_v3_path: Path,
+    out_dir: Path,
+) -> dict[str, Any]:
+    """Phase F8: Spawn fresh isolated OS subprocesses measuring Dense vs Stage-4 K=4096 + Native Prefill G2 memory."""
+    print("[F6] Running Independent Fresh-Process Memory Audit (Dense vs Stage-4 K=4096 + Native Prefill G2 @ 64K)...", flush=True)
+    worker_code = r'''
+import gzip, json, os, subprocess, sys, torch
+from pathlib import Path
+from transformers import AutoModelForImageTextToText, AutoTokenizer
+from hhsa.adapters.hybrid import Gemma4Adapter
+from hhsa.core.architecture_discovery import discover_architecture
+from hhsa.core.checkpoint_provenance import VERIFIED_STAGE4_GEMMA4_SHA256, load_fail_closed_indexer_checkpoint
+from hhsa.core.indexer_curriculum import compute_backbone_fingerprint
+from hhsa.core.unified_production_runner import UnifiedProductionSession
+
+arm = sys.argv[1]
+ckpt_p = Path(sys.argv[2])
+dev_p = Path(sys.argv[3])
+dev = torch.device("cuda:0")
+pid = os.getpid()
+
+def _query_nvml_pid(target_pid):
+    try:
+        out = subprocess.check_output(
+            ["nvidia-smi", "--query-compute-apps=pid,used_gpu_memory", "--format=csv,noheader,nounits"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        rows = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        for ln in rows:
+            parts = [p.strip() for p in ln.split(",")]
+            if parts and parts[0].isdigit() and int(parts[0]) == target_pid:
+                return {"pid_visible": True, "pid": target_pid, "nvml_process_mib": float(parts[1])}
+        return {"pid_visible": False, "pid": target_pid, "raw_compute_apps": rows}
+    except Exception as e:
+        return {"pid_visible": False, "pid": target_pid, "error": str(e)}
+
+g_repo = "google/gemma-4-12B-it-qat-q4_0-unquantized"
+g_rev = "b6ed86275a6a5735884e208bfed95b445a684ca2"
+model = AutoModelForImageTextToText.from_pretrained(g_repo, revision=g_rev, attn_implementation="sdpa", dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev}).eval()
+tok = AutoTokenizer.from_pretrained(g_repo, revision=g_rev)
+weights_mib = round(torch.cuda.memory_allocated(dev) / (1024**2), 2)
+prof = discover_architecture(model)
+with gzip.open(dev_p, "rt", encoding="utf-8") as fh:
+    rec = json.loads(fh.readline())
+pids = tok(rec["text"], add_special_tokens=False, truncation=True, max_length=65408, return_tensors="pt").input_ids.to(dev)
+torch.cuda.reset_peak_memory_stats(dev)
+
+if arm == "dense_native":
+    with torch.no_grad():
+        o = model(input_ids=pids, use_cache=True)
+        past = o.past_key_values
+        nxt = o.logits[:, -1:, :].argmax(-1)
+        for _ in range(128):
+            o = model(input_ids=nxt, past_key_values=past, use_cache=True)
+            past = o.past_key_values
+            nxt = o.logits[:, -1:, :].argmax(-1)
+    nvml = _query_nvml_pid(pid)
+    res = {
+        "arm": arm, "os_pid": pid, "allocator_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "default"),
+        "backbone_weights_mib": weights_mib,
+        "post_128gen_allocated_mib": round(torch.cuda.memory_allocated(dev)/(1024**2), 2),
+        "peak_allocated_mib": round(torch.cuda.max_memory_allocated(dev)/(1024**2), 2),
+        "peak_reserved_mib": round(torch.cuda.max_memory_reserved(dev)/(1024**2), 2),
+        "nvml_pid_probe": nvml,
+    }
+else:
+    ad = Gemma4Adapter()
+    fp = compute_backbone_fingerprint(prof)
+    idx, _ = load_fail_closed_indexer_checkpoint(
+        ckpt_p, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+        expected_backbone_fingerprint=fp, expected_full_layers=prof.full_attention_layers,
+        expected_hidden_size=prof.hidden_size, expected_block_size=4, device=dev,
+    )
+    idx_mib = round((torch.cuda.memory_allocated(dev) / (1024**2)) - weights_mib, 2)
+    pmode = "native_g2_layerwise_release" if arm == "hhsa_stage4_k4096_g2_graph" else "streaming_bounded_staging"
+    with UnifiedProductionSession(
+        model=model, adapter=ad, profile=prof, indexer=idx, prompt_ids=pids,
+        k_budget=4096, kv_mode="shared_proj_int8", prefill_design=pmode,
+        graph_mode="whole_model_cuda_graph", max_new_tokens=160, use_triton=True, fail_closed_on_graph_error=True,
+    ) as sess:
+        kv_aud = sess.sc.audit_memory_ownership() if sess.sc is not None else {}
+        g_out = sess.generate_greedy(max_new_tokens=128, eos_token_ids=())
+        nvml = _query_nvml_pid(pid)
+        res = {
+            "arm": arm, "os_pid": pid, "allocator_conf": os.environ.get("PYTORCH_CUDA_ALLOC_CONF", "default"),
+            "backbone_weights_mib": weights_mib, "indexer_weights_mib": idx_mib,
+            "physical_kv_mib": round(kv_aud.get("total_active_bytes", 0)/(1024**2), 2),
+            "graph_memory_ownership": sess.graph_memory_ownership,
+            "executed_on_cuda_graph": g_out["executed_on_cuda_graph"],
+            "post_128gen_allocated_mib": round(torch.cuda.memory_allocated(dev)/(1024**2), 2),
+            "peak_allocated_mib": round(torch.cuda.max_memory_allocated(dev)/(1024**2), 2),
+            "peak_reserved_mib": round(torch.cuda.max_memory_reserved(dev)/(1024**2), 2),
+            "nvml_pid_probe": nvml,
+        }
+print("FRESH_MEM_JSON:" + json.dumps(res), flush=True)
+'''
+    results = {}
+    env = dict(os.environ)
+    env["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
+    for arm in ("dense_native", "hhsa_stage4_k4096_g2_graph"):
+        cp = subprocess.run(
+            [sys.executable, "-c", worker_code, arm, str(stage4_ckpt_path), str(dev_long_v3_path)],
+            env=env, capture_output=True, text=True, check=False,
+        )
+        parsed = None
+        for ln in cp.stdout.splitlines():
+            if ln.startswith("FRESH_MEM_JSON:"):
+                parsed = json.loads(ln[len("FRESH_MEM_JSON:"):])
+        results[arm] = parsed if parsed is not None else {"error": cp.stderr[-800:], "returncode": cp.returncode}
+        print(f"  [F6 FRESH MEM] {arm}: {results[arm]}", flush=True)
+
+    pid_vis = all(bool((v.get("nvml_pid_probe") or {}).get("pid_visible", False)) for v in results.values() if isinstance(v, dict))
+    bundle = {
+        "schema": "hhsa_phase_f8_fresh_process_memory_v1",
+        "goal4_pid_scoped_nvml_available": pid_vis,
+        "goal4_verdict": "GPU_VERIFIED" if pid_vis else "INCONCLUSIVE",
+        "arms": results,
+    }
+    dump_strict_json(out_dir / "f6_fresh_process_memory_audit_REAL.json", bundle)
+    return bundle
+
+
 def run_phase_f_cpu_dry_run(out_dir: Path) -> dict[str, Any]:
     """Full CPU verification gate for Phase F runner (schedule, fail-closed checks, canonical verdicts)."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -608,7 +1058,11 @@ def main() -> None:
     ap.add_argument("--stage4-ckpt", type=Path, default=None)
     ap.add_argument("--qwen-ckpt", type=Path, default=None)
     ap.add_argument("--dev-long-v3", type=Path, default=Path("data/dev_long_v3/dev_long_v3.jsonl.gz"))
-    ap.add_argument("--units", type=str, default="f1,f2,f3,f4,f5,f6")
+    ap.add_argument("--dev-long-v4", type=Path, default=Path("data/dev_long_v4/dev_long_v4.jsonl.gz"))
+    ap.add_argument("--train-v4", type=Path, default=Path("data/train_corpus_v4/train_fit.jsonl.gz"))
+    ap.add_argument("--cal-val-v4", type=Path, default=Path("data/calibration_corpus_v4/cal_val.jsonl.gz"))
+    ap.add_argument("--gen-tasks-v1", type=Path, default=Path("data/multilingual_generation_v1/tasks.jsonl.gz"))
+    ap.add_argument("--units", type=str, default="f2,f1,f3,f4,f5,f6")
     args = ap.parse_args()
 
     if args.dry_run_cpu:
@@ -628,28 +1082,30 @@ def main() -> None:
     if args.stage4_ckpt is None or args.stage0_ckpt is None or args.qwen_ckpt is None:
         raise CheckpointProvenanceError("All three verified production checkpoints (--stage0-ckpt, --stage4-ckpt, --qwen-ckpt) MUST be explicitly provided.")
 
-    print(f"[PHASE F] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]}...", flush=True)
-    model = AutoModelForImageTextToText.from_pretrained(
-        GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
-        dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
-    ).eval()
-    tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
-    prof = discover_architecture(model)
-    ad = Gemma4Adapter()
-    fp = compute_backbone_fingerprint(prof)
+    def _load_gemma4_and_ckpts():
+        print(f"[PHASE F] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]}...", flush=True)
+        m = AutoModelForImageTextToText.from_pretrained(
+            GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
+            dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
+        ).eval()
+        t = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
+        p = discover_architecture(m)
+        a = Gemma4Adapter()
+        fp_g = compute_backbone_fingerprint(p)
+        s0, m0 = load_fail_closed_indexer_checkpoint(
+            args.stage0_ckpt, expected_file_sha256=VERIFIED_STAGE0_GEMMA4_SHA256,
+            expected_backbone_fingerprint=fp_g, expected_full_layers=p.full_attention_layers,
+            expected_hidden_size=p.hidden_size, expected_block_size=4, device=dev,
+        )
+        s4, m4 = load_fail_closed_indexer_checkpoint(
+            args.stage4_ckpt, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+            expected_backbone_fingerprint=fp_g, expected_full_layers=p.full_attention_layers,
+            expected_hidden_size=p.hidden_size, expected_block_size=4, device=dev,
+        )
+        print(f"[PHASE F] Verified Stage-0 ({m0['file_sha256'][:12]}) & Stage-4 ({m4['file_sha256'][:12]}) fail-closed!", flush=True)
+        return m, t, p, a, s0, m0, s4, m4
 
-    idx_s0, meta_s0 = load_fail_closed_indexer_checkpoint(
-        args.stage0_ckpt, expected_file_sha256=VERIFIED_STAGE0_GEMMA4_SHA256,
-        expected_backbone_fingerprint=fp, expected_full_layers=prof.full_attention_layers,
-        expected_hidden_size=prof.hidden_size, expected_block_size=4, device=dev,
-    )
-    idx_s4, meta_s4 = load_fail_closed_indexer_checkpoint(
-        args.stage4_ckpt, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
-        expected_backbone_fingerprint=fp, expected_full_layers=prof.full_attention_layers,
-        expected_hidden_size=prof.hidden_size, expected_block_size=4, device=dev,
-    )
-    print(f"[PHASE F] Verified Stage-0 ({meta_s0['file_sha256'][:12]}) & Stage-4 ({meta_s4['file_sha256'][:12]}) fail-closed!", flush=True)
-
+    model, tok, prof, ad, idx_s0, meta_s0, idx_s4, meta_s4 = _load_gemma4_and_ckpts()
     rows4 = select_stratified_multilingual_records(args.dev_long_v3, per_language_count=2, min_gemma4_tokens=65536, seed=42)
     docs4 = [
         {
@@ -659,6 +1115,16 @@ def main() -> None:
         for r in rows4
     ]
 
+    # PRIORITY 3 FIRST (~4 min): Native Prefill G0-G4 + Actual Measured E2E (also verifies G2 fast path for F1/F4/F5!)
+    if "f2" in requested:
+        f2_res = _run_f2_native_prefill_benchmark(
+            model=model, adapter=ad, profile=prof, idx_stage4=idx_s4,
+            prompt_ids_64k=docs4[0]["input_ids"], lengths=(32768, 65536),
+            e2e_out_tokens=(32, 128, 512, 1024), device=dev,
+        )
+        dump_strict_json(out_dir / "f2_native_prefill_g0_to_g4_REAL.json", f2_res)
+
+    # PRIORITY 1 & 2 (~11 min): Primary Production Baseline — Stage-4 SAME-GRAPH TPOT + Quality + 128-tok Parity @ 32K & 64K!
     if "f1" in requested:
         for sl in (32768, 65536):
             f1_res = _run_f1_production_baseline_single_length(
@@ -671,21 +1137,54 @@ def main() -> None:
             )
             dump_strict_json(out_dir / f"f1_stage4_unified_prod_{sl}_REAL.json", f1_res)
 
-    if "f2" in requested:
-        f2_res = _run_f2_native_prefill_benchmark(
-            model=model, adapter=ad, profile=prof, idx_stage4=idx_s4,
-            prompt_ids_64k=docs4[0]["input_ids"], lengths=(32768, 65536),
-            e2e_out_tokens=(32, 128, 512, 1024), device=dev,
-        )
-        dump_strict_json(out_dir / "f2_native_prefill_g0_to_g4_REAL.json", f2_res)
-
-    # Free Gemma 4 before mandatory reserved Qwen3.5-9B window so VRAM is 100% clean!
+    # PRIORITY 4 MANDATORY RESERVED WINDOW (~8 min): Qwen3.5-9B Cross-Architecture Transfer (NEVER STARVED!)
     if "f3" in requested:
         del model, idx_s0, idx_s4
         gc.collect()
         torch.cuda.empty_cache()
         _run_f3_qwen35_cross_model_validation(
             qwen_ckpt_path=args.qwen_ckpt, dev_long_path=args.dev_long_v3, out_dir=out_dir, device=dev
+        )
+        if "f4" in requested or "f5" in requested:
+            model, tok, prof, ad, idx_s0, meta_s0, idx_s4, meta_s4 = _load_gemma4_and_ckpts()
+
+    # PRIORITY 5 (~10 min): Expanded >=20-Doc Natural + v4 Code Evaluation @ 32K & 64K + Audited F6 Bilingual Generation!
+    if "f4" in requested:
+        _run_f4_expanded_20doc_and_f6_generation(
+            model=model, adapter=ad, profile=prof, tokenizer=tok,
+            idx_stage4=idx_s4, stage4_sha=meta_s4["file_sha256"],
+            dev_long_v3_path=args.dev_long_v3,
+            dev_long_v4_path=(args.dev_long_v4 if args.dev_long_v4.is_file() else None),
+            multilingual_gen_tasks_path=(args.gen_tasks_v1 if args.gen_tasks_v1.is_file() else None),
+            out_dir=out_dir, device=dev,
+        )
+
+    # PRIORITY 6 (~12 min): Controlled Stage-5 Training Science (T0 vs T1 vs T2 vs T3 matched steps w/ true 64K cal_val_v4!)
+    if "f5" in requested:
+        _run_f5_stage5_controlled_training_science(
+            model=model, adapter=ad, profile=prof, tokenizer=tok,
+            stage4_ckpt_path=args.stage4_ckpt,
+            dev_long_v3_path=args.dev_long_v3,
+            dev_long_v4_path=(args.dev_long_v4 if args.dev_long_v4.is_file() else None),
+            train_v3_paths=[
+                Path("data/train_corpus_v3/train_fit.jsonl.gz"),
+                Path("data/train_corpus_v3_1/train_fit_v3_1_long.jsonl.gz"),
+            ],
+            train_v4_path=args.train_v4,
+            cal_val_v4_path=args.cal_val_v4,
+            out_dir=out_dir, device=dev,
+        )
+
+    # PHASE F8 (~4 min): Independent Fresh-Process Memory Audit (must free parent GPU memory first!)
+    if "f6" in requested:
+        try:
+            del model, idx_s0, idx_s4
+        except Exception:
+            pass
+        gc.collect()
+        torch.cuda.empty_cache()
+        _run_f6_fresh_process_memory_audit(
+            stage4_ckpt_path=args.stage4_ckpt, dev_long_v3_path=args.dev_long_v3, out_dir=out_dir
         )
 
     dump_strict_json(
