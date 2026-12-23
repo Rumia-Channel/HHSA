@@ -29,7 +29,12 @@ import torch.nn.functional as F
 from hhsa.cache.universal_static_cache import UniversalStaticCache
 from hhsa.kernels.triton_d512_kivi_shared_kv import apply_proportional_rope
 
-PrefillDesign = Literal["eager_compressed_ref", "streaming_tiled_compressed", "streaming_bounded_staging"]
+PrefillDesign = Literal[
+    "eager_compressed_ref",
+    "streaming_tiled_compressed",
+    "streaming_bounded_staging",
+    "streaming_tiled_16head_repeat_kv",
+]
 
 
 def tiled_online_softmax_compressed_prefill(
@@ -230,6 +235,97 @@ class BoundedPrefillStagingBuffer:
         return F.scaled_dot_product_attention(
             q_chunk, k_hist, v_hist, attn_mask=mask, scale=float(scaling), enable_gqa=(n_rep > 1),
         )
+
+    def append_and_attend_tiled_16head_repeat_kv(
+        self,
+        *,
+        q_chunk: torch.Tensor,   # [B, Hq, Tq, D]
+        k_chunk: torch.Tensor,   # [B, Hkv, Tq, D]
+        v_chunk: torch.Tensor,   # [B, Hkv, Tq, D]
+        scaling: float,
+        tile_size: int = 4096,
+    ) -> torch.Tensor:
+        """Phase E9 Design F: 4K-Tiled Full-Head (`Hq=16`) `repeat_kv` CUTLASS MemEff Attention with Exact LSE Merge!
+
+        Solves Phase D `M1`'s 2-head `pack_gqa` SM under-utilization (`31.56s` vs Dense `10.30s`):
+          - Expands `repeat_kv` ONLY on a bounded `tile_size=4096` slice (`4096 * 16 * 512 * 2 B = 64 MiB` peak!)
+            instead of materializing a `1,024 MiB` full-64K repeated KV tensor!
+          - Launches all `Hq = 16` heads in parallel inside `_scaled_dot_product_efficient_attention`
+            (`attn_bias=None`, `enable_gqa=False`) -> full 132-SM H100 occupancy targeting `<= 1.15x` Native Dense!
+        """
+        b, hq, tq, d = q_chunk.shape
+        hkv = int(k_chunk.shape[1])
+        n_rep = hq // hkv
+        past = int(self.length)
+        end = past + tq
+        if end > int(self.k_buf.shape[2]):
+            raise ValueError(f"BoundedPrefillStagingBuffer overflow: {end} > {int(self.k_buf.shape[2])}")
+
+        self.k_buf[:, :, past:end, :].copy_(k_chunk.to(device=self.k_buf.device, dtype=self.k_buf.dtype))
+        self.v_buf[:, :, past:end, :].copy_(v_chunk.to(device=self.v_buf.device, dtype=self.v_buf.dtype))
+        self.length = end
+
+        if past == 0:
+            kc_e = self.k_buf[:, :, :end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.k_buf[:, :, :end, :]
+            vc_e = self.v_buf[:, :, :end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.v_buf[:, :, :end, :]
+            return F.scaled_dot_product_attention(q_chunk, kc_e, vc_e, is_causal=True, scale=float(scaling))
+
+        if q_chunk.is_cuda and hasattr(torch.ops.aten, "_scaled_dot_product_efficient_attention"):
+            q_c = q_chunk.contiguous()
+            # Start running LSE from the current causal chunk [past:end] (16 heads!)
+            kc_e = self.k_buf[:, :, past:end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.k_buf[:, :, past:end, :]
+            vc_e = self.v_buf[:, :, past:end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.v_buf[:, :, past:end, :]
+            out_run, lse_c_raw, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+                q_c, kc_e, vc_e, None, True, 0.0, True, scale=float(scaling),
+            )
+            out_acc = out_run.float()
+            lse_run = lse_c_raw[:, :, :tq].unsqueeze(-1).float()
+
+            # Stream historical [0..past] in bounded tile_size (4K) 16-head tiles -> exact online LSE merge!
+            ts = max(512, int(tile_size))
+            for t0 in range(0, past, ts):
+                t1 = min(past, t0 + ts)
+                kt = self.k_buf[:, :, t0:t1, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.k_buf[:, :, t0:t1, :]
+                vt = self.v_buf[:, :, t0:t1, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.v_buf[:, :, t0:t1, :]
+                out_t, lse_t_raw, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+                    q_c, kt, vt, None, True, 0.0, False, scale=float(scaling),
+                )
+                lse_t = lse_t_raw[:, :, :tq].unsqueeze(-1).float()
+                m_new = torch.maximum(lse_run, lse_t)
+                w_old = torch.exp(lse_run - m_new)
+                w_new = torch.exp(lse_t - m_new)
+                denom = w_old + w_new
+                out_acc = (w_old * out_acc + w_new * out_t.float()) / denom
+                lse_run = m_new + torch.log(denom)
+            return out_acc.to(q_chunk.dtype)
+
+        # Exact CPU fallback (identical online LSE across tiles!)
+        qf = q_chunk.float() * float(scaling)
+        q_pos = torch.arange(past, end, device=q_chunk.device, dtype=torch.long).view(1, 1, tq, 1)
+        m_run = torch.full((b, hq, tq, 1), -float("inf"), device=q_chunk.device, dtype=torch.float32)
+        l_run = torch.zeros((b, hq, tq, 1), device=q_chunk.device, dtype=torch.float32)
+        acc = torch.zeros((b, hq, tq, d), device=q_chunk.device, dtype=torch.float32)
+        ts = max(64, int(tile_size))
+        for t0 in range(0, end, ts):
+            t1 = min(end, t0 + ts)
+            kt = self.k_buf[:, :, t0:t1, :].float()
+            vt = self.v_buf[:, :, t0:t1, :].float()
+            if n_rep > 1:
+                kt = kt.repeat_interleave(n_rep, dim=1)
+                vt = vt.repeat_interleave(n_rep, dim=1)
+            sc = torch.matmul(qf, kt.transpose(-1, -2))
+            if t1 > past:
+                kp = torch.arange(t0, t1, device=q_chunk.device, dtype=torch.long).view(1, 1, 1, t1 - t0)
+                sc = sc.masked_fill(kp > q_pos, -float("inf"))
+            tm = sc.amax(dim=-1, keepdim=True)
+            m_new = torch.maximum(m_run, tm)
+            m_safe = torch.where(torch.isfinite(m_new), m_new, torch.zeros_like(m_new))
+            eo = torch.exp(torch.where(torch.isfinite(m_run), m_run - m_safe, torch.full_like(m_run, -float("inf"))))
+            pe = torch.where(torch.isfinite(sc), torch.exp(sc - m_safe), torch.zeros_like(sc))
+            l_run = l_run * eo + pe.sum(dim=-1, keepdim=True)
+            acc = acc * eo + torch.matmul(pe, vt)
+            m_run = m_new
+        return (acc / l_run.clamp_min(1e-12)).to(q_chunk.dtype)
 
 
 def capture_cuda_allocator_diagnostics(device: torch.device | str = "cuda:0") -> dict[str, Any]:

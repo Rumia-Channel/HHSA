@@ -540,9 +540,11 @@ class UniversalSparseAttentionBackend:
         self.kernel_ledger: KernelInvocationLedger = KernelInvocationLedger()
         self.graph_decode_active: bool = False
         self.graph_dense_bf16_mode: bool = False
+        self.graph_dense_variant: str = "splitk_triton_d512_graph"  # Phase E1: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
         self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
+        self._splitk_dense_workspaces: dict[tuple[int, int, int], Any] = {}
         self.prefill_mode: str = "streaming_bounded_staging"  # Phase D2: "eager_compressed_ref" | "streaming_tiled_compressed" | "streaming_bounded_staging"
         self._prefill_staging_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
         self._prefill_staging_len: dict[int, int] = {}
@@ -778,7 +780,7 @@ class UniversalSparseAttentionBackend:
                 silent_fallback = True
                 fallback_reason = f"layer_{l_idx}_lacks_d512_k_eq_v"
 
-        # Phase D1 Graph-Compatible Native Dense BF16 control (apples-to-apples Whole-Model CUDA Graph vs HHSA!)
+        # Phase D1/E1 Graph-Compatible Strong Native Dense BF16 controls (packed_q | repeat_kv | Split-K Triton D=512!)
         if (
             self.graph_decode_active
             and self.graph_dense_bf16_mode
@@ -793,18 +795,39 @@ class UniversalSparseAttentionBackend:
             st["k"].index_copy_(2, slot, k_in.to(device=st["k"].device, dtype=st["k"].dtype))
             st["v"].index_copy_(2, slot, v_in.to(device=st["v"].device, dtype=st["v"].dtype))
             cap = int(st["k"].shape[2])
+            n_rep = hq // hkv
+            if self.graph_dense_variant == "splitk_triton_d512_graph":
+                from hhsa.kernels.strong_dense_baselines import SplitKDenseWorkspace, splitk_triton_dense_gqa_decode
+
+                sk_key = (hkv, hq, d)
+                sk_ws = self._splitk_dense_workspaces.get(sk_key)
+                if sk_ws is None:
+                    sk_ws = SplitKDenseWorkspace.allocate(
+                        num_kv_heads=hkv, num_q_heads=hq, head_dim=d,
+                        num_splits=(64 if q.is_cuda else 4), device=q.device, dtype=q.dtype,
+                    )
+                    self._splitk_dense_workspaces[sk_key] = sk_ws
+                out_d = splitk_triton_dense_gqa_decode(
+                    q=q, k_buf=st["k"], v_buf=st["v"], device_pos=slot,
+                    scaling=float(inputs.scaling), workspace=sk_ws,
+                )
+                return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": "splitk_triton_d512_graph"})
+
             pgrid = self._graph_dense_pos_grid.get(cap)
             if pgrid is None or pgrid.device != q.device:
                 pgrid = torch.arange(cap, device=q.device, dtype=torch.long)
                 self._graph_dense_pos_grid[cap] = pgrid
-            n_rep = hq // hkv
-            # Additive float mask + zero-copy pack_gqa -> fast CUTLASS MemEff/CuDNN Dense BF16 attention inside CUDA Graph!
             amask = torch.where(pgrid <= slot, torch.zeros((), device=q.device, dtype=q.dtype), torch.full((), -1e4, device=q.device, dtype=q.dtype)).view(1, 1, 1, cap)
-            if q.is_cuda and d > 256 and n_rep > 1:
+            if self.graph_dense_variant == "repeat_kv_masked_graph" and n_rep > 1:
+                out_d = F.scaled_dot_product_attention(
+                    q, st["k"].repeat_interleave(n_rep, dim=1), st["v"].repeat_interleave(n_rep, dim=1),
+                    attn_mask=amask, scale=float(inputs.scaling),
+                )
+            elif q.is_cuda and d > 256 and n_rep > 1:
                 out_d = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), st["k"], st["v"], attn_mask=amask, scale=float(inputs.scaling)).view(1, hq, 1, d)
             else:
                 out_d = F.scaled_dot_product_attention(q, st["k"], st["v"], attn_mask=amask, scale=float(inputs.scaling), enable_gqa=(n_rep > 1))
-            return AttentionOutput(output=out_d, diagnostics={"graph_dense_bf16_mode": True})
+            return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": self.graph_dense_variant})
 
         # Phase D1 TRUE WHOLE-MODEL CUDA GRAPH DECODE PATH (ZERO frozen Python tk, ZERO .item(), ZERO host sync!)
         if (
@@ -1040,12 +1063,9 @@ class UniversalSparseAttentionBackend:
                     tq > 1
                     and k_budget >= tk
                     and inputs.all_valid_mask
-                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed")
+                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed", "streaming_tiled_16head_repeat_kv")
                 ):
-                    # Phase D2 Streaming Dense Prefill (Designs C & E):
-                    #   - ZERO 128x full-history FP32 re-dequantization!
-                    #   - ZERO +9,760 MiB varying-size allocator fragmentation!
-                    #   - Simultaneously builds Incremental Block Indexer cache incrementally!
+                    # Phase D2/E9 Streaming Dense Prefill (Designs C, E, F)
                     l_calls = o_calls = pq_calls = pk_calls = 0
                     exec_sc = self.requested_scorer
                     if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
@@ -1068,7 +1088,7 @@ class UniversalSparseAttentionBackend:
                                 ic.rollback_to_block_boundary(0)
                         ic.append_keys(l_idx, k_new)
                         pk_calls = 1
-                    if self.prefill_mode == "streaming_bounded_staging":
+                    if self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_16head_repeat_kv"):
                         from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
 
                         sbuf = self._prefill_staging_kv.get(l_idx)
@@ -1078,10 +1098,16 @@ class UniversalSparseAttentionBackend:
                                 head_dim=d, device=q.device, dtype=q.dtype,
                             )
                             self._prefill_staging_kv[l_idx] = sbuf
-                        out = sbuf.append_and_attend_native_flash(
-                            q_chunk=q, k_chunk=k_in, v_chunk=v_in, scaling=float(inputs.scaling),
-                        )
-                        actual_path = f"phase_d2_streaming_bounded_staging_int{bits}"
+                        if self.prefill_mode == "streaming_tiled_16head_repeat_kv":
+                            out = sbuf.append_and_attend_tiled_16head_repeat_kv(
+                                q_chunk=q, k_chunk=k_in, v_chunk=v_in, scaling=float(inputs.scaling), tile_size=4096,
+                            )
+                            actual_path = f"phase_e9_streaming_tiled_16head_int{bits}"
+                        else:
+                            out = sbuf.append_and_attend_native_flash(
+                                q_chunk=q, k_chunk=k_in, v_chunk=v_in, scaling=float(inputs.scaling),
+                            )
+                            actual_path = f"phase_d2_streaming_bounded_staging_int{bits}"
                     else:
                         from hhsa.kernels.streaming_prefill import tiled_online_softmax_compressed_prefill
 

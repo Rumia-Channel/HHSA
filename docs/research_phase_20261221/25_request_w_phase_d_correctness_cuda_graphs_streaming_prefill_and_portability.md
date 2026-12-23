@@ -199,3 +199,14 @@ All artifacts locally verified under `runs/phase23_request_w_20261223/h100_phase
 | `part2_closure.log` | `5.1 KB` | `cd52d09f73bf9de3` | Full `M2` apples-to-apples Graphed Dense vs Graphed HHSA (`2.171× @ 32K`, `3.430× @ 64K`, `3.200× @ K=2048`) |
 | `phase_d_qwen35_9b_indexer_N2a_T2_r4.pt` | `33 MB` | `f01be978bf77ab10` | Genuine trained `Qwen3.5-9B` `N2a+T2 r=4` Indexer (`val_kl=1.0348`; uploaded to HF, gitignored) |
 | `../pytest_request_w_junit.xml` | `16 KB` | Committed | Full `75 passed, 1 skipped` CPU Pre-GPU Gate JUnit XML |
+
+---
+
+## 9. Request X Independent Review Scientific Corrections (Added 2026-12-23)
+
+1. **2.1 CUDA Graph Parity Scope:** In `P1` (`p1_whole_model_cuda_graph_verification.json`), `257` steps were replayed (`2051 → 2308`), while eager parity (`parity_vs_eager_32_steps`) was documented for **steps `1..32` only** (NOT all 257 steps). Phase E adds full streamed every-step parity verification across `1, 7, 32, 128, 257, 512` steps.
+2. **2.2 Formal Protocol Distinction (`M2`):** The `M2` apples-to-apples Graphed Dense vs Graphed HHSA run used `warmup_trials = 2` (`gen128 / repeat5 / warmup2`) and is therefore classified as a **diagnostic run** rather than strict `gen128 / repeat5 / warmup3` formal protocol; Phase E restores `warmup_trials = 3` and persists each context length atomically before starting the next.
+3. **2.3 Configuration Parity Gap:** Phase D still executed quality (eager teacher-forced `tq=1`), speed (Whole-Model CUDA Graph), and memory (random prompt, eager 16-token decode) on partially distinct runners; Phase E unifies all five under `UnifiedProductionRunner` including graph-private memory pool measurement.
+4. **2.4 Total Peak VRAM Verdict (`Goal 4`):** While PID-scoped NVML process memory remains unavailable (`NOT_MEASURED`), Goal 4 formally remains **`INCONCLUSIVE`** (PyTorch `peak_allocated` and `peak_reserved` reductions are valid separate metrics, and Design C Tiled memory measurements are never combined with Design E Streaming speed claims).
+5. **2.5 Retrieval & 2.6 Sparse-Prefill Scope:** The `4/10` synthetic retrieval match (`P3B`) is **exploratory screening only** (not formal `<= 2pp` non-inferiority). The reversal between sparse-prefill negative ΔNLL and dense-prefill positive ΔNLL remains an open hypothesis pending Phase E4's controlled 6-arm prefill × decode factorial. The original quality gate (**`Mean ΔNLL <= +0.03`**, **`Paired bootstrap 95% CI upper <= +0.03`**, **`Retrieval <= 2pp`**) remains strictly unchanged.
+
