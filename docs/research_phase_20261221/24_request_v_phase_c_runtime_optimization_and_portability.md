@@ -230,3 +230,12 @@ All H100 artifacts recovered locally under `runs/phase22_request_v_20261223/h100
 | `part2_p5_partial.log` | `4.3 KB` | `091ca83b3888f751` | Balanced `64K` (`EN pg19`, `JA aozora`, `EN finepdfs`) Dense vs `Full-Ret INT8` vs `Flat` vs `H3` |
 | `phase_c_indexer_N2a_T2_r4.pt` | `31.5 MB` | `3ddcef1527a43a01` | Verified trained `N2a QK-RMSNorm + T2 Block-LOO r=4` Indexer checkpoint (uploaded to HF, gitignored) |
 | `../pytest_request_v_junit.xml` | `15.4 KB` | Committed | Full `70 passed, 1 skipped` CPU Pre-GPU Gate JUnit XML |
+
+---
+
+## 10. Request W Independent Review Errata (Added 2026-12-23)
+
+1. **P0-1 Cache Rollback Corruption Downgrade:** Independent source audit confirmed that `UniversalStaticCache.rollback(p_len)` called between repeated decode trials in `run_phase_c_h100_campaign.py` decremented logical lengths without restoring physical slots overwritten inside `sliding_window_kv` (`W=1024`), `KiviSharedProjectionKVCache.ring_p`, `QuantizedDualKVCache.ring_k/ring_v`, and `UniversalHFCacheBridge` conv/recurrent states. Consequently, Request V `P1+P2` and `P4` multi-trial formal TPOT verdicts (`Repeat Trials 2..5`) are **downgraded to `INCONCLUSIVE / INVALIDATED_BY_ROLLBACK_STATE_CORRUPTION`** until rerun under Phase D's exact immutable `snapshot_bounded_prefill_state()` / `restore_bounded_prefill_state()` protocol.
+2. **P0-4 Variance & Profiling Disclosure:** At 64K `E_H3_CK2_fused_K3_triton`, measured trials were `[95.173, 102.674, 89.649, 82.883, 85.837]` ms; the maximum (`102.674 ms`) occurred on Trial 2, so variance cannot be attributed solely to Trial 1 profiling, and Trial 4 (`82.883 ms`) must not be treated as a performance verdict.
+3. **P0-2A / P0-3 / D5 Qualifications:** (a) Request V used `cand_pos * 1e-6` positional tie-breaking (up to `+0.262` score bias at `256K`) and `topk(valid_slot.float())` in Flat mode; both are replaced with exact `int64` lexicographic ordering in Phase D. (b) Request V quality (`K=512` throughout, `fast_decode_mode=False`) and speed (`prefill K=S, decode K=512, fast_decode_mode=True`) used distinct paths; Phase D unifies them under `UniversalExecutionConfig`. (c) `+0.0375 ΔNLL` on `aozora_dev3_004695` is a measurable drift, not "lossless". (d) Nominal HBM3 bandwidth estimates (`0.15 ms` for `512 MiB` @ `3,350 GB/s`) are optimistic lower bounds, not proof that all remaining latency is recoverable CPU dispatch.
+

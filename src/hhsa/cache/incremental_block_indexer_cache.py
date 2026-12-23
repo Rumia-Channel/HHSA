@@ -43,6 +43,9 @@ class _LayerBlockSlot:
     partial_count: int = 0
     num_completed_blocks: int = 0
     total_tokens: int = 0
+    total_tokens_buf: torch.Tensor | None = None          # [1] int64 device counter for Phase D1 CUDA Graph
+    num_completed_blocks_buf: torch.Tensor | None = None  # [1] int64 device counter for Phase D1 CUDA Graph
+    partial_count_buf: torch.Tensor | None = None         # [1] int64 device counter for Phase D1 CUDA Graph
 
 
 class UniversalIncrementalBlockIndexerCache:
@@ -103,6 +106,9 @@ class UniversalIncrementalBlockIndexerCache:
                 block_spreads=bsp,
                 partial_sum=psum,
                 partial_sq_sum=psq,
+                total_tokens_buf=torch.zeros((1,), device=self.device, dtype=torch.int64),
+                num_completed_blocks_buf=torch.zeros((1,), device=self.device, dtype=torch.int64),
+                partial_count_buf=torch.zeros((1,), device=self.device, dtype=torch.int64),
             )
 
         self.append_calls_by_layer: dict[int, int] = {l: 0 for l in self.full_layers}
@@ -319,6 +325,109 @@ class UniversalIncrementalBlockIndexerCache:
             sl.partial_count = int(st["partial_count"])
             sl.num_completed_blocks = nb
             sl.total_tokens = int(st["total_tokens"])
+
+    def snapshot_bounded_state(self) -> dict[str, Any]:
+        """P0-1 Exact immutable bounded snapshot (O(1) per layer, ZERO full-history block array clone!).
+
+        Works identically for BOTH block-aligned AND non-aligned prefill lengths (`p_len % r != 0`),
+        because completed blocks `< num_completed_blocks` are strictly append-only and never overwritten!
+        """
+        out: dict[int, dict[str, Any]] = {}
+        for lid, sl in self._slots.items():
+            out[lid] = {
+                "partial_sum": sl.partial_sum.detach().clone(),
+                "partial_sq_sum": sl.partial_sq_sum.detach().clone(),
+                "partial_count": int(sl.partial_count),
+                "num_completed_blocks": int(sl.num_completed_blocks),
+                "total_tokens": int(sl.total_tokens),
+            }
+        return {"schema": "hhsa_indexer_bounded_snapshot_v1", "slots": out}
+
+    def restore_bounded_state(self, snap: dict[str, Any]) -> None:
+        """P0-1 Exact in-place restoration preserving EVERY buffer `data_ptr()` (incl. non-aligned partial blocks!)."""
+        for lid, st in snap["slots"].items():
+            sl = self._slots[int(lid)]
+            sl.partial_sum.copy_(st["partial_sum"])
+            sl.partial_sq_sum.copy_(st["partial_sq_sum"])
+            sl.partial_count = int(st["partial_count"])
+            sl.num_completed_blocks = int(st["num_completed_blocks"])
+            sl.total_tokens = int(st["total_tokens"])
+            if sl.total_tokens_buf is not None:
+                sl.total_tokens_buf.fill_(sl.total_tokens)
+            if sl.num_completed_blocks_buf is not None:
+                sl.num_completed_blocks_buf.fill_(sl.num_completed_blocks)
+            if sl.partial_count_buf is not None:
+                sl.partial_count_buf.fill_(sl.partial_count)
+
+    def sync_device_counters_from_host(self) -> None:
+        """Sync device counters from host counters prior to entering Phase D1 Whole-Model CUDA Graph replay."""
+        for sl in self._slots.values():
+            if sl.total_tokens_buf is not None:
+                sl.total_tokens_buf.fill_(sl.total_tokens)
+            if sl.num_completed_blocks_buf is not None:
+                sl.num_completed_blocks_buf.fill_(sl.num_completed_blocks)
+            if sl.partial_count_buf is not None:
+                sl.partial_count_buf.fill_(sl.partial_count)
+
+    def sync_host_counters_from_device(self) -> None:
+        """Sync host shadow counters from device counters after leaving Phase D1 CUDA Graph replay."""
+        for sl in self._slots.values():
+            if sl.total_tokens_buf is not None:
+                sl.total_tokens = int(sl.total_tokens_buf.item())
+            if sl.num_completed_blocks_buf is not None:
+                sl.num_completed_blocks = int(sl.num_completed_blocks_buf.item())
+            if sl.partial_count_buf is not None:
+                sl.partial_count = int(sl.partial_count_buf.item())
+
+    @torch.no_grad()
+    def append_token_graph_safe(self, layer_idx: int, k_tok: torch.Tensor) -> None:
+        """Phase D1 Branchless, ZERO-host-sync CUDA-Graph-safe single-token block indexer append (B=1).
+
+        Updates `partial_sum`, `partial_sq_sum`, `block_keys`, `block_scales`, `block_spreads` and device counters
+        without ANY Python `if` on sequence position, `.item()`, or frozen block index!
+        """
+        sl = self._slots[int(layer_idx)]
+        assert sl.total_tokens_buf is not None and sl.num_completed_blocks_buf is not None and sl.partial_count_buf is not None
+        kf = k_tok[:, 0, :].to(device=self.device, dtype=torch.float32)  # [1, d_idx]
+        sl.partial_sum.add_(kf)
+        sl.partial_sq_sum.add_(kf.pow(2).sum(dim=-1, keepdim=True))
+        sl.partial_count_buf.add_(1)
+        sl.total_tokens_buf.add_(1)
+
+        completed = sl.partial_count_buf >= sl.block_size  # [1] bool
+        comp_f = completed.to(torch.float32).view(1, 1)
+        mean_fp32 = sl.partial_sum / float(sl.block_size)  # [1, d_idx]
+        blk_idx = sl.num_completed_blocks_buf.clamp(0, sl.max_blocks - 1)  # [1] int64
+
+        if sl.precision == "fp32":
+            new_bk = mean_fp32.unsqueeze(1)
+            old_bk = sl.block_keys.index_select(1, blk_idx)
+            sl.block_keys.index_copy_(1, blk_idx, torch.where(completed.view(1, 1, 1), new_bk, old_bk))
+        elif sl.precision == "bf16":
+            new_bk = mean_fp32.to(torch.bfloat16).unsqueeze(1)
+            old_bk = sl.block_keys.index_select(1, blk_idx)
+            sl.block_keys.index_copy_(1, blk_idx, torch.where(completed.view(1, 1, 1), new_bk, old_bk))
+        else:
+            amax = mean_fp32.abs().amax(dim=-1, keepdim=True)  # [1, 1]
+            sc = (amax / 127.0).clamp_min(1e-8)
+            qi = torch.round(mean_fp32 / sc).clamp(-127.0, 127.0).to(torch.int8).unsqueeze(1)
+            old_bk = sl.block_keys.index_select(1, blk_idx)
+            sl.block_keys.index_copy_(1, blk_idx, torch.where(completed.view(1, 1, 1), qi, old_bk))
+            assert sl.block_scales is not None
+            old_sc = sl.block_scales.index_select(1, blk_idx)
+            sl.block_scales.index_copy_(1, blk_idx, torch.where(completed.view(1, 1, 1), sc.unsqueeze(1), old_sc))
+
+        if sl.block_spreads is not None:
+            m_sq = mean_fp32.pow(2).sum(dim=-1, keepdim=True)
+            sp = (sl.partial_sq_sum / float(sl.block_size) - m_sq).clamp_min(0.0).sqrt().unsqueeze(1)
+            old_sp = sl.block_spreads.index_select(1, blk_idx)
+            sl.block_spreads.index_copy_(1, blk_idx, torch.where(completed.view(1, 1, 1), sp, old_sp))
+
+        # Branchless reset of partial accumulators & increment of num_completed_blocks on completion!
+        sl.partial_sum.mul_(1.0 - comp_f)
+        sl.partial_sq_sum.mul_(1.0 - comp_f)
+        sl.partial_count_buf.mul_(1 - completed.to(torch.int64))
+        sl.num_completed_blocks_buf.add_(completed.to(torch.int64))
 
     def rollback_to_block_boundary(self, target_completed_blocks: int) -> None:
         """Roll back to an exact completed block boundary (zeros partial accumulator in-place, preserves data_ptr)."""

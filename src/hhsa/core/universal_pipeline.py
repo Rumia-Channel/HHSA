@@ -536,6 +536,14 @@ class UniversalSparseAttentionBackend:
         self.use_triton_fast_decode: bool = bool(use_triton_fast_decode)
         self.profiler: Any | None = profiler
         self.record_selection_masks: bool = bool(record_selection_masks)
+        from hhsa.kernels.accelerated_hierarchical_decode import KernelInvocationLedger
+        self.kernel_ledger: KernelInvocationLedger = KernelInvocationLedger()
+        self.graph_decode_active: bool = False
+        self.graph_device_pos: torch.Tensor | None = None
+        self.graph_bucket_max_blocks: int = 0
+        self.prefill_mode: str = "streaming_bounded_staging"  # Phase D2: "eager_compressed_ref" | "streaming_tiled_compressed" | "streaming_bounded_staging"
+        self._prefill_staging_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self._prefill_staging_len: dict[int, int] = {}
         self._static_workspaces: dict[tuple[int, int, int], Any] = {}
         self.last_hierarchical_audit_by_layer: dict[int, HierarchicalSelectionAudit] = {}
         self.last_keep_mask_by_layer: dict[int, torch.Tensor] = {}
@@ -594,8 +602,19 @@ class UniversalSparseAttentionBackend:
         for ic in self._inc_indexer_caches.values():
             ic.reset()
         self._inc_indexer_caches.clear()
+        self.release_prefill_staging()
         if self.runtime_static_cache is not None:
             self.runtime_static_cache.reset()
+
+    def release_prefill_staging(self) -> int:
+        """Phase D2: Immediately release temporary Design E BF16 prefill staging buffers upon transition to decode!"""
+        freed = sum(buf.bytes_allocated() for buf in self._prefill_staging_kv.values())
+        self._prefill_staging_kv.clear()
+        self._prefill_staging_len.clear()
+        return freed
+
+    def prefill_staging_bytes(self) -> int:
+        return sum(buf.bytes_allocated() for buf in self._prefill_staging_kv.values())
 
     def incremental_indexer_memory_summary(self) -> dict[str, Any]:
         if not self._inc_indexer_caches:
@@ -757,6 +776,63 @@ class UniversalSparseAttentionBackend:
                 silent_fallback = True
                 fallback_reason = f"layer_{l_idx}_lacks_d512_k_eq_v"
 
+        # Phase D1 TRUE WHOLE-MODEL CUDA GRAPH DECODE PATH (ZERO frozen Python tk, ZERO .item(), ZERO host sync!)
+        if (
+            self.graph_decode_active
+            and self.graph_device_pos is not None
+            and tq == 1
+            and b == 1
+            and active_static is not None
+            and not is_native_shared
+            and self.requested_scorer == "learned_indexer"
+            and self.indexer_module is not None
+            and inputs.hidden_states is not None
+            and inputs.request_id is not None
+            and self.rerank_mode in ("none", "R1_compressed_kv_qk")
+        ):
+            from hhsa.kernels.accelerated_hierarchical_decode import (
+                StaticHierarchicalWorkspace,
+                zero_sync_graph_safe_hierarchical_decode,
+            )
+
+            spec = active_static.specs[l_idx]
+            if spec.kind == "shared_projection_kv":
+                assert inputs.shared_proj_p is not None and inputs.k_norm_weight is not None
+                scache = active_static.get_shared_proj_cache(l_idx)
+                scache.append_shared_proj_token_graph_safe(inputs.shared_proj_p)
+            ic = self._inc_indexer_caches[inputs.request_id]
+            q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+            k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+            ic.append_token_graph_safe(l_idx, k_new)
+
+            k_budget_g = int(self.policy.k_per_layer.get(l_idx, 512))
+            c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+            max_c_cap = max(k_budget_g, int(math.ceil(c_m * k_budget_g)) + self.block_size * 2) + 32
+            ws_key = (hkv, d, max_c_cap)
+            ws = self._static_workspaces.get(ws_key)
+            if ws is None:
+                ws = StaticHierarchicalWorkspace.allocate(
+                    max_candidates=max_c_cap, max_k=k_budget_g, num_kv_heads=hkv, head_dim=d,
+                    block_size=self.block_size, device=q.device, dtype=q.dtype,
+                    max_blocks_cap=max(self.graph_bucket_max_blocks, (self.max_seq_len + self.block_size - 1) // self.block_size),
+                )
+                self._static_workspaces[ws_key] = ws
+            cos_h, sin_h = (
+                self._get_rope_tables(q.device, d, float(lp.partial_rotary_factor or 0.25), float(lp.rope_theta or 1_000_000.0))
+                if spec.kind == "shared_projection_kv"
+                else (None, None)
+            )
+            out_g, _sel_g = zero_sync_graph_safe_hierarchical_decode(
+                q=q, l_idx=l_idx, device_pos=self.graph_device_pos,
+                bucket_max_blocks=self.graph_bucket_max_blocks,
+                k_budget=k_budget_g, candidate_multiplier=c_m,
+                rerank_mode=self.rerank_mode, scaling=float(inputs.scaling),  # type: ignore[arg-type]
+                active_static=active_static, inc_cache=ic, q_idx=q_idx, workspace=ws,
+                k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
+                use_triton=self.use_triton_fast_decode, ledger=self.kernel_ledger,
+            )
+            return AttentionOutput(output=out_g, diagnostics={"graph_decode_active": True})
+
         # Determine exact sequence length tk & commit writes to UniversalStaticCache
         if active_static is not None and not is_native_shared:
             spec = active_static.specs[l_idx]
@@ -864,7 +940,7 @@ class UniversalSparseAttentionBackend:
                 rerank_mode=self.rerank_mode, scaling=float(inputs.scaling),  # type: ignore[arg-type]
                 active_static=active_static, inc_cache=ic, q_idx=q_idx, workspace=ws,
                 k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
-                use_triton=self.use_triton_fast_decode, profiler=prof,
+                use_triton=self.use_triton_fast_decode, profiler=prof, ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_fast, diagnostics={"fast_decode_mode": True})
 
@@ -905,14 +981,14 @@ class UniversalSparseAttentionBackend:
                     kn_w = inputs.k_norm_weight.float().view(1, 1, 1, d)
 
                     def _gather_shared_candidate_keys(cand_pos: torch.Tensor) -> torch.Tensor:
-                        # Reconstruct ONLY `cand_pos` from compressed INT8/INT4 shared_proj cache + exact K-norm + RoPE at absolute cand_pos!
+                        # Reconstruct ONLY `cand_pos` in FP32 for exact R1 parity across K0, K1 & K3-Triton!
                         p_c = active_static.gather_shared_p(l_idx, cand_pos).float()  # [B, Hkv, C, D]
                         rms_c = torch.rsqrt(p_c.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
                         k_c = p_c * rms_c * kn_w
                         c_len = int(cand_pos.numel())
                         cos_c = cos_h[cand_pos].view(1, 1, c_len, d // 2)
                         sin_c = sin_h[cand_pos].view(1, 1, c_len, d // 2)
-                        return apply_proportional_rope(k_c, cos_c, sin_c).to(q.dtype)
+                        return apply_proportional_rope(k_c, cos_c, sin_c)
 
                     keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(
                         l_idx=l_idx, q=q, tk=tk, num_kv_heads=hkv, valid=valid, inputs=inputs, k_budget=k_budget,
@@ -930,8 +1006,64 @@ class UniversalSparseAttentionBackend:
                         num_splits=decision.recommended_num_splits if q.is_cuda else 1,
                     )
                     actual_path = f"universal_static_d512_shared_proj_kivi_decode_int{bits}"
+                elif (
+                    tq > 1
+                    and k_budget >= tk
+                    and inputs.all_valid_mask
+                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed")
+                ):
+                    # Phase D2 Streaming Dense Prefill (Designs C & E):
+                    #   - ZERO 128x full-history FP32 re-dequantization!
+                    #   - ZERO +9,760 MiB varying-size allocator fragmentation!
+                    #   - Simultaneously builds Incremental Block Indexer cache incrementally!
+                    l_calls = o_calls = pq_calls = pk_calls = 0
+                    exec_sc = self.requested_scorer
+                    if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
+                        ic = self._inc_indexer_caches.get(inputs.request_id)
+                        if ic is None:
+                            ic = UniversalIncrementalBlockIndexerCache(
+                                self.profile.full_attention_layers,
+                                d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
+                                block_size=self.block_size,
+                                max_seq_len=max(self.max_seq_len, tk + 64),
+                                batch_size=b,
+                                precision=self.indexer_cache_precision,
+                                summary_mode=self.indexer_summary_mode,
+                                device=q.device,
+                            )
+                            self._inc_indexer_caches[inputs.request_id] = ic
+                        k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                        if ic._slots[l_idx].total_tokens + int(k_new.shape[1]) != tk:
+                            if int(k_new.shape[1]) == tk:
+                                ic.rollback_to_block_boundary(0)
+                        ic.append_keys(l_idx, k_new)
+                        pk_calls = 1
+                    if self.prefill_mode == "streaming_bounded_staging":
+                        from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
+
+                        sbuf = self._prefill_staging_kv.get(l_idx)
+                        if sbuf is None or sbuf.length + tq != tk:
+                            sbuf = BoundedPrefillStagingBuffer.allocate(
+                                batch_size=b, num_kv_heads=hkv, capacity=max(self.max_seq_len, tk + 64),
+                                head_dim=d, device=q.device, dtype=q.dtype,
+                            )
+                            self._prefill_staging_kv[l_idx] = sbuf
+                        out = sbuf.append_and_attend_native_flash(
+                            q_chunk=q, k_chunk=k_in, v_chunk=v_in, scaling=float(inputs.scaling),
+                        )
+                        actual_path = f"phase_d2_streaming_bounded_staging_int{bits}"
+                    else:
+                        from hhsa.kernels.streaming_prefill import tiled_online_softmax_compressed_prefill
+
+                        out, _tmeta = tiled_online_softmax_compressed_prefill(
+                            q_chunk=q, l_idx=l_idx, tk=tk, active_static=active_static,
+                            scaling=float(inputs.scaling), k_norm_weight=inputs.k_norm_weight,
+                            cos_h=cos_h, sin_h=sin_h, tile_size=2048,
+                        )
+                        actual_path = f"phase_d2_streaming_tiled_compressed_int{bits}"
+                    keep_mask = valid
                 else:
-                    # Reconstruct K/V strictly from UniversalStaticCache stored single buffer p!
+                    # Design A: Existing compressed-history eager reference!
                     p_hat = active_static.gather_shared_p(l_idx, all_pos).float()
                     rms = torch.rsqrt(p_hat.pow(2).mean(dim=-1, keepdim=True) + 1e-6)
                     v_hist = (p_hat * rms).to(q.dtype)
@@ -994,6 +1126,55 @@ class UniversalSparseAttentionBackend:
                     out = F.scaled_dot_product_attention(
                         q, k_sel.to(q.dtype), v_sel.to(q.dtype), scale=float(inputs.scaling), enable_gqa=(n_rep > 1)
                     )
+                elif (
+                    tq > 1
+                    and k_budget >= tk
+                    and inputs.all_valid_mask
+                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed")
+                ):
+                    l_calls = o_calls = pq_calls = pk_calls = 0
+                    exec_sc = self.requested_scorer
+                    if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
+                        ic = self._inc_indexer_caches.get(inputs.request_id)
+                        if ic is None:
+                            ic = UniversalIncrementalBlockIndexerCache(
+                                self.profile.full_attention_layers,
+                                d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
+                                block_size=self.block_size,
+                                max_seq_len=max(self.max_seq_len, tk + 64),
+                                batch_size=b,
+                                precision=self.indexer_cache_precision,
+                                summary_mode=self.indexer_summary_mode,
+                                device=q.device,
+                            )
+                            self._inc_indexer_caches[inputs.request_id] = ic
+                        k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                        if ic._slots[l_idx].total_tokens + int(k_new.shape[1]) != tk:
+                            if int(k_new.shape[1]) == tk:
+                                ic.rollback_to_block_boundary(0)
+                        ic.append_keys(l_idx, k_new)
+                        pk_calls = 1
+                    if self.prefill_mode == "streaming_bounded_staging":
+                        from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
+
+                        sbuf = self._prefill_staging_kv.get(l_idx)
+                        if sbuf is None or sbuf.length + tq != tk:
+                            sbuf = BoundedPrefillStagingBuffer.allocate(
+                                batch_size=b, num_kv_heads=hkv, capacity=max(self.max_seq_len, tk + 64),
+                                head_dim=d, device=q.device, dtype=q.dtype,
+                            )
+                            self._prefill_staging_kv[l_idx] = sbuf
+                        out = sbuf.append_and_attend_native_flash(
+                            q_chunk=q, k_chunk=k_in, v_chunk=v_in, scaling=float(inputs.scaling),
+                        )
+                    else:
+                        from hhsa.kernels.streaming_prefill import tiled_online_softmax_compressed_prefill
+
+                        out, _tmeta = tiled_online_softmax_compressed_prefill(
+                            q_chunk=q, l_idx=l_idx, tk=tk, active_static=active_static,
+                            scaling=float(inputs.scaling), tile_size=2048,
+                        )
+                    keep_mask = valid
                 else:
                     k_hist, v_hist = active_static.gather_kv(l_idx, all_pos)
                     keep_mask, exec_sc, l_calls, o_calls, pq_calls, pk_calls = self._select_slots(

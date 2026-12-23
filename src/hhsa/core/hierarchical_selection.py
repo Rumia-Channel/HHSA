@@ -244,9 +244,10 @@ def hierarchical_coarse_to_fine_select(
                 raise ValueError(f"Unsupported rerank_mode={rerank_mode!r}")
 
             prot_c = protected_mask[bi, 0, cand_idx]
-            # Exact float64 monotonic tie-breaker (zero float32 ULP collision at 1e4 up to 10M tokens!)
-            sc64 = sc_c.double().masked_fill(prot_c, 1e4) + cand_idx.double() * 1e-6
-            top_local = torch.topk(sc64, k=min(k_eff, c_act)).indices
+            from hhsa.kernels.accelerated_hierarchical_decode import lexicographic_topk_indices
+            top_local = lexicographic_topk_indices(
+                sc_c, cand_idx, torch.ones_like(prot_c, dtype=torch.bool), prot_c, k=min(k_eff, c_act)
+            )
             final_keep[bi, 0, cand_idx[top_local]] = True
     elif strict_per_query_gather:
         # Reference strict per-query candidate gather (ZERO non-candidate QK score ops even for tq > 1!)
@@ -291,8 +292,10 @@ def hierarchical_coarse_to_fine_select(
                     raise ValueError(f"Unsupported rerank_mode={rerank_mode!r}")
 
                 prot_c = protected_mask[bi, qi, cand_idx]
-                sc64 = sc_c.double().masked_fill(prot_c, 1e4) + cand_idx.double() * 1e-6
-                top_local = torch.topk(sc64, k=min(k_eff, c_act)).indices
+                from hhsa.kernels.accelerated_hierarchical_decode import lexicographic_topk_indices
+                top_local = lexicographic_topk_indices(
+                    sc_c, cand_idx, torch.ones_like(prot_c, dtype=torch.bool), prot_c, k=min(k_eff, c_act)
+                )
                 final_keep[bi, qi, cand_idx[top_local]] = True
     else:
         # Union-based chunked prefill path — EXPLICITLY accounts for per-query non-candidate QK ops & union degeneration!
@@ -337,9 +340,9 @@ def hierarchical_coarse_to_fine_select(
             else:
                 raise ValueError(f"Unsupported rerank_mode={rerank_mode!r}")
 
-            sc64 = sc_u.double().masked_fill(~cm_u, -1e9).masked_fill(pm_u, 1e4) + u_idx.double().unsqueeze(0) * 1e-6
+            from hhsa.kernels.accelerated_hierarchical_decode import lexicographic_topk_indices
             k_pick = min(k_eff, u_len)
-            top_u = torch.topk(sc64, k=k_pick, dim=-1).indices
+            top_u = lexicographic_topk_indices(sc_u, u_idx.unsqueeze(0).expand(tq, u_len), cm_u, pm_u, k=k_pick)
             keep_u = torch.zeros((tq, u_len), dtype=torch.bool, device=q.device)
             keep_u.scatter_(-1, top_u, True)
             final_keep[bi][:, u_idx] = keep_u & cm_u

@@ -100,6 +100,8 @@ class _StaticQuantizedDualSlot:
         self.quant_v_scale = torch.ones((batch_size, h, spec.max_seq_len, 1), device=device, dtype=torch.float32)
         self.total_len: int = 0
         self.quant_len: int = 0
+        self.total_len_buf = torch.zeros((1,), device=device, dtype=torch.int64)
+        self.quant_len_buf = torch.zeros((1,), device=device, dtype=torch.int64)
 
     def _quantize_k_group(self, g_idx: int, k_grp: torch.Tensor) -> None:
         # k_grp: [B, H, G, D]
@@ -129,38 +131,75 @@ class _StaticQuantizedDualSlot:
         self.quant_v_scale[:, :, start_rel : start_rel + n, :].copy_(sc)
 
     def append_chunk(self, k_in: torch.Tensor, v_in: torch.Tensor) -> None:
+        """Vectorized chunk append (ZERO per-token Python loop during long-context prefill!)."""
         seq_add = int(k_in.shape[2])
+        if seq_add == 0:
+            return
         if self.total_len + seq_add > self.spec.max_seq_len:
             raise ValueError(f"Layer {self.spec.layer_idx} overflow: {self.total_len + seq_add} > {self.spec.max_seq_len}")
-        k_c = k_in.to(device=self.device, dtype=self.dtype)
-        v_c = v_in.to(device=self.device, dtype=self.dtype)
-        for i in range(seq_add):
-            pos = self.total_len
-            if pos < self.sink_tokens:
-                self.sink_k[:, :, pos : pos + 1, :].copy_(k_c[:, :, i : i + 1, :])
-                self.sink_v[:, :, pos : pos + 1, :].copy_(v_c[:, :, i : i + 1, :])
+        k_c = k_in.to(device=self.device, dtype=self.dtype).contiguous()
+        v_c = v_in.to(device=self.device, dtype=self.dtype).contiguous()
+
+        pos0 = int(self.total_len)
+        new_total = pos0 + seq_add
+        # 1. Fill any remaining sink slots directly
+        if pos0 < self.sink_tokens:
+            s_take = min(seq_add, self.sink_tokens - pos0)
+            self.sink_k[:, :, pos0 : pos0 + s_take, :].copy_(k_c[:, :, :s_take, :])
+            self.sink_v[:, :, pos0 : pos0 + s_take, :].copy_(v_c[:, :, :s_take, :])
+            k_c = k_c[:, :, s_take:, :]
+            v_c = v_c[:, :, s_take:, :]
+            pos0 += s_take
+
+        rem_add = int(k_c.shape[2])
+        if rem_add > 0:
+            # Combine unquantized tail in ring + incoming tokens -> vector-quantize all completed groups in one shot!
+            unq_start = self.sink_tokens + self.quant_len
+            n_prev_unq = max(0, pos0 - unq_start)
+            if n_prev_unq > 0:
+                prev_rel = torch.arange(self.quant_len, self.quant_len + n_prev_unq, device=self.device) % self.ring_cap
+                comb_k = torch.cat([self.ring_k[:, :, prev_rel, :], k_c], dim=2)
+                comb_v = torch.cat([self.ring_v[:, :, prev_rel, :], v_c], dim=2)
             else:
-                r_idx = (pos - self.sink_tokens) % self.ring_cap
-                self.ring_k[:, :, r_idx : r_idx + 1, :].copy_(k_c[:, :, i : i + 1, :])
-                self.ring_v[:, :, r_idx : r_idx + 1, :].copy_(v_c[:, :, i : i + 1, :])
-            self.total_len += 1
-            rem = max(0, self.total_len - self.sink_tokens)
-            target_q = max(0, ((rem - self.recent_window) // self.group_size) * self.group_size)
-            while self.quant_len < target_q:
-                g_idx = self.quant_len // self.group_size
-                rel_idx = torch.arange(self.quant_len, self.quant_len + self.group_size, device=self.device) % self.ring_cap
-                self._quantize_k_group(g_idx, self.ring_k[:, :, rel_idx, :])
-                self._quantize_v_slice(self.quant_len, self.ring_v[:, :, rel_idx, :])
-                self.quant_len += self.group_size
+                comb_k, comb_v = k_c, v_c
+            n_comb = int(comb_k.shape[2])
+            new_q_toks = max(0, ((n_comb - self.recent_window) // self.group_size) * self.group_size)
+            n_new_grps = new_q_toks // self.group_size
+            if n_new_grps > 0:
+                g0 = self.quant_len // self.group_size
+                # Vectorized K quantization across all n_new_grps at once!
+                kf = comb_k[:, :, :new_q_toks, :].float().view(self.batch_size, self.spec.num_kv_heads, n_new_grps, self.group_size, self.spec.head_dim)
+                k_sc = (kf.abs().amax(dim=3) / float(self.k_qmax)).clamp_min(1e-8)
+                k_qi = torch.round(kf / k_sc.unsqueeze(3)).clamp(-self.k_qmax, self.k_qmax).to(torch.int8)
+                if self.k_bits == 4:
+                    u4 = (k_qi.to(torch.int32) + 8).to(torch.uint8)
+                    pairs = u4.view(*u4.shape[:-2], self.group_size // 2, 2, u4.shape[-1])
+                    self.quant_k_q[:, :, g0 : g0 + n_new_grps, :, :].copy_(pairs[..., 0, :] | (pairs[..., 1, :] << 4))
+                else:
+                    self.quant_k_q[:, :, g0 : g0 + n_new_grps, :, :].copy_(k_qi)
+                self.quant_k_scale[:, :, g0 : g0 + n_new_grps, :].copy_(k_sc)
+                # Vectorized V quantization across all new_q_toks at once!
+                self._quantize_v_slice(self.quant_len, comb_v[:, :, :new_q_toks, :])
+                self.quant_len += new_q_toks
+            tail_k = comb_k[:, :, new_q_toks:, :]
+            tail_v = comb_v[:, :, new_q_toks:, :]
+            n_tail = int(tail_k.shape[2])
+            if n_tail > 0:
+                rel_pos = torch.arange(self.quant_len, self.quant_len + n_tail, device=self.device) % self.ring_cap
+                self.ring_k[:, :, rel_pos, :] = tail_k
+                self.ring_v[:, :, rel_pos, :] = tail_v
+        self.total_len = new_total
+        self.total_len_buf.fill_(new_total)
+        self.quant_len_buf.fill_(self.quant_len)
 
     def gather_dequantized(self, slots: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         s = slots.to(device=self.device, dtype=torch.long).reshape(-1)
         k_sel = int(s.numel())
-        valid = (s >= 0) & (s < self.total_len)
+        valid = (s >= 0) & (s < self.total_len_buf)
         safe = torch.where(valid, s, torch.zeros_like(s))
         is_sink = safe < self.sink_tokens
         rel = (safe - self.sink_tokens).clamp_min(0)
-        is_quant = (~is_sink) & (rel < self.quant_len)
+        is_quant = (~is_sink) & (rel < self.quant_len_buf)
 
         sk = self.sink_k[:, :, safe.clamp(max=max(0, self.sink_tokens - 1)), :].float()
         sv = self.sink_v[:, :, safe.clamp(max=max(0, self.sink_tokens - 1)), :].float()
@@ -563,6 +602,104 @@ class UniversalStaticCache:
                 st["state"].copy_(data["state"])
                 self._seq_len_by_layer[lid] = int(data["len"])
 
+    def snapshot_bounded_prefill_state(self) -> dict[str, Any]:
+        """P0-1 Exact Immutable Bounded Prefill Snapshot (ZERO full-history quantized payload clone!).
+
+        Captures ONLY mutable bounded regions that can be overwritten by subsequent decode appends:
+          - `sliding_window_kv`: O(W) circular ring `(k, v)` + length
+          - `shared_projection_kv`: O(ring_cap) `ring_p` + O(sink) `sink_p` + `(total_len, quant_len)`
+            (already-quantized historical groups `< quant_len//G` are strictly append-only and never overwritten!)
+          - `quantized_dual_kv`: O(ring_cap) `(ring_k, ring_v)` + O(sink) `(sink_k, sink_v)` + `(total_len, quant_len)`
+          - `standard_dual_kv` / `shared_bf16`: strictly append-only -> stores ONLY integer length (0 bytes cloned!)
+          - `hybrid_recurrent_state`: O(1) recurrent state tensor + length
+        """
+        snap_layers: dict[int, Any] = {}
+        cloned_bytes = 0
+        for lid, spec in self.specs.items():
+            st = self._storage[lid]
+            if spec.kind == "cross_layer_shared_kv":
+                continue
+            if spec.kind == "sliding_window_kv":
+                kc, vc = st["k"].detach().clone(), st["v"].detach().clone()
+                cloned_bytes += int(kc.numel() * kc.element_size() + vc.numel() * vc.element_size())
+                snap_layers[lid] = {"kind": "sliding_window_kv", "k": kc, "v": vc, "len": int(self._seq_len_by_layer[lid])}
+            elif spec.kind == "standard_dual_kv":
+                snap_layers[lid] = {"kind": "standard_dual_kv", "len": int(self._seq_len_by_layer[lid])}
+            elif spec.kind == "quantized_dual_kv":
+                sk, sv = st.sink_k.detach().clone(), st.sink_v.detach().clone()
+                rk, rv = st.ring_k.detach().clone(), st.ring_v.detach().clone()
+                cloned_bytes += int(sum(t.numel() * t.element_size() for t in (sk, sv, rk, rv)))
+                snap_layers[lid] = {
+                    "kind": "quantized_dual_kv",
+                    "sink_k": sk, "sink_v": sv, "ring_k": rk, "ring_v": rv,
+                    "total_len": int(st.total_len), "quant_len": int(st.quant_len),
+                }
+            elif spec.kind == "shared_projection_kv":
+                if isinstance(st, KiviSharedProjectionKVCache):
+                    sp, rp = st.sink_p.detach().clone(), st.ring_p.detach().clone()
+                    cloned_bytes += int(sp.numel() * sp.element_size() + rp.numel() * rp.element_size())
+                    snap_layers[lid] = {
+                        "kind": "kivi_shared_proj",
+                        "sink_p": sp, "ring_p": rp,
+                        "total_len": int(st.total_len), "quant_len": int(st.quant_len),
+                    }
+                else:
+                    snap_layers[lid] = {"kind": "shared_bf16", "len": int(self._seq_len_by_layer[lid])}
+            elif spec.kind == "hybrid_recurrent_state":
+                sc = st["state"].detach().clone()
+                cloned_bytes += int(sc.numel() * sc.element_size())
+                snap_layers[lid] = {"kind": "hybrid_recurrent_state", "state": sc, "len": int(self._seq_len_by_layer[lid])}
+        return {"schema": "hhsa_bounded_prefill_snapshot_v1", "cloned_bytes": cloned_bytes, "layers": snap_layers}
+
+    def restore_bounded_prefill_state(self, snap: dict[str, Any]) -> None:
+        """P0-1 Exact In-Place Restoration preserving EVERY buffer `data_ptr()` (CUDA-Graph-safe, bit-exact!)."""
+        for lid, data in snap["layers"].items():
+            st = self._storage[lid]
+            k = data["kind"]
+            if k == "sliding_window_kv":
+                st["k"].copy_(data["k"])
+                st["v"].copy_(data["v"])
+                self._seq_len_by_layer[lid] = int(data["len"])
+            elif k in ("standard_dual_kv", "shared_bf16"):
+                self._seq_len_by_layer[lid] = int(data["len"])
+            elif k == "quantized_dual_kv":
+                st.sink_k.copy_(data["sink_k"])
+                st.sink_v.copy_(data["sink_v"])
+                st.ring_k.copy_(data["ring_k"])
+                st.ring_v.copy_(data["ring_v"])
+                st.total_len = int(data["total_len"])
+                st.quant_len = int(data["quant_len"])
+                st.total_len_buf.fill_(st.total_len)
+                st.quant_len_buf.fill_(st.quant_len)
+                self._seq_len_by_layer[lid] = st.total_len
+            elif k == "kivi_shared_proj":
+                st.sink_p.copy_(data["sink_p"])
+                st.ring_p.copy_(data["ring_p"])
+                st.total_len = int(data["total_len"])
+                st.quant_len = int(data["quant_len"])
+                st.total_len_buf.fill_(st.total_len)
+                st.quant_len_buf.fill_(st.quant_len)
+                self._seq_len_by_layer[lid] = st.total_len
+            elif k == "hybrid_recurrent_state":
+                st["state"].copy_(data["state"])
+                self._seq_len_by_layer[lid] = int(data["len"])
+
+    def append_sliding_token_graph_safe(
+        self,
+        layer_idx: int,
+        k_tok: torch.Tensor,
+        v_tok: torch.Tensor,
+        device_pos: torch.Tensor,  # [1] int64 GPU position of incoming token!
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """Phase D1 CUDA-Graph-safe device-side circular ring update (ZERO host .item(), ZERO frozen slot!)."""
+        owner = self._resolve_owner(layer_idx)
+        st = self._storage[owner]
+        w = int(st["window"])
+        slot = torch.remainder(device_pos, w)  # [1] int64 on device!
+        st["k"].index_copy_(2, slot, k_tok.to(device=st["k"].device, dtype=st["k"].dtype))
+        st["v"].index_copy_(2, slot, v_tok.to(device=st["v"].device, dtype=st["v"].dtype))
+        return st["k"], st["v"]
+
     def rollback(self, target_len: int) -> None:
         """Roll back logical length for standard/shared_bf16/quantized layers safely in place."""
         t = max(0, int(target_len))
@@ -789,6 +926,7 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
             super().__init__()
         self.static_cache = static_cache
         self.zero_copy_sliding_decode: bool = bool(zero_copy_sliding_decode)
+        self.graph_capture_device_pos: torch.Tensor | None = None
         self.is_universal_static_bridge: bool = True
         self._pending_shared_tokens: dict[int, int] = {}
         self._conv_states: dict[tuple[int, int], torch.Tensor] = {}
@@ -797,6 +935,36 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
         # Keep `self.layers` empty so ZERO HF DynamicLayer BF16 shadow tensors are ever allocated!
         if hasattr(self, "layers"):
             self.layers = []
+
+    def snapshot_bounded_state(self) -> dict[str, Any]:
+        """P0-1 Exact immutable bounded snapshot covering static KV cache + conv/recurrent hybrid states."""
+        return {
+            "static_cache": self.static_cache.snapshot_bounded_prefill_state(),
+            "conv_states": {k: v.detach().clone() for k, v in self._conv_states.items()},
+            "recurrent_states": {k: v.detach().clone() for k, v in self._recurrent_states.items()},
+            "pending_shared_tokens": dict(self._pending_shared_tokens),
+        }
+
+    def restore_bounded_state(self, snap: dict[str, Any]) -> None:
+        """P0-1 Exact in-place restoration of KV rings, quantized residuals, conv & recurrent states."""
+        self.static_cache.restore_bounded_prefill_state(snap["static_cache"])
+        for k, v in snap["conv_states"].items():
+            if k in self._conv_states and self._conv_states[k].shape == v.shape:
+                self._conv_states[k].copy_(v)
+            else:
+                self._conv_states[k] = v.detach().clone()
+        for k in list(self._conv_states.keys()):
+            if k not in snap["conv_states"]:
+                del self._conv_states[k]
+        for k, v in snap["recurrent_states"].items():
+            if k in self._recurrent_states and self._recurrent_states[k].shape == v.shape:
+                self._recurrent_states[k].copy_(v)
+            else:
+                self._recurrent_states[k] = v.detach().clone()
+        for k in list(self._recurrent_states.keys()):
+            if k not in snap["recurrent_states"]:
+                del self._recurrent_states[k]
+        self._pending_shared_tokens = dict(snap["pending_shared_tokens"])
 
     def get_conv_state(self, layer_idx: int, state_idx: int = 0) -> torch.Tensor | None:
         return self._conv_states.get((int(layer_idx), int(state_idx)))
@@ -881,10 +1049,15 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
         spec = self.static_cache.specs[lid]
 
         if spec.kind == "sliding_window_kv":
+            tq_in = int(key_states.shape[2])
+            # Phase D1 Whole-Model CUDA Graph device-side circular ring update (ZERO Python past freeze, ZERO host sync!)
+            if self.graph_capture_device_pos is not None and tq_in == 1 and int(key_states.shape[0]) == 1:
+                return self.static_cache.append_sliding_token_graph_safe(
+                    lid, key_states, value_states, self.graph_capture_device_pos
+                )
             past = int(self.static_cache.get_seq_length(lid))
             w = int(spec.sliding_window or spec.max_seq_len)
             w_keep = max(0, w - 1)
-            tq_in = int(key_states.shape[2])
             # Phase C2 ZERO-COPY static ring single-token decode (eliminates 40x4=160 full-window copies & 400 kernels/tok!)
             # Valid for unpadded batch=1 tq=1 decode where all active sliding-window slots are causally valid (softmax is permutation-invariant).
             if self.zero_copy_sliding_decode and tq_in == 1 and int(key_states.shape[0]) == 1 and w > 0:

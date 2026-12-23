@@ -96,39 +96,46 @@ def _attention_forward(
     kivi_obj: Any = None
     univ_static_obj: Any = None
     univ_bridge_obj: Any = None
-    if is_univ_bridge:
+    if is_univ_bridge and getattr(cache, "graph_capture_device_pos", None) is not None and tq == 1:
         univ_bridge_obj = cache
         univ_static_obj = cache.static_cache
-        tk = int(cache.get_seq_length(module.layer_idx))
-    elif is_static_kivi:
-        kivi_obj = cache
-        # Pure Python int — zero CPU-GPU sync during CUDA Graph capture/replay.
-        tk = int(key.shape[2]) if tq > 1 else int(cache.max_cache_len)
+        tk = 1
+        key_positions = cache.graph_capture_device_pos.view(1, 1)
+        valid = torch.ones((1, 1, 1), dtype=torch.bool, device=query.device)
     else:
-        kivi_cand = getattr(cache, "kivi", None) if cache is not None else None
-        if isinstance(kivi_cand, HHSAKiviCache):
-            kivi_obj = kivi_cand
+        if is_univ_bridge:
+            univ_bridge_obj = cache
+            univ_static_obj = cache.static_cache
             tk = int(cache.get_seq_length(module.layer_idx))
+        elif is_static_kivi:
+            kivi_obj = cache
+            # Pure Python int — zero CPU-GPU sync during CUDA Graph capture/replay.
+            tk = int(key.shape[2]) if tq > 1 else int(cache.max_cache_len)
         else:
-            tk = int(key.shape[2])
-    # Unpadded, append-only full KV: chronological indices are absolute token positions.
-    key_positions = torch.arange(tk, device=key.device).expand(batch, -1)
-    if attention_mask is None:
-        # The reference backend applies strict causal masking to these positions.
-        valid = torch.ones((), dtype=torch.bool, device=query.device).expand(batch, tq, tk)
-    else:
-        if attention_mask.ndim != 4 or attention_mask.shape[1] != 1:
-            raise ValueError("HHSA hybrid adapter expects an attention mask with one head axis")
-        mask = attention_mask[:, 0]
-        valid = mask if mask.dtype == torch.bool else mask == 0
-        if int(valid.shape[-1]) > int(tk):
-            valid = valid[..., : int(tk)]
-        elif int(valid.shape[-1]) < int(tk):
-            pad_shape = (*valid.shape[:-1], int(tk) - int(valid.shape[-1]))
-            valid = torch.cat(
-                [valid, torch.zeros(pad_shape, dtype=torch.bool, device=valid.device)], dim=-1
-            )
-        valid = valid.expand(batch, tq, tk)
+            kivi_cand = getattr(cache, "kivi", None) if cache is not None else None
+            if isinstance(kivi_cand, HHSAKiviCache):
+                kivi_obj = kivi_cand
+                tk = int(cache.get_seq_length(module.layer_idx))
+            else:
+                tk = int(key.shape[2])
+        # Unpadded, append-only full KV: chronological indices are absolute token positions.
+        key_positions = torch.arange(tk, device=key.device).expand(batch, -1)
+        if attention_mask is None:
+            # The reference backend applies strict causal masking to these positions.
+            valid = torch.ones((), dtype=torch.bool, device=query.device).expand(batch, tq, tk)
+        else:
+            if attention_mask.ndim != 4 or attention_mask.shape[1] != 1:
+                raise ValueError("HHSA hybrid adapter expects an attention mask with one head axis")
+            mask = attention_mask[:, 0]
+            valid = mask if mask.dtype == torch.bool else mask == 0
+            if int(valid.shape[-1]) > int(tk):
+                valid = valid[..., : int(tk)]
+            elif int(valid.shape[-1]) < int(tk):
+                pad_shape = (*valid.shape[:-1], int(tk) - int(valid.shape[-1]))
+                valid = torch.cat(
+                    [valid, torch.zeros(pad_shape, dtype=torch.bool, device=valid.device)], dim=-1
+                )
+            valid = valid.expand(batch, tq, tk)
 
     indexer_state = None if cache is None else adapter._indexer_state(cache)
     pools = adapter._forward_pools.get()
@@ -188,11 +195,13 @@ def _attention_forward(
 
 
 def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
+    cache_arg = kwargs.get("cache") or kwargs.get("past_key_values")
+    is_graph_decode = bool(cache_arg is not None and getattr(cache_arg, "graph_capture_device_pos", None) is not None)
     unsupported = (
-        "attention_mask", "position_ids", "pixel_values", "pixel_values_videos",
+        "attention_mask", "pixel_values", "pixel_values_videos",
         "input_features", "input_features_mask",
         "image_grid_thw", "video_grid_thw", "mm_token_type_ids", "mm_encoder_outputs",
-    )
+    ) + (() if is_graph_decode else ("position_ids",))
     if len(args) > 1 or any(kwargs.get(key) is not None for key in unsupported):
         raise ValueError("HHSA hybrid adapter supports unpadded, unpacked text with default positions only")
     for name in ("cache", "past_key_values"):

@@ -477,12 +477,12 @@ class KiviSharedProjectionKVCache:
         c = self.config
         slots = slot_ids.to(torch.int64).to(self.device)
         k_sel = int(slots.numel())
-        valid = (slots >= 0) & (slots < self.total_len)
+        valid = (slots >= 0) & (slots < self.total_len_buf)
         safe = torch.where(valid, slots, torch.zeros_like(slots))
 
         is_sink = safe < c.sink_tokens
         rel = (safe - c.sink_tokens).clamp_min(0)
-        is_quant = (~is_sink) & (rel < self.quant_len)
+        is_quant = (~is_sink) & (rel < self.quant_len_buf)
 
         sink_idx = safe.clamp(max=max(0, c.sink_tokens - 1))
         if int(c.sink_tokens) > 0:
