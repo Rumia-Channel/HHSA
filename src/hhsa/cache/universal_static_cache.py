@@ -784,10 +784,11 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
     only the active window (`<= W` tokens).
     """
 
-    def __init__(self, static_cache: UniversalStaticCache) -> None:
+    def __init__(self, static_cache: UniversalStaticCache, *, zero_copy_sliding_decode: bool = True) -> None:
         if _HFBaseCache is not object:
             super().__init__()
         self.static_cache = static_cache
+        self.zero_copy_sliding_decode: bool = bool(zero_copy_sliding_decode)
         self.is_universal_static_bridge: bool = True
         self._pending_shared_tokens: dict[int, int] = {}
         self._conv_states: dict[tuple[int, int], torch.Tensor] = {}
@@ -883,6 +884,21 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
             past = int(self.static_cache.get_seq_length(lid))
             w = int(spec.sliding_window or spec.max_seq_len)
             w_keep = max(0, w - 1)
+            tq_in = int(key_states.shape[2])
+            # Phase C2 ZERO-COPY static ring single-token decode (eliminates 40x4=160 full-window copies & 400 kernels/tok!)
+            # Valid for unpadded batch=1 tq=1 decode where all active sliding-window slots are causally valid (softmax is permutation-invariant).
+            if self.zero_copy_sliding_decode and tq_in == 1 and int(key_states.shape[0]) == 1 and w > 0:
+                owner = self.static_cache._resolve_owner(lid)
+                st = self.static_cache._storage[owner]
+                slot = past % w
+                st["k"][:, :, slot : slot + 1, :].copy_(key_states.to(device=st["k"].device, dtype=st["k"].dtype))
+                st["v"][:, :, slot : slot + 1, :].copy_(value_states.to(device=st["v"].device, dtype=st["v"].dtype))
+                new_len = past + 1
+                self.static_cache._seq_len_by_layer[owner] = new_len
+                self.static_cache.write_calls_by_layer[lid] = self.static_cache.write_calls_by_layer.get(lid, 0) + 1
+                if new_len < w:
+                    return st["k"][:, :, :new_len, :], st["v"][:, :, :new_len, :]
+                return st["k"], st["v"]
             if past == 0 or w_keep == 0:
                 self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)
                 return key_states, value_states

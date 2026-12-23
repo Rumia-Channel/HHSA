@@ -1,5 +1,12 @@
 # Request U.1 (Phase B3) Final Scientific Report — Single-Token Autoregressive R1 Correctness, Real Operation-Level Accounting, Independent 8K Audit, 10-Task Retrieval, Learned Calibration & 4-Length Multi-Doc Scaling
 
+> **Scientific Record Corrections (Request V Section 2, 2026-12-23):**
+> 1. **2.1 B3-D Goal 3 KV VRAM Verdict Retracted to `INCONCLUSIVE`:** In `b3_d_real_decode_tpot_and_memory.json`, `Native_Dense.kv_cache_active_bytes` was logged as `0` because Dense cache accounting was never populated in `run_phase_b3_campaign.py` (while HHSA reported `345,464,832 B`). The B3-D Goal 3 PASS verdict is **retracted** and reclassified as **`INCONCLUSIVE`** until authoritative physical memory accounting measures BOTH Native Dense and HHSA caches identically (`src/hhsa/core/physical_memory_accounting.py`). The `-714 MiB` difference is strictly a `peak_allocated_mib` measurement only.
+> 2. **2.2 B3-B Scaling-Law Scope:** B3-B evaluated only `K=256` and `K=512` before stopping upon passing; therefore the established fact is strictly **"512 was the smallest passing tested grid point at all four evaluated lengths (`2K, 8K, 16K, 32K`)"** — NOT proof of an exact constant `K_min(S)` scaling law.
+> 3. **2.3 P0-4 Causality Scope:** The earlier future-token perturbation check covered a `512`-token prefix of `1` document at `K=128`; extended in Request V to multi-document realistic chunked `K=512`, non-aligned boundaries, intra-block/cross-block/cross-chunk/partial-block perturbations, and selection-invariance proofs.
+> 4. **2.4 Distractor Suppression Status:** Kept strictly as an open **hypothesis** (not proved by negative `ΔNLL` alone); investigated directly via controlled conditions `A..G` in Phase C4.
+> 5. **2.5 Unmerged 2K Quality Populations:** Both populations must always be reported explicitly side-by-side: **`B3-A` 16-document `dev_screening` `2K` `H3_CK2`: `CIu = +0.0427` (`FAIL` vs `<=+0.03`)** vs **`B3-B` 8-document `dev_long_v3` `2K` `H3_CK2`: `CIu = +0.0256` (`PASS` vs `<=+0.03`)**.
+
 **Date:** 2026-12-23
 **Target Backbone (Frozen, Verified Exact Match):** `google/gemma-4-12B-it-qat-q4_0-unquantized` (`b6ed86275a6a5735884e208bfed95b445a684ca2`, `N2a + T2_block_loo`, `r=4`, `d_idx=128`, `INT8` Incremental Block Indexer).
 **Actual Request U.1 Compute Spend:** **`$1.70` / `$5.00` hard cap** (`66%` under budget; single H100 VM ran `22 min 58 sec`, artifacts SHA-256 verified `b1f8b7d0...`, VM immediately deleted `vms: []`, `jobs: []`).

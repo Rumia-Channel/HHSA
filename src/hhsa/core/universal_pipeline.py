@@ -19,6 +19,7 @@ ZERO silent oracle fallbacks, and ZERO unwired CPU-only stub caches:
 from __future__ import annotations
 
 import hashlib
+import math
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -509,6 +510,10 @@ class UniversalSparseAttentionBackend:
         candidate_multiplier: float = 2.0,
         candidate_multiplier_by_layer: Mapping[int, float] | None = None,
         strict_per_query_gather: bool = False,
+        fast_decode_mode: bool = False,
+        use_triton_fast_decode: bool = True,
+        profiler: Any | None = None,
+        record_selection_masks: bool = False,
     ) -> None:
         self.profile = profile
         self.policy = policy
@@ -516,7 +521,7 @@ class UniversalSparseAttentionBackend:
         self.kv_mode_override = kv_mode_override
         self.block_size = int(block_size)
         self.max_seq_len = int(max_seq_len)
-        self.requested_scorer: ScorerMode = requested_scorer
+        self.requested_scorer: str = str(requested_scorer)
         self.indexer_module = indexer_module
         self.indexer_checkpoint_sha256 = indexer_checkpoint_sha256
         self.indexer_cache_precision: BlockStoragePrecision = indexer_cache_precision
@@ -527,11 +532,18 @@ class UniversalSparseAttentionBackend:
             int(k): float(v) for k, v in (candidate_multiplier_by_layer or {}).items()
         }
         self.strict_per_query_gather: bool = bool(strict_per_query_gather)
+        self.fast_decode_mode: bool = bool(fast_decode_mode)
+        self.use_triton_fast_decode: bool = bool(use_triton_fast_decode)
+        self.profiler: Any | None = profiler
+        self.record_selection_masks: bool = bool(record_selection_masks)
+        self._static_workspaces: dict[tuple[int, int, int], Any] = {}
         self.last_hierarchical_audit_by_layer: dict[int, HierarchicalSelectionAudit] = {}
+        self.last_keep_mask_by_layer: dict[int, torch.Tensor] = {}
 
         # Fail-closed validation at construction time!
-        if self.requested_scorer not in ("learned_indexer", "attention_mass_oracle"):
-            raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}; expected 'learned_indexer' or 'attention_mass_oracle'")
+        _allowed_scorers = ("learned_indexer", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent")
+        if self.requested_scorer not in _allowed_scorers:
+            raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}; expected one of {_allowed_scorers}")
         if self.requested_scorer == "learned_indexer":
             if self.indexer_module is None:
                 raise InvalidIndexerCheckpointError(
@@ -649,6 +661,8 @@ class UniversalSparseAttentionBackend:
                         strict_per_query_gather=self.strict_per_query_gather,
                     )
                     self.last_hierarchical_audit_by_layer[l_idx] = h_aud
+                if self.record_selection_masks:
+                    self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
                 return keep_mask, "learned_indexer", 1, 0, 1, 1
 
             # Stateless pass (use_cache=False): call canonical select_learned_indexer_slots directly!
@@ -672,7 +686,33 @@ class UniversalSparseAttentionBackend:
                     strict_per_query_gather=self.strict_per_query_gather,
                 )
                 self.last_hierarchical_audit_by_layer[l_idx] = h_aud
+            if self.record_selection_masks:
+                self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
             return keep_mask, "learned_indexer", 1, 0, calls["project_q_calls"], calls["project_k_calls"]
+
+        if self.requested_scorer in ("recent_only", "sink_plus_recent", "random_legal_k"):
+            b, tq = int(valid.shape[0]), int(valid.shape[1])
+            k_eff = min(int(k_budget), tk)
+            tok_ids = torch.arange(tk, device=q.device, dtype=torch.long).view(1, 1, tk)
+            if self.requested_scorer == "recent_only":
+                # Strictly last k_eff valid causal tokens (zero sinks, pure recency control)
+                scores = tok_ids.float().expand(b, tq, tk).masked_fill(~valid, -1e9)
+            elif self.requested_scorer == "sink_plus_recent":
+                # Attention-sink (first 4 tokens) + (k_eff - 4) most recent valid tokens (StreamingLLM control)
+                sink_m = (tok_ids < min(4, tk)) & valid
+                scores = tok_ids.float().expand(b, tq, tk).masked_fill(sink_m, 1e9).masked_fill(~valid, -1e9)
+            else:
+                # Deterministic random legal K tokens per query (causal valid mask strictly respected)
+                gen = torch.Generator(device="cpu").manual_seed(42 + int(l_idx) * 1009)
+                rnd = torch.rand((b, tq, tk), generator=gen, dtype=torch.float32).to(q.device)
+                scores = rnd.masked_fill(~valid, -1e9)
+            top_i = torch.topk(scores, k=k_eff, dim=-1).indices
+            keep_mask = torch.zeros((b, tq, tk), dtype=torch.bool, device=q.device)
+            keep_mask.scatter_(-1, top_i, True)
+            keep_mask = keep_mask & valid
+            if self.record_selection_masks:
+                self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
+            return keep_mask, self.requested_scorer, 0, 0, 0, 0
 
         if self.requested_scorer != "attention_mass_oracle":
             raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}")
@@ -682,6 +722,8 @@ class UniversalSparseAttentionBackend:
         keep_mask, _blk_sc = _block_oracle_select_slots(
             q, k_hist, valid, scaling=inputs.scaling, k_budget=k_budget, block_size=self.block_size
         )
+        if self.record_selection_masks:
+            self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
         return keep_mask, "attention_mass_oracle", 0, 1, 0, 0
 
     def __call__(
@@ -755,6 +797,76 @@ class UniversalSparseAttentionBackend:
         k_budget = int(self.policy.k_per_layer.get(l_idx, tk))
         leader_idx = self.policy.follower_to_leader.get(l_idx, l_idx)
         c_budget = int(self.policy.c_per_leader.get(leader_idx, k_budget))
+
+        # Phase C2 ZERO-SYNC FAST DECODE PATH (K1..K5): ZERO .item(), ZERO torch.nonzero(), ZERO audit/SHA D2H copies, ZERO double dequant!
+        if (
+            self.fast_decode_mode
+            and tq == 1
+            and b == 1
+            and active_static is not None
+            and not is_native_shared
+            and self.requested_scorer == "learned_indexer"
+            and self.indexer_module is not None
+            and inputs.hidden_states is not None
+            and inputs.request_id is not None
+            and self.rerank_mode in ("none", "R1_compressed_kv_qk")
+        ):
+            from hhsa.kernels.accelerated_hierarchical_decode import (
+                StaticHierarchicalWorkspace,
+                zero_sync_hierarchical_single_token_decode,
+            )
+
+            spec = active_static.specs[l_idx]
+            ic = self._inc_indexer_caches.get(inputs.request_id)
+            if ic is None:
+                ic = UniversalIncrementalBlockIndexerCache(
+                    self.profile.full_attention_layers,
+                    d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
+                    block_size=self.block_size,
+                    max_seq_len=max(self.max_seq_len, tk + 64),
+                    batch_size=1,
+                    precision=self.indexer_cache_precision,
+                    summary_mode=self.indexer_summary_mode,
+                    device=q.device,
+                )
+                self._inc_indexer_caches[inputs.request_id] = ic
+
+            prof = self.profiler
+            if prof is not None:
+                with prof.stage("indexer_q_proj"):
+                    q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                with prof.stage("indexer_k_proj_append"):
+                    k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                    ic.append_keys(l_idx, k_new)
+            else:
+                q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                ic.append_keys(l_idx, k_new)
+
+            c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+            max_c_cap = max(k_budget, int(math.ceil(c_m * k_budget)) + self.block_size * 2) + 32
+            ws_key = (hkv, d, max_c_cap)
+            ws = self._static_workspaces.get(ws_key)
+            if ws is None:
+                ws = StaticHierarchicalWorkspace.allocate(
+                    max_candidates=max_c_cap, max_k=k_budget, num_kv_heads=hkv, head_dim=d,
+                    block_size=self.block_size, device=q.device, dtype=q.dtype,
+                )
+                self._static_workspaces[ws_key] = ws
+
+            cos_h, sin_h = (
+                self._get_rope_tables(q.device, d, float(lp.partial_rotary_factor or 0.25), float(lp.rope_theta or 1_000_000.0))
+                if spec.kind == "shared_projection_kv"
+                else (None, None)
+            )
+            out_fast, _sel_pos = zero_sync_hierarchical_single_token_decode(
+                q=q, l_idx=l_idx, tk=tk, k_budget=k_budget, candidate_multiplier=c_m,
+                rerank_mode=self.rerank_mode, scaling=float(inputs.scaling),  # type: ignore[arg-type]
+                active_static=active_static, inc_cache=ic, q_idx=q_idx, workspace=ws,
+                k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
+                use_triton=self.use_triton_fast_decode, profiler=prof,
+            )
+            return AttentionOutput(output=out_fast, diagnostics={"fast_decode_mode": True})
 
         decision: ShapeDispatchDecision = select_universal_attention_route(
             head_dim=d,
