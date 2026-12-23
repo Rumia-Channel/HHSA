@@ -405,8 +405,14 @@ def run_phase_e_campaign(
 
     ckpt_stage0 = gemma_ckpt_path or (out_dir / "gemma4_stage0_2k_indexer.pt")
     if not ckpt_stage0.is_file():
+        if not dry_run_cpu_tiny:
+            from hhsa.core.checkpoint_provenance import CheckpointProvenanceError
+            raise CheckpointProvenanceError(
+                f"FAIL-CLOSED (P0-2): Required Stage-0 production checkpoint missing: {ckpt_stage0}. "
+                "Random initialization is prohibited in real experiments."
+            )
         idx_init = UniversalBlockIndexer(profile.full_attention_layers, profile.hidden_size, d_idx=d_idx, block_size=4, backbone_fingerprint=fp, use_input_norm=False, use_qk_norm=True, temperature_mode="none").to(device)
-        save_verified_indexer_checkpoint(ckpt_stage0, idx_init, backbone_fingerprint=fp, full_attention_layers=profile.full_attention_layers, hidden_size=profile.hidden_size, d_idx=d_idx, block_size=4, train_metrics={"val_kl": 0.5})
+        save_verified_indexer_checkpoint(ckpt_stage0, idx_init, backbone_fingerprint=fp, full_attention_layers=profile.full_attention_layers, hidden_size=profile.hidden_size, d_idx=d_idx, block_size=4, train_metrics={"synthetic_dry_run_only": True})
     idx_stage0, ck_meta0 = build_indexer_from_verified_checkpoint(
         ckpt_stage0, expected_backbone_fingerprint=fp, expected_full_layers=profile.full_attention_layers,
         expected_hidden_size=profile.hidden_size, expected_block_size=4, device=device,

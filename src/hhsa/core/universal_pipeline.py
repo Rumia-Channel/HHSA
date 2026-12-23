@@ -540,20 +540,28 @@ class UniversalSparseAttentionBackend:
         self.kernel_ledger: KernelInvocationLedger = KernelInvocationLedger()
         self.graph_decode_active: bool = False
         self.graph_dense_bf16_mode: bool = False
-        self.graph_dense_variant: str = "splitk_triton_d512_graph"  # Phase E1: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
+        self.graph_dense_variant: str = "packed_q_masked_graph"  # Phase E1/F1 winner: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
         self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
         self._splitk_dense_workspaces: dict[tuple[int, int, int], Any] = {}
-        self.prefill_mode: str = "streaming_bounded_staging"  # Phase D2: "eager_compressed_ref" | "streaming_tiled_compressed" | "streaming_bounded_staging"
-        self._prefill_staging_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self.prefill_mode: str = "streaming_bounded_staging"
+        self._prefill_staging_kv: dict[int, Any] = {}
         self._prefill_staging_len: dict[int, int] = {}
+        self._g1_deferred_bf16_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
+        self._overlapped_stream_mgr: Any | None = None
+        self.prefill_timing_breakdown: dict[str, float] = {
+            "sdpa_ms": 0.0,
+            "cache_conversion_ms": 0.0,
+            "indexer_build_ms": 0.0,
+            "transient_dual_bf16_bytes": 0.0,
+        }
         self._static_workspaces: dict[tuple[int, int, int], Any] = {}
         self.last_hierarchical_audit_by_layer: dict[int, HierarchicalSelectionAudit] = {}
         self.last_keep_mask_by_layer: dict[int, torch.Tensor] = {}
 
         # Fail-closed validation at construction time!
-        _allowed_scorers = ("learned_indexer", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent")
+        _allowed_scorers = ("learned_indexer", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent", "none")
         if self.requested_scorer not in _allowed_scorers:
             raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}; expected one of {_allowed_scorers}")
         if self.requested_scorer == "learned_indexer":
@@ -611,11 +619,24 @@ class UniversalSparseAttentionBackend:
             self.runtime_static_cache.reset()
 
     def release_prefill_staging(self) -> int:
-        """Phase D2: Immediately release temporary Design E BF16 prefill staging buffers upon transition to decode!"""
+        """Phase D2/F2: Synchronize any G4 overlapped stream & immediately release all temporary BF16 prefill staging."""
+        if self._overlapped_stream_mgr is not None:
+            self._overlapped_stream_mgr.synchronize_all()
         freed = sum(buf.bytes_allocated() for buf in self._prefill_staging_kv.values())
         self._prefill_staging_kv.clear()
         self._prefill_staging_len.clear()
+        for k_t, v_t in self._g1_deferred_bf16_kv.values():
+            freed += int(k_t.numel() * k_t.element_size() + v_t.numel() * v_t.element_size())
+        self._g1_deferred_bf16_kv.clear()
         return freed
+
+    def reset_prefill_timing_breakdown(self) -> None:
+        self.prefill_timing_breakdown = {
+            "sdpa_ms": 0.0,
+            "cache_conversion_ms": 0.0,
+            "indexer_build_ms": 0.0,
+            "transient_dual_bf16_bytes": 0.0,
+        }
 
     def prefill_staging_bytes(self) -> int:
         return sum(buf.bytes_allocated() for buf in self._prefill_staging_kv.values())
@@ -737,6 +758,10 @@ class UniversalSparseAttentionBackend:
                 self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
             return keep_mask, self.requested_scorer, 0, 0, 0, 0
 
+        if self.requested_scorer == "none":
+            if k_budget < tk:
+                raise ValueError(f"requested_scorer='none' is only valid for full retention (k_budget={k_budget} < tk={tk}).")
+            return valid.clone(), "none_full_retention", 0, 0, 0, 0
         if self.requested_scorer != "attention_mass_oracle":
             raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}")
         if k_hist is None:
@@ -1063,9 +1088,24 @@ class UniversalSparseAttentionBackend:
                     tq > 1
                     and k_budget >= tk
                     and inputs.all_valid_mask
-                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed", "streaming_tiled_16head_repeat_kv")
+                    and self.prefill_mode in (
+                        "streaming_bounded_staging",
+                        "streaming_tiled_compressed",
+                        "streaming_tiled_16head_repeat_kv",
+                        "native_g1_post_convert",
+                        "native_g2_layerwise_release",
+                        "native_g3_chunked_bounded_staging",
+                        "native_g4_overlapped_stream",
+                    )
                 ):
-                    # Phase D2/E9 Streaming Dense Prefill (Designs C, E, F)
+                    # Phase D2/E9/F2 Native & Streaming Dense Prefill (Designs C, E, F, G1, G2, G3, G4)
+                    import time as _pf_time
+                    from hhsa.kernels.native_prefill_designs import (
+                        OverlappedPrefillStreamManager,
+                        append_indexer_keys_chunked,
+                        native_causal_sdpa_prefill,
+                    )
+
                     l_calls = o_calls = pq_calls = pk_calls = 0
                     exec_sc = self.requested_scorer
                     if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
@@ -1082,13 +1122,53 @@ class UniversalSparseAttentionBackend:
                                 device=q.device,
                             )
                             self._inc_indexer_caches[inputs.request_id] = ic
-                        k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
-                        if ic._slots[l_idx].total_tokens + int(k_new.shape[1]) != tk:
-                            if int(k_new.shape[1]) == tk:
-                                ic.rollback_to_block_boundary(0)
-                        ic.append_keys(l_idx, k_new)
+                        if self.prefill_mode == "native_g4_overlapped_stream":
+                            if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
+                                self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
+                            idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
+                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                            )
+                        else:
+                            idx_ms = append_indexer_keys_chunked(
+                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                            )
+                        self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
                         pk_calls = 1
-                    if self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_16head_repeat_kv"):
+
+                    if self.prefill_mode in ("native_g1_post_convert", "native_g2_layerwise_release", "native_g4_overlapped_stream"):
+                        t_sdpa0 = _pf_time.perf_counter()
+                        out = native_causal_sdpa_prefill(
+                            q, k_in, v_in, scaling=float(inputs.scaling), is_full_sequence_causal=(tq == tk)
+                        )
+                        self.prefill_timing_breakdown["sdpa_ms"] += (_pf_time.perf_counter() - t_sdpa0) * 1000.0
+                        if self.prefill_mode == "native_g1_post_convert":
+                            # Explicitly retain transient BF16 K/V across layers until release_prefill_staging() to measure G1 dual retention!
+                            self._g1_deferred_bf16_kv[l_idx] = (k_in.detach(), v_in.detach())
+                            self.prefill_timing_breakdown["transient_dual_bf16_bytes"] += float(
+                                k_in.numel() * k_in.element_size() + v_in.numel() * v_in.element_size()
+                            )
+                        actual_path = f"phase_f2_{self.prefill_mode}_int{bits}"
+                    elif self.prefill_mode == "native_g3_chunked_bounded_staging":
+                        from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
+
+                        sbuf = self._prefill_staging_kv.get(l_idx)
+                        if sbuf is None or sbuf.length + tq != tk:
+                            sbuf = BoundedPrefillStagingBuffer.allocate(
+                                batch_size=b, num_kv_heads=hkv, capacity=max(self.max_seq_len, tk + 64),
+                                head_dim=d, device=q.device, dtype=q.dtype,
+                            )
+                            self._prefill_staging_kv[l_idx] = sbuf
+                        t_sdpa0 = _pf_time.perf_counter()
+                        sbuf.k_buf[:, :, sbuf.length : sbuf.length + tq, :].copy_(k_in)
+                        sbuf.v_buf[:, :, sbuf.length : sbuf.length + tq, :].copy_(v_in)
+                        sbuf.length += tq
+                        out = native_causal_sdpa_prefill(
+                            q, sbuf.k_buf[:, :, : sbuf.length, :], sbuf.v_buf[:, :, : sbuf.length, :],
+                            scaling=float(inputs.scaling), is_full_sequence_causal=(tq == sbuf.length),
+                        )
+                        self.prefill_timing_breakdown["sdpa_ms"] += (_pf_time.perf_counter() - t_sdpa0) * 1000.0
+                        actual_path = f"phase_f2_native_g3_chunked_bounded_int{bits}"
+                    elif self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_16head_repeat_kv"):
                         from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
 
                         sbuf = self._prefill_staging_kv.get(l_idx)
@@ -1186,8 +1266,22 @@ class UniversalSparseAttentionBackend:
                     tq > 1
                     and k_budget >= tk
                     and inputs.all_valid_mask
-                    and self.prefill_mode in ("streaming_bounded_staging", "streaming_tiled_compressed")
+                    and self.prefill_mode in (
+                        "streaming_bounded_staging",
+                        "streaming_tiled_compressed",
+                        "native_g1_post_convert",
+                        "native_g2_layerwise_release",
+                        "native_g3_chunked_bounded_staging",
+                        "native_g4_overlapped_stream",
+                    )
                 ):
+                    import time as _pf_time
+                    from hhsa.kernels.native_prefill_designs import (
+                        OverlappedPrefillStreamManager,
+                        append_indexer_keys_chunked,
+                        native_causal_sdpa_prefill,
+                    )
+
                     l_calls = o_calls = pq_calls = pk_calls = 0
                     exec_sc = self.requested_scorer
                     if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
@@ -1204,13 +1298,49 @@ class UniversalSparseAttentionBackend:
                                 device=q.device,
                             )
                             self._inc_indexer_caches[inputs.request_id] = ic
-                        k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
-                        if ic._slots[l_idx].total_tokens + int(k_new.shape[1]) != tk:
-                            if int(k_new.shape[1]) == tk:
-                                ic.rollback_to_block_boundary(0)
-                        ic.append_keys(l_idx, k_new)
+                        if self.prefill_mode == "native_g4_overlapped_stream":
+                            if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
+                                self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
+                            idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
+                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                            )
+                        else:
+                            idx_ms = append_indexer_keys_chunked(
+                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                            )
+                        self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
                         pk_calls = 1
-                    if self.prefill_mode == "streaming_bounded_staging":
+                    if self.prefill_mode in ("native_g1_post_convert", "native_g2_layerwise_release", "native_g4_overlapped_stream"):
+                        t_sdpa0 = _pf_time.perf_counter()
+                        out = native_causal_sdpa_prefill(
+                            q, k_in, v_in, scaling=float(inputs.scaling), is_full_sequence_causal=(tq == tk)
+                        )
+                        self.prefill_timing_breakdown["sdpa_ms"] += (_pf_time.perf_counter() - t_sdpa0) * 1000.0
+                        if self.prefill_mode == "native_g1_post_convert":
+                            self._g1_deferred_bf16_kv[l_idx] = (k_in.detach(), v_in.detach())
+                            self.prefill_timing_breakdown["transient_dual_bf16_bytes"] += float(
+                                k_in.numel() * k_in.element_size() + v_in.numel() * v_in.element_size()
+                            )
+                    elif self.prefill_mode == "native_g3_chunked_bounded_staging":
+                        from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
+
+                        sbuf = self._prefill_staging_kv.get(l_idx)
+                        if sbuf is None or sbuf.length + tq != tk:
+                            sbuf = BoundedPrefillStagingBuffer.allocate(
+                                batch_size=b, num_kv_heads=hkv, capacity=max(self.max_seq_len, tk + 64),
+                                head_dim=d, device=q.device, dtype=q.dtype,
+                            )
+                            self._prefill_staging_kv[l_idx] = sbuf
+                        t_sdpa0 = _pf_time.perf_counter()
+                        sbuf.k_buf[:, :, sbuf.length : sbuf.length + tq, :].copy_(k_in)
+                        sbuf.v_buf[:, :, sbuf.length : sbuf.length + tq, :].copy_(v_in)
+                        sbuf.length += tq
+                        out = native_causal_sdpa_prefill(
+                            q, sbuf.k_buf[:, :, : sbuf.length, :], sbuf.v_buf[:, :, : sbuf.length, :],
+                            scaling=float(inputs.scaling), is_full_sequence_causal=(tq == sbuf.length),
+                        )
+                        self.prefill_timing_breakdown["sdpa_ms"] += (_pf_time.perf_counter() - t_sdpa0) * 1000.0
+                    elif self.prefill_mode == "streaming_bounded_staging":
                         from hhsa.kernels.streaming_prefill import BoundedPrefillStagingBuffer
 
                         sbuf = self._prefill_staging_kv.get(l_idx)

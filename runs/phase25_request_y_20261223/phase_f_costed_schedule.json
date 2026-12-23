@@ -1,0 +1,70 @@
+{
+  "schema": "hhsa_phase_f_costed_gpu_schedule_v1",
+  "usd_per_hour": 4.734384,
+  "active_target_usd": 4.8,
+  "hard_cap_usd": 6.0,
+  "reserved_recovery_usd": 1.2,
+  "estimated_total_minutes": 57.0,
+  "estimated_total_usd": 4.5,
+  "within_active_target": true,
+  "within_hard_cap": true,
+  "qwen35_reserved_window_minutes": 8.0,
+  "units": [
+    {
+      "unit_id": "f0_setup_and_download",
+      "priority": 0,
+      "est_minutes": 4.0,
+      "est_usd": 0.32,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f1_stage4_unified_prod_32k_64k",
+      "priority": 1,
+      "est_minutes": 11.0,
+      "est_usd": 0.87,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f2_native_prefill_g0_to_g4_and_e2e",
+      "priority": 3,
+      "est_minutes": 6.0,
+      "est_usd": 0.47,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f3_qwen35_9b_cross_model_reserved",
+      "priority": 4,
+      "est_minutes": 8.0,
+      "est_usd": 0.63,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f4_expanded_20doc_and_f6_generation",
+      "priority": 5,
+      "est_minutes": 10.0,
+      "est_usd": 0.79,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f5_stage5_controlled_training_science",
+      "priority": 6,
+      "est_minutes": 12.0,
+      "est_usd": 0.95,
+      "mandatory": false
+    },
+    {
+      "unit_id": "f6_fresh_process_memory_audit",
+      "priority": 7,
+      "est_minutes": 4.0,
+      "est_usd": 0.32,
+      "mandatory": true
+    },
+    {
+      "unit_id": "f7_artifact_transfer_and_teardown",
+      "priority": 8,
+      "est_minutes": 2.0,
+      "est_usd": 0.16,
+      "mandatory": true
+    }
+  ]
+}

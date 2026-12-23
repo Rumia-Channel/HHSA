@@ -1,0 +1,2694 @@
+{
+  "stage0_32k": {
+    "full_ret_int8": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.002936,
+        "ci_low": -0.01575,
+        "ci_high": 0.009227,
+        "strict_003_mean_pass_recorded": null,
+        "strict_003_ci_upper_pass_recorded": null,
+        "strict_003_gate_pass_recorded": null
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.002936,
+        "median_delta_nll": -0.000191,
+        "p90_delta_nll": 0.011843,
+        "worst_doc_delta_nll": 0.011843,
+        "paired_bootstrap_95ci": {
+          "mean": -0.002936,
+          "ci_low": -0.01575,
+          "ci_high": 0.009227,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.015097,
+          "ci_high": 0.009227,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.007862,
+            "ci95_high_without_doc": 0.00661
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": 0.00382,
+            "ci95_high_without_doc": 0.011843
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.001583,
+            "ci95_high_without_doc": 0.011843
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.006117,
+            "ci95_high_without_doc": 0.011843
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": 0.011843,
+            "worst_delta_nll": 0.011843
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.006992,
+            "worst_delta_nll": -0.006992
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": -0.023203,
+            "worst_delta_nll": -0.023203
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.00661,
+            "worst_delta_nll": 0.00661
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.974609,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.002936,
+          "ci95_upper": 0.009227,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "8c04560f2cd469ca6e5629c016b4f62fdafd9da26c5392c4d7470a6db58d3152"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.002936,
+        "ci95_upper": 0.009227,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_512": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": 0.359448,
+        "ci_low": 0.076587,
+        "ci_high": 0.637403,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": 0.359448,
+        "median_delta_nll": 0.372166,
+        "p90_delta_nll": 0.762209,
+        "worst_doc_delta_nll": 0.762209,
+        "paired_bootstrap_95ci": {
+          "mean": 0.359448,
+          "ci_low": 0.076587,
+          "ci_high": 0.637403,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": 0.221923,
+          "ci_high": 0.496973,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": 0.502181,
+            "ci95_high_without_doc": 0.762209
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": 0.225194,
+            "ci95_high_without_doc": 0.512597
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": 0.402019,
+            "ci95_high_without_doc": 0.762209
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.308398,
+            "ci95_high_without_doc": 0.762209
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.06875,
+            "worst_delta_nll": -0.06875
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.231736,
+            "worst_delta_nll": 0.231736
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.762209,
+            "worst_delta_nll": 0.762209
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.512597,
+            "worst_delta_nll": 0.512597
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.689453,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": false,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": 0.359448,
+          "ci95_upper": 0.637403,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "mean_delta_nll=+0.359448 exceeds +0.030",
+            "ci95_upper=+0.637403 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "fd1975397daf4591d7f00bd8af0be7d47cca58ce1e4539937bab663402164c79"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": false,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": 0.359448,
+        "ci95_upper": 0.637403,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_2048": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.058757,
+        "ci_low": -0.22199,
+        "ci_high": 0.106666,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.058757,
+        "median_delta_nll": -0.060947,
+        "p90_delta_nll": 0.165222,
+        "worst_doc_delta_nll": 0.165222,
+        "paired_bootstrap_95ci": {
+          "mean": -0.058757,
+          "ci_low": -0.22199,
+          "ci_high": 0.106666,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.165625,
+          "ci_high": 0.048111,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": 0.014443,
+            "ci95_high_without_doc": 0.165222
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.133417,
+            "ci95_high_without_doc": -0.052894
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.055343,
+            "ci95_high_without_doc": 0.165222
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.060711,
+            "ci95_high_without_doc": 0.165222
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.278356,
+            "worst_delta_nll": -0.278356
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.069,
+            "worst_delta_nll": -0.069
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.165222,
+            "worst_delta_nll": 0.165222
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.052894,
+            "worst_delta_nll": -0.052894
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.830078,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.058757,
+          "ci95_upper": 0.106666,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.106666 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "a1fd85950f1b27cc469af905c4fa6200f3ecc5d79c7471cfc504922d61d62ed0"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.058757,
+        "ci95_upper": 0.106666,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_4096": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.047644,
+        "ci_low": -0.148414,
+        "ci_high": 0.065908,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.047644,
+        "median_delta_nll": -0.060428,
+        "p90_delta_nll": 0.117237,
+        "worst_doc_delta_nll": 0.117237,
+        "paired_bootstrap_95ci": {
+          "mean": -0.047644,
+          "ci_low": -0.148414,
+          "ci_high": 0.065908,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.109868,
+          "ci_high": 0.014579,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.001206,
+            "ci95_high_without_doc": 0.117237
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.102605,
+            "ci95_high_without_doc": -0.032776
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.034166,
+            "ci95_high_without_doc": 0.117237
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.052601,
+            "ci95_high_without_doc": 0.117237
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.18696,
+            "worst_delta_nll": -0.18696
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.088079,
+            "worst_delta_nll": -0.088079
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.117237,
+            "worst_delta_nll": 0.117237
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.032776,
+            "worst_delta_nll": -0.032776
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.859375,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.047644,
+          "ci95_upper": 0.065908,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.065908 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "5ba95d74d2280a35fe6ecec800579ba552eba6b1aacb7af1c0efc606f9ef2e3e"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.047644,
+        "ci95_upper": 0.065908,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_8192": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.034723,
+        "ci_low": -0.098682,
+        "ci_high": 0.03814,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.034723,
+        "median_delta_nll": -0.043625,
+        "p90_delta_nll": 0.068911,
+        "worst_doc_delta_nll": 0.068911,
+        "paired_bootstrap_95ci": {
+          "mean": -0.034723,
+          "ci_low": -0.098682,
+          "ci_high": 0.03814,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.076814,
+          "ci_high": 0.007369,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.006113,
+            "ci95_high_without_doc": 0.068911
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.069267,
+            "ci95_high_without_doc": -0.033076
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.028239,
+            "ci95_high_without_doc": 0.068911
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.035271,
+            "ci95_high_without_doc": 0.068911
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.120551,
+            "worst_delta_nll": -0.120551
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.054174,
+            "worst_delta_nll": -0.054174
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.068911,
+            "worst_delta_nll": 0.068911
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.033076,
+            "worst_delta_nll": -0.033076
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.916015,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.034723,
+          "ci95_upper": 0.03814,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.038140 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "60f058ac439bbf2f6931d71a5a521e0858884de6c2d2c379c79932c56dd1310d"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.034723,
+        "ci95_upper": 0.03814,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    }
+  },
+  "stage0_64k": {
+    "full_ret_int8": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.005295,
+        "ci_low": -0.029476,
+        "ci_high": 0.020167,
+        "strict_003_mean_pass_recorded": null,
+        "strict_003_ci_upper_pass_recorded": null,
+        "strict_003_gate_pass_recorded": null
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.005295,
+        "median_delta_nll": -0.007926,
+        "p90_delta_nll": 0.033573,
+        "worst_doc_delta_nll": 0.033573,
+        "paired_bootstrap_95ci": {
+          "mean": -0.005295,
+          "ci_low": -0.029476,
+          "ci_high": 0.020167,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.029476,
+          "ci_high": 0.018886,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.000376,
+            "ci95_high_without_doc": 0.033573
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.018251,
+            "ci95_high_without_doc": 0.004199
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.00846,
+            "ci95_high_without_doc": 0.033573
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.005907,
+            "ci95_high_without_doc": 0.033573
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.020051,
+            "worst_delta_nll": -0.020051
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.004199,
+            "worst_delta_nll": 0.004199
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.033573,
+            "worst_delta_nll": 0.033573
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.038901,
+            "worst_delta_nll": -0.038901
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.972656,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.005295,
+          "ci95_upper": 0.020167,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "89504b889280af319ca529b65131223df9310463359cb1bd8a6c005f836b4f01"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.005295,
+        "ci95_upper": 0.020167,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_512": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": 0.476834,
+        "ci_low": 0.109631,
+        "ci_high": 0.844037,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": 0.476834,
+        "median_delta_nll": 0.443242,
+        "p90_delta_nll": 1.021894,
+        "worst_doc_delta_nll": 1.021894,
+        "paired_bootstrap_95ci": {
+          "mean": 0.476834,
+          "ci_low": 0.109631,
+          "ci_high": 0.844037,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": 0.10963,
+          "ci_high": 0.844037,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": 0.636126,
+            "ci95_high_without_doc": 1.021894
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": 0.295147,
+            "ci95_high_without_doc": 0.66618
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": 0.413718,
+            "ci95_high_without_doc": 1.021894
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.562344,
+            "ci95_high_without_doc": 1.021894
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.001042,
+            "worst_delta_nll": -0.001042
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.66618,
+            "worst_delta_nll": 0.66618
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 1.021894,
+            "worst_delta_nll": 1.021894
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.220303,
+            "worst_delta_nll": 0.220303
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.666015,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": false,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": 0.476834,
+          "ci95_upper": 0.844037,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "mean_delta_nll=+0.476834 exceeds +0.030",
+            "ci95_upper=+0.844037 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "3eef8df2c6053f4c9b75fead9880e0399cfa7187c9e2bb1f0789b5193d09d858"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": false,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": 0.476834,
+        "ci95_upper": 0.844037,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_2048": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.107185,
+        "ci_low": -0.305465,
+        "ci_high": 0.098953,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.107185,
+        "median_delta_nll": -0.12711,
+        "p90_delta_nll": 0.208055,
+        "worst_doc_delta_nll": 0.208055,
+        "paired_bootstrap_95ci": {
+          "mean": -0.107185,
+          "ci_low": -0.305465,
+          "ci_high": 0.098953,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.305465,
+          "ci_high": 0.091094,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.015388,
+            "ci95_high_without_doc": 0.208055
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.212265,
+            "ci95_high_without_doc": -0.025866
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.134292,
+            "ci95_high_without_doc": 0.208055
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.066796,
+            "ci95_high_without_doc": 0.208055
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.382576,
+            "worst_delta_nll": -0.382576
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.025866,
+            "worst_delta_nll": -0.025866
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.208055,
+            "worst_delta_nll": 0.208055
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.228354,
+            "worst_delta_nll": -0.228354
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.775391,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.107185,
+          "ci95_upper": 0.098953,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.098953 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "f0dab569d52f56aca2ca53702d9c9ee5dedde3ebfe60263fbe0424ad7489ecaf"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.107185,
+        "ci95_upper": 0.098953,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_4096": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.146591,
+        "ci_low": -0.330602,
+        "ci_high": 0.061545,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.146591,
+        "median_delta_nll": -0.170717,
+        "p90_delta_nll": 0.159474,
+        "worst_doc_delta_nll": 0.159474,
+        "paired_bootstrap_95ci": {
+          "mean": -0.146591,
+          "ci_low": -0.330602,
+          "ci_high": 0.061545,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.318324,
+          "ci_high": 0.025141,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.060653,
+            "ci95_high_without_doc": 0.159474
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.248613,
+            "ci95_high_without_doc": -0.109192
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.159058,
+            "ci95_high_without_doc": 0.159474
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.118041,
+            "ci95_high_without_doc": 0.159474
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.404405,
+            "worst_delta_nll": -0.404405
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.109192,
+            "worst_delta_nll": -0.109192
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.159474,
+            "worst_delta_nll": 0.159474
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.232242,
+            "worst_delta_nll": -0.232242
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.824219,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.146591,
+          "ci95_upper": 0.061545,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.061545 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "22db9abf6c87bcc7e7c5879478b14e3841aac91b054f93db614a0acd9c225dc0"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.146591,
+        "ci95_upper": 0.061545,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_8192": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.115269,
+        "ci_low": -0.250549,
+        "ci_high": 0.041014,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.115269,
+        "median_delta_nll": -0.136273,
+        "p90_delta_nll": 0.10577,
+        "worst_doc_delta_nll": 0.10577,
+        "paired_bootstrap_95ci": {
+          "mean": -0.115269,
+          "ci_low": -0.250549,
+          "ci_high": 0.041014,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.22378,
+          "ci_high": -0.00676,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.055592,
+            "ci95_high_without_doc": 0.10577
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.188949,
+            "ci95_high_without_doc": -0.119289
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.11393,
+            "ci95_high_without_doc": 0.10577
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.102607,
+            "ci95_high_without_doc": 0.10577
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.294303,
+            "worst_delta_nll": -0.294303
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.119289,
+            "worst_delta_nll": -0.119289
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.10577,
+            "worst_delta_nll": 0.10577
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.153256,
+            "worst_delta_nll": -0.153256
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.863282,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.115269,
+          "ci95_upper": 0.041014,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.041014 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "c48a0e9de0949b25ba5f3ebaaa6b30d04319305e897b2b914acd7e2b4d1411ef"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.115269,
+        "ci95_upper": 0.041014,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    }
+  },
+  "stage4_32k": {
+    "full_ret_int8": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.002936,
+        "ci_low": -0.01575,
+        "ci_high": 0.009227,
+        "strict_003_mean_pass_recorded": null,
+        "strict_003_ci_upper_pass_recorded": null,
+        "strict_003_gate_pass_recorded": null
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.002936,
+        "median_delta_nll": -0.000191,
+        "p90_delta_nll": 0.011843,
+        "worst_doc_delta_nll": 0.011843,
+        "paired_bootstrap_95ci": {
+          "mean": -0.002936,
+          "ci_low": -0.01575,
+          "ci_high": 0.009227,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.015097,
+          "ci_high": 0.009227,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.007862,
+            "ci95_high_without_doc": 0.00661
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": 0.00382,
+            "ci95_high_without_doc": 0.011843
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.001583,
+            "ci95_high_without_doc": 0.011843
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.006117,
+            "ci95_high_without_doc": 0.011843
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": 0.011843,
+            "worst_delta_nll": 0.011843
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.006992,
+            "worst_delta_nll": -0.006992
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": -0.023203,
+            "worst_delta_nll": -0.023203
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.00661,
+            "worst_delta_nll": 0.00661
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.974609,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.002936,
+          "ci95_upper": 0.009227,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "8c04560f2cd469ca6e5629c016b4f62fdafd9da26c5392c4d7470a6db58d3152"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.002936,
+        "ci95_upper": 0.009227,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_512": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": 0.09209,
+        "ci_low": -0.131848,
+        "ci_high": 0.410519,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": 0.09209,
+        "median_delta_nll": -0.0024,
+        "p90_delta_nll": 0.561232,
+        "worst_doc_delta_nll": 0.561232,
+        "paired_bootstrap_95ci": {
+          "mean": 0.09209,
+          "ci_low": -0.131848,
+          "ci_high": 0.410519,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.114845,
+          "ci_high": 0.299025,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": 0.185477,
+            "ci95_high_without_doc": 0.561232
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.06429,
+            "ci95_high_without_doc": 0.036819
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": 0.110514,
+            "ci95_high_without_doc": 0.561232
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.13666,
+            "ci95_high_without_doc": 0.561232
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.18807,
+            "worst_delta_nll": -0.18807
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.036819,
+            "worst_delta_nll": 0.036819
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.561232,
+            "worst_delta_nll": 0.561232
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.041619,
+            "worst_delta_nll": -0.041619
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.728515,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": false,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": 0.09209,
+          "ci95_upper": 0.410519,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "mean_delta_nll=+0.092090 exceeds +0.030",
+            "ci95_upper=+0.410519 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "c44117e316885a57e4e3047f0c7fc3f069ddc6fcec169e45237004467dcbda7e"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": false,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": 0.09209,
+        "ci95_upper": 0.410519,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_2048": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.084536,
+        "ci_low": -0.216699,
+        "ci_high": 0.019019,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.084536,
+        "median_delta_nll": -0.055928,
+        "p90_delta_nll": 0.052473,
+        "worst_doc_delta_nll": 0.052473,
+        "paired_bootstrap_95ci": {
+          "mean": -0.084536,
+          "ci_low": -0.216699,
+          "ci_high": 0.019019,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.154637,
+          "ci_high": -0.014436,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.019795,
+            "ci95_high_without_doc": 0.052473
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.130206,
+            "ci95_high_without_doc": -0.030513
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.0856,
+            "ci95_high_without_doc": 0.052473
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.102544,
+            "ci95_high_without_doc": 0.052473
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.278761,
+            "worst_delta_nll": -0.278761
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.081344,
+            "worst_delta_nll": -0.081344
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.052473,
+            "worst_delta_nll": 0.052473
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.030513,
+            "worst_delta_nll": -0.030513
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.833984,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.084536,
+          "ci95_upper": 0.019019,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "0e841c690de76852c61729a3ce886773892812e744d363c8a68817785f28333f"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.084536,
+        "ci95_upper": 0.019019,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_4096": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.0899,
+        "ci_low": -0.17989,
+        "ci_high": -0.018791,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.0899,
+        "median_delta_nll": -0.059147,
+        "p90_delta_nll": -0.010486,
+        "worst_doc_delta_nll": -0.010486,
+        "paired_bootstrap_95ci": {
+          "mean": -0.0899,
+          "ci_low": -0.17989,
+          "ci_high": -0.018791,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.128959,
+          "ci_high": -0.050842,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.042927,
+            "ci95_high_without_doc": -0.010486
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.110835,
+            "ci95_high_without_doc": -0.010486
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.089468,
+            "ci95_high_without_doc": -0.010486
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.116372,
+            "ci95_high_without_doc": -0.027096
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.230821,
+            "worst_delta_nll": -0.230821
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.091198,
+            "worst_delta_nll": -0.091198
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": -0.027096,
+            "worst_delta_nll": -0.027096
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.010486,
+            "worst_delta_nll": -0.010486
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.86914,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.0899,
+          "ci95_upper": -0.018791,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "50e684d5cf6b2cfd9bb99e5971101d26bd7e984e88e270c36b8ade211b129f6b"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.0899,
+        "ci95_upper": -0.018791,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_8192": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.06422,
+        "ci_low": -0.123102,
+        "ci_high": -0.022688,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.06422,
+        "median_delta_nll": -0.041771,
+        "p90_delta_nll": -0.018245,
+        "worst_doc_delta_nll": -0.018245,
+        "paired_bootstrap_95ci": {
+          "mean": -0.06422,
+          "ci_low": -0.123102,
+          "ci_high": -0.022688,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.091112,
+          "ci_high": -0.037328,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.033929,
+            "ci95_high_without_doc": -0.018245
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.079545,
+            "ci95_high_without_doc": -0.027131
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.066823,
+            "ci95_high_without_doc": -0.018245
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.076583,
+            "ci95_high_without_doc": -0.018245
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.155092,
+            "worst_delta_nll": -0.155092
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.056411,
+            "worst_delta_nll": -0.056411
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": -0.018245,
+            "worst_delta_nll": -0.018245
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.027131,
+            "worst_delta_nll": -0.027131
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.916015,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.06422,
+          "ci95_upper": -0.022688,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "ed121b5d054773f6f2dc1231df37c3924964fabf784ea323ac361fadc5670006"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.06422,
+        "ci95_upper": -0.022688,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    }
+  },
+  "stage4_64k": {
+    "full_ret_int8": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.005295,
+        "ci_low": -0.029476,
+        "ci_high": 0.020167,
+        "strict_003_mean_pass_recorded": null,
+        "strict_003_ci_upper_pass_recorded": null,
+        "strict_003_gate_pass_recorded": null
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.005295,
+        "median_delta_nll": -0.007926,
+        "p90_delta_nll": 0.033573,
+        "worst_doc_delta_nll": 0.033573,
+        "paired_bootstrap_95ci": {
+          "mean": -0.005295,
+          "ci_low": -0.029476,
+          "ci_high": 0.020167,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.029476,
+          "ci_high": 0.018886,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.000376,
+            "ci95_high_without_doc": 0.033573
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.018251,
+            "ci95_high_without_doc": 0.004199
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.00846,
+            "ci95_high_without_doc": 0.033573
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.005907,
+            "ci95_high_without_doc": 0.033573
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.020051,
+            "worst_delta_nll": -0.020051
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.004199,
+            "worst_delta_nll": 0.004199
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.033573,
+            "worst_delta_nll": 0.033573
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.038901,
+            "worst_delta_nll": -0.038901
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.972656,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "SCREENING_PASS",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": true,
+          "strict_quality_gate_pass": true,
+          "mean_delta_nll": -0.005295,
+          "ci95_upper": 0.020167,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "dev_screening_strict_003_pass_not_sealed_formal_confirmation"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "89504b889280af319ca529b65131223df9310463359cb1bd8a6c005f836b4f01"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": true,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.005295,
+        "ci95_upper": 0.020167,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": true,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_512": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": 0.162176,
+        "ci_low": -0.183798,
+        "ci_high": 0.675174,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": 0.162176,
+        "median_delta_nll": -0.004848,
+        "p90_delta_nll": 0.927799,
+        "worst_doc_delta_nll": 0.927799,
+        "paired_bootstrap_95ci": {
+          "mean": 0.162176,
+          "ci_low": -0.183798,
+          "ci_high": 0.675174,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.17605,
+          "ci_high": 0.500402,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": 0.306034,
+            "ci95_high_without_doc": 0.927799
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.093032,
+            "ci95_high_without_doc": 0.073005
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": 0.191899,
+            "ci95_high_without_doc": 0.927799
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": 0.243802,
+            "ci95_high_without_doc": 0.927799
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.269399,
+            "worst_delta_nll": -0.269399
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": 0.073005,
+            "worst_delta_nll": 0.073005
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.927799,
+            "worst_delta_nll": 0.927799
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.082702,
+            "worst_delta_nll": -0.082702
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.695312,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": false,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": 0.162176,
+          "ci95_upper": 0.675174,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "mean_delta_nll=+0.162176 exceeds +0.030",
+            "ci95_upper=+0.675174 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "ecba65409d26086b714ecd9ed61dddc0b64c554562fe57a7cdecd503b1c727d3"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": false,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": 0.162176,
+        "ci95_upper": 0.675174,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_2048": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.111308,
+        "ci_low": -0.341908,
+        "ci_high": 0.118797,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.111308,
+        "median_delta_nll": -0.110811,
+        "p90_delta_nll": 0.207637,
+        "worst_doc_delta_nll": 0.207637,
+        "paired_bootstrap_95ci": {
+          "mean": -0.111308,
+          "ci_low": -0.341908,
+          "ci_high": 0.118797,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.289483,
+          "ci_high": 0.066868,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.004662,
+            "ci95_high_without_doc": 0.207637
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.217622,
+            "ci95_high_without_doc": -0.073901
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.123776,
+            "ci95_high_without_doc": 0.207637
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.099169,
+            "ci95_high_without_doc": 0.207637
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.431244,
+            "worst_delta_nll": -0.431244
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.073901,
+            "worst_delta_nll": -0.073901
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.207637,
+            "worst_delta_nll": 0.207637
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.147722,
+            "worst_delta_nll": -0.147722
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.792969,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.111308,
+          "ci95_upper": 0.118797,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.118797 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "226c5b8136d1b76ca3d80985cd59662f1a486cc112bd4b19378abdcd81c20917"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.111308,
+        "ci95_upper": 0.118797,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_4096": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.1299,
+        "ci_low": -0.318415,
+        "ci_high": 0.062695,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.1299,
+        "median_delta_nll": -0.133981,
+        "p90_delta_nll": 0.128455,
+        "worst_doc_delta_nll": 0.128455,
+        "paired_bootstrap_95ci": {
+          "mean": -0.1299,
+          "ci_low": -0.318415,
+          "ci_high": 0.062695,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.257339,
+          "ci_high": -0.002461,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.046502,
+            "ci95_high_without_doc": 0.128455
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.216019,
+            "ci95_high_without_doc": -0.133378
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.128741,
+            "ci95_high_without_doc": 0.128455
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.128339,
+            "ci95_high_without_doc": 0.128455
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.380094,
+            "worst_delta_nll": -0.380094
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.133378,
+            "worst_delta_nll": -0.133378
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.128455,
+            "worst_delta_nll": 0.128455
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.134584,
+            "worst_delta_nll": -0.134584
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.816406,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.1299,
+          "ci95_upper": 0.062695,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.062695 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "299f327b48d30a963d97ba72ec6c4eef969e79bcc0855b2617fac67ad30b5a31"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.1299,
+        "ci95_upper": 0.062695,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    },
+    "K_8192": {
+      "recorded_in_original_json": {
+        "overall_mean_delta_nll": -0.110642,
+        "ci_low": -0.253331,
+        "ci_high": 0.048277,
+        "strict_003_mean_pass_recorded": false,
+        "strict_003_ci_upper_pass_recorded": false,
+        "strict_003_gate_pass_recorded": false
+      },
+      "recomputed_math_strict_003": {
+        "schema": "hhsa_recomputed_multilingual_summary_v1",
+        "num_docs": 4,
+        "language_counts": {
+          "en": 2,
+          "ja": 2
+        },
+        "doc_ids": [
+          "pg19_dev3_2124_97e2eb3c81",
+          "aozora_dev3_004695",
+          "finepdfs_dev3_en_5d89d58e5adb",
+          "finepdfs_dev3_ja_6aaf8c7a5468"
+        ],
+        "mean_delta_nll": -0.110642,
+        "median_delta_nll": -0.12687,
+        "p90_delta_nll": 0.107469,
+        "worst_doc_delta_nll": 0.107469,
+        "paired_bootstrap_95ci": {
+          "mean": -0.110642,
+          "ci_low": -0.253331,
+          "ci_high": 0.048277,
+          "n": 4,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "stratified_bootstrap_95ci": {
+          "strata_key": "language",
+          "strata_counts": {
+            "en": 2,
+            "ja": 2
+          },
+          "ci_low": -0.212797,
+          "ci_high": -0.008486,
+          "seed": 42,
+          "resamples": 10000
+        },
+        "leave_one_document_out": {
+          "pg19_dev3_2124_97e2eb3c81": {
+            "mean_without_doc": -0.048757,
+            "ci95_high_without_doc": 0.107469
+          },
+          "aozora_dev3_004695": {
+            "mean_without_doc": -0.183345,
+            "ci95_high_without_doc": -0.124441
+          },
+          "finepdfs_dev3_en_5d89d58e5adb": {
+            "mean_without_doc": -0.106042,
+            "ci95_high_without_doc": 0.107469
+          },
+          "finepdfs_dev3_ja_6aaf8c7a5468": {
+            "mean_without_doc": -0.104422,
+            "ci95_high_without_doc": 0.107469
+          }
+        },
+        "by_domain": {
+          "en_long_book": {
+            "count": 1,
+            "mean_delta_nll": -0.296295,
+            "worst_delta_nll": -0.296295
+          },
+          "en_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.124441,
+            "worst_delta_nll": -0.124441
+          },
+          "ja_literature": {
+            "count": 1,
+            "mean_delta_nll": 0.107469,
+            "worst_delta_nll": 0.107469
+          },
+          "ja_technical_pdf": {
+            "count": 1,
+            "mean_delta_nll": -0.1293,
+            "worst_delta_nll": -0.1293
+          }
+        },
+        "mean_output_kl": null,
+        "mean_top1_agreement": 0.859375,
+        "verdict": {
+          "schema": "hhsa_canonical_quality_verdict_v1",
+          "verdict": "FAIL",
+          "strict_mean_pass": true,
+          "strict_ci_upper_pass": false,
+          "strict_quality_gate_pass": false,
+          "mean_delta_nll": -0.110642,
+          "ci95_upper": 0.048277,
+          "num_docs": 4,
+          "thresholds": {
+            "mean_max": 0.03,
+            "ci95_upper_max": 0.03
+          },
+          "reasons": [
+            "ci95_upper=+0.048277 exceeds +0.030"
+          ]
+        },
+        "audit_checks": {
+          "non_empty": true,
+          "all_delta_nll_finite": true,
+          "unique_doc_ids": true,
+          "language_balanced": true,
+          "paired_doc_ids_match": true,
+          "all_target_token_sha256_present": false,
+          "canonical_recomputation_sha256": "e7a20f0035de01b45a74c8dc9ec0057cf87aaddbb6a8dcd4f30e2aab08b6ecec"
+        }
+      },
+      "recomputed_production_path_matched": {
+        "schema": "hhsa_canonical_quality_verdict_v1",
+        "verdict": "INCONCLUSIVE",
+        "strict_mean_pass": true,
+        "strict_ci_upper_pass": false,
+        "strict_quality_gate_pass": false,
+        "mean_delta_nll": -0.110642,
+        "ci95_upper": 0.048277,
+        "thresholds": {
+          "mean_max": 0.03,
+          "ci95_upper_max": 0.03
+        },
+        "reasons": [
+          "execution_path_or_checkpoint_mismatch"
+        ]
+      },
+      "discrepancy_flag_recorded_gate_bug": false,
+      "arithmetic_mean_match_within_1e5": true,
+      "bootstrap_ci_high_diff": 0.0
+    }
+  }
+}

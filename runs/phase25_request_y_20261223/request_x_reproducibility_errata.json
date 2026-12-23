@@ -1,0 +1,137 @@
+{
+  "schema": "hhsa_request_x_reproducibility_errata_v1",
+  "audited_against_commit": "b88e64c4b67fceaf6273becac45f73e2295723f8",
+  "audit_generated_at_utc": "2026-12-23T22:57:06Z",
+  "original_artifacts_preserved_unchanged": true,
+  "preserved_checkpoint_digests": {
+    "phase_e_gemma4_long_curriculum_indexer.pt": {
+      "sha256": "3648b13bd0b7bc58e4a3747503cc8b003acea67d836e85cce94cda122f172a07",
+      "matches_expected_request_y_digest": true
+    },
+    "phase_c_indexer_N2a_T2_r4.pt_stage0": {
+      "sha256": "3ddcef1527a43a01468511c13d8af4e5660a00a3f7735ff2009ca45a42ed4b40"
+    },
+    "phase_d_qwen35_9b_indexer_N2a_T2_r4.pt": {
+      "sha256": "f01be978bf77ab10e302d9fa15398716b5ee72bd0f69fbce09be56bba3f56d14"
+    }
+  },
+  "discrepancies": {
+    "A_p2_speed_used_stage0_indexer": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": {
+        "p2_32k_K4096_fingerprint": "stage0_K4096_32768",
+        "p2_64k_K4096_fingerprint": "stage0_K4096_65536"
+      },
+      "root_cause": "P2 ran under run_phase_e_h100_campaign.py@d98280d BEFORE P4 trained the Stage-4 Indexer, using gemma4_stage0_2k_indexer.pt (SHA-256 3ddcef15...).",
+      "scientific_impact": "Pairing P2 Stage-0 TPOT with P5 Stage-4 quality violates the same-checkpoint requirement for simultaneous claims. Phase F1 MUST measure formal TPOT and quality using the SAME Stage-4 checkpoint."
+    },
+    "B_p4_trained_after_p2": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": {
+        "p2_executed_in": "run_phase_e_h100_campaign.py@d98280d (PID 367, ended 09:38Z)",
+        "p4_executed_in": "/tmp/run_phase_e_final_sprint.py (PID 1095, 09:41Z-09:54Z)"
+      },
+      "root_cause": "CostAwareWallTimeScheduler skipped P3..P7 in the initial campaign run; P3/P4/P5 were subsequently executed via an ad-hoc sprint script /tmp/run_phase_e_final_sprint.py without re-running P2 speed."
+    },
+    "C_p5_did_not_rerun_formal_speed": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": "p5_curriculum_quality_32768_REAL.json and p5_curriculum_quality_65536_REAL.json contain quality sweeps only and no formal TPOT trials.",
+      "remediation": "Phase F1 re-measures formal gen128/repeat5/warmup3 TPOT and quality on the verified Stage-4 checkpoint inside WholeModelHHSAStaticGraphRunner."
+    },
+    "D_wide_k_quality_sweep_used_eager_tq1_not_cuda_graph": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": "_wide_k_quality_sweep_with_snapshot_reuse() in run_phase_e_h100_campaign.py lines 295-303 invokes model(input_ids=ids[:, p_len+s:p_len+s+1], use_cache=True) in eager mode with fast_decode_mode=False, NOT WholeModelHHSAStaticGraphRunner.",
+      "scientific_impact": "Request X P5 quality cannot be classified as verified on the captured CUDA Graph execution path; Phase F P0-4 + F1 fixes this by executing teacher-forced quality, greedy generation, retrieval, and formal TPOT through the SAME captured graph."
+    },
+    "E_unified_runner_only_used_as_p1_probe": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": "p1_streamed_512_graph_parity_and_unified_cfg.json shows unified_runner_probe.formal_speed_protocol_met=False and tpot_stats=None (run_speed_trials=False).",
+      "remediation": "P0-4 promotes unified_production_runner.py into the mainline Phase F experiment runner with fail-closed graph capture."
+    },
+    "F_p5_json_recorded_strict_003_gate_pass_false_bug": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": {
+        "d98280d_buggy_lookup": "s_k.get(\"mean_delta_nll\", 99.0) <= 0.03 and s_k.get(\"paired_bootstrap_ci95_upper\", 99.0) <= 0.03",
+        "actual_keys_in_summary": [
+          "overall_mean_delta_nll",
+          "overall_paired_bootstrap_95ci.ci_high"
+        ],
+        "K_2048_recorded_vs_recomputed": {
+          "recorded_gate": false,
+          "recomputed_math_gate": true,
+          "mean": -0.084536,
+          "ci_high": 0.019019
+        },
+        "K_4096_recorded_vs_recomputed": {
+          "recorded_gate": false,
+          "recomputed_math_gate": true
+        },
+        "K_8192_recorded_vs_recomputed": {
+          "recorded_gate": false,
+          "recomputed_math_gate": true
+        }
+      },
+      "root_cause": "d98280d executed on H100 read nonexistent keys with sentinel 99.0, causing strict_003_gate_pass=False even when raw mean & CI upper passed <= +0.03. The bug was patched in b88e64c after H100 runs finished, leaving the immutable JSON files with the sentinel-driven False flags.",
+      "remediation": "P0-3 authoritative verdict engine eliminates sentinel defaults (missing -> INCONCLUSIVE) and recomputes all verdicts canonically."
+    },
+    "G_curriculum_steps_480_in_source_vs_400_in_artifact": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED_PARTIAL_AD_HOC_SCRIPT",
+      "evidence": {
+        "committed_b88e64c_steps": "100/120/140/120 = 480 steps (in run_phase_e_h100_campaign.py)",
+        "executed_sprint_script_steps": "80/100/120/100 = 400 steps (in /tmp/run_phase_e_final_sprint.py, docs 9/9/8/6 = 30 unique docs)",
+        "sprint_script_exists_on_sandbox": true,
+        "sprint_script_sha256": "04a097319118747658d2bd71aa350aebeebc543d5c70acbdb0907397125c2b06",
+        "artifact_p4_stages": [
+          {
+            "stage": "stage1_4k",
+            "steps": 80,
+            "docs": 9
+          },
+          {
+            "stage": "stage2_8k",
+            "steps": 100,
+            "docs": 9
+          },
+          {
+            "stage": "stage3_16k",
+            "steps": 120,
+            "docs": 8
+          },
+          {
+            "stage": "stage4_32k",
+            "steps": 100,
+            "docs": 6
+          }
+        ]
+      },
+      "root_cause": "Because the initial run_phase_e_h100_campaign.py run skipped P4 due to the wall-time scheduler, P4 was executed via an uncommitted helper script /tmp/run_phase_e_final_sprint.py with a 400-step schedule (80/100/120/100) to fit inside the remaining 14-minute VM window. That script was NOT committed to GitHub at b88e64c.",
+      "classification": "PROVENANCE_INCOMPLETE_IN_GIT_RECOVERED_FROM_LOCAL_TMP"
+    },
+    "H_verdict_table_cost_snapshot_vs_final_outcome": {
+      "confirmed": true,
+      "provenance_status": "RECOVERED",
+      "evidence": {
+        "verdict_table_compute_usd": 5.6,
+        "verdict_table_ai_usd": 6.68,
+        "final_outcome_compute_usd": 5.66,
+        "final_outcome_ai_usd": 7.91,
+        "delta_compute_usd": 0.06,
+        "delta_ai_usd": 1.23
+      },
+      "root_cause": "phase_e_authoritative_verdict_table.json was written right after deleting the closing VM (before final report generation, git push, HF upload, and final billing settlement delay of $0.06 compute + $1.23 AI turn credits).",
+      "remediation": "P0-3 records 4 distinct timestamps (experiment_completed, gpu_shutdown, artifacts_preserved, final_billing_audited) so pre-preservation and post-settlement snapshots are never conflated."
+    }
+  },
+  "target_token_hash_audit": {
+    "present_in_request_x_raw_docs": false,
+    "status": "PROVENANCE_INCOMPLETE_TARGET_TOKEN_HASHES_NOT_RECORDED_IN_REQUEST_X",
+    "remediation": "Phase F records per-document prompt_token_sha256 and target_token_sha256 on every evaluated record."
+  }
+}
