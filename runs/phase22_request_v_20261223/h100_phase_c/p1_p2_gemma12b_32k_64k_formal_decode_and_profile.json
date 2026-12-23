@@ -1,0 +1,667 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_v_phase_c",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|seed=42",
+  "unit": {
+    "unit_id": "p1_p2_gemma12b_32k_64k_formal_decode_and_profile",
+    "context_len": 65536,
+    "arm_id": "p1_p2_tpot",
+    "doc_id": "all",
+    "estimated_seconds": 720.0
+  },
+  "status": "ok",
+  "duration_s": 1230.6217,
+  "error": null,
+  "metrics": {
+    "gemma4_12b_formal_decode": {
+      "32768": {
+        "arms": {
+          "A_native_optimized_dense_sdpa": {
+            "mode": "A_native_optimized_dense_sdpa",
+            "prompt_len": 32768,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 5780.55,
+            "warm_prefill_ms": 4816.83,
+            "prefill_ms_mean": 4816.83,
+            "decode_tpot_ms_mean": 76.252,
+            "decode_tokens_per_sec": 13.11,
+            "e2e_ms_mean": 14577.03,
+            "tpot_trials_ms": [
+              78.767,
+              75.154,
+              76.45,
+              75.043,
+              75.845
+            ],
+            "physical_memory": {
+              "label": "A_native_optimized_dense_sdpa",
+              "cache_class": "DynamicCache",
+              "seq_len": 32896,
+              "logical_bytes": 874185024,
+              "active_physical_bytes": 874512704,
+              "reserved_capacity_bytes": 874512704,
+              "peak_temp_workspace_bytes": "NOT_MEASURED",
+              "unique_storage_buffers": 136,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 874512384,
+                "sliding_window_kv": 320
+              },
+              "components_active_bytes": {
+                "kv_payload": 874512384,
+                "sliding_window_kv": 320
+              }
+            },
+            "operation_profile": null
+          },
+          "A2_full_retention_compressed_int8": {
+            "mode": "A2_full_retention_compressed_int8",
+            "prompt_len": 32768,
+            "decode_steps": 32,
+            "warmup_trials": 1,
+            "repeat_trials": 1,
+            "formal_protocol_met": false,
+            "cold_prefill_ms": 11990.14,
+            "warm_prefill_ms": 11892.56,
+            "prefill_ms_mean": 11892.56,
+            "decode_tpot_ms_mean": 84.719,
+            "decode_tokens_per_sec": 11.8,
+            "e2e_ms_mean": 14603.57,
+            "tpot_trials_ms": [
+              84.719
+            ],
+            "physical_memory": {
+              "label": "A2_full_retention_compressed_int8",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 32800,
+              "logical_bytes": 496425632,
+              "active_physical_bytes": 495694304,
+              "reserved_capacity_bytes": 496425632,
+              "peak_temp_workspace_bytes": 135218624,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 470026368,
+                "sink_and_recent": 917504,
+                "quant_metadata": 17072640,
+                "indexer": 8409120,
+                "rerank_workspace": 135218624
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 487030784,
+                "indexer_active": 8663520,
+                "rerank_workspace": 135218624
+              }
+            },
+            "operation_profile": null
+          },
+          "B_flat_r4_zerosync_triton": {
+            "mode": "B_flat_r4_zerosync_triton",
+            "prompt_len": 32768,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 11650.49,
+            "warm_prefill_ms": 11811.92,
+            "prefill_ms_mean": 11811.92,
+            "decode_tpot_ms_mean": 83.362,
+            "decode_tokens_per_sec": 12.0,
+            "e2e_ms_mean": 22482.22,
+            "tpot_trials_ms": [
+              84.962,
+              82.785,
+              83.343,
+              83.442,
+              82.276
+            ],
+            "physical_memory": {
+              "label": "B_flat_r4_zerosync_triton",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 32896,
+              "logical_bytes": 496893344,
+              "active_physical_bytes": 496162016,
+              "reserved_capacity_bytes": 496893344,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 470419584,
+                "sink_and_recent": 917504,
+                "quant_metadata": 17122560,
+                "indexer": 8433696,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 487473152,
+                "indexer_active": 8688864,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": null
+          },
+          "C_H3_CK2_eager_K0": {
+            "mode": "C_H3_CK2_eager_K0",
+            "prompt_len": 32768,
+            "decode_steps": 32,
+            "warmup_trials": 1,
+            "repeat_trials": 1,
+            "formal_protocol_met": false,
+            "cold_prefill_ms": 12147.56,
+            "warm_prefill_ms": 11884.22,
+            "prefill_ms_mean": 11884.22,
+            "decode_tpot_ms_mean": 106.006,
+            "decode_tokens_per_sec": 9.43,
+            "e2e_ms_mean": 15276.42,
+            "tpot_trials_ms": [
+              106.006
+            ],
+            "physical_memory": {
+              "label": "C_H3_CK2_eager_K0",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 32800,
+              "logical_bytes": 496425632,
+              "active_physical_bytes": 495694304,
+              "reserved_capacity_bytes": 496425632,
+              "peak_temp_workspace_bytes": 0,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 470026368,
+                "sink_and_recent": 917504,
+                "quant_metadata": 17072640,
+                "indexer": 8409120,
+                "rerank_workspace": 0
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 487030784,
+                "indexer_active": 8663520,
+                "rerank_workspace": 0
+              }
+            },
+            "operation_profile": null
+          },
+          "D_H3_CK2_zerosync_K1_pt": {
+            "mode": "D_H3_CK2_zerosync_K1_pt",
+            "prompt_len": 32768,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 12122.84,
+            "warm_prefill_ms": 11877.86,
+            "prefill_ms_mean": 11877.86,
+            "decode_tpot_ms_mean": 91.758,
+            "decode_tokens_per_sec": 10.9,
+            "e2e_ms_mean": 23622.84,
+            "tpot_trials_ms": [
+              92.809,
+              91.042,
+              91.8,
+              92.184,
+              90.953
+            ],
+            "physical_memory": {
+              "label": "D_H3_CK2_zerosync_K1_pt",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 32896,
+              "logical_bytes": 496893344,
+              "active_physical_bytes": 496162016,
+              "reserved_capacity_bytes": 496893344,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 470419584,
+                "sink_and_recent": 917504,
+                "quant_metadata": 17122560,
+                "indexer": 8433696,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 487473152,
+                "indexer_active": 8688864,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": null
+          },
+          "E_H3_CK2_fused_K3_triton": {
+            "mode": "E_H3_CK2_fused_K3_triton",
+            "prompt_len": 32768,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 12310.64,
+            "warm_prefill_ms": 12005.68,
+            "prefill_ms_mean": 12005.68,
+            "decode_tpot_ms_mean": 89.094,
+            "decode_tokens_per_sec": 11.22,
+            "e2e_ms_mean": 23409.76,
+            "tpot_trials_ms": [
+              92.046,
+              87.622,
+              92.381,
+              87.229,
+              86.193
+            ],
+            "physical_memory": {
+              "label": "E_H3_CK2_fused_K3_triton",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 32896,
+              "logical_bytes": 496893344,
+              "active_physical_bytes": 496162016,
+              "reserved_capacity_bytes": 496893344,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 470419584,
+                "sink_and_recent": 917504,
+                "quant_metadata": 17122560,
+                "indexer": 8433696,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 487473152,
+                "indexer_active": 8688864,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": {
+              "schema": "hhsa_phase_c1_operation_profile_v1",
+              "diagnostic_profiling_only": true,
+              "num_decode_steps": 128,
+              "total_profiled_ms_per_token": 11.3076,
+              "stages": {
+                "block_scoring": {
+                  "calls": 1024,
+                  "total_ms": 221.606,
+                  "mean_ms_per_call": 0.2164,
+                  "ms_per_decode_token": 1.7313,
+                  "pct_of_profiled": 15.31
+                },
+                "candidate_topk_and_pos": {
+                  "calls": 1024,
+                  "total_ms": 260.023,
+                  "mean_ms_per_call": 0.2539,
+                  "ms_per_decode_token": 2.0314,
+                  "pct_of_profiled": 17.97
+                },
+                "final_topk": {
+                  "calls": 1024,
+                  "total_ms": 240.561,
+                  "mean_ms_per_call": 0.2349,
+                  "ms_per_decode_token": 1.8794,
+                  "pct_of_profiled": 16.62
+                },
+                "indexer_k_proj_append": {
+                  "calls": 1024,
+                  "total_ms": 255.532,
+                  "mean_ms_per_call": 0.2495,
+                  "ms_per_decode_token": 1.9963,
+                  "pct_of_profiled": 17.65
+                },
+                "indexer_q_proj": {
+                  "calls": 1024,
+                  "total_ms": 182.562,
+                  "mean_ms_per_call": 0.1783,
+                  "ms_per_decode_token": 1.4263,
+                  "pct_of_profiled": 12.61
+                },
+                "kv_gather_dequant_norm_rope_r1": {
+                  "calls": 1024,
+                  "total_ms": 149.464,
+                  "mean_ms_per_call": 0.146,
+                  "ms_per_decode_token": 1.1677,
+                  "pct_of_profiled": 10.33
+                },
+                "sparse_attention": {
+                  "calls": 1024,
+                  "total_ms": 137.619,
+                  "mean_ms_per_call": 0.1344,
+                  "ms_per_decode_token": 1.0752,
+                  "pct_of_profiled": 9.51
+                }
+              }
+            }
+          }
+        },
+        "speedup_H3_K3_triton_vs_dense": 0.856,
+        "speedup_flat_r4_vs_dense": 0.915,
+        "speedup_H3_K3_triton_vs_H3_K0_eager": 1.19,
+        "breakeven_generation_tokens": null,
+        "physical_kv_compression_vs_native_dense": 1.763
+      },
+      "65536": {
+        "arms": {
+          "A_native_optimized_dense_sdpa": {
+            "mode": "A_native_optimized_dense_sdpa",
+            "prompt_len": 65536,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 11415.79,
+            "warm_prefill_ms": 11439.95,
+            "prefill_ms_mean": 11439.95,
+            "decode_tpot_ms_mean": 85.403,
+            "decode_tokens_per_sec": 11.71,
+            "e2e_ms_mean": 22371.59,
+            "tpot_trials_ms": [
+              85.683,
+              85.539,
+              85.269,
+              85.429,
+              85.097
+            ],
+            "physical_memory": {
+              "label": "A_native_optimized_dense_sdpa",
+              "cache_class": "DynamicCache",
+              "seq_len": 65664,
+              "logical_bytes": 1411055936,
+              "active_physical_bytes": 1411383616,
+              "reserved_capacity_bytes": 1411383616,
+              "peak_temp_workspace_bytes": "NOT_MEASURED",
+              "unique_storage_buffers": 136,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 1411383296,
+                "sliding_window_kv": 320
+              },
+              "components_active_bytes": {
+                "kv_payload": 1411383296,
+                "sliding_window_kv": 320
+              }
+            },
+            "operation_profile": null
+          },
+          "A2_full_retention_compressed_int8": {
+            "mode": "A2_full_retention_compressed_int8",
+            "prompt_len": 65536,
+            "decode_steps": 32,
+            "warmup_trials": 1,
+            "repeat_trials": 1,
+            "formal_protocol_met": false,
+            "cold_prefill_ms": 34745.99,
+            "warm_prefill_ms": 35240.99,
+            "prefill_ms_mean": 35240.99,
+            "decode_tpot_ms_mean": 96.651,
+            "decode_tokens_per_sec": 10.35,
+            "e2e_ms_mean": 38333.83,
+            "tpot_trials_ms": [
+              96.651
+            ],
+            "physical_memory": {
+              "label": "A2_full_retention_compressed_int8",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 65568,
+              "logical_bytes": 656071328,
+              "active_physical_bytes": 655340000,
+              "reserved_capacity_bytes": 656071328,
+              "peak_temp_workspace_bytes": 269698496,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 604244096,
+                "sink_and_recent": 917504,
+                "quant_metadata": 34112000,
+                "indexer": 16797728,
+                "rerank_workspace": 269698496
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 638025728,
+                "indexer_active": 17314272,
+                "rerank_workspace": 269698496
+              }
+            },
+            "operation_profile": null
+          },
+          "B_flat_r4_zerosync_triton": {
+            "mode": "B_flat_r4_zerosync_triton",
+            "prompt_len": 65536,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 34287.97,
+            "warm_prefill_ms": 33737.88,
+            "prefill_ms_mean": 33737.88,
+            "decode_tpot_ms_mean": 81.612,
+            "decode_tokens_per_sec": 12.25,
+            "e2e_ms_mean": 44184.25,
+            "tpot_trials_ms": [
+              81.126,
+              83.478,
+              80.975,
+              81.513,
+              80.969
+            ],
+            "physical_memory": {
+              "label": "B_flat_r4_zerosync_triton",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 65664,
+              "logical_bytes": 656539040,
+              "active_physical_bytes": 655807712,
+              "reserved_capacity_bytes": 656539040,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 604637312,
+                "sink_and_recent": 917504,
+                "quant_metadata": 34161920,
+                "indexer": 16822304,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 638468096,
+                "indexer_active": 17339616,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": null
+          },
+          "C_H3_CK2_eager_K0": {
+            "mode": "C_H3_CK2_eager_K0",
+            "prompt_len": 65536,
+            "decode_steps": 32,
+            "warmup_trials": 1,
+            "repeat_trials": 1,
+            "formal_protocol_met": false,
+            "cold_prefill_ms": 34476.21,
+            "warm_prefill_ms": 34599.43,
+            "prefill_ms_mean": 34599.43,
+            "decode_tpot_ms_mean": 107.057,
+            "decode_tokens_per_sec": 9.34,
+            "e2e_ms_mean": 38025.25,
+            "tpot_trials_ms": [
+              107.057
+            ],
+            "physical_memory": {
+              "label": "C_H3_CK2_eager_K0",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 65568,
+              "logical_bytes": 656071328,
+              "active_physical_bytes": 655340000,
+              "reserved_capacity_bytes": 656071328,
+              "peak_temp_workspace_bytes": 0,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 604244096,
+                "sink_and_recent": 917504,
+                "quant_metadata": 34112000,
+                "indexer": 16797728,
+                "rerank_workspace": 0
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 638025728,
+                "indexer_active": 17314272,
+                "rerank_workspace": 0
+              }
+            },
+            "operation_profile": null
+          },
+          "D_H3_CK2_zerosync_K1_pt": {
+            "mode": "D_H3_CK2_zerosync_K1_pt",
+            "prompt_len": 65536,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 33989.94,
+            "warm_prefill_ms": 34352.85,
+            "prefill_ms_mean": 34352.85,
+            "decode_tpot_ms_mean": 92.004,
+            "decode_tokens_per_sec": 10.87,
+            "e2e_ms_mean": 46129.34,
+            "tpot_trials_ms": [
+              92.716,
+              91.614,
+              92.768,
+              92.453,
+              90.468
+            ],
+            "physical_memory": {
+              "label": "D_H3_CK2_zerosync_K1_pt",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 65664,
+              "logical_bytes": 656539040,
+              "active_physical_bytes": 655807712,
+              "reserved_capacity_bytes": 656539040,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 604637312,
+                "sink_and_recent": 917504,
+                "quant_metadata": 34161920,
+                "indexer": 16822304,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 638468096,
+                "indexer_active": 17339616,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": null
+          },
+          "E_H3_CK2_fused_K3_triton": {
+            "mode": "E_H3_CK2_fused_K3_triton",
+            "prompt_len": 65536,
+            "decode_steps": 128,
+            "warmup_trials": 3,
+            "repeat_trials": 5,
+            "formal_protocol_met": true,
+            "cold_prefill_ms": 34753.94,
+            "warm_prefill_ms": 34612.77,
+            "prefill_ms_mean": 34612.77,
+            "decode_tpot_ms_mean": 91.243,
+            "decode_tokens_per_sec": 10.96,
+            "e2e_ms_mean": 46291.91,
+            "tpot_trials_ms": [
+              95.173,
+              102.674,
+              89.649,
+              82.883,
+              85.837
+            ],
+            "physical_memory": {
+              "label": "E_H3_CK2_fused_K3_triton",
+              "cache_class": "UniversalStaticCache",
+              "seq_len": 65664,
+              "logical_bytes": 656539040,
+              "active_physical_bytes": 655807712,
+              "reserved_capacity_bytes": 656539040,
+              "peak_temp_workspace_bytes": 2183360,
+              "unique_storage_buffers": 168,
+              "aliased_tensor_views": 0,
+              "components_reserved_bytes": {
+                "kv_payload": 604637312,
+                "sink_and_recent": 917504,
+                "quant_metadata": 34161920,
+                "indexer": 16822304,
+                "rerank_workspace": 2183360
+              },
+              "components_active_bytes": {
+                "universal_static_kv_active": 638468096,
+                "indexer_active": 17339616,
+                "rerank_workspace": 2183360
+              }
+            },
+            "operation_profile": {
+              "schema": "hhsa_phase_c1_operation_profile_v1",
+              "diagnostic_profiling_only": true,
+              "num_decode_steps": 128,
+              "total_profiled_ms_per_token": 11.7446,
+              "stages": {
+                "block_scoring": {
+                  "calls": 1024,
+                  "total_ms": 227.466,
+                  "mean_ms_per_call": 0.2221,
+                  "ms_per_decode_token": 1.7771,
+                  "pct_of_profiled": 15.13
+                },
+                "candidate_topk_and_pos": {
+                  "calls": 1024,
+                  "total_ms": 271.844,
+                  "mean_ms_per_call": 0.2655,
+                  "ms_per_decode_token": 2.1238,
+                  "pct_of_profiled": 18.08
+                },
+                "final_topk": {
+                  "calls": 1024,
+                  "total_ms": 249.074,
+                  "mean_ms_per_call": 0.2432,
+                  "ms_per_decode_token": 1.9459,
+                  "pct_of_profiled": 16.57
+                },
+                "indexer_k_proj_append": {
+                  "calls": 1024,
+                  "total_ms": 271.948,
+                  "mean_ms_per_call": 0.2656,
+                  "ms_per_decode_token": 2.1246,
+                  "pct_of_profiled": 18.09
+                },
+                "indexer_q_proj": {
+                  "calls": 1024,
+                  "total_ms": 188.103,
+                  "mean_ms_per_call": 0.1837,
+                  "ms_per_decode_token": 1.4696,
+                  "pct_of_profiled": 12.51
+                },
+                "kv_gather_dequant_norm_rope_r1": {
+                  "calls": 1024,
+                  "total_ms": 153.202,
+                  "mean_ms_per_call": 0.1496,
+                  "ms_per_decode_token": 1.1969,
+                  "pct_of_profiled": 10.19
+                },
+                "sparse_attention": {
+                  "calls": 1024,
+                  "total_ms": 141.668,
+                  "mean_ms_per_call": 0.1383,
+                  "ms_per_decode_token": 1.1068,
+                  "pct_of_profiled": 9.42
+                }
+              }
+            }
+          }
+        },
+        "speedup_H3_K3_triton_vs_dense": 0.936,
+        "speedup_flat_r4_vs_dense": 1.046,
+        "speedup_H3_K3_triton_vs_H3_K0_eager": 1.173,
+        "breakeven_generation_tokens": null,
+        "physical_kv_compression_vs_native_dense": 2.152
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "baead4ce3dffa3e85c0b2072191240c563892fc4f13c99d3643fc40354475225"
+}

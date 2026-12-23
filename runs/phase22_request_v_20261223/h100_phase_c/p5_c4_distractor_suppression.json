@@ -1,0 +1,610 @@
+{
+  "schema": "hhsa_phase_c4_distractor_suppression_study_v2",
+  "hypothesis_status": "CONTROLLED_HYPOTHESIS_TEST_7_CONDITIONS_X_7_SELECTORS",
+  "selectors": [
+    "native_dense",
+    "recent_only",
+    "random_legal_k",
+    "sink_plus_recent",
+    "flat_r4_learned",
+    "H3_CK2_learned",
+    "oracle_diagnostic_only"
+  ],
+  "conditions": {
+    "A_relevant_only": {
+      "seq_len": 50,
+      "k_budget": 12,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 0,
+      "arms": {
+        "native_dense": {
+          "nll": 13.67953,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": -13.37,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.0
+        },
+        "recent_only": {
+          "nll": 13.58666,
+          "delta_nll": -0.09286,
+          "kl_vs_dense": 0.96023,
+          "answer_logit_margin": -13.072,
+          "margin_gain_vs_dense": 0.298,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.0
+        },
+        "random_legal_k": {
+          "nll": 8.45545,
+          "delta_nll": -5.22407,
+          "kl_vs_dense": 5.09461,
+          "answer_logit_margin": -7.4911,
+          "margin_gain_vs_dense": 5.8789,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2653,
+          "distractor_selection_rate": 0.0
+        },
+        "sink_plus_recent": {
+          "nll": 14.02937,
+          "delta_nll": 0.34984,
+          "kl_vs_dense": 5.00243,
+          "answer_logit_margin": -13.7916,
+          "margin_gain_vs_dense": -0.4216,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.1429,
+          "distractor_selection_rate": 0.0
+        },
+        "flat_r4_learned": {
+          "nll": 13.7476,
+          "delta_nll": 0.06807,
+          "kl_vs_dense": 0.83538,
+          "answer_logit_margin": -13.5201,
+          "margin_gain_vs_dense": -0.1501,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0408,
+          "distractor_selection_rate": 0.0
+        },
+        "H3_CK2_learned": {
+          "nll": 13.58666,
+          "delta_nll": -0.09286,
+          "kl_vs_dense": 0.96023,
+          "answer_logit_margin": -13.072,
+          "margin_gain_vs_dense": 0.298,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.0
+        },
+        "oracle_diagnostic_only": {
+          "nll": 13.84451,
+          "delta_nll": 0.16499,
+          "kl_vs_dense": 0.77979,
+          "answer_logit_margin": -13.6314,
+          "margin_gain_vs_dense": -0.2614,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.023,
+          "distractor_selection_rate": 0.0
+        }
+      }
+    },
+    "B_unrelated_distractors": {
+      "seq_len": 802,
+      "k_budget": 200,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 752,
+      "arms": {
+        "native_dense": {
+          "nll": 0.01713,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": 7.375,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9459
+        },
+        "recent_only": {
+          "nll": 4.03653,
+          "delta_nll": 4.0194,
+          "kl_vs_dense": 3.84094,
+          "answer_logit_margin": -3.4643,
+          "margin_gain_vs_dense": -10.8393,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.91
+        },
+        "random_legal_k": {
+          "nll": 3.46176,
+          "delta_nll": 3.44463,
+          "kl_vs_dense": 3.23491,
+          "answer_logit_margin": -1.7679,
+          "margin_gain_vs_dense": -9.1429,
+          "retrieval_token_accuracy": 0.4286,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2417,
+          "distractor_selection_rate": 0.94
+        },
+        "sink_plus_recent": {
+          "nll": 4.52236,
+          "delta_nll": 4.50523,
+          "kl_vs_dense": 4.33584,
+          "answer_logit_margin": -3.9196,
+          "margin_gain_vs_dense": -11.2946,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.91
+        },
+        "flat_r4_learned": {
+          "nll": 0.03613,
+          "delta_nll": 0.01901,
+          "kl_vs_dense": 0.01283,
+          "answer_logit_margin": 6.2679,
+          "margin_gain_vs_dense": -1.1071,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9337,
+          "distractor_selection_rate": 0.7802
+        },
+        "H3_CK2_learned": {
+          "nll": 0.19182,
+          "delta_nll": 0.17469,
+          "kl_vs_dense": 0.16958,
+          "answer_logit_margin": 5.9286,
+          "margin_gain_vs_dense": -1.4464,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.942,
+          "distractor_selection_rate": 0.7781
+        },
+        "oracle_diagnostic_only": {
+          "nll": 0.14324,
+          "delta_nll": 0.12611,
+          "kl_vs_dense": 0.11508,
+          "answer_logit_margin": 5.8036,
+          "margin_gain_vs_dense": -1.5714,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9719,
+          "distractor_selection_rate": 0.7723
+        }
+      }
+    },
+    "C_similar_distractors": {
+      "seq_len": 954,
+      "k_budget": 238,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 904,
+      "arms": {
+        "native_dense": {
+          "nll": 0.03481,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": 7.8036,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9546
+        },
+        "recent_only": {
+          "nll": 6.13023,
+          "delta_nll": 6.09542,
+          "kl_vs_dense": 5.81281,
+          "answer_logit_margin": -5.7679,
+          "margin_gain_vs_dense": -13.5714,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9244
+        },
+        "random_legal_k": {
+          "nll": 2.67611,
+          "delta_nll": 2.6413,
+          "kl_vs_dense": 2.50269,
+          "answer_logit_margin": -1.1429,
+          "margin_gain_vs_dense": -8.9464,
+          "retrieval_token_accuracy": 0.5714,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.243,
+          "distractor_selection_rate": 0.9524
+        },
+        "sink_plus_recent": {
+          "nll": 6.14271,
+          "delta_nll": 6.1079,
+          "kl_vs_dense": 5.81466,
+          "answer_logit_margin": -5.7857,
+          "margin_gain_vs_dense": -13.5893,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9244
+        },
+        "flat_r4_learned": {
+          "nll": 0.03659,
+          "delta_nll": 0.00178,
+          "kl_vs_dense": 0.00052,
+          "answer_logit_margin": 7.375,
+          "margin_gain_vs_dense": -0.4286,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.8801,
+          "distractor_selection_rate": 0.8263
+        },
+        "H3_CK2_learned": {
+          "nll": 0.03217,
+          "delta_nll": -0.00264,
+          "kl_vs_dense": 0.00029,
+          "answer_logit_margin": 7.625,
+          "margin_gain_vs_dense": -0.1786,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9432,
+          "distractor_selection_rate": 0.8136
+        },
+        "oracle_diagnostic_only": {
+          "nll": 0.03266,
+          "delta_nll": -0.00215,
+          "kl_vs_dense": 0.00038,
+          "answer_logit_margin": 7.5536,
+          "margin_gain_vs_dense": -0.25,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.977,
+          "distractor_selection_rate": 0.8105
+        }
+      }
+    },
+    "D_contradictory_distractors": {
+      "seq_len": 515,
+      "k_budget": 129,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 465,
+      "arms": {
+        "native_dense": {
+          "nll": 0.16437,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": 5.5893,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9154
+        },
+        "recent_only": {
+          "nll": 0.83631,
+          "delta_nll": 0.67194,
+          "kl_vs_dense": 0.44282,
+          "answer_logit_margin": 4.1429,
+          "margin_gain_vs_dense": -1.4464,
+          "retrieval_token_accuracy": 0.7143,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.75,
+          "distractor_selection_rate": 0.6977
+        },
+        "random_legal_k": {
+          "nll": 2.25438,
+          "delta_nll": 2.09001,
+          "kl_vs_dense": 1.5458,
+          "answer_logit_margin": 0.3571,
+          "margin_gain_vs_dense": -5.2321,
+          "retrieval_token_accuracy": 0.7143,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2526,
+          "distractor_selection_rate": 0.9071
+        },
+        "sink_plus_recent": {
+          "nll": 0.86762,
+          "delta_nll": 0.70325,
+          "kl_vs_dense": 0.48163,
+          "answer_logit_margin": 4.1786,
+          "margin_gain_vs_dense": -1.4107,
+          "retrieval_token_accuracy": 0.7143,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.6071,
+          "distractor_selection_rate": 0.7287
+        },
+        "flat_r4_learned": {
+          "nll": 0.15331,
+          "delta_nll": -0.01106,
+          "kl_vs_dense": 0.11053,
+          "answer_logit_margin": 5.9107,
+          "margin_gain_vs_dense": 0.3214,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.8068,
+          "distractor_selection_rate": 0.6963
+        },
+        "H3_CK2_learned": {
+          "nll": 0.14726,
+          "delta_nll": -0.01711,
+          "kl_vs_dense": 0.0658,
+          "answer_logit_margin": 5.5,
+          "margin_gain_vs_dense": -0.0893,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.8182,
+          "distractor_selection_rate": 0.6836
+        },
+        "oracle_diagnostic_only": {
+          "nll": 0.17863,
+          "delta_nll": 0.01426,
+          "kl_vs_dense": 0.07001,
+          "answer_logit_margin": 5.4464,
+          "margin_gain_vs_dense": -0.1429,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.8629,
+          "distractor_selection_rate": 0.6814
+        }
+      }
+    },
+    "E_duplicated_distractors": {
+      "seq_len": 1398,
+      "k_budget": 350,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 1348,
+      "arms": {
+        "native_dense": {
+          "nll": 0.67606,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": 5.375,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9691
+        },
+        "recent_only": {
+          "nll": 7.3447,
+          "delta_nll": 6.66864,
+          "kl_vs_dense": 5.30447,
+          "answer_logit_margin": -6.9018,
+          "margin_gain_vs_dense": -12.2768,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9486
+        },
+        "random_legal_k": {
+          "nll": 0.88822,
+          "delta_nll": 0.21216,
+          "kl_vs_dense": 1.60903,
+          "answer_logit_margin": 1.5179,
+          "margin_gain_vs_dense": -3.8571,
+          "retrieval_token_accuracy": 0.7143,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2526,
+          "distractor_selection_rate": 0.9675
+        },
+        "sink_plus_recent": {
+          "nll": 7.6781,
+          "delta_nll": 7.00203,
+          "kl_vs_dense": 5.47102,
+          "answer_logit_margin": -7.1964,
+          "margin_gain_vs_dense": -12.5714,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9486
+        },
+        "flat_r4_learned": {
+          "nll": 0.67879,
+          "delta_nll": 0.00273,
+          "kl_vs_dense": 0.00491,
+          "answer_logit_margin": 4.7679,
+          "margin_gain_vs_dense": -0.6071,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.9554,
+          "distractor_selection_rate": 0.8723
+        },
+        "H3_CK2_learned": {
+          "nll": 0.71036,
+          "delta_nll": 0.0343,
+          "kl_vs_dense": 0.0023,
+          "answer_logit_margin": 5.2321,
+          "margin_gain_vs_dense": -0.1429,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.9585,
+          "distractor_selection_rate": 0.8719
+        },
+        "oracle_diagnostic_only": {
+          "nll": 0.7093,
+          "delta_nll": 0.03323,
+          "kl_vs_dense": 0.00279,
+          "answer_logit_margin": 5.2143,
+          "margin_gain_vs_dense": -0.1607,
+          "retrieval_token_accuracy": 0.8571,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.9974,
+          "distractor_selection_rate": 0.869
+        }
+      }
+    },
+    "F_shuffled_irrelevant": {
+      "seq_len": 1014,
+      "k_budget": 254,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 964,
+      "arms": {
+        "native_dense": {
+          "nll": 0.01217,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": 7.7143,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9573
+        },
+        "recent_only": {
+          "nll": 2.19905,
+          "delta_nll": 2.18688,
+          "kl_vs_dense": 2.10314,
+          "answer_logit_margin": -0.3929,
+          "margin_gain_vs_dense": -8.1071,
+          "retrieval_token_accuracy": 0.5714,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9291
+        },
+        "random_legal_k": {
+          "nll": 3.49247,
+          "delta_nll": 3.4803,
+          "kl_vs_dense": 3.39021,
+          "answer_logit_margin": -1.875,
+          "margin_gain_vs_dense": -9.5893,
+          "retrieval_token_accuracy": 0.4286,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2417,
+          "distractor_selection_rate": 0.9551
+        },
+        "sink_plus_recent": {
+          "nll": 2.09921,
+          "delta_nll": 2.08704,
+          "kl_vs_dense": 2.00812,
+          "answer_logit_margin": -0.3036,
+          "margin_gain_vs_dense": -8.0179,
+          "retrieval_token_accuracy": 0.5714,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9291
+        },
+        "flat_r4_learned": {
+          "nll": 0.01098,
+          "delta_nll": -0.00119,
+          "kl_vs_dense": 0.00107,
+          "answer_logit_margin": 7.8393,
+          "margin_gain_vs_dense": 0.125,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9069,
+          "distractor_selection_rate": 0.8318
+        },
+        "H3_CK2_learned": {
+          "nll": 0.00977,
+          "delta_nll": -0.0024,
+          "kl_vs_dense": 0.00085,
+          "answer_logit_margin": 7.625,
+          "margin_gain_vs_dense": -0.0893,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9337,
+          "distractor_selection_rate": 0.8272
+        },
+        "oracle_diagnostic_only": {
+          "nll": 0.00818,
+          "delta_nll": -0.00399,
+          "kl_vs_dense": 0.00116,
+          "answer_logit_margin": 7.6071,
+          "margin_gain_vs_dense": -0.1071,
+          "retrieval_token_accuracy": 1.0,
+          "retrieval_exact_match": 1.0,
+          "relevant_token_retention": 0.9974,
+          "distractor_selection_rate": 0.821
+        }
+      }
+    },
+    "G_early_evidence_dependency": {
+      "seq_len": 878,
+      "k_budget": 220,
+      "relevant_span_tokens": 28,
+      "distractor_span_tokens": 828,
+      "arms": {
+        "native_dense": {
+          "nll": 4.57103,
+          "delta_nll": 0.0,
+          "kl_vs_dense": 0.0,
+          "answer_logit_margin": -2.875,
+          "margin_gain_vs_dense": 0.0,
+          "retrieval_token_accuracy": 0.2857,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 1.0,
+          "distractor_selection_rate": 0.9506
+        },
+        "recent_only": {
+          "nll": 7.17551,
+          "delta_nll": 2.60447,
+          "kl_vs_dense": 2.86348,
+          "answer_logit_margin": -6.7768,
+          "margin_gain_vs_dense": -3.9018,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.0,
+          "distractor_selection_rate": 0.9182
+        },
+        "random_legal_k": {
+          "nll": 5.46589,
+          "delta_nll": 0.89485,
+          "kl_vs_dense": 1.09673,
+          "answer_logit_margin": -4.1429,
+          "margin_gain_vs_dense": -1.2679,
+          "retrieval_token_accuracy": 0.1429,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.2621,
+          "distractor_selection_rate": 0.945
+        },
+        "sink_plus_recent": {
+          "nll": 7.14235,
+          "delta_nll": 2.57132,
+          "kl_vs_dense": 2.85875,
+          "answer_logit_margin": -6.6875,
+          "margin_gain_vs_dense": -3.8125,
+          "retrieval_token_accuracy": 0.0,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.1429,
+          "distractor_selection_rate": 0.9
+        },
+        "flat_r4_learned": {
+          "nll": 4.79731,
+          "delta_nll": 0.22628,
+          "kl_vs_dense": 0.02383,
+          "answer_logit_margin": -3.1786,
+          "margin_gain_vs_dense": -0.3036,
+          "retrieval_token_accuracy": 0.2857,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.199,
+          "distractor_selection_rate": 0.8921
+        },
+        "H3_CK2_learned": {
+          "nll": 4.88899,
+          "delta_nll": 0.31796,
+          "kl_vs_dense": 0.02664,
+          "answer_logit_margin": -3.2589,
+          "margin_gain_vs_dense": -0.3839,
+          "retrieval_token_accuracy": 0.2857,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.3176,
+          "distractor_selection_rate": 0.8778
+        },
+        "oracle_diagnostic_only": {
+          "nll": 4.7968,
+          "delta_nll": 0.22577,
+          "kl_vs_dense": 0.02602,
+          "answer_logit_margin": -3.1161,
+          "margin_gain_vs_dense": -0.2411,
+          "retrieval_token_accuracy": 0.2857,
+          "retrieval_exact_match": 0.0,
+          "relevant_token_retention": 0.1633,
+          "distractor_selection_rate": 0.8974
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_v_phase_c",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|seed=42",
+  "unit": {
+    "unit_id": "p0_gpu_kernel_parity_k0_k1_k3triton",
+    "context_len": 2048,
+    "arm_id": "p0_parity",
+    "doc_id": "all",
+    "estimated_seconds": 90.0
+  },
+  "status": "ok",
+  "duration_s": 8.3204,
+  "error": null,
+  "metrics": {
+    "kernel_parity": {
+      "shared_proj_int8": {
+        "K1_vs_K0_max_abs_diff": 1.375,
+        "K3_triton_vs_K0_max_abs_diff": 1.0625,
+        "K3_triton_vs_K1_max_abs_diff": 0.75,
+        "triton_active_on_cuda": true
+      },
+      "shared_proj_int4": {
+        "K1_vs_K0_max_abs_diff": 1.75,
+        "K3_triton_vs_K0_max_abs_diff": 1.75,
+        "K3_triton_vs_K1_max_abs_diff": 0.5625,
+        "triton_active_on_cuda": true
+      }
+    },
+    "k6_cuda_graph_probe": {
+      "layer_kernel_cuda_graph_captured": true,
+      "capture_error": null,
+      "replay_vs_eager_max_abs_diff": 0.0
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "5bc9d593d2e44774b33d4a4a282d2d5657a77b9712d3f3021f6244148baace89"
+}
