@@ -1,0 +1,165 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_u_phase_b2",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|S=2048|seed=42",
+  "unit": {
+    "unit_id": "b2_f_adaptive_k_and_precision_repaired",
+    "context_len": 2048,
+    "arm_id": "b2_f",
+    "doc_id": "all",
+    "estimated_seconds": 200.0
+  },
+  "status": "ok",
+  "duration_s": 19.634,
+  "error": null,
+  "metrics": {
+    "cal_len_used": 2048,
+    "candidate_k_grid": [
+      256,
+      512,
+      1024
+    ],
+    "non_saturated_verified": true,
+    "binding_max_total_kv_bytes": 8803123,
+    "policies": {
+      "A_uniform_k_int8": {
+        "k_per_layer": {
+          "5": 512,
+          "11": 512,
+          "17": 512,
+          "23": 512,
+          "29": 512,
+          "35": 512,
+          "41": 512,
+          "47": 512
+        },
+        "prec_per_layer": {
+          "5": "shared_proj_int8",
+          "11": "shared_proj_int8",
+          "17": "shared_proj_int8",
+          "23": "shared_proj_int8",
+          "29": "shared_proj_int8",
+          "35": "shared_proj_int8",
+          "41": "shared_proj_int8",
+          "47": "shared_proj_int8"
+        },
+        "rerank_mode": "none",
+        "mean_delta_nll": 0.019967,
+        "ci95": {
+          "n_docs": 16,
+          "mean": 0.019967,
+          "ci_low": -0.081538,
+          "ci_high": 0.122302,
+          "resamples": 1000
+        },
+        "worst_doc_delta_nll": 0.604895,
+        "static_cache_active_bytes": 345325568,
+        "mean_eval_wall_ms_per_doc": 280.95
+      },
+      "C_measured_adaptive_k_int8": {
+        "k_per_layer": {
+          "5": 512,
+          "11": 1024,
+          "17": 1024,
+          "23": 512,
+          "29": 256,
+          "35": 256,
+          "41": 256,
+          "47": 256
+        },
+        "prec_per_layer": {
+          "5": "shared_proj_int8",
+          "11": "shared_proj_int8",
+          "17": "shared_proj_int8",
+          "23": "shared_proj_int8",
+          "29": "shared_proj_int8",
+          "35": "shared_proj_int8",
+          "41": "shared_proj_int8",
+          "47": "shared_proj_int8"
+        },
+        "rerank_mode": "none",
+        "mean_delta_nll": 0.180113,
+        "ci95": {
+          "n_docs": 16,
+          "mean": 0.180113,
+          "ci_low": 0.087693,
+          "ci_high": 0.286119,
+          "resamples": 1000
+        },
+        "worst_doc_delta_nll": 0.673815,
+        "static_cache_active_bytes": 345325568,
+        "mean_eval_wall_ms_per_doc": 284.85
+      },
+      "D_joint_adaptive_k_and_prec_binding": {
+        "k_per_layer": {
+          "5": 512,
+          "11": 1024,
+          "17": 1024,
+          "23": 512,
+          "29": 256,
+          "35": 256,
+          "41": 256,
+          "47": 256
+        },
+        "prec_per_layer": {
+          "5": "shared_proj_int8",
+          "11": "shared_proj_int8",
+          "17": "shared_proj_int8",
+          "23": "shared_proj_int8",
+          "29": "shared_proj_int8",
+          "35": "shared_proj_int4",
+          "41": "shared_proj_int8",
+          "47": "shared_proj_int4"
+        },
+        "rerank_mode": "none",
+        "mean_delta_nll": 0.181496,
+        "ci95": {
+          "n_docs": 16,
+          "mean": 0.181496,
+          "ci_low": 0.090434,
+          "ci_high": 0.29024,
+          "resamples": 1000
+        },
+        "worst_doc_delta_nll": 0.722295,
+        "static_cache_active_bytes": 344326144,
+        "mean_eval_wall_ms_per_doc": 287.53
+      },
+      "E_hierarchical_adaptive_K_and_C_R1": {
+        "k_per_layer": {
+          "5": 512,
+          "11": 1024,
+          "17": 1024,
+          "23": 512,
+          "29": 256,
+          "35": 256,
+          "41": 256,
+          "47": 256
+        },
+        "prec_per_layer": {
+          "5": "shared_proj_int8",
+          "11": "shared_proj_int8",
+          "17": "shared_proj_int8",
+          "23": "shared_proj_int8",
+          "29": "shared_proj_int8",
+          "35": "shared_proj_int8",
+          "41": "shared_proj_int8",
+          "47": "shared_proj_int8"
+        },
+        "rerank_mode": "R1_compressed_kv_qk",
+        "mean_delta_nll": 0.0867,
+        "ci95": {
+          "n_docs": 16,
+          "mean": 0.0867,
+          "ci_low": 0.02384,
+          "ci_high": 0.146903,
+          "resamples": 1000
+        },
+        "worst_doc_delta_nll": 0.377787,
+        "static_cache_active_bytes": 345325568,
+        "mean_eval_wall_ms_per_doc": 309.7
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "c440ee0dc88f5f6ef509c29d8d53265fc3f4863a5f5442afa37a816c68011bea"
+}
