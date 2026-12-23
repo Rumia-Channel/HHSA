@@ -1,0 +1,107 @@
+{
+  "schema": "hhsa_atomic_experiment_unit_v1",
+  "experiment_id": "request_u1_phase_b3",
+  "run_context_fingerprint": "device=cuda|dry=False|model=google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a|seed=42",
+  "unit": {
+    "unit_id": "b3_d_real_decode_tpot_and_memory",
+    "context_len": 2048,
+    "arm_id": "b3_d_tpot",
+    "doc_id": "all",
+    "estimated_seconds": 300.0
+  },
+  "status": "ok",
+  "duration_s": 132.3195,
+  "error": null,
+  "metrics": {
+    "prompt_len": 2048,
+    "k_budget": 512,
+    "decode_steps": 32,
+    "warmup_trials": 3,
+    "measured_repeats": 5,
+    "same_process_diagnostic_note": "Same-process sequential measurement; Process NVML unavailable in container is explicitly marked NOT_MEASURED.",
+    "modes": {
+      "Native_Dense": {
+        "prefill_wall_ms_mean": 349.29,
+        "true_decode_tpot_ms_mean": 87.246,
+        "decode_tpot_trials_ms": [
+          87.574,
+          86.564,
+          88.559,
+          87.324,
+          86.211
+        ],
+        "forward_calls_per_trial": 35,
+        "kv_cache_active_bytes": 0,
+        "indexer_cache_active_bytes": 0,
+        "rerank_temp_workspace_bytes": 0,
+        "peak_allocated_mib": 24735.75,
+        "peak_reserved_mib": 25030.0,
+        "peak_process_nvml_mib": "NOT_MEASURED",
+        "peak_device_nvml_mib": 25792.81,
+        "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+      },
+      "Flat_r4_INT8": {
+        "prefill_wall_ms_mean": 543.3,
+        "true_decode_tpot_ms_mean": 113.552,
+        "decode_tpot_trials_ms": [
+          113.676,
+          112.819,
+          114.247,
+          110.823,
+          116.194
+        ],
+        "forward_calls_per_trial": 35,
+        "kv_cache_active_bytes": 345464832,
+        "indexer_cache_active_bytes": 552384,
+        "rerank_temp_workspace_bytes": 0,
+        "peak_allocated_mib": 24021.64,
+        "peak_reserved_mib": 24764.0,
+        "peak_process_nvml_mib": "NOT_MEASURED",
+        "peak_device_nvml_mib": 25526.81,
+        "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+      },
+      "H3_CK2_INT8": {
+        "prefill_wall_ms_mean": 591.47,
+        "true_decode_tpot_ms_mean": 127.938,
+        "decode_tpot_trials_ms": [
+          130.766,
+          125.766,
+          126.024,
+          126.376,
+          130.758
+        ],
+        "forward_calls_per_trial": 35,
+        "kv_cache_active_bytes": 345464832,
+        "indexer_cache_active_bytes": 552384,
+        "rerank_temp_workspace_bytes": 17400768,
+        "peak_allocated_mib": 24021.38,
+        "peak_reserved_mib": 24396.0,
+        "peak_process_nvml_mib": "NOT_MEASURED",
+        "peak_device_nvml_mib": 25158.81,
+        "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+      },
+      "H4_CK2_INT8": {
+        "prefill_wall_ms_mean": 595.18,
+        "true_decode_tpot_ms_mean": 130.892,
+        "decode_tpot_trials_ms": [
+          128.439,
+          132.164,
+          131.009,
+          133.058,
+          129.789
+        ],
+        "forward_calls_per_trial": 35,
+        "kv_cache_active_bytes": 345464832,
+        "indexer_cache_active_bytes": 568992,
+        "rerank_temp_workspace_bytes": 17415552,
+        "peak_allocated_mib": 24019.31,
+        "peak_reserved_mib": 24634.0,
+        "peak_process_nvml_mib": "NOT_MEASURED",
+        "peak_device_nvml_mib": 25396.81,
+        "nvml_pid_status": "UNAVAILABLE_IN_CONTAINER_OR_NO_CUDA"
+      }
+    }
+  },
+  "non_finite_sanitization_reasons": [],
+  "payload_sha256": "baf7366802ac4f70d5445813aaf09882d7f2ffaee9673a003d55b603fba04c36"
+}
