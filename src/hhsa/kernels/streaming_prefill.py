@@ -207,7 +207,7 @@ class BoundedPrefillStagingBuffer:
                 q_pack, self.k_buf[:, :, :past, :], self.v_buf[:, :, :past, :],
                 None, True, 0.0, False, scale=float(scaling),
             )
-            out_h = out_h_pack.view(b, hq, tq, d).float()
+            out_h = out_h_pack.reshape(b, hq, tq, d).float()
             lse_h = lse_h_pack[:, :, : n_rep * tq].view(b, hq, tq, 1).float()
 
             # 2. Current chunk [past:end] strictly causal (expand only tiny Tq tokens!)
