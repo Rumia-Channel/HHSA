@@ -1,0 +1,520 @@
+{
+  "schema": "hhsa_request_ad_cpu_global_design_space_v1",
+  "p0_2_4_exact_recount": {
+    "n_independent_docs": 8,
+    "cg0_mean_delta_nll": 0.06409,
+    "mid_mean_delta_nll": 0.03342,
+    "improvement_mean": -0.03067,
+    "improved_docs_count": "8/8",
+    "ci95_mid_minus_cg0": [
+      -0.04791,
+      -0.01604
+    ],
+    "ci95_mid_vs_dense": [
+      -0.04777,
+      0.13027
+    ],
+    "ci95_cg0_vs_dense": [
+      -0.01514,
+      0.16674
+    ],
+    "formal_non_inferiority_met": false,
+    "note": "CI upper (+0.13027) >> +0.03 and selected post-hoc across 13 arms -> SCREENING / exploratory only!"
+  },
+  "system_config_registry_A_to_K": [
+    {
+      "code": "A",
+      "name": "optimized_dense_bf16",
+      "kv_precision": "bf16",
+      "use_indexer": false,
+      "use_r1_rerank": false,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Authoritative Split-KV BF16 Dense baseline"
+    },
+    {
+      "code": "B",
+      "name": "dense_compressed_kv",
+      "kv_precision": "int8",
+      "use_indexer": false,
+      "use_r1_rerank": false,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Full-retention compressed KV without sparse routing"
+    },
+    {
+      "code": "C",
+      "name": "flat_sparse_bf16",
+      "kv_precision": "bf16",
+      "use_indexer": true,
+      "use_r1_rerank": false,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Independent flat block-sparse BF16 (no R1 rerank)"
+    },
+    {
+      "code": "D",
+      "name": "flat_sparse_compressed",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": false,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Independent flat block-sparse compressed KV (no R1)"
+    },
+    {
+      "code": "E",
+      "name": "hierarchical_sparse_bf16",
+      "kv_precision": "bf16",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Independent H3+R1 hierarchical sparse BF16"
+    },
+    {
+      "code": "F",
+      "name": "hierarchical_sparse_compressed",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Request AC P32 H3+R1 compressed KV reference"
+    },
+    {
+      "code": "G",
+      "name": "hierarchical_plus_selective_recon",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "selective_oc2_l16",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "H3+R1 + calibration-selected intermediate OC2"
+    },
+    {
+      "code": "H",
+      "name": "layerwise_dense_sparse_hybrid",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "none",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": true,
+      "sparse_splitkv": true,
+      "description": "Sensitive layers Dense BF16; remaining layers H3+R1"
+    },
+    {
+      "code": "I",
+      "name": "csa2_cross_layer_candidate_sharing",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "candidates_local_r1",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "CSA2 leader->follower candidate sharing + local R1"
+    },
+    {
+      "code": "J",
+      "name": "csa2_partial_share_plus_local",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": true,
+      "use_cross_layer_sharing": "partial_plus_local",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Half shared leader candidates + half local candidates"
+    },
+    {
+      "code": "K",
+      "name": "simplified_flat_shared_hhsa",
+      "kv_precision": "int8",
+      "use_indexer": true,
+      "use_r1_rerank": false,
+      "use_cross_layer_sharing": "final_tokens",
+      "use_reconstruction": "none",
+      "use_layer_dense_hybrid": false,
+      "sparse_splitkv": true,
+      "description": "Ultra-simplified HHSA: flat leaders + shared final K followers"
+    }
+  ],
+  "gemma4_12b": {
+    "model_tag": "google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a",
+    "selected_layers": [
+      5,
+      29,
+      47
+    ],
+    "csa2_causal_pairs_aggregate": {
+      "L5->L29": {
+        "token_jaccard": 0.049243,
+        "block_jaccard": 0.085792,
+        "weighted_attn_overlap": 0.189225,
+        "cand_mass_coverage": 0.218367,
+        "dir_cosine": 0.006965,
+        "own_H3R1_l2": 0.283469,
+        "L3_shared_cand_l2": 0.32385,
+        "L3_regret_l2": 0.040381,
+        "L1_shared_final_k_l2": 0.340491,
+        "L1_regret_l2": 0.057022,
+        "L4_partial_share_l2": 0.316682,
+        "L4_regret_l2": 0.033213
+      },
+      "L5->L47": {
+        "token_jaccard": 0.098183,
+        "block_jaccard": 0.10944,
+        "weighted_attn_overlap": 0.239467,
+        "cand_mass_coverage": 0.424048,
+        "dir_cosine": 0.052675,
+        "own_H3R1_l2": 0.260295,
+        "L3_shared_cand_l2": 0.253832,
+        "L3_regret_l2": -0.006462,
+        "L1_shared_final_k_l2": 0.340491,
+        "L1_regret_l2": 0.080196,
+        "L4_partial_share_l2": 0.239763,
+        "L4_regret_l2": -0.020532
+      },
+      "L29->L47": {
+        "token_jaccard": 0.097933,
+        "block_jaccard": 0.070943,
+        "weighted_attn_overlap": 0.270335,
+        "cand_mass_coverage": 0.402483,
+        "dir_cosine": -0.00626,
+        "own_H3R1_l2": 0.260295,
+        "L3_shared_cand_l2": 0.286678,
+        "L3_regret_l2": 0.026383,
+        "L1_shared_final_k_l2": 0.347656,
+        "L1_regret_l2": 0.087361,
+        "L4_partial_share_l2": 0.239835,
+        "L4_regret_l2": -0.02046
+      }
+    },
+    "csa2_lodo_topology_discovery": [
+      {
+        "held_out_doc": "en_lit_2k",
+        "discovered_plan": [
+          {
+            "layer": 5,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 29,
+            "role": "FOLLOW_L1_FINAL_K",
+            "leader": 5
+          },
+          {
+            "layer": 47,
+            "role": "INDEPENDENT",
+            "leader": null
+          }
+        ],
+        "held_out_indep_l2": 0.440911,
+        "held_out_csa2_l2": 0.430515,
+        "held_out_regret": -0.010396,
+        "routing_ms_est": 1.42
+      },
+      {
+        "held_out_doc": "ja_lit_2k",
+        "discovered_plan": [
+          {
+            "layer": 5,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 29,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          },
+          {
+            "layer": 47,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          }
+        ],
+        "held_out_indep_l2": 0.21468,
+        "held_out_csa2_l2": 0.189906,
+        "held_out_regret": -0.024775,
+        "routing_ms_est": 1.29
+      },
+      {
+        "held_out_doc": "code_v4_2k",
+        "discovered_plan": [
+          {
+            "layer": 5,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 29,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          },
+          {
+            "layer": 47,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          }
+        ],
+        "held_out_indep_l2": 0.332672,
+        "held_out_csa2_l2": 0.341133,
+        "held_out_regret": 0.008461,
+        "routing_ms_est": 1.29
+      },
+      {
+        "held_out_doc": "eos_packed_2k",
+        "discovered_plan": [
+          {
+            "layer": 5,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 29,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          },
+          {
+            "layer": 47,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 5
+          }
+        ],
+        "held_out_indep_l2": 0.265963,
+        "held_out_csa2_l2": 0.369693,
+        "held_out_regret": 0.103729,
+        "routing_ms_est": 1.29
+      }
+    ],
+    "track_d_alternatives_mean_l2": {
+      "D0_no_comp_K128_C256": 0.313557,
+      "D1_global_oc2_g0.50": 0.234182,
+      "D2_mid_layer_oc2_g0.50": 0.29398,
+      "D4_extra_K192_no_comp": 0.247623,
+      "D5_extra_C512_no_comp": 0.271497,
+      "D6_mid_layer_dense_hybrid": 0.219067,
+      "FLAT_K128_no_r1": 0.471981
+    },
+    "track_d_pareto_frontier": {
+      "objectives_minimized": [
+        "error",
+        "latency_ms",
+        "kv_mib"
+      ],
+      "pareto_optimal_ids": [
+        "D0_no_comp_K128_C256",
+        "FLAT_K128_no_r1",
+        "D1_global_oc2_g0.50",
+        "D2_mid_layer_oc2_g0.50",
+        "D4_extra_K192_no_comp",
+        "D6_mid_layer_dense_hybrid"
+      ],
+      "dominated_by": {
+        "D5_extra_C512_no_comp": [
+          "D4_extra_K192_no_comp"
+        ]
+      },
+      "n_total": 7,
+      "n_pareto": 6
+    }
+  },
+  "qwen35_9b": {
+    "model_tag": "Qwen/Qwen3.5-9B-Base@68c46c4b3498",
+    "selected_layers": [
+      3,
+      19,
+      31
+    ],
+    "csa2_causal_pairs_aggregate": {
+      "L3->L19": {
+        "token_jaccard": 0.205795,
+        "block_jaccard": 0.145597,
+        "weighted_attn_overlap": 0.426945,
+        "cand_mass_coverage": 0.435713,
+        "dir_cosine": 0.003928,
+        "own_H3R1_l2": 0.591934,
+        "L3_shared_cand_l2": 0.106825,
+        "L3_regret_l2": -0.485109,
+        "L1_shared_final_k_l2": 0.131254,
+        "L1_regret_l2": -0.46068,
+        "L4_partial_share_l2": 0.157777,
+        "L4_regret_l2": -0.434157
+      },
+      "L3->L31": {
+        "token_jaccard": 0.257825,
+        "block_jaccard": 0.19818,
+        "weighted_attn_overlap": 0.489198,
+        "cand_mass_coverage": 0.413203,
+        "dir_cosine": 0.02481,
+        "own_H3R1_l2": 0.092976,
+        "L3_shared_cand_l2": 0.101136,
+        "L3_regret_l2": 0.00816,
+        "L1_shared_final_k_l2": 0.131254,
+        "L1_regret_l2": 0.038277,
+        "L4_partial_share_l2": 0.142083,
+        "L4_regret_l2": 0.049107
+      },
+      "L19->L31": {
+        "token_jaccard": 0.2967,
+        "block_jaccard": 0.235698,
+        "weighted_attn_overlap": 0.516945,
+        "cand_mass_coverage": 0.399045,
+        "dir_cosine": 0.005162,
+        "own_H3R1_l2": 0.092976,
+        "L3_shared_cand_l2": 0.121304,
+        "L3_regret_l2": 0.028328,
+        "L1_shared_final_k_l2": 0.128926,
+        "L1_regret_l2": 0.03595,
+        "L4_partial_share_l2": 0.141817,
+        "L4_regret_l2": 0.048842
+      }
+    },
+    "csa2_lodo_topology_discovery": [
+      {
+        "held_out_doc": "en_lit_2k",
+        "discovered_plan": [
+          {
+            "layer": 3,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 19,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          },
+          {
+            "layer": 31,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          }
+        ],
+        "held_out_indep_l2": 0.23546,
+        "held_out_csa2_l2": 0.170495,
+        "held_out_regret": -0.064965,
+        "routing_ms_est": 1.29
+      },
+      {
+        "held_out_doc": "ja_lit_2k",
+        "discovered_plan": [
+          {
+            "layer": 3,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 19,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          },
+          {
+            "layer": 31,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          }
+        ],
+        "held_out_indep_l2": 0.407399,
+        "held_out_csa2_l2": 0.184047,
+        "held_out_regret": -0.223352,
+        "routing_ms_est": 1.29
+      },
+      {
+        "held_out_doc": "code_v4_2k",
+        "discovered_plan": [
+          {
+            "layer": 3,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 19,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          },
+          {
+            "layer": 31,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          }
+        ],
+        "held_out_indep_l2": 0.504503,
+        "held_out_csa2_l2": 0.223762,
+        "held_out_regret": -0.28074,
+        "routing_ms_est": 1.29
+      },
+      {
+        "held_out_doc": "eos_packed_2k",
+        "discovered_plan": [
+          {
+            "layer": 3,
+            "role": "INDEPENDENT",
+            "leader": null
+          },
+          {
+            "layer": 19,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          },
+          {
+            "layer": 31,
+            "role": "FOLLOW_L3_CAND_R1",
+            "leader": 3
+          }
+        ],
+        "held_out_indep_l2": 0.233658,
+        "held_out_csa2_l2": 0.166783,
+        "held_out_regret": -0.066875,
+        "routing_ms_est": 1.29
+      }
+    ],
+    "track_d_alternatives_mean_l2": {
+      "D0_no_comp_K128_C256": 0.345255,
+      "D1_global_oc2_g0.50": 0.265178,
+      "D2_mid_layer_oc2_g0.50": 0.296018,
+      "D4_extra_K192_no_comp": 0.252719,
+      "D5_extra_C512_no_comp": 0.265435,
+      "D6_mid_layer_dense_hybrid": 0.147944,
+      "FLAT_K128_no_r1": 0.588279
+    },
+    "track_d_pareto_frontier": {
+      "objectives_minimized": [
+        "error",
+        "latency_ms",
+        "kv_mib"
+      ],
+      "pareto_optimal_ids": [
+        "D0_no_comp_K128_C256",
+        "FLAT_K128_no_r1",
+        "D1_global_oc2_g0.50",
+        "D2_mid_layer_oc2_g0.50",
+        "D4_extra_K192_no_comp",
+        "D6_mid_layer_dense_hybrid"
+      ],
+      "dominated_by": {
+        "D5_extra_C512_no_comp": [
+          "D4_extra_K192_no_comp"
+        ]
+      },
+      "n_total": 7,
+      "n_pareto": 6
+    }
+  }
+}

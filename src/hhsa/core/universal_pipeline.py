@@ -542,6 +542,9 @@ class UniversalSparseAttentionBackend:
         self.graph_dense_bf16_mode: bool = False
         self.graph_dense_variant: str = "packed_q_masked_graph"  # Phase E1/F1 winner: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
         self.sparse_splitkv_splits: int = 0  # Request AC §6.3: native MQA/GQA sparse Split-KV splits (0 = immutable baseline!)
+        self.follower_to_leader: dict[int, int] = {}  # Request AD Track B CSA2 causal cross-layer sharing (leader < follower!)
+        self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
+        self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
         self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
@@ -916,9 +919,21 @@ class UniversalSparseAttentionBackend:
                 scache = active_static.get_shared_proj_cache(l_idx)
                 scache.append_shared_proj_token_graph_safe(inputs.shared_proj_p)
             ic = self._inc_indexer_caches[inputs.request_id]
-            q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
-            k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
-            ic.append_token_graph_safe(l_idx, k_new)
+            sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
+            leader_for_me = self.follower_to_leader.get(l_idx) if sharing_active else None
+            if leader_for_me is not None:
+                if leader_for_me >= l_idx:
+                    raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
+                # Follower skips Indexer Q/K projections & cache append completely inside the CUDA Graph!
+                q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
+                sh_in = self._shared_leader_state[leader_for_me]
+                sh_out = None
+            else:
+                q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                ic.append_token_graph_safe(l_idx, k_new)
+                sh_in = None
+                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
 
             k_budget_g = int(self.policy.k_per_layer.get(l_idx, 512))
             c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
@@ -946,6 +961,9 @@ class UniversalSparseAttentionBackend:
                 k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
                 use_triton=self.use_triton_fast_decode,
                 sparse_splitkv_splits=self.sparse_splitkv_splits,
+                shared_leader_in=sh_in,
+                shared_leader_out=sh_out,
+                sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
                 ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_g, diagnostics={"graph_decode_active": True})

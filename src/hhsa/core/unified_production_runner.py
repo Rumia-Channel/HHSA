@@ -270,6 +270,8 @@ class UnifiedProductionSession:
         use_triton: bool = True,
         dense_graph_variant: str = "packed_q_masked",
         sparse_splitkv_splits: int = 0,
+        follower_to_leader: dict[int, int] | None = None,
+        cross_layer_sharing_mode: str = "none",
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -297,6 +299,8 @@ class UnifiedProductionSession:
         self.use_triton = bool(use_triton)
         self.dense_graph_variant = dense_graph_variant
         self.sparse_splitkv_splits = int(sparse_splitkv_splits)
+        self.follower_to_leader: dict[int, int] = {int(k): int(v) for k, v in (follower_to_leader or {}).items()}
+        self.cross_layer_sharing_mode: str = str(cross_layer_sharing_mode)
         self.canonical_config = canonical_config
         self.fail_closed_on_graph_error = bool(fail_closed_on_graph_error)
 
@@ -355,6 +359,8 @@ class UnifiedProductionSession:
         )
         self.bk.graph_dense_variant = self.dense_graph_variant
         self.bk.sparse_splitkv_splits = self.sparse_splitkv_splits
+        self.bk.follower_to_leader = dict(self.follower_to_leader)
+        self.bk.cross_layer_sharing_mode = self.cross_layer_sharing_mode
         self.bk.graph_dense_bf16_mode = bool(
             self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )

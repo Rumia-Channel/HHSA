@@ -864,13 +864,18 @@ def zero_sync_graph_safe_hierarchical_decode(
     recent_tokens: int = 16,
     use_triton: bool = True,
     sparse_splitkv_splits: int = 0,
+    shared_leader_in: dict[str, torch.Tensor] | None = None,
+    shared_leader_out: dict[str, torch.Tensor] | None = None,
+    sharing_mode: str = "none",
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
-    """Phase D1 True Whole-Model CUDA-Graph-Safe Single-Token Decode.
+    """Phase D1 + Request AD Track B True Whole-Model CUDA-Graph-Safe Single-Token Decode.
 
     ZERO frozen Python `tk`, ZERO frozen active block count, ZERO frozen ring offsets, ZERO host `.item()`.
-    Every dynamic position, active block mask, self-block protection, sink/recent boundary, and `quant_len`
-    is read live from GPU device buffers during graph replay!
+    Supports CSA2 cross-layer sharing inside the captured CUDA Graph:
+      - Leader writes `(cand_pos, valid_slot, cand_blk_sc, sel_pos, sel_valid)` into `shared_leader_out`.
+      - Follower with `sharing_mode="shared_candidates_local_r1"` (`L3`) skips Stage-1 Indexer/Top-C completely.
+      - Follower with `sharing_mode="shared_final_tokens"` (`L1`) skips Stage-1 AND R1/final Top-K completely!
     """
     _b, hq, _tq, d = q.shape
     spec = active_static.specs[int(l_idx)]
@@ -879,44 +884,73 @@ def zero_sync_graph_safe_hierarchical_decode(
     r = inc_cache.block_size
     b_cap = min(int(bucket_max_blocks), inc_cache.max_blocks, int(workspace.block_scores_buf.numel()))
 
-    # 1. Score ALL b_cap static block slots on GPU (live Triton kernel!), then mask > self_blk to -FLT_MAX on GPU!
-    raw_blk_sc = score_int8_block_indexer_fast(
-        inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
-        out_buf=workspace.block_scores_buf, ledger=ledger,
-    )  # [b_cap]
-    # Live GPU self-block index & active mask (changes every r replay steps inside the captured CUDA Graph!)
-    self_blk = torch.div(device_pos, r, rounding_mode="floor")  # [1] int64
-    blk_ids = workspace.block_ids_buf[:b_cap]
-    is_future_blk = blk_ids > self_blk
-    is_self_blk = blk_ids == self_blk
-    blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
-
-    # 2. Fixed-shape candidate Top-K & live device_pos disjoint union with sink + recent!
-    c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
-    k_eff = int(k_budget)
-    c_target = max(k_eff, int(round(c_mult * k_eff)))
-    c_blocks = min(b_cap, max(1, (c_target + r - 1) // r))
-    top_cb = torch.topk(blk_sc, k=c_blocks, dim=0).indices
-    top_cb_sc = blk_sc[top_cb]
-    coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
-    coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)
-
     tk_dev = device_pos + 1  # [1] int64 live sequence length!
     sink_n = int(sink_tokens)
     rec_n = int(recent_tokens)
     rec_start_dev = (tk_dev - rec_n).clamp_min(0)  # [1] int64
+    k_eff = int(k_budget)
 
-    coarse_valid = (coarse_raw < tk_dev) & (coarse_raw >= sink_n) & (coarse_raw < rec_start_dev)
-    sink_pos = workspace.sink_offsets[:sink_n]
-    sink_valid = sink_pos < tk_dev
-    rec_pos = rec_start_dev + workspace.recent_offsets[:rec_n]
-    rec_valid = (rec_pos >= sink_n) & (rec_pos < tk_dev)
+    # CSA2 L1 Follower fast path: reuse leader's final selected K token positions directly!
+    if shared_leader_in is not None and sharing_mode == "shared_final_tokens":
+        sel_pos = shared_leader_in["sel_pos"]
+        sel_valid = shared_leader_in["sel_valid"]
+        k_sel, v_sel, _ = _reconstruct_candidates_and_r1(
+            q=q, l_idx=l_idx, cand_pos=sel_pos, active_static=active_static, workspace=workspace,
+            k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=scaling,
+            rerank_mode="none", use_triton=use_triton, ledger=ledger,
+        )
+        if int(sparse_splitkv_splits) > 1:
+            out = native_sparse_splitkv_attention(
+                q, k_sel, v_sel, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sel_valid,
+            )
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out = F.scaled_dot_product_attention(
+                q.view(1, hkv, n_rep, d), k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling),
+            ).view(1, hq, 1, d)
+        else:
+            out = F.scaled_dot_product_attention(q, k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out, sel_pos
 
-    raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=0)
-    valid_slot = torch.cat([coarse_valid, sink_valid, rec_valid], dim=0)
-    cand_pos = torch.minimum(raw_pos.clamp_min(0), device_pos)  # clamp to live device_pos (zero out-of-bounds read!)
-    cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
-    c_fixed = int(cand_pos.numel())
+    if shared_leader_in is not None and sharing_mode == "shared_candidates_local_r1":
+        # CSA2 L3 Follower: skip Indexer scoring & Stage-1 Top-C completely; read leader's static candidate pool!
+        cand_pos = shared_leader_in["cand_pos"]
+        valid_slot = shared_leader_in["valid_slot"]
+        cand_blk_sc = shared_leader_in["cand_blk_sc"]
+        c_fixed = int(cand_pos.numel())
+    else:
+        # 1. Score ALL b_cap static block slots on GPU (live Triton kernel!), then mask > self_blk to -FLT_MAX on GPU!
+        raw_blk_sc = score_int8_block_indexer_fast(
+            inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
+            out_buf=workspace.block_scores_buf, ledger=ledger,
+        )  # [b_cap]
+        self_blk = torch.div(device_pos, r, rounding_mode="floor")  # [1] int64
+        blk_ids = workspace.block_ids_buf[:b_cap]
+        is_future_blk = blk_ids > self_blk
+        is_self_blk = blk_ids == self_blk
+        blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+
+        # 2. Fixed-shape candidate Top-K & live device_pos disjoint union with sink + recent!
+        c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
+        c_target = max(k_eff, int(round(c_mult * k_eff)))
+        c_blocks = min(b_cap, max(1, (c_target + r - 1) // r))
+        top_cb = torch.topk(blk_sc, k=c_blocks, dim=0).indices
+        top_cb_sc = blk_sc[top_cb]
+        coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
+        coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)
+
+        coarse_valid = (coarse_raw < tk_dev) & (coarse_raw >= sink_n) & (coarse_raw < rec_start_dev)
+        sink_pos = workspace.sink_offsets[:sink_n]
+        sink_valid = sink_pos < tk_dev
+        rec_pos = rec_start_dev + workspace.recent_offsets[:rec_n]
+        rec_valid = (rec_pos >= sink_n) & (rec_pos < tk_dev)
+
+        raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=0)
+        valid_slot = torch.cat([coarse_valid, sink_valid, rec_valid], dim=0)
+        cand_pos = torch.minimum(raw_pos.clamp_min(0), device_pos)  # clamp to live device_pos (zero out-of-bounds read!)
+        cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
+        c_fixed = int(cand_pos.numel())
 
     # 3. Single-pass candidate KV reconstruction & R1 scoring (reads live quant_len_buf on GPU!)
     k_buf, v_buf, r1_buf = _reconstruct_candidates_and_r1(
@@ -937,6 +971,13 @@ def zero_sync_graph_safe_hierarchical_decode(
     k_sel = k_buf[:, :, sel_local, :]
     v_sel = v_buf[:, :, sel_local, :]
     sel_valid = valid_slot[sel_local].view(1, 1, 1, -1)
+
+    if shared_leader_out is not None:
+        shared_leader_out["cand_pos"] = cand_pos
+        shared_leader_out["valid_slot"] = valid_slot
+        shared_leader_out["cand_blk_sc"] = cand_blk_sc
+        shared_leader_out["sel_pos"] = sel_pos
+        shared_leader_out["sel_valid"] = sel_valid
     if int(sparse_splitkv_splits) > 1:
         out = native_sparse_splitkv_attention(
             q, k_sel, v_sel, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sel_valid,
