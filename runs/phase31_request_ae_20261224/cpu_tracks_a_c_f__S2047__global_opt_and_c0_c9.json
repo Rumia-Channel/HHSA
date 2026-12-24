@@ -1,0 +1,228 @@
+{
+  "schema": "hhsa_request_ae_cpu_tracks_a_c_f_v1",
+  "track_a_non_additive_counterexample": {
+    "constraint_max_err": 0.15,
+    "configs": {
+      "Indep_Flat": {
+        "err": 0.25,
+        "lat_ms": 1.8
+      },
+      "CSA2_Flat": {
+        "err": 0.35,
+        "lat_ms": 1.2
+      },
+      "Indep_R1": {
+        "err": 0.11,
+        "lat_ms": 2.4
+      },
+      "CSA2_R1": {
+        "err": 0.12,
+        "lat_ms": 1.6
+      }
+    },
+    "componentwise_choice": "Indep_R1",
+    "componentwise_lat_ms": 2.4,
+    "joint_global_optimum": "CSA2_R1",
+    "joint_global_lat_ms": 1.6,
+    "non_additive_interaction_term": -0.09,
+    "componentwise_suboptimal_by_ms": 0.8
+  },
+  "track_c_gemma4_12b_c0_to_c9": {
+    "model_tag": "google/gemma-4-12B-it-qat-q4_0-unquantized@b6ed86275a6a",
+    "methods": {
+      "C0_random_legal_plus_R1": {
+        "mean_pre_wo_l2": 0.440438,
+        "mean_post_wo_l2": 0.297662
+      },
+      "C1_sink_plus_recent_only": {
+        "mean_pre_wo_l2": 0.577184,
+        "mean_post_wo_l2": 0.440953
+      },
+      "C2_periodic_strided_plus_R1": {
+        "mean_pre_wo_l2": 0.512021,
+        "mean_post_wo_l2": 0.325733
+      },
+      "C3_stat_block_key_mean_dot_zero_params": {
+        "mean_pre_wo_l2": 0.374769,
+        "mean_post_wo_l2": 0.257258
+      },
+      "C3b_stat_block_key_mean_plus_R1": {
+        "mean_pre_wo_l2": 0.280936,
+        "mean_post_wo_l2": 0.181249
+      },
+      "C4_learned_indexer_FLAT_no_R1": {
+        "mean_pre_wo_l2": 0.471981,
+        "mean_post_wo_l2": 0.334585
+      },
+      "C5_learned_indexer_H3_plus_R1": {
+        "mean_pre_wo_l2": 0.313557,
+        "mean_post_wo_l2": 0.205781
+      },
+      "C6_leader_only_learned_CSA2_L3_plus_R1": {
+        "mean_pre_wo_l2": 0.379923,
+        "mean_post_wo_l2": 0.304323
+      },
+      "C8_stat_plus_small_residual_blend_plus_R1": {
+        "mean_pre_wo_l2": 0.281951,
+        "mean_post_wo_l2": 0.182538
+      },
+      "C9_value_aware_oracle_upper_bound_plus_R1": {
+        "mean_pre_wo_l2": 0.238389,
+        "mean_post_wo_l2": 0.144655
+      }
+    },
+    "d_idx_scaling_64k": {
+      "32": {
+        "params_8_leaders_M": 1.966,
+        "params_2_leaders_M": 0.492,
+        "int8_cache_64k_8_leaders_mib": 4.5,
+        "int8_cache_64k_2_leaders_mib": 1.12
+      },
+      "64": {
+        "params_8_leaders_M": 3.932,
+        "params_2_leaders_M": 0.983,
+        "int8_cache_64k_8_leaders_mib": 8.5,
+        "int8_cache_64k_2_leaders_mib": 2.12
+      },
+      "128": {
+        "params_8_leaders_M": 7.864,
+        "params_2_leaders_M": 1.966,
+        "int8_cache_64k_8_leaders_mib": 16.5,
+        "int8_cache_64k_2_leaders_mib": 4.12
+      },
+      "256": {
+        "params_8_leaders_M": 15.729,
+        "params_2_leaders_M": 3.932,
+        "int8_cache_64k_8_leaders_mib": 32.5,
+        "int8_cache_64k_2_leaders_mib": 8.12
+      }
+    }
+  },
+  "track_c_qwen35_9b_c0_to_c9": {
+    "model_tag": "Qwen/Qwen3.5-9B-Base@68c46c4b3498",
+    "methods": {
+      "C0_random_legal_plus_R1": {
+        "mean_pre_wo_l2": 0.51036,
+        "mean_post_wo_l2": 0.468257
+      },
+      "C1_sink_plus_recent_only": {
+        "mean_pre_wo_l2": 0.399981,
+        "mean_post_wo_l2": 0.37064
+      },
+      "C2_periodic_strided_plus_R1": {
+        "mean_pre_wo_l2": 0.505518,
+        "mean_post_wo_l2": 0.445225
+      },
+      "C3_stat_block_key_mean_dot_zero_params": {
+        "mean_pre_wo_l2": 0.283862,
+        "mean_post_wo_l2": 0.238131
+      },
+      "C3b_stat_block_key_mean_plus_R1": {
+        "mean_pre_wo_l2": 0.224578,
+        "mean_post_wo_l2": 0.185674
+      },
+      "C4_learned_indexer_FLAT_no_R1": {
+        "mean_pre_wo_l2": 0.588279,
+        "mean_post_wo_l2": 0.507515
+      },
+      "C5_learned_indexer_H3_plus_R1": {
+        "mean_pre_wo_l2": 0.345255,
+        "mean_post_wo_l2": 0.299741
+      },
+      "C6_leader_only_learned_CSA2_L3_plus_R1": {
+        "mean_pre_wo_l2": 0.324069,
+        "mean_post_wo_l2": 0.284193
+      },
+      "C8_stat_plus_small_residual_blend_plus_R1": {
+        "mean_pre_wo_l2": 0.234859,
+        "mean_post_wo_l2": 0.196038
+      },
+      "C9_value_aware_oracle_upper_bound_plus_R1": {
+        "mean_pre_wo_l2": 0.222105,
+        "mean_post_wo_l2": 0.183376
+      }
+    },
+    "d_idx_scaling_64k": {
+      "32": {
+        "params_8_leaders_M": 2.097,
+        "params_2_leaders_M": 0.524,
+        "int8_cache_64k_8_leaders_mib": 4.5,
+        "int8_cache_64k_2_leaders_mib": 1.12
+      },
+      "64": {
+        "params_8_leaders_M": 4.194,
+        "params_2_leaders_M": 1.049,
+        "int8_cache_64k_8_leaders_mib": 8.5,
+        "int8_cache_64k_2_leaders_mib": 2.12
+      },
+      "128": {
+        "params_8_leaders_M": 8.389,
+        "params_2_leaders_M": 2.097,
+        "int8_cache_64k_8_leaders_mib": 16.5,
+        "int8_cache_64k_2_leaders_mib": 4.12
+      },
+      "256": {
+        "params_8_leaders_M": 16.777,
+        "params_2_leaders_M": 4.194,
+        "int8_cache_64k_8_leaders_mib": 32.5,
+        "int8_cache_64k_2_leaders_mib": 8.12
+      }
+    }
+  },
+  "track_f_cross_architecture_matrix": [
+    {
+      "backbone_class": "Gemma 4 12B Unified",
+      "attn_topology": "MQA (H_kv=1, H_q=16, D=512)",
+      "global_vs_local": "8 global / 40 SWA (W=1024)",
+      "kv_sharing_or_proj": "shared_proj (k==v pre-norm)",
+      "kv_traffic_per_tok_bf16_B": 2048,
+      "recommended_hhsa_policy": "Shared-Proj INT8 + P32 Sparse Split-KV + CSA2 2..4 leaders (B>=2 or S>=128K for decode speedup; immediate -56% KV & peak VRAM win at 32K/64K!)",
+      "when_to_use_dense": "B=1, S<=64K when latency-only priority & VRAM unconstrained"
+    },
+    {
+      "backbone_class": "Qwen3.5-9B",
+      "attn_topology": "GQA (H_kv=4, H_q=16, D=256)",
+      "global_vs_local": "8 global / 24 GDN recurrent",
+      "kv_sharing_or_proj": "distinct K/V",
+      "kv_traffic_per_tok_bf16_B": 4096,
+      "recommended_hhsa_policy": "KIVI K8V4 + CSA2 L3 leader-follower (5.5x L19 error reduction!) + flash-linear-attention + CUDA Graph",
+      "when_to_use_dense": "Short S<=16K or eager runtime without flash-linear-attention"
+    },
+    {
+      "backbone_class": "Gemma 4 E2B",
+      "attn_topology": "MQA (H_kv=1, D=256/512)",
+      "global_vs_local": "Hybrid SWA + few global + cross-layer KV sharing",
+      "kv_sharing_or_proj": "shared_proj + cross-layer KV reuse",
+      "kv_traffic_per_tok_bf16_B": 1024,
+      "recommended_hhsa_policy": "PARTIAL / MEMORY-ONLY: KV footprint already tiny; disable sparse routing at B=1 S<=64K, enable compressed KV only at S>=128K",
+      "when_to_use_dense": "Almost all B=1 S<=64K workloads (Split-KV Dense dominates)"
+    },
+    {
+      "backbone_class": "Gemma 4 26B A4B MoE",
+      "attn_topology": "GQA (H_kv=2, D=512)",
+      "global_vs_local": "Hybrid SWA + global + MoE FFN",
+      "kv_sharing_or_proj": "shared_proj",
+      "kv_traffic_per_tok_bf16_B": 4096,
+      "recommended_hhsa_policy": "HIGH BENEFIT: MoE active weights small (~4B!) so KV bandwidth dominates early -> CSA2 L3 + Shared-Proj INT8 + P32 breaks even at much shorter S!",
+      "when_to_use_dense": "S<=16K"
+    },
+    {
+      "backbone_class": "LFM2.5-8B-A1B",
+      "attn_topology": "GQA + Short-Conv + MoE",
+      "global_vs_local": "Hybrid Short-Conv + few full attention",
+      "kv_sharing_or_proj": "distinct K/V",
+      "kv_traffic_per_tok_bf16_B": 2048,
+      "recommended_hhsa_policy": "Selective KIVI + leader-only Indexer on full-attention layers only; leave Short-Conv native",
+      "when_to_use_dense": "S<=32K B=1"
+    },
+    {
+      "backbone_class": "Standard Full-Attention GQA/MHA (e.g. 8B-70B, 32-80 full layers, H_kv=8)",
+      "attn_topology": "GQA (H_kv=8, D=128) across ALL layers",
+      "global_vs_local": "100% global full attention",
+      "kv_sharing_or_proj": "distinct K/V",
+      "kv_traffic_per_tok_bf16_B": 4096,
+      "recommended_hhsa_policy": "MAXIMUM BENEFIT: 32-80 global layers -> Dense KV traffic is 16x-32x Gemma 4 12B! CSA2 4..8 leaders + KIVI INT8 + P32 wins latency AND VRAM from S>=32K even at B=1!",
+      "when_to_use_dense": "S<=8K"
+    }
+  ]
+}

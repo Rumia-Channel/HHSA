@@ -737,6 +737,9 @@ def zero_sync_hierarchical_single_token_decode(
     recent_tokens: int = 16,
     use_triton: bool = True,
     sparse_splitkv_splits: int = 0,
+    shared_leader_in: dict[str, torch.Tensor] | None = None,
+    shared_leader_out: dict[str, torch.Tensor] | None = None,
+    sharing_mode: str = "none",
     profiler: OperationLatencyProfiler | None = None,
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -775,38 +778,62 @@ def zero_sync_hierarchical_single_token_decode(
         return out, all_pos
 
     prof = profiler or OperationLatencyProfiler(enabled=False)
-    with prof.stage("block_scoring"):
-        blk_sc = score_int8_block_indexer_fast(inc_cache, l_idx, q_idx, use_triton=use_triton, ledger=ledger)
-        blk_sc = blk_sc.clone()
-        blk_sc[n_blk - 1] = 1e9  # Protect self-block causally (exact K0 parity)
+    sink_n = min(int(sink_tokens), tk)
+    rec_start = max(0, tk - int(recent_tokens))
 
-    with prof.stage("candidate_topk_and_pos"):
-        c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
-        c_target = min(tk, max(k_eff, int(round(c_mult * k_eff))))
-        c_blocks = min(n_blk, max(1, (c_target + r - 1) // r))
-        # Request AC §6.4 deterministic Stage-1 tie-breaking (eliminates CUDA non-deterministic topk on tied INT8 block scores!)
-        blk_ids_all = torch.arange(n_blk, device=q.device, dtype=torch.long)
-        blk_valid_all = torch.ones((n_blk,), device=q.device, dtype=torch.bool)
-        blk_self_all = blk_ids_all == (n_blk - 1)
-        top_cb = lexicographic_topk_indices(blk_sc, blk_ids_all, blk_valid_all, blk_self_all, k=c_blocks)  # [c_blocks]
-        top_cb_sc = blk_sc[top_cb]  # [c_blocks]
-        coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
-        coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)
+    if shared_leader_in is not None and sharing_mode == "shared_final_tokens":
+        sel_pos = shared_leader_in["sel_pos"]
+        k_sel, v_sel, _ = _reconstruct_candidates_and_r1(
+            q=q, l_idx=l_idx, cand_pos=sel_pos, active_static=active_static, workspace=workspace,
+            k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=scaling,
+            rerank_mode="none", use_triton=use_triton, ledger=ledger,
+        )
+        if int(sparse_splitkv_splits) > 1:
+            out = native_sparse_splitkv_attention(q, k_sel, v_sel, scaling=float(scaling), p_splits=int(sparse_splitkv_splits))
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), k_sel, v_sel, scale=float(scaling)).view(1, hq, 1, d)
+        else:
+            out = F.scaled_dot_product_attention(q, k_sel, v_sel, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out, sel_pos
 
-        sink_n = min(int(sink_tokens), tk)
-        rec_start = max(0, tk - int(recent_tokens))
-        coarse_valid = (coarse_raw < tk) & (coarse_raw >= sink_n) & (coarse_raw < rec_start)
-        sink_pos = workspace.sink_offsets[:sink_n] if sink_n <= workspace.sink_offsets.numel() else torch.arange(sink_n, device=q.device, dtype=torch.long)
-        sink_valid = torch.ones((sink_n,), device=q.device, dtype=torch.bool)
-        rec_n = tk - rec_start
-        rec_pos = rec_start + (workspace.recent_offsets[:rec_n] if rec_n <= workspace.recent_offsets.numel() else torch.arange(rec_n, device=q.device, dtype=torch.long))
-        rec_valid = rec_pos >= sink_n
-
-        raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=0)
-        valid_slot = torch.cat([coarse_valid, sink_valid, rec_valid], dim=0)
-        cand_pos = raw_pos.clamp(min=0, max=tk - 1)
-        cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
+    if shared_leader_in is not None and sharing_mode == "shared_candidates_local_r1":
+        cand_pos = shared_leader_in["cand_pos"]
+        valid_slot = shared_leader_in["valid_slot"]
+        cand_blk_sc = shared_leader_in["cand_blk_sc"]
         c_fixed = int(cand_pos.numel())
+    else:
+        with prof.stage("block_scoring"):
+            blk_sc = score_int8_block_indexer_fast(inc_cache, l_idx, q_idx, use_triton=use_triton, ledger=ledger)
+            blk_sc = blk_sc.clone()
+            blk_sc[n_blk - 1] = 1e9  # Protect self-block causally (exact K0 parity)
+
+        with prof.stage("candidate_topk_and_pos"):
+            c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
+            c_target = min(tk, max(k_eff, int(round(c_mult * k_eff))))
+            c_blocks = min(n_blk, max(1, (c_target + r - 1) // r))
+            # Request AC §6.4 deterministic Stage-1 tie-breaking (eliminates CUDA non-deterministic topk on tied INT8 block scores!)
+            blk_ids_all = torch.arange(n_blk, device=q.device, dtype=torch.long)
+            blk_valid_all = torch.ones((n_blk,), device=q.device, dtype=torch.bool)
+            blk_self_all = blk_ids_all == (n_blk - 1)
+            top_cb = lexicographic_topk_indices(blk_sc, blk_ids_all, blk_valid_all, blk_self_all, k=c_blocks)  # [c_blocks]
+            top_cb_sc = blk_sc[top_cb]  # [c_blocks]
+            coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
+            coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)
+
+            coarse_valid = (coarse_raw < tk) & (coarse_raw >= sink_n) & (coarse_raw < rec_start)
+            sink_pos = workspace.sink_offsets[:sink_n] if sink_n <= workspace.sink_offsets.numel() else torch.arange(sink_n, device=q.device, dtype=torch.long)
+            sink_valid = torch.ones((sink_n,), device=q.device, dtype=torch.bool)
+            rec_n = tk - rec_start
+            rec_pos = rec_start + (workspace.recent_offsets[:rec_n] if rec_n <= workspace.recent_offsets.numel() else torch.arange(rec_n, device=q.device, dtype=torch.long))
+            rec_valid = rec_pos >= sink_n
+
+            raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=0)
+            valid_slot = torch.cat([coarse_valid, sink_valid, rec_valid], dim=0)
+            cand_pos = raw_pos.clamp(min=0, max=tk - 1)
+            cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
+            c_fixed = int(cand_pos.numel())
 
     with prof.stage("kv_gather_dequant_norm_rope_r1"):
         k_buf, v_buf, r1_buf = _reconstruct_candidates_and_r1(
@@ -840,6 +867,11 @@ def zero_sync_hierarchical_single_token_decode(
             out = F.scaled_dot_product_attention(q, k_sel, v_sel, scale=float(scaling), enable_gqa=(n_rep > 1))
         if ledger is not None:
             ledger.pytorch_sdpa_sparse_attn_calls += 1
+    if shared_leader_out is not None:
+        shared_leader_out["cand_pos"] = cand_pos
+        shared_leader_out["valid_slot"] = valid_slot
+        shared_leader_out["cand_blk_sc"] = cand_blk_sc
+        shared_leader_out["sel_pos"] = sel_pos
     return out, sel_pos
 
 

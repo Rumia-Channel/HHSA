@@ -1064,16 +1064,27 @@ class UniversalSparseAttentionBackend:
                 self._inc_indexer_caches[inputs.request_id] = ic
 
             prof = self.profiler
-            if prof is not None:
-                with prof.stage("indexer_q_proj"):
+            sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
+            leader_for_me = self.follower_to_leader.get(l_idx) if sharing_active else None
+            if leader_for_me is not None:
+                if leader_for_me >= l_idx:
+                    raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
+                q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
+                sh_in = self._shared_leader_state[leader_for_me]
+                sh_out = None
+            else:
+                if prof is not None:
+                    with prof.stage("indexer_q_proj"):
+                        q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                    with prof.stage("indexer_k_proj_append"):
+                        k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                        ic.append_keys(l_idx, k_new)
+                else:
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
-                with prof.stage("indexer_k_proj_append"):
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                     ic.append_keys(l_idx, k_new)
-            else:
-                q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
-                k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
-                ic.append_keys(l_idx, k_new)
+                sh_in = None
+                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
 
             c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
             max_c_cap = max(k_budget, int(math.ceil(c_m * k_budget)) + self.block_size * 2) + 32
@@ -1098,6 +1109,9 @@ class UniversalSparseAttentionBackend:
                 k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
                 use_triton=self.use_triton_fast_decode,
                 sparse_splitkv_splits=self.sparse_splitkv_splits,
+                shared_leader_in=sh_in,
+                shared_leader_out=sh_out,
+                sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
                 profiler=prof, ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_fast, diagnostics={"fast_decode_mode": True})
