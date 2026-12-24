@@ -55,13 +55,16 @@ from hhsa.data.attention_aware_corpus_v5 import (
 from hhsa.eval.formal_benchmark_harness import compute_trial_statistics, paired_speedup_bootstrap_ci
 from hhsa.eval.verdict_engine import utc_now_iso
 
-GEMMA4_REPO = "google/gemma-4-12B-it-qat-q4_0-unquantized"
-GEMMA4_REV = "b6ed86275a6acee221b558e137e47ff8fd7f734e"
-VERIFIED_STAGE4_GEMMA4_SHA256 = "3648b13bd0b7bc58e4a3747503cc8b003acea67d836e85cce94cda122f172a07"
-
-QWEN35_REPO = "Qwen/Qwen3.5-9B-Base"
-QWEN35_REV = "68c46c4b3498c0bf3c7d633b6447926b0a666a9d"
-VERIFIED_QWEN35_9B_SHA256 = "69074fb924f4e4d6c4d52bc11ab260e6284898856513615435f06fd2275b75a2"
+from hhsa.research.run_phase_aa_h100_campaign import (
+    GEMMA4_REPO,
+    GEMMA4_REV,
+    QWEN35_REPO,
+    QWEN35_REV,
+)
+from hhsa.core.checkpoint_provenance import (
+    VERIFIED_QWEN35_9B_SHA256,
+    VERIFIED_STAGE4_GEMMA4_SHA256,
+)
 
 
 def dump_atomic_json(path: Path, obj: Any) -> None:
