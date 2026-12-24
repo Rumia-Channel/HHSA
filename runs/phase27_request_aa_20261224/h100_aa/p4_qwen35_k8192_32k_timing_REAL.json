@@ -1,0 +1,48 @@
+{
+  "schema": "hhsa_request_aa_p4_qwen35_k8192_32k_timing_v1",
+  "host": "Qwen/Qwen3.5-9B-Base@68c46c4b3498",
+  "k_budget": 8192,
+  "kv_mode": "kivi_k8v4",
+  "dense_32k_tpot": {
+    "n": 5,
+    "trials_ms": [
+      32.031,
+      31.869,
+      31.937,
+      32.147,
+      32.344
+    ],
+    "mean_ms": 32.066,
+    "median_ms": 32.031,
+    "std_ms": 0.188,
+    "iqr_ms": 0.21,
+    "min_ms": 31.869,
+    "max_ms": 32.344
+  },
+  "hhsa_k8192_32k_tpot": {
+    "n": 5,
+    "trials_ms": [
+      50.407,
+      51.277,
+      50.15,
+      50.718,
+      50.65
+    ],
+    "mean_ms": 50.64,
+    "median_ms": 50.65,
+    "std_ms": 0.42,
+    "iqr_ms": 0.311,
+    "min_ms": 50.15,
+    "max_ms": 51.277
+  },
+  "dense_exact_reset_all_128": true,
+  "hhsa_exact_reset_all_128": false,
+  "paired_speedup": {
+    "n_pairs": 5,
+    "median_speedup": 0.6324,
+    "mean_speedup": 0.6332,
+    "ci95_low": 0.6273,
+    "ci95_high": 0.6373,
+    "strict_pass_ci_low_gt_1": false
+  }
+}

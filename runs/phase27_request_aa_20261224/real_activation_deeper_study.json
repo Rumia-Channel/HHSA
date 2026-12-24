@@ -1,0 +1,1192 @@
+{
+  "gemma4_12b": {
+    "four_level_tight_C4_K4_no_prot": {
+      "all_ineq_ok": true,
+      "mean_E_free": 0.276917,
+      "mean_E_block": 0.451181,
+      "mean_E_R1": 0.451181,
+      "mean_E_learned": 0.5746,
+      "mean_gap_block": 0.174263,
+      "mean_gap_r1": 0.0,
+      "mean_gap_learned": 0.123419
+    },
+    "larger_c_from_oracle_T2_2048_K128": {
+      "pct_hurt_2K": 8.33,
+      "pct_hurt_4K": 8.33,
+      "pct_hurt_full": 8.33,
+      "mean_by_C": {
+        "C_128": 0.293885,
+        "C_256": 0.238389,
+        "C_512": 0.246863,
+        "C_2047": 0.250626
+      }
+    },
+    "oc_full_2048_K128_C256": {
+      "OC0_rel_l2": 0.312151,
+      "OC1_rel_l2": 0.206824,
+      "OC2_rel_l2": 0.152876,
+      "OC0_post_wo": 0.205369,
+      "OC1_post_wo": 0.164863,
+      "OC2_post_wo": 0.128104
+    },
+    "oc_full_2048_by_language": {
+      "code": {
+        "OC0": 0.332264,
+        "OC1": 0.239679,
+        "OC2": 0.177043,
+        "OC0_wo": 0.291678,
+        "OC2_wo": 0.173101
+      },
+      "en": {
+        "OC0": 0.439626,
+        "OC1": 0.269035,
+        "OC2": 0.210303,
+        "OC0_wo": 0.241542,
+        "OC2_wo": 0.168847
+      },
+      "ja": {
+        "OC0": 0.213603,
+        "OC1": 0.139137,
+        "OC2": 0.107836,
+        "OC0_wo": 0.115309,
+        "OC2_wo": 0.067282
+      },
+      "mixed": {
+        "OC0": 0.263111,
+        "OC1": 0.179444,
+        "OC2": 0.116324,
+        "OC0_wo": 0.172948,
+        "OC2_wo": 0.103187
+      }
+    },
+    "oc_512_K32_post_wo_all_methods": {
+      "OC0_R0_no_compensation": 0.31815,
+      "OC1_R1_global_omitted_mean_deployable": 0.257562,
+      "OC1_R1_global_mean_ORACLE_ALPHA_DIAG": 0.299796,
+      "OC2_R2_block_value_centroids_deployable": 0.214438,
+      "OC3_R3_block_kv_moments_covariance_deployable": 0.340794,
+      "OC5_R5_complementary_residual_selection_deployable": 0.311388,
+      "OC6_R6_candidate_output_aware_rerank_deployable": 0.30626,
+      "ORACLE_exact_alpha_and_O_R_diag": 0.0
+    },
+    "matched_storage_pareto_80_144_272B": {
+      "80B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 76,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 304,
+            "alignment_bytes": 16,
+            "payload_bytes": 76,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.517483,
+          "mean_retained_mass": 0.40946,
+          "mean_block_loo_topk_recall": 0.4375
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.66406,
+          "mean_retained_mass": 0.324235,
+          "mean_block_loo_topk_recall": 0.3229
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.704514,
+          "mean_retained_mass": 0.3394,
+          "mean_block_loo_topk_recall": 0.3229
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.727586,
+          "mean_retained_mass": 0.301722,
+          "mean_block_loo_topk_recall": 0.3021
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.638056,
+          "mean_retained_mass": 0.251653,
+          "mean_block_loo_topk_recall": 0.3021
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.735398,
+          "mean_retained_mass": 0.108661,
+          "mean_block_loo_topk_recall": 0.1562
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 60,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 304,
+            "alignment_bytes": 16,
+            "payload_bytes": 60,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.636373,
+          "mean_retained_mass": 0.363625,
+          "mean_block_loo_topk_recall": 0.4062
+        }
+      },
+      "144B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 140,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 560,
+            "alignment_bytes": 16,
+            "payload_bytes": 140,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.49465,
+          "mean_retained_mass": 0.407517,
+          "mean_block_loo_topk_recall": 0.3646
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.591538,
+          "mean_retained_mass": 0.378012,
+          "mean_block_loo_topk_recall": 0.3646
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.732189,
+          "mean_retained_mass": 0.328255,
+          "mean_block_loo_topk_recall": 0.3438
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.698639,
+          "mean_retained_mass": 0.394679,
+          "mean_block_loo_topk_recall": 0.4167
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.606757,
+          "mean_retained_mass": 0.364118,
+          "mean_block_loo_topk_recall": 0.3646
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.866132,
+          "mean_retained_mass": 0.109541,
+          "mean_block_loo_topk_recall": 0.0833
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 124,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 560,
+            "alignment_bytes": 16,
+            "payload_bytes": 124,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.432822,
+          "mean_retained_mass": 0.423528,
+          "mean_block_loo_topk_recall": 0.4896
+        }
+      },
+      "272B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 268,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1072,
+            "alignment_bytes": 16,
+            "payload_bytes": 268,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.421731,
+          "mean_retained_mass": 0.470091,
+          "mean_block_loo_topk_recall": 0.5104
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.424271,
+          "mean_retained_mass": 0.469752,
+          "mean_block_loo_topk_recall": 0.5208
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.473668,
+          "mean_retained_mass": 0.442245,
+          "mean_block_loo_topk_recall": 0.4896
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.48257,
+          "mean_retained_mass": 0.512291,
+          "mean_block_loo_topk_recall": 0.5833
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.506756,
+          "mean_retained_mass": 0.439087,
+          "mean_block_loo_topk_recall": 0.4375
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.785275,
+          "mean_retained_mass": 0.122894,
+          "mean_block_loo_topk_recall": 0.1562
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 252,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 1072,
+            "alignment_bytes": 16,
+            "payload_bytes": 252,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.49588,
+          "mean_retained_mass": 0.430453,
+          "mean_block_loo_topk_recall": 0.4479
+        }
+      }
+    },
+    "track_a_top_correlations_with_indexer_err": [
+      [
+        "attention_output_sensitivity_topk",
+        0.8979
+      ],
+      [
+        "recent_token_mass",
+        -0.7568
+      ],
+      [
+        "long_range_evidence_mass",
+        0.7568
+      ],
+      [
+        "value_directional_cancellation",
+        0.7322
+      ],
+      [
+        "query_key_distance_mean",
+        0.6561
+      ],
+      [
+        "within_block_variation_ratio",
+        0.6476
+      ],
+      [
+        "representational_redundancy",
+        -0.6002
+      ],
+      [
+        "post_wo_projection_sensitivity_topk",
+        0.5888
+      ]
+    ],
+    "track_a_6_strategies": {
+      "A_random": {
+        "mean_err_of_selected": 0.2745,
+        "n_langs": 3,
+        "ids": [
+          "code_v4_2k_L29",
+          "ja_lit_2k_L47",
+          "en_lit_2k_L47",
+          "code_v4_2k_L47"
+        ]
+      },
+      "B_language_balanced": {
+        "mean_err_of_selected": 0.2701,
+        "n_langs": 4,
+        "ids": [
+          "code_v4_2k_L29",
+          "en_lit_2k_L29",
+          "ja_lit_2k_L47",
+          "eos_packed_2k_L29"
+        ]
+      },
+      "C_domain_balanced": {
+        "mean_err_of_selected": 0.2701,
+        "n_langs": 4,
+        "ids": [
+          "code_v4_2k_L29",
+          "en_lit_2k_L29",
+          "ja_lit_2k_L47",
+          "eos_packed_2k_L29"
+        ]
+      },
+      "D_attention_pattern_cluster": {
+        "mean_err_of_selected": 0.4861,
+        "n_langs": 2,
+        "ids": [
+          "eos_packed_2k_L29",
+          "en_lit_2k_L5",
+          "en_lit_2k_L5",
+          "en_lit_2k_L5"
+        ]
+      },
+      "E_coverage_maximizing": {
+        "mean_err_of_selected": 0.2745,
+        "n_langs": 3,
+        "ids": [
+          "code_v4_2k_L29",
+          "ja_lit_2k_L47",
+          "en_lit_2k_L47",
+          "code_v4_2k_L47"
+        ]
+      },
+      "F_error_driven_hard_mining": {
+        "mean_err_of_selected": 0.4069,
+        "n_langs": 2,
+        "ids": [
+          "en_lit_2k_L5",
+          "en_lit_2k_L29",
+          "en_lit_2k_L47",
+          "ja_lit_2k_L5"
+        ]
+      }
+    }
+  },
+  "qwen35_9b": {
+    "four_level_tight_C4_K4_no_prot": {
+      "all_ineq_ok": true,
+      "mean_E_free": 0.270448,
+      "mean_E_block": 0.460828,
+      "mean_E_R1": 0.460828,
+      "mean_E_learned": 0.589399,
+      "mean_gap_block": 0.19038,
+      "mean_gap_r1": 0.0,
+      "mean_gap_learned": 0.128571
+    },
+    "larger_c_from_oracle_T2_2048_K128": {
+      "pct_hurt_2K": 8.33,
+      "pct_hurt_4K": 8.33,
+      "pct_hurt_full": 16.67,
+      "mean_by_C": {
+        "C_128": 0.249143,
+        "C_256": 0.222105,
+        "C_512": 0.224082,
+        "C_2047": 0.225399
+      }
+    },
+    "oc_full_2048_K128_C256": {
+      "OC0_rel_l2": 0.343719,
+      "OC1_rel_l2": 0.274044,
+      "OC2_rel_l2": 0.162883,
+      "OC0_post_wo": 0.299258,
+      "OC1_post_wo": 0.248596,
+      "OC2_post_wo": 0.14721
+    },
+    "oc_full_2048_by_language": {
+      "code": {
+        "OC0": 0.504503,
+        "OC1": 0.440904,
+        "OC2": 0.23998,
+        "OC0_wo": 0.442257,
+        "OC2_wo": 0.208933
+      },
+      "en": {
+        "OC0": 0.231477,
+        "OC1": 0.180434,
+        "OC2": 0.120995,
+        "OC0_wo": 0.213873,
+        "OC2_wo": 0.116815
+      },
+      "ja": {
+        "OC0": 0.40374,
+        "OC1": 0.288746,
+        "OC2": 0.193744,
+        "OC0_wo": 0.338231,
+        "OC2_wo": 0.174893
+      },
+      "mixed": {
+        "OC0": 0.235158,
+        "OC1": 0.186093,
+        "OC2": 0.096811,
+        "OC0_wo": 0.202669,
+        "OC2_wo": 0.088197
+      }
+    },
+    "oc_512_K32_post_wo_all_methods": {
+      "OC0_R0_no_compensation": 0.378688,
+      "OC1_R1_global_omitted_mean_deployable": 0.30059,
+      "OC1_R1_global_mean_ORACLE_ALPHA_DIAG": 0.290989,
+      "OC2_R2_block_value_centroids_deployable": 0.200734,
+      "OC3_R3_block_kv_moments_covariance_deployable": 0.266932,
+      "OC5_R5_complementary_residual_selection_deployable": 0.374161,
+      "OC6_R6_candidate_output_aware_rerank_deployable": 0.373851,
+      "ORACLE_exact_alpha_and_O_R_diag": 0.0
+    },
+    "matched_storage_pareto_80_144_272B": {
+      "80B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 76,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 304,
+            "alignment_bytes": 16,
+            "payload_bytes": 76,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.481018,
+          "mean_retained_mass": 0.290687,
+          "mean_block_loo_topk_recall": 0.3542
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.602576,
+          "mean_retained_mass": 0.200768,
+          "mean_block_loo_topk_recall": 0.2188
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.639379,
+          "mean_retained_mass": 0.172695,
+          "mean_block_loo_topk_recall": 0.1771
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.613481,
+          "mean_retained_mass": 0.167572,
+          "mean_block_loo_topk_recall": 0.1875
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.596264,
+          "mean_retained_mass": 0.211565,
+          "mean_block_loo_topk_recall": 0.25
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 36,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 288,
+            "alignment_bytes": 16,
+            "payload_bytes": 72,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.599861,
+          "mean_retained_mass": 0.199472,
+          "mean_block_loo_topk_recall": 0.2188
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 60,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 304,
+            "alignment_bytes": 16,
+            "payload_bytes": 60,
+            "raw_bytes_per_block": 80,
+            "aligned_total_bytes_per_block": 80
+          },
+          "mean_output_rel_l2": 0.534166,
+          "mean_retained_mass": 0.235671,
+          "mean_block_loo_topk_recall": 0.2396
+        }
+      },
+      "144B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 140,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 560,
+            "alignment_bytes": 16,
+            "payload_bytes": 140,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.437545,
+          "mean_retained_mass": 0.385452,
+          "mean_block_loo_topk_recall": 0.4688
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.514097,
+          "mean_retained_mass": 0.26567,
+          "mean_block_loo_topk_recall": 0.2917
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.595405,
+          "mean_retained_mass": 0.180799,
+          "mean_block_loo_topk_recall": 0.2188
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.502193,
+          "mean_retained_mass": 0.280431,
+          "mean_block_loo_topk_recall": 0.3125
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.51252,
+          "mean_retained_mass": 0.266928,
+          "mean_block_loo_topk_recall": 0.3021
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 68,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 544,
+            "alignment_bytes": 16,
+            "payload_bytes": 136,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.585534,
+          "mean_retained_mass": 0.232276,
+          "mean_block_loo_topk_recall": 0.25
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 124,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 560,
+            "alignment_bytes": 16,
+            "payload_bytes": 124,
+            "raw_bytes_per_block": 144,
+            "aligned_total_bytes_per_block": 144
+          },
+          "mean_output_rel_l2": 0.421888,
+          "mean_retained_mass": 0.365695,
+          "mean_block_loo_topk_recall": 0.4479
+        }
+      },
+      "272B": {
+        "mean_pooling": {
+          "storage_spec": {
+            "name": "mean_pooling",
+            "num_vectors": 1,
+            "vec_dim": 268,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1072,
+            "alignment_bytes": 16,
+            "payload_bytes": 268,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.387811,
+          "mean_retained_mass": 0.399856,
+          "mean_block_loo_topk_recall": 0.5
+        },
+        "mean_plus_dispersion": {
+          "storage_spec": {
+            "name": "mean_plus_dispersion",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.4548,
+          "mean_retained_mass": 0.330518,
+          "mean_block_loo_topk_recall": 0.3646
+        },
+        "directional_extrema": {
+          "storage_spec": {
+            "name": "directional_extrema",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.454557,
+          "mean_retained_mass": 0.305799,
+          "mean_block_loo_topk_recall": 0.4062
+        },
+        "multi_rep_keys": {
+          "storage_spec": {
+            "name": "multi_rep_keys",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.464877,
+          "mean_retained_mass": 0.286707,
+          "mean_block_loo_topk_recall": 0.3333
+        },
+        "value_aware_summary": {
+          "storage_spec": {
+            "name": "value_aware_summary",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.460401,
+          "mean_retained_mass": 0.325635,
+          "mean_block_loo_topk_recall": 0.375
+        },
+        "query_conditioned_sketch": {
+          "storage_spec": {
+            "name": "query_conditioned_sketch",
+            "num_vectors": 2,
+            "vec_dim": 132,
+            "bits_per_elem": 8,
+            "scale_bytes": 4,
+            "zero_point_bytes": 2,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 0,
+            "partial_block_state_bytes_per_layer": 1056,
+            "alignment_bytes": 16,
+            "payload_bytes": 264,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.47415,
+          "mean_retained_mass": 0.329709,
+          "mean_block_loo_topk_recall": 0.375
+        },
+        "hierarchical_summary": {
+          "storage_spec": {
+            "name": "hierarchical_summary",
+            "num_vectors": 1,
+            "vec_dim": 252,
+            "bits_per_elem": 8,
+            "scale_bytes": 2,
+            "zero_point_bytes": 0,
+            "metadata_bytes": 2,
+            "aux_bytes_per_block": 16,
+            "partial_block_state_bytes_per_layer": 1072,
+            "alignment_bytes": 16,
+            "payload_bytes": 252,
+            "raw_bytes_per_block": 272,
+            "aligned_total_bytes_per_block": 272
+          },
+          "mean_output_rel_l2": 0.404133,
+          "mean_retained_mass": 0.400852,
+          "mean_block_loo_topk_recall": 0.5208
+        }
+      }
+    },
+    "track_a_top_correlations_with_indexer_err": [
+      [
+        "post_wo_projection_sensitivity_topk",
+        0.7453
+      ],
+      [
+        "attention_output_sensitivity_topk",
+        0.7185
+      ],
+      [
+        "value_directional_cancellation",
+        0.7143
+      ],
+      [
+        "representational_redundancy",
+        -0.636
+      ],
+      [
+        "within_block_variation_ratio",
+        -0.5969
+      ],
+      [
+        "value_effective_rank",
+        0.5431
+      ],
+      [
+        "recent_token_mass",
+        -0.3989
+      ],
+      [
+        "long_range_evidence_mass",
+        0.3052
+      ]
+    ],
+    "track_a_6_strategies": {
+      "A_random": {
+        "mean_err_of_selected": 0.3219,
+        "n_langs": 3,
+        "ids": [
+          "code_v4_2k_L19",
+          "ja_lit_2k_L31",
+          "en_lit_2k_L31",
+          "code_v4_2k_L31"
+        ]
+      },
+      "B_language_balanced": {
+        "mean_err_of_selected": 0.4286,
+        "n_langs": 4,
+        "ids": [
+          "code_v4_2k_L19",
+          "en_lit_2k_L19",
+          "ja_lit_2k_L31",
+          "eos_packed_2k_L19"
+        ]
+      },
+      "C_domain_balanced": {
+        "mean_err_of_selected": 0.4286,
+        "n_langs": 4,
+        "ids": [
+          "code_v4_2k_L19",
+          "en_lit_2k_L19",
+          "ja_lit_2k_L31",
+          "eos_packed_2k_L19"
+        ]
+      },
+      "D_attention_pattern_cluster": {
+        "mean_err_of_selected": 0.2929,
+        "n_langs": 2,
+        "ids": [
+          "eos_packed_2k_L19",
+          "en_lit_2k_L3",
+          "en_lit_2k_L3",
+          "en_lit_2k_L3"
+        ]
+      },
+      "E_coverage_maximizing": {
+        "mean_err_of_selected": 0.3219,
+        "n_langs": 3,
+        "ids": [
+          "code_v4_2k_L19",
+          "ja_lit_2k_L31",
+          "en_lit_2k_L31",
+          "code_v4_2k_L31"
+        ]
+      },
+      "F_error_driven_hard_mining": {
+        "mean_err_of_selected": 0.2633,
+        "n_langs": 2,
+        "ids": [
+          "en_lit_2k_L3",
+          "en_lit_2k_L19",
+          "en_lit_2k_L31",
+          "ja_lit_2k_L3"
+        ]
+      }
+    }
+  }
+}
