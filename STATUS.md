@@ -1,5 +1,11 @@
 # HHSA Research Status
 
+## 2026-12-24 上流追従（`origin/master=ce97ce9` Rebase）および `README.md` 同期更新（$0.00 Compute・既存Gate/結果は不変）
+
+- **変更点**: `origin/master`（`ce97ce9`, Request S〜Y Phase F までの 28 コミット）へローカル未 push の 2026-12-22 監査コミット 4 件を線形 rebase 統合（事前バックアップ `backup/pre-rebase-354c092` 保持）し、Phase 0–7 完了時点で止まっていた [`README.md`](README.md) を現行 HEAD の実装・実測成果物・負の実験結果・監査 Errata（[`request_x_reproducibility_errata.json`](runs/phase25_request_y_20261223/request_x_reproducibility_errata.json) の速度/品質チェックポイント分離注記を含む）・既知制約に合わせて全面更新。既存コード・学習重み・実験 JSON・Gate 判定は一切変更なし。
+- **検証結果**: `git diff --check` 合格、`README.md` 内の全ローカルファイル/ディレクトリリンクおよび見出しアンカー存在確認合格（GPU/VM 未使用 `$0.00`）。
+- **未解決事項 / 次の最小タスク**: Request Y Phase F（[`run_phase_f_h100_campaign.py`](src/hhsa/research/run_phase_f_h100_campaign.py)）による同一 Stage-4 CUDA Graph 上での 32K/64K 速度×品質同時計測、`Native Prefill G0–G4` 比較、`Qwen3.5-9B` 8K/32K 共通レシピ評価、24 文書 EN+JA+Code & 12 文書検索、64K Stage-5 学習の H100 実機クローズ実行。
+
 ## 2026-12-22 Request S.1 — Independent Audit Remediation & Actual Universal Runtime Integration ($0.00 Compute; CPU-Verified + Independent Astra Reconciled)
 
 - **Audit Remediation Complete on CPU (`runs/phase16_request_s1_20261222/`, `18_request_s1_audit_remediation_and_integration.md`):**
