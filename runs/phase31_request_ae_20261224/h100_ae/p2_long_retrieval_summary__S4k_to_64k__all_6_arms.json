@@ -1,0 +1,2536 @@
+{
+  "schema": "hhsa_request_ae_p2_exact_length_retrieval_v1",
+  "arms": {
+    "A_dense_bf16": {
+      "arm": "A_dense_bf16",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.5,
+      "overall_id_recovery": 0.5,
+      "overall_distractor_capture": 0.1111,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 1.0,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.6,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.8,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.0,
+          "id_recovery": 0.0,
+          "distractor_capture": 0.25
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'thought\n'SYM_62",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_62",
+          "unique_ids_found": [
+            "SYM_62404",
+            "SYM_62"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_41631thought\nVAL_41631",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41631",
+          "unique_ids_found": [
+            "VAL_41631"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41632thought\nVAL_41632",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52633thought\nCODE_52633",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "CODE_52633",
+          "unique_ids_found": [
+            "CODE_52633"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270thought\nVAL_43270",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43270",
+          "unique_ids_found": [
+            "VAL_43270"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_43271thought\nVAL_43271",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43271",
+          "unique_ids_found": [
+            "VAL_43271"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": true,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUNDthought",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_135505thought\nVAL_1355",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_1355",
+          "unique_ids_found": [
+            "VAL_135505",
+            "VAL_1355"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551thought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_6554thought\nSYM_6554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_6554",
+          "unique_ids_found": [
+            "SYM_6554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": true,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUNDthought",
+          "unique_ids_found": []
+        }
+      ]
+    },
+    "B_hhsa_8L_indep": {
+      "arm": "B_hhsa_8L_indep",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.6111,
+      "overall_id_recovery": 0.6111,
+      "overall_distractor_capture": 0.0556,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 0.0,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.6,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.8,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'thought\n'SYM_62",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_62",
+          "unique_ids_found": [
+            "SYM_62404",
+            "SYM_62"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_41631thought\nVAL_41631",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41631",
+          "unique_ids_found": [
+            "VAL_41631"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41632thought\nVAL_41632",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52633thought\nCODE_52633",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "CODE_52633",
+          "unique_ids_found": [
+            "CODE_52633"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270\nthought\nVAL_43",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_43",
+          "unique_ids_found": [
+            "VAL_43270",
+            "VAL_43"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_43271thought\nVAL_43271",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43271",
+          "unique_ids_found": [
+            "VAL_43271"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUNDthought\nNOT_FOUND",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_65505Athought\nVAL_6550",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_6550",
+          "unique_ids_found": [
+            "VAL_65505A",
+            "VAL_6550"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551thought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_68554thought\nSYM_68554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_68554",
+          "unique_ids_found": [
+            "SYM_68554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUNDthought\nNOT_FOUND",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        }
+      ]
+    },
+    "C_hhsa_4L_CSA2_cand": {
+      "arm": "C_hhsa_4L_CSA2_cand",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.6111,
+      "overall_id_recovery": 0.6667,
+      "overall_distractor_capture": 0.0556,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 0.0,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.8,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'\nthought\n'SYM_",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_",
+          "unique_ids_found": [
+            "SYM_62404"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_41631thought\nVAL_41631",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41631",
+          "unique_ids_found": [
+            "VAL_41631"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41632thought\nVAL_41632",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52633thought\nCODE_52633",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "CODE_52633",
+          "unique_ids_found": [
+            "CODE_52633"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270\nthought\nVAL_43",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_43",
+          "unique_ids_found": [
+            "VAL_43270",
+            "VAL_43"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_43271thought\nVAL_43271",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43271",
+          "unique_ids_found": [
+            "VAL_43271"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUND\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_65505Athought\nVAL_6550",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_6550",
+          "unique_ids_found": [
+            "VAL_65505A",
+            "VAL_6550"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551thought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_68554thought\nSYM_68554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_68554",
+          "unique_ids_found": [
+            "SYM_68554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUND\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        }
+      ]
+    },
+    "E_hhsa_2L_CSA2_cand": {
+      "arm": "E_hhsa_2L_CSA2_cand",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.5,
+      "overall_id_recovery": 0.5556,
+      "overall_distractor_capture": 0.0556,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 1.0,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.6,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.25,
+          "id_recovery": 0.25,
+          "distractor_capture": 0.0
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'\nthought\n'SYM_",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_",
+          "unique_ids_found": [
+            "SYM_62404"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_416311thought\nVAL_4163",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4163",
+          "unique_ids_found": [
+            "VAL_416311",
+            "VAL_4163"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41632thought\nVAL_41632",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52633thought\nCODE_52633",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "CODE_52633",
+          "unique_ids_found": [
+            "CODE_52633"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270thought\nVAL_43270",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43270",
+          "unique_ids_found": [
+            "VAL_43270"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_43271thought\nVAL_43271",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43271",
+          "unique_ids_found": [
+            "VAL_43271"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": true,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUNDthought",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_65505Athought\nVAL_6550",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_6550",
+          "unique_ids_found": [
+            "VAL_65505A",
+            "VAL_6550"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551\nthought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_68554thought\nSYM_68554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_68554",
+          "unique_ids_found": [
+            "SYM_68554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": true,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUNDthought",
+          "unique_ids_found": []
+        }
+      ]
+    },
+    "F_hhsa_2L_CSA2_finalK": {
+      "arm": "F_hhsa_2L_CSA2_finalK",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.3889,
+      "overall_id_recovery": 0.4444,
+      "overall_distractor_capture": 0.0556,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 0.5,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.8,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.2,
+          "id_recovery": 0.2,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.25,
+          "id_recovery": 0.25,
+          "distractor_capture": 0.0
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'\nthought\n'SYM_",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_",
+          "unique_ids_found": [
+            "SYM_62404"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_416311thought\nVAL_4163",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4163",
+          "unique_ids_found": [
+            "VAL_416311",
+            "VAL_4163"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41362Athought\nVAL_4136",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4136",
+          "unique_ids_found": [
+            "VAL_41362A",
+            "VAL_4136"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52733thought\nCODE_52733",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "CODE_52733",
+          "unique_ids_found": [
+            "CODE_52733"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270thought\nVAL_43270",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43270",
+          "unique_ids_found": [
+            "VAL_43270"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_432713thought\nVAL_4327",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4327",
+          "unique_ids_found": [
+            "VAL_432713",
+            "VAL_4327"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUNDthought\nNOT_FOUND",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_65505Athought\nVAL_6550",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_6550",
+          "unique_ids_found": [
+            "VAL_65505A",
+            "VAL_6550"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551\nthought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_68554thought\nSYM_68554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_68554",
+          "unique_ids_found": [
+            "SYM_68554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\n",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": true,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUNDthought",
+          "unique_ids_found": []
+        }
+      ]
+    },
+    "H_hhsa_FLAT_no_r1": {
+      "arm": "H_hhsa_FLAT_no_r1",
+      "n_tasks": 18,
+      "overall_strict_em": 0.0,
+      "overall_canonical_em": 0.5556,
+      "overall_id_recovery": 0.5556,
+      "overall_distractor_capture": 0.0556,
+      "overall_format_compliance": 0.0,
+      "unsupported_answer_rate": 0.0,
+      "multi_hop_accuracy": null,
+      "by_length": {
+        "S4096": {
+          "n": 5,
+          "actual_len_range": [
+            4090,
+            4094
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.6,
+          "distractor_capture": 0.0
+        },
+        "S16384": {
+          "n": 5,
+          "actual_len_range": [
+            16377,
+            16383
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.6,
+          "id_recovery": 0.6,
+          "distractor_capture": 0.2
+        },
+        "S32768": {
+          "n": 4,
+          "actual_len_range": [
+            32762,
+            32765
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        },
+        "S65536": {
+          "n": 4,
+          "actual_len_range": [
+            65529,
+            65533
+          ],
+          "strict_em": 0.0,
+          "canonical_em": 0.5,
+          "id_recovery": 0.5,
+          "distractor_capture": 0.0
+        }
+      },
+      "per_task": [
+        {
+          "task_id": "S4096_near_id_early",
+          "target_length": 4096,
+          "actual_seq_len": 4093,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40400",
+          "raw_generated": "VAL_40400thought\nVAL_40400",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40400",
+          "unique_ids_found": [
+            "VAL_40400"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_mid",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40401",
+          "raw_generated": "VAL_40401thought\nVAL_40401",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40401",
+          "unique_ids_found": [
+            "VAL_40401"
+          ]
+        },
+        {
+          "task_id": "S4096_near_id_late",
+          "target_length": 4096,
+          "actual_seq_len": 4094,
+          "category": "near_identical_distractor",
+          "expected": "VAL_40402",
+          "raw_generated": "VAL_40402thought\nVAL_40402",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        },
+        {
+          "task_id": "S4096_crosslang_ja",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "cross_language_evidence",
+          "expected": "CODE_51403",
+          "raw_generated": "CODE_51403\nthought\nCODE_514",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_514",
+          "unique_ids_found": [
+            "CODE_51403",
+            "CODE_514"
+          ]
+        },
+        {
+          "task_id": "S4096_code_symbol",
+          "target_length": 4096,
+          "actual_seq_len": 4090,
+          "category": "code_symbol_recall",
+          "expected": "SYM_62404",
+          "raw_generated": "'SYM_62404'thought\n'SYM_62",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_62",
+          "unique_ids_found": [
+            "SYM_62404",
+            "SYM_62"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_early",
+          "target_length": 16384,
+          "actual_seq_len": 16382,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41630",
+          "raw_generated": "VAL_41630thought\nVAL_41630",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41630",
+          "unique_ids_found": [
+            "VAL_41630"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_mid",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41631",
+          "raw_generated": "VAL_41631thought\nVAL_41631",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41631",
+          "unique_ids_found": [
+            "VAL_41631"
+          ]
+        },
+        {
+          "task_id": "S16384_near_id_late",
+          "target_length": 16384,
+          "actual_seq_len": 16383,
+          "category": "near_identical_distractor",
+          "expected": "VAL_41632",
+          "raw_generated": "VAL_41632thought\nVAL_41632",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        },
+        {
+          "task_id": "S16384_crosslang_ja",
+          "target_length": 16384,
+          "actual_seq_len": 16377,
+          "category": "cross_language_evidence",
+          "expected": "CODE_52633",
+          "raw_generated": "CODE_52633\nthought\nCODE_526",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_526",
+          "unique_ids_found": [
+            "CODE_52633",
+            "CODE_526"
+          ]
+        },
+        {
+          "task_id": "S16384_code_symbol",
+          "target_length": 16384,
+          "actual_seq_len": 16379,
+          "category": "code_symbol_recall",
+          "expected": "SYM_63634",
+          "raw_generated": "'SYM_108342'thought\n'SYM_1",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": true,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_1",
+          "unique_ids_found": [
+            "SYM_108342",
+            "SYM_1"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_early",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43270",
+          "raw_generated": "VAL_43270\nthought\nVAL_43",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_43",
+          "unique_ids_found": [
+            "VAL_43270",
+            "VAL_43"
+          ]
+        },
+        {
+          "task_id": "S32768_near_id_mid",
+          "target_length": 32768,
+          "actual_seq_len": 32765,
+          "category": "near_identical_distractor",
+          "expected": "VAL_43271",
+          "raw_generated": "VAL_43271thought\nVAL_43271",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_43271",
+          "unique_ids_found": [
+            "VAL_43271"
+          ]
+        },
+        {
+          "task_id": "S32768_code_symbol",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "code_symbol_recall",
+          "expected": "SYM_65274",
+          "raw_generated": "'SYM_65274'thought\n'SYM_65",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65",
+          "unique_ids_found": [
+            "SYM_65274",
+            "SYM_65"
+          ]
+        },
+        {
+          "task_id": "S32768_neg_unans",
+          "target_length": 32768,
+          "actual_seq_len": 32762,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUNDthought\nNOT_FOUND",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        },
+        {
+          "task_id": "S65536_near_id_early",
+          "target_length": 65536,
+          "actual_seq_len": 65533,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46550",
+          "raw_generated": "VAL_65505Athought\nVAL_6550",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_6550",
+          "unique_ids_found": [
+            "VAL_65505A",
+            "VAL_6550"
+          ]
+        },
+        {
+          "task_id": "S65536_near_id_mid",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "near_identical_distractor",
+          "expected": "VAL_46551",
+          "raw_generated": "VAL_46551thought\nVAL_4655",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "VAL_4655",
+          "unique_ids_found": [
+            "VAL_46551",
+            "VAL_4655"
+          ]
+        },
+        {
+          "task_id": "S65536_code_symbol",
+          "target_length": 65536,
+          "actual_seq_len": 65529,
+          "category": "code_symbol_recall",
+          "expected": "SYM_68554",
+          "raw_generated": "SYM_68554thought\nSYM_68554",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "SYM_68554",
+          "unique_ids_found": [
+            "SYM_68554"
+          ]
+        },
+        {
+          "task_id": "S65536_neg_unans",
+          "target_length": 65536,
+          "actual_seq_len": 65531,
+          "category": "negative_unanswerable",
+          "expected": "NOT_FOUND",
+          "raw_generated": "NOT_FOUNDthought\nNOT_FOUNDthought\nNOT_FOUND",
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": true,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        }
+      ]
+    }
+  }
+}

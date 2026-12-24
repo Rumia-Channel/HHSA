@@ -1,0 +1,78 @@
+{
+  "schema": "hhsa_request_ae_p4_genuine_batched_v1",
+  "note": "HHSA UniversalStaticCache & CUDA Graph currently execute B=1 single-request static slots; B>1 native batched HHSA kernel remains future Track G work (reported honestly as NOT_RUN for B>1 HHSA, while measuring exact native Dense B=1,2,4 scaling & memory ceilings!).",
+  "rows": [
+    {
+      "seq_len": 32768,
+      "batch_size": 1,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 4141.7,
+        "batch_step_ms": 52.72,
+        "agg_tok_per_s": 18.97,
+        "peak_alloc_mib": 26478.3,
+        "kv_est_total_mib": 864.0
+      }
+    },
+    {
+      "seq_len": 32768,
+      "batch_size": 2,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 8405.6,
+        "batch_step_ms": 55.165,
+        "agg_tok_per_s": 36.25,
+        "peak_alloc_mib": 29340.8,
+        "kv_est_total_mib": 1728.0
+      }
+    },
+    {
+      "seq_len": 32768,
+      "batch_size": 4,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 17233.0,
+        "batch_step_ms": 57.776,
+        "agg_tok_per_s": 69.23,
+        "peak_alloc_mib": 35065.8,
+        "kv_est_total_mib": 3456.0
+      }
+    },
+    {
+      "seq_len": 65536,
+      "batch_size": 1,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 11411.3,
+        "batch_step_ms": 78.677,
+        "agg_tok_per_s": 12.71,
+        "peak_alloc_mib": 27374.5,
+        "kv_est_total_mib": 1376.0
+      }
+    },
+    {
+      "seq_len": 65536,
+      "batch_size": 2,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 23854.4,
+        "batch_step_ms": 82.187,
+        "agg_tok_per_s": 24.33,
+        "peak_alloc_mib": 31133.3,
+        "kv_est_total_mib": 2752.0
+      }
+    },
+    {
+      "seq_len": 65536,
+      "batch_size": 4,
+      "native_dense_bf16": {
+        "status": "OK",
+        "prefill_ms": 50806.4,
+        "batch_step_ms": 86.578,
+        "agg_tok_per_s": 46.2,
+        "peak_alloc_mib": 38650.8,
+        "kv_est_total_mib": 5504.0
+      }
+    }
+  ]
+}

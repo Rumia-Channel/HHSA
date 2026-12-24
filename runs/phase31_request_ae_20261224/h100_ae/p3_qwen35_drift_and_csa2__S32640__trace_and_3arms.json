@@ -1,0 +1,211 @@
+{
+  "schema": "hhsa_request_ae_p3_qwen35_drift_and_csa2_v1",
+  "first_divergent_tensor_trace": {
+    "found": true,
+    "first_step": 0,
+    "quant_len_at_step": 4000,
+    "tok_t0": 8,
+    "tok_t1": 8,
+    "diff_conv0": 0.0,
+    "diff_rec0": 0.0,
+    "diff_ring_k": 0.0,
+    "diff_quant_k_scale": 0.9962321519851685,
+    "diff_logits": 0.0
+  },
+  "step_trace_sample": [
+    {
+      "step": 0,
+      "quant_len": 4000,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 1,
+      "quant_len": 4000,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 15,
+      "quant_len": 4032,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 16,
+      "quant_len": 4032,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 31,
+      "quant_len": 4032,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 32,
+      "quant_len": 4032,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 33,
+      "quant_len": 4032,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.996232,
+      "d_logits": 0.0
+    },
+    {
+      "step": 48,
+      "quant_len": 4064,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.0,
+      "d_logits": 0.0
+    },
+    {
+      "step": 64,
+      "quant_len": 4064,
+      "d_conv0": 0.0,
+      "d_rec0": 0.0,
+      "d_ring_k": 0.0,
+      "d_qks": 0.0,
+      "d_logits": 0.125
+    }
+  ],
+  "qwen35_32k_arms": {
+    "A_qwen_dense_bf16": {
+      "tpot_stats": {
+        "n": 3,
+        "trials_ms": [
+          42.316,
+          42.365,
+          41.102
+        ],
+        "mean_ms": 41.927,
+        "median_ms": 42.316,
+        "std_ms": 0.716,
+        "iqr_ms": 1.263,
+        "min_ms": 41.102,
+        "max_ms": 42.365
+      },
+      "det128": false,
+      "memory_mib": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 1026.387,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 1026.387,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.0,
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 1026.387,
+        "peak_allocated_mib": 20548.49,
+        "peak_reserved_mib": 20714.0,
+        "device_nvml_used_mib": 21514.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "backend": "eager_pytorch_gdn_no_flash_linear_attention"
+    },
+    "B_qwen_hhsa_8L_indep": {
+      "tpot_stats": {
+        "n": 3,
+        "trials_ms": [
+          66.025,
+          65.668,
+          65.329
+        ],
+        "mean_ms": 65.674,
+        "median_ms": 65.668,
+        "std_ms": 0.348,
+        "iqr_ms": 0.696,
+        "min_ms": 65.329,
+        "max_ms": 66.025
+      },
+      "det128": true,
+      "memory_mib": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 0.012,
+        "compressed_kv_payload_and_meta_mib": 424.65,
+        "total_kv_mib": 424.662,
+        "indexer_weights_mib": 32.0,
+        "indexer_persistent_state_mib": 8.273,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 32.939,
+        "temporary_allocations_mib": 0.0,
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 497.874,
+        "peak_allocated_mib": 19955.54,
+        "peak_reserved_mib": 20080.0,
+        "device_nvml_used_mib": 20880.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "backend": "eager_pytorch_gdn_no_flash_linear_attention"
+    },
+    "C_qwen_hhsa_4L_CSA2_cand": {
+      "tpot_stats": {
+        "n": 3,
+        "trials_ms": [
+          56.536,
+          55.698,
+          51.024
+        ],
+        "mean_ms": 54.419,
+        "median_ms": 55.698,
+        "std_ms": 2.97,
+        "iqr_ms": 5.512,
+        "min_ms": 51.024,
+        "max_ms": 56.536
+      },
+      "det128": true,
+      "memory_mib": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 0.012,
+        "compressed_kv_payload_and_meta_mib": 424.65,
+        "total_kv_mib": 424.662,
+        "indexer_weights_mib": 32.0,
+        "indexer_persistent_state_mib": 8.273,
+        "shared_candidate_state_mib": 0.532,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 32.939,
+        "temporary_allocations_mib": 0.0,
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 498.406,
+        "peak_allocated_mib": 19955.54,
+        "peak_reserved_mib": 20120.0,
+        "device_nvml_used_mib": 20920.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "backend": "eager_pytorch_gdn_no_flash_linear_attention"
+    }
+  }
+}
