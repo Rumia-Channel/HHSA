@@ -366,10 +366,12 @@ def _run_priority2_validated_chat_retrieval(
         rows = []
         for task in suite:
             pids = torch.tensor([task["input_ids"]], dtype=torch.long, device=device)
+            # Gemma 4 SWA sliding-window ring has W=1024; short positive controls (<1024 tok) use eager mode!
+            g_mode = "whole_model_cuda_graph" if int(task["exact_seq_len"]) >= 1024 else "eager"
             with UnifiedProductionSession(
                 model=model, adapter=adapter, profile=profile, prompt_ids=pids,
                 prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
-                graph_mode="whole_model_cuda_graph", max_new_tokens=32, use_triton=True,
+                graph_mode=g_mode, max_new_tokens=32, use_triton=True,
                 **kw,
             ) as sess:
                 gen = sess.generate_greedy(max_new_tokens=24, eos_token_ids=eos_ids)
@@ -648,6 +650,7 @@ def main() -> None:
     ap.add_argument("--stage4-ckpt", type=Path, required=True)
     ap.add_argument("--qwen-ckpt", type=Path, required=True)
     ap.add_argument("--wall-limit-min", type=float, default=28.0)
+    ap.add_argument("--only-p2-p3-p4", action="store_true")
     args = ap.parse_args()
 
     t0 = time.perf_counter()
@@ -675,18 +678,19 @@ def main() -> None:
     )
     tok_fn = lambda s: g_tok(s, add_special_tokens=False).input_ids
 
-    # Priority 1: Same-Configuration Whole-Model CUDA Graph Validation (HIGHEST PRIORITY!)
-    print("[AD P1] Running Same-Configuration Whole-Model CUDA Graph Validation (6 arms x 32K/64K speed+mem + 6-doc 8K ΔNLL)...", flush=True)
-    eval_docs_6 = [
-        {"doc_id": f"dv_{lg}_{i}", "language": lg, "input_ids": torch.tensor([tok_fn(dv_by_lang[lg][i]["text"])[:8320]], dtype=torch.long)}
-        for lg in ("en", "ja", "code") for i in range(2)
-    ]
     big_en = "\n".join(r["text"] for r in dv_by_lang["en"][:3]) + "\n" + tr_by_lang["en"][0]["text"]
-    pids_64k = g_tok(big_en, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
-    _run_priority1_same_config_validation(
-        model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
-        eval_docs_6=eval_docs_6, prompt_64k=pids_64k, out_dir=out_dir, device=dev,
-    )
+    if not args.only_p2_p3_p4:
+        # Priority 1: Same-Configuration Whole-Model CUDA Graph Validation (HIGHEST PRIORITY!)
+        print("[AD P1] Running Same-Configuration Whole-Model CUDA Graph Validation (6 arms x 32K/64K speed+mem + 6-doc 8K ΔNLL)...", flush=True)
+        eval_docs_6 = [
+            {"doc_id": f"dv_{lg}_{i}", "language": lg, "input_ids": torch.tensor([tok_fn(dv_by_lang[lg][i]["text"])[:8320]], dtype=torch.long)}
+            for lg in ("en", "ja", "code") for i in range(2)
+        ]
+        pids_64k = g_tok(big_en, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
+        _run_priority1_same_config_validation(
+            model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
+            eval_docs_6=eval_docs_6, prompt_64k=pids_64k, out_dir=out_dir, device=dev,
+        )
 
     # Priority 2: Validated Native Chat-Template Generated-Answer Retrieval Benchmark!
     if (time.perf_counter() - t0) / 60.0 < args.wall_limit_min - 6.0:
