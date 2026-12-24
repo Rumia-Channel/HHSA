@@ -10,6 +10,7 @@
 > - **CLI と実行エントリ**: 共通モデル非依存パイプラインは [`python -m hhsa.cli.universal_run`](src/hhsa/cli/universal_run.py) から実行できます（`pyproject.toml` のコンソールスクリプト `hhsa`［[`src/hhsa/__init__.py`](src/hhsa/__init__.py)］は互換用スタブのままです）。個別評価・学習・キャンペーンは `PYTHONPATH=src python -m hhsa.{eval,training,research}.*` から実行します。
 > - **データ・重み管理と汚染防止**: 大容量の学習済み重み（`*.pt`）および生の第三者コーパス本文（`*.jsonl`）は git に含めず、SHA-256 付き復元マニフェスト（[`data/`](data)）および研究アーカイブ（[`RumiaChannel/HHSA-Research`](https://huggingface.co/RumiaChannel/HHSA-Research)）で管理しています。Phase 7 で単回使用した `eval_corpus_v1/test.jsonl` 以外の封印ホールドアウトは未接触です。
 > - **ライセンス**: HHSA 独自コードは [BSD 2-Clause License](LICENSE) で公開しています。第三者由来のコード・データ・ベースモデルにはそれぞれのライセンスが適用されます（「[ライセンスと帰属表示](#ライセンスと帰属表示)」参照）。
+> - 研究中の成果物は[こちら(Hugging Face)](https://huggingface.co/RumiaChannel/HHSA-Research)。
 
 標準的な Decoder-only / Multimodal Transformer（Pure GQA / Gated DeltaNet / Short-Conv / Sliding Window Attention / MoE / Unified Multimodal）の**バックボーン重みと量子化適応を完全凍結（非破壊）で保持**したまま、**QSA 型 Micro-block Indexer (`r=4`)** と **Coarse-to-Fine 階層検索・層間候補再利用・圧縮 Static KV Cache** をモデル非依存アダプタ越しに統合する疎 Attention・超長文推論研究フレームワークです。
 
