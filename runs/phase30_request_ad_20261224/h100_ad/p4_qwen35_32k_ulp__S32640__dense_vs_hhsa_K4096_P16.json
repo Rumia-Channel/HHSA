@@ -1,0 +1,72 @@
+{
+  "schema": "hhsa_request_ad_p4_qwen35_32k_and_ulp_v1",
+  "step_by_step_ulp_audit_4k": {
+    "exact_token_determinism_128": false,
+    "bitwise_logit_equality_128": false,
+    "max_abs_logit_diff_by_step": {
+      "step_0": 0.0,
+      "step_1": 0.0,
+      "step_4": 0.0,
+      "step_16": 0.0,
+      "step_64": 0.072754,
+      "step_127": 12.625
+    }
+  },
+  "qwen35_32k_dense_tpot": {
+    "n": 3,
+    "trials_ms": [
+      32.574,
+      32.715,
+      32.671
+    ],
+    "mean_ms": 32.653,
+    "median_ms": 32.671,
+    "std_ms": 0.072,
+    "iqr_ms": 0.141,
+    "min_ms": 32.574,
+    "max_ms": 32.715
+  },
+  "qwen35_32k_hhsa_K4096_P16_tpot": {
+    "n": 3,
+    "trials_ms": [
+      46.662,
+      44.466,
+      43.933
+    ],
+    "mean_ms": 45.02,
+    "median_ms": 44.466,
+    "std_ms": 1.447,
+    "iqr_ms": 2.729,
+    "min_ms": 43.933,
+    "max_ms": 46.662
+  },
+  "dense_det128": false,
+  "hhsa_det128": true,
+  "speedup_hhsa_vs_dense": {
+    "n_pairs": 3,
+    "median_speedup": 0.7347,
+    "mean_speedup": 0.7253,
+    "ratio_of_medians": 0.7347,
+    "ratio_of_medians_ci95_low": 0.6981,
+    "ratio_of_medians_ci95_high": 0.7437,
+    "ratio_of_means": 0.7253,
+    "ratio_of_means_ci95_low": 0.6981,
+    "ratio_of_means_ci95_high": 0.7437,
+    "paired_ratio_median": 0.7357,
+    "paired_ratio_median_ci95_low": 0.6981,
+    "paired_ratio_median_ci95_high": 0.7437,
+    "paired_ratio_mean": 0.7258,
+    "paired_ratio_mean_ci95_low": 0.6981,
+    "paired_ratio_mean_ci95_high": 0.7437,
+    "ci95_estimand": "ratio_of_medians",
+    "ci95_low": 0.6981,
+    "ci95_high": 0.7437,
+    "strict_pass_ci_low_gt_1": false
+  },
+  "csa2_discovered_map": {
+    "7": 3,
+    "15": 11,
+    "23": 19,
+    "31": 27
+  }
+}
