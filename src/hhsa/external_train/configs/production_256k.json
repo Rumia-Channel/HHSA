@@ -1,0 +1,51 @@
+{
+  "profile_name": "production_256k",
+  "description": "Full production-scale 256K Indexer training (direct 256K vs progressive ablation, Stage A-D, full V3-V5 + recall_grid).",
+  "frozen_backbone": true,
+  "target_model_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+  "target_model_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+  "indexer_representation": "mean_plus_dispersion",
+  "indexer_d_idx": 128,
+  "block_size": 4,
+  "qk_rmsnorm": true,
+  "causal_mode": "qsa_complete_block",
+  "teacher_stage_a": "T_QSA_headsum_blkmax",
+  "teacher_stage_b": "T_recall_evidence_plus_decoy_margin",
+  "teacher_stage_c": "T2_block_loo_plus_T_exchange",
+  "length_schedule": "B_direct_final_length",
+  "lengths": [
+    32768,
+    65536,
+    131072,
+    262144
+  ],
+  "optimizer": "AdamW",
+  "lr": 0.0003,
+  "grad_accum": 4,
+  "mixed_precision": "bf16",
+  "total_steps": 4000,
+  "sampled_queries_per_doc": 128,
+  "corpus_layers": [
+    "train_corpus_v3",
+    "train_corpus_v3_1",
+    "train_corpus_v4",
+    "train_corpus_v4_1",
+    "corpus_v5"
+  ],
+  "use_hierarchical_sampler": true,
+  "use_eos_packing_modes": [
+    "P0_continuous_eos",
+    "P3_natural_continuous"
+  ],
+  "cal_val_sources": [
+    "calibration_corpus_v4/cal_val.jsonl.gz",
+    "calibration_corpus_v4_1/cal_val.jsonl.gz"
+  ],
+  "sealed_test_prohibited": true,
+  "multi_gpu_strategy": "4xH100_or_8xH100_DDP_with_disk_backed_chunked_teacher",
+  "unmeasured_estimate": true,
+  "est_gpu_hours": 36.0,
+  "est_peak_vram_gib": 68.0,
+  "est_external_cost_usd_h100": 170.0,
+  "notes": "UNMEASURED ESTIMATE. Requires streaming chunked teacher extraction (kv_chunk_size=1024) + CPU disk-backed supervision cache."
+}

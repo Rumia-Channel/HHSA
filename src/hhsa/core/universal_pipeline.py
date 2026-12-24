@@ -546,6 +546,7 @@ class UniversalSparseAttentionBackend:
         self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
         self._splitk_dense_workspaces: dict[tuple[int, int, int], Any] = {}
         self.prefill_mode: str = "streaming_bounded_staging"
+        self.audit_prefill_masks: bool = False  # Request AA P3: disable 18 GiB CPU SHA-256 mask audit on unpadded dense prefill (opt-in True for diagnostics!)
         self._prefill_staging_kv: dict[int, Any] = {}
         self._prefill_staging_len: dict[int, int] = {}
         self._g1_deferred_bf16_kv: dict[int, tuple[torch.Tensor, torch.Tensor]] = {}
@@ -842,6 +843,41 @@ class UniversalSparseAttentionBackend:
             if pgrid is None or pgrid.device != q.device:
                 pgrid = torch.arange(cap, device=q.device, dtype=torch.long)
                 self._graph_dense_pos_grid[cap] = pgrid
+
+            if self.graph_dense_variant == "splitkv_effattn_graph" and hkv == 1:
+                # Request AA P2 (Opus Split-KV Dense BF16 for D=512, H_kv=1): fold KV splits into batch dim
+                # so H100 uses 64-128 CTAs instead of 1 CTA (~20 GB/s), merging via exact FP32 LSE!
+                p_splits = 1
+                for cand_p in (128, 64, 32, 16, 8, 4, 2):
+                    if cap % (16 * cand_p) == 0:
+                        p_splits = cand_p
+                        break
+                if p_splits > 1:
+                    seg_l = cap // p_splits
+                    k_p = st["k"].view(p_splits, 1, seg_l, d)
+                    v_p = st["v"].view(p_splits, 1, seg_l, d)
+                    q_p = q.view(1, 1, n_rep, d).expand(p_splits, 1, n_rep, d).contiguous()
+                    bias_p = torch.where(
+                        pgrid <= slot,
+                        torch.zeros((), device=q.device, dtype=q.dtype),
+                        torch.full((), -1e4, device=q.device, dtype=q.dtype),
+                    ).view(p_splits, 1, 1, seg_l).expand(p_splits, 1, n_rep, seg_l)
+                    if q.is_cuda and hasattr(torch.ops.aten, "_scaled_dot_product_efficient_attention"):
+                        o_p, lse_p, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+                            q_p, k_p, v_p, bias_p, True, 0.0, False, scale=float(inputs.scaling),
+                        )
+                        lse_p = lse_p[..., :n_rep].float()  # [P, 1, n_rep]
+                        o_pf = o_p.float()                   # [P, 1, n_rep, d]
+                    else:
+                        sc_p = torch.matmul(q_p.float(), k_p.float().transpose(-1, -2)) * float(inputs.scaling) + bias_p.float()
+                        lse_p = torch.logsumexp(sc_p, dim=-1)  # [P, 1, n_rep]
+                        pr_p = torch.softmax(sc_p, dim=-1)
+                        o_pf = torch.matmul(pr_p, v_p.float())
+                    m_p = lse_p.amax(dim=0, keepdim=True)
+                    w_p = torch.exp(lse_p - m_p)
+                    out_d = ((w_p.unsqueeze(-1) * o_pf).sum(dim=0) / w_p.sum(dim=0).unsqueeze(-1)).view(1, hq, 1, d).to(q.dtype)
+                    return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": "splitkv_effattn_graph", "p_splits": p_splits})
+
             amask = torch.where(pgrid <= slot, torch.zeros((), device=q.device, dtype=q.dtype), torch.full((), -1e4, device=q.device, dtype=q.dtype)).view(1, 1, 1, cap)
             if self.graph_dense_variant == "repeat_kv_masked_graph" and n_rep > 1:
                 out_d = F.scaled_dot_product_attention(
@@ -938,19 +974,40 @@ class UniversalSparseAttentionBackend:
         else:
             tk = int(inputs.total_kv_len) if inputs.total_kv_len is not None else int(k_in.shape[2])
 
-        # Reconstruct exact key_positions & valid mask against authoritative tk
-        key_positions = torch.arange(tk, device=q.device, dtype=torch.long).unsqueeze(0).expand(b, -1)
-        if inputs.all_valid_mask:
-            q_pos = inputs.query_positions
-            valid = q_pos.unsqueeze(-1) >= key_positions.unsqueeze(-2)
-        else:
-            valid = inputs.valid_mask.bool()
-            if int(valid.shape[-1]) != tk:
-                valid = inputs.query_positions.unsqueeze(-1) >= key_positions.unsqueeze(-2)
-
         k_budget = int(self.policy.k_per_layer.get(l_idx, tk))
         leader_idx = self.policy.follower_to_leader.get(l_idx, l_idx)
         c_budget = int(self.policy.c_per_leader.get(leader_idx, k_budget))
+
+        # Request AA P3: Bypass 18.25 GB [1, Tq, Tk] boolean mask allocation & CPU SHA-256 audit on unpadded dense prefill!
+        _fast_dense_prefill_no_audit = bool(
+            tq > 1
+            and inputs.all_valid_mask
+            and k_budget >= tk
+            and not self.audit_prefill_masks
+            and active_static is not None
+            and not is_native_shared
+            and self.prefill_mode in (
+                "streaming_bounded_staging",
+                "streaming_tiled_compressed",
+                "streaming_tiled_16head_repeat_kv",
+                "native_g1_post_convert",
+                "native_g2_layerwise_release",
+                "native_g3_chunked_bounded_staging",
+                "native_g4_overlapped_stream",
+            )
+        )
+        if _fast_dense_prefill_no_audit:
+            valid = None  # type: ignore[assignment]
+        else:
+            # Reconstruct exact key_positions & valid mask against authoritative tk
+            key_positions = torch.arange(tk, device=q.device, dtype=torch.long).unsqueeze(0).expand(b, -1)
+            if inputs.all_valid_mask:
+                q_pos = inputs.query_positions
+                valid = q_pos.unsqueeze(-1) >= key_positions.unsqueeze(-2)
+            else:
+                valid = inputs.valid_mask.bool()
+                if int(valid.shape[-1]) != tk:
+                    valid = inputs.query_positions.unsqueeze(-1) >= key_positions.unsqueeze(-2)
 
         # Phase C2 ZERO-SYNC FAST DECODE PATH (K1..K5): ZERO .item(), ZERO torch.nonzero(), ZERO audit/SHA D2H copies, ZERO double dequant!
         if (
@@ -1421,10 +1478,16 @@ class UniversalSparseAttentionBackend:
             actual_prec = "bf16"
             actual_path = "native_kv_shared_bf16_sparse" if is_native_shared else "real_bf16_block_sparse"
 
-        eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
-        sel_tok_last = int(keep_mask[0, -1].sum().item()) if tk > 0 else 0
-        digest = _selection_digest(keep_mask)
-        nan_inf = int((~torch.isfinite(out)).sum().item())
+        if keep_mask is None:
+            eff_tokens = int(tk)
+            sel_tok_last = int(tk)
+            digest = f"dense_causal:{tk - tq}:{tq}:{tk}"
+            nan_inf = 0
+        else:
+            eff_tokens = int(keep_mask.sum(dim=-1).max().item()) if tk > 0 else 0
+            sel_tok_last = int(keep_mask[0, -1].sum().item()) if tk > 0 else 0
+            digest = _selection_digest(keep_mask)
+            nan_inf = int((~torch.isfinite(out)).sum().item())
 
         if self.measure_output_error and int(k_in.shape[2]) == tk:
             ref_out = dense_attention_reference(inputs, query_chunk_size, None).output

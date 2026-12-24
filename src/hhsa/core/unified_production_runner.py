@@ -287,7 +287,12 @@ class UnifiedProductionSession:
         self.cand_multiplier = int(cand_multiplier)
         self.graph_mode = graph_mode
         self.max_new_tokens = int(max_new_tokens)
-        self.max_cap = self.p_len + self.max_new_tokens + 64
+        raw_cap = self.p_len + self.max_new_tokens + 64
+        if dense_graph_variant == "splitkv_effattn_graph" and indexer is None and kv_mode == "bf16":
+            # Align capacity to 16 * 128 = 2048 for zero-copy split-KV view [P=128, 1, L, D] with L % 16 == 0!
+            self.max_cap = ((raw_cap + 2047) // 2048) * 2048
+        else:
+            self.max_cap = raw_cap
         self.use_triton = bool(use_triton)
         self.dense_graph_variant = dense_graph_variant
         self.canonical_config = canonical_config
@@ -347,6 +352,9 @@ class UnifiedProductionSession:
             use_triton_fast_decode=self.use_triton,
         )
         self.bk.graph_dense_variant = self.dense_graph_variant
+        self.bk.graph_dense_bf16_mode = bool(
+            self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
+        )
         self.br = UniversalHFCacheBridge(self.sc)
 
         self.adapter.install(self.model)
@@ -496,40 +504,58 @@ class UnifiedProductionSession:
         """Formal `gen128 / repeat5 / warmup3` TPOT benchmark on the SAME captured graph."""
         assert self.last_prefill_logits is not None and self.bk is not None
         base_nxt = torch.argmax(self.last_prefill_logits[:, -1, :], dim=-1, keepdim=True)
+        capture_ledger = self.bk.kernel_ledger.to_dict()
         tpot_trials: list[float] = []
-        trial_first_tokens: list[list[int]] = []
+        trial_tokens_gpu = torch.empty((repeat_trials, decode_steps), dtype=torch.long, device=self.dev)
+        final_logits_trials: list[torch.Tensor] = []
         replay_before = self.graph_replay_steps
-        self.bk.kernel_ledger.reset()
 
         for tr in range(warmup_trials + repeat_trials):
             self.restore_prefill_snapshot()
             nxt = base_nxt.clone()
             step_ms: list[float] = []
-            gen_sample: list[int] = []
+            last_lg_step: torch.Tensor | None = None
+            is_meas = tr >= warmup_trials
+            m_idx = tr - warmup_trials
             with torch.no_grad():
                 for s_i in range(decode_steps):
                     self._sync()
                     t0 = time.perf_counter()
-                    _, nxt = self._step_one(nxt if (s_i == 0 or self.runner is None) else None)
+                    lg_cur, nxt = self._step_one(nxt if (s_i == 0 or self.runner is None) else None)
                     self._sync()
                     step_ms.append((time.perf_counter() - t0) * 1000.0)
-                    if s_i < 8:
-                        gen_sample.append(int(nxt.item()))
-            if tr >= warmup_trials:
+                    # Record EVERY generated token strictly on GPU (ZERO host .item() inside timed region!)
+                    if is_meas:
+                        trial_tokens_gpu[m_idx, s_i].copy_(nxt.reshape(()))
+                        if s_i == decode_steps - 1:
+                            last_lg_step = lg_cur.detach().float().clone()
+            if is_meas:
                 tpot_trials.append(round(sum(step_ms) / max(1, len(step_ms)), 4))
-                trial_first_tokens.append(gen_sample)
+                if last_lg_step is not None:
+                    final_logits_trials.append(last_lg_step)
 
         replays_executed = self.graph_replay_steps - replay_before
-        det_all = all(toks == trial_first_tokens[0] for toks in trial_first_tokens) if trial_first_tokens else False
+        # Compare ALL `decode_steps` generated tokens (128/128) & final logits OUTSIDE timed region!
+        if repeat_trials >= 2:
+            all_tokens_exact = bool(torch.equal(trial_tokens_gpu, trial_tokens_gpu[0:1].expand_as(trial_tokens_gpu)))
+            max_final_logit_diff = max(
+                float((final_logits_trials[i] - final_logits_trials[0]).abs().max().item())
+                for i in range(1, len(final_logits_trials))
+            ) if len(final_logits_trials) >= 2 else 0.0
+        else:
+            all_tokens_exact = True
+            max_final_logit_diff = 0.0
+        det_all = all_tokens_exact
         ledger = self.bk.kernel_ledger.to_dict()
-        forbidden_fallbacks = int(ledger.get("pytorch_block_score_fallback_calls", 0)) + int(
-            ledger.get("pytorch_kv_reconstruct_fallback_calls", 0)
+        forbidden_fallbacks = int(capture_ledger.get("pytorch_block_score_fallback_calls", 0)) + int(
+            capture_ledger.get("pytorch_kv_reconstruct_fallback_calls", 0)
         )
         formal_ok = bool(
             decode_steps >= 128
             and warmup_trials >= 3
             and repeat_trials >= 5
             and det_all
+            and max_final_logit_diff <= 1e-4
             and forbidden_fallbacks == 0
             and (
                 self.dev.type != "cuda"
@@ -544,9 +570,12 @@ class UnifiedProductionSession:
             "prefill_ms": round(self.prefill_ms, 3),
             "tpot_stats": compute_trial_statistics(tpot_trials),
             "exact_reset_token_determinism_all_trials": det_all,
+            "exact_reset_tokens_verified_count": int(decode_steps),
+            "exact_reset_max_final_logit_diff": round(max_final_logit_diff, 8),
             "graph_captured": self.graph_captured,
             "graph_replays_executed": replays_executed,
             "forbidden_fallback_calls": forbidden_fallbacks,
+            "capture_kernel_invocation_ledger": capture_ledger,
             "kernel_invocation_ledger": ledger,
             "formal_speed_verdict_met": formal_ok,
             "canonical_config_sha256": self.canonical_config.canonical_sha256() if self.canonical_config else None,

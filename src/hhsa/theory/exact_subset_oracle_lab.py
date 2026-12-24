@@ -403,37 +403,84 @@ def run_exhaustive_subset_oracle_experiment(
         best_free_sel = []
         e_free_status = f"UNTRACTABLE_EXACT_COMBOS_{n_free_combos}_GT_{max_exact_combos}"
 
-    # 2. E_route: exact exhaustive search over ALL legal coarse candidate block sets under (r, C, protected, fixed R1)
+    # 2. E_block & E_R1: exact exhaustive search over ALL legal coarse candidate block sets under (r, C, protected)
+    #    - E_block: minimum over legal coarse C-block sets with OPTIMAL final K-token selection INSIDE each candidate!
+    #    - E_R1 (alias E_route): minimum over legal coarse C-block sets with FIXED production R1 reranking!
+    #    Guarantee: E_free <= E_block <= E_R1 <= E_learned (under identical feasible constraints & >=K unique tokens)!
     n_blk = (s + block_size - 1) // block_size
     c_eff = max(k_budget, min(s, int(c_budget)))
-    # Number of coarse blocks selected by production hierarchical router
     k_blocks_cand = min(n_blk, max(1, (c_eff + block_size - 1) // block_size))
     n_route_combos = math.comb(n_blk, k_blocks_cand)
+    underfilled_cand_count = 0
+
     if n_route_combos <= max_exact_combos:
-        e_route = float("inf")
-        best_route_blks: list[int] = []
-        best_route_sel: list[int] = []
+        e_r1 = float("inf")
+        best_r1_blks: list[int] = []
+        best_r1_sel: list[int] = []
+        e_block = float("inf")
+        best_block_blks: list[int] = []
+        best_block_sel: list[int] = []
+        block_inner_exact = True
+        total_inner_evals = 0
+
         for b_comb in itertools.combinations(range(n_blk), k_blocks_cand):
             cand = _expand_blocks_with_protection(b_comb, seq_len=s, block_size=block_size, protected_set=prot_set)
-            sel = _production_r1_select_f64(cand, r1_scores_f64, prot_set, k_budget)
-            val = _loss(sel)
-            if val < e_route:
-                e_route = val
-                best_route_blks = list(b_comb)
-                best_route_sel = sel
-        e_route_status = "EXACT_GLOBAL_OPTIMUM"
+            # Strict check (Request AA P0-3.2): candidate sets with < K valid unique tokens cannot form a legal K-subset!
+            if len(cand) < k_budget:
+                underfilled_cand_count += 1
+                continue
+
+            # Level 3: E_R1 (fixed production R1 reranking inside this candidate set)
+            sel_r1 = _production_r1_select_f64(cand, r1_scores_f64, prot_set, k_budget)
+            val_r1 = _loss(sel_r1)
+            if val_r1 < e_r1:
+                e_r1 = val_r1
+                best_r1_blks = list(b_comb)
+                best_r1_sel = sel_r1
+
+            # Level 2: E_block (EXACT optimal K-token subset inside this candidate set!)
+            cand_free = [p for p in cand if p not in prot_set]
+            inner_need = k_budget - len(prot_set)
+            n_inner = math.comb(len(cand_free), inner_need)
+            if block_inner_exact and (total_inner_evals + n_inner <= max_exact_combos * 4):
+                total_inner_evals += n_inner
+                for inner_comb in itertools.combinations(cand_free, inner_need):
+                    sel_b = sorted(prot_set | set(inner_comb))
+                    val_b = _loss(sel_b)
+                    if val_b < e_block:
+                        e_block = val_b
+                        best_block_blks = list(b_comb)
+                        best_block_sel = sel_b
+            else:
+                block_inner_exact = False
+                e_block = float("nan")
+
+        e_r1_status = "EXACT_GLOBAL_OPTIMUM" if math.isfinite(e_r1) else "NO_FEASIBLE_CANDIDATE_WITH_GE_K_TOKENS"
+        e_block_status = (
+            "EXACT_GLOBAL_OPTIMUM"
+            if (block_inner_exact and math.isfinite(e_block))
+            else (f"UNTRACTABLE_INNER_EXACT_EVALS_GT_{max_exact_combos * 4}" if not block_inner_exact else "NO_FEASIBLE_CANDIDATE_WITH_GE_K_TOKENS")
+        )
     else:
-        e_route = float("nan")
-        best_route_blks = []
-        best_route_sel = []
-        e_route_status = f"UNTRACTABLE_EXACT_COMBOS_{n_route_combos}_GT_{max_exact_combos}"
+        e_r1 = float("nan")
+        e_block = float("nan")
+        best_r1_blks, best_r1_sel = [], []
+        best_block_blks, best_block_sel = [], []
+        e_r1_status = f"UNTRACTABLE_EXACT_COMBOS_{n_route_combos}_GT_{max_exact_combos}"
+        e_block_status = e_r1_status
 
     # 3. E_learned: actual learned Indexer with the EXACT SAME routing mechanism (k_blocks_cand + fixed R1)
     ranked_blks = sorted(range(n_blk), key=lambda b: (float(learned_blk_scores_f64[b].item()), b), reverse=True)
     learned_blks = sorted(ranked_blks[:k_blocks_cand])
     learned_cand = _expand_blocks_with_protection(learned_blks, seq_len=s, block_size=block_size, protected_set=prot_set)
-    learned_sel = _production_r1_select_f64(learned_cand, r1_scores_f64, prot_set, k_budget)
-    e_learned = _loss(learned_sel)
+    learned_cand_underfilled = len(learned_cand) < k_budget
+    if learned_cand_underfilled:
+        # Ensure learned_cand has >= K unique tokens only if enough legal tokens exist; flag explicitly!
+        e_learned = float("nan")
+        learned_sel: list[int] = []
+    else:
+        learned_sel = _production_r1_select_f64(learned_cand, r1_scores_f64, prot_set, k_budget)
+        e_learned = _loss(learned_sel)
 
     # 4. Also compute Attention-Mass Top-K and Individual Block-LOO baselines on the exact same instance!
     tok_mass = probs_ref.mean(dim=0)
@@ -443,14 +490,21 @@ def run_exhaustive_subset_oracle_experiment(
     loo_blk_sc = compute_individual_loo_scores_f64(logits_dense_f64, v_dense_f64, block_size=block_size)
     loo_blks = sorted(sorted(range(n_blk), key=lambda b: (float(loo_blk_sc[b].item()), b), reverse=True)[:k_blocks_cand])
     loo_cand = _expand_blocks_with_protection(loo_blks, seq_len=s, block_size=block_size, protected_set=prot_set)
-    loo_sel = _production_r1_select_f64(loo_cand, r1_scores_f64, prot_set, k_budget)
-    e_loo_route = _loss(loo_sel)
+    loo_sel = _production_r1_select_f64(loo_cand, r1_scores_f64, prot_set, k_budget) if len(loo_cand) >= k_budget else []
+    e_loo_route = _loss(loo_sel) if loo_sel else float("nan")
 
-    ineq_holds = bool(
+    ineq_3level = bool(
         e_free_status == "EXACT_GLOBAL_OPTIMUM"
-        and e_route_status == "EXACT_GLOBAL_OPTIMUM"
-        and (e_free <= e_route + 1e-12)
-        and (e_route <= e_learned + 1e-12)
+        and e_r1_status == "EXACT_GLOBAL_OPTIMUM"
+        and math.isfinite(e_learned)
+        and (e_free <= e_r1 + 1e-12)
+        and (e_r1 <= e_learned + 1e-12)
+    )
+    ineq_4level = bool(
+        ineq_3level
+        and e_block_status == "EXACT_GLOBAL_OPTIMUM"
+        and (e_free <= e_block + 1e-12)
+        and (e_block <= e_r1 + 1e-12)
     )
 
     return {
@@ -462,20 +516,31 @@ def run_exhaustive_subset_oracle_experiment(
         "protected_tokens": sorted(prot_set),
         "n_free_combos": n_free_combos,
         "n_route_combos": n_route_combos,
+        "underfilled_candidate_sets_skipped": underfilled_cand_count,
+        "learned_candidate_underfilled": learned_cand_underfilled,
         "e_free_status": e_free_status,
-        "e_route_status": e_route_status,
+        "e_block_status": e_block_status,
+        "e_r1_status": e_r1_status,
+        "e_route_status": e_r1_status,
         "E_full_ret_comp_control": round(e_full_ret_comp, 10),
         "E_free": round(e_free, 10) if math.isfinite(e_free) else None,
-        "E_route": round(e_route, 10) if math.isfinite(e_route) else None,
-        "E_learned": round(e_learned, 10),
+        "E_block": round(e_block, 10) if math.isfinite(e_block) else None,
+        "E_R1": round(e_r1, 10) if math.isfinite(e_r1) else None,
+        "E_route": round(e_r1, 10) if math.isfinite(e_r1) else None,
+        "E_learned": round(e_learned, 10) if math.isfinite(e_learned) else None,
         "E_attn_mass_topk": round(e_mass_topk, 10),
-        "E_individual_loo_route": round(e_loo_route, 10),
-        "inequality_E_free_le_E_route_le_E_learned": ineq_holds,
-        "gap_routing_and_r1": round(e_route - e_free, 10) if (math.isfinite(e_free) and math.isfinite(e_route)) else None,
-        "gap_learned_indexer": round(e_learned - e_route, 10) if math.isfinite(e_route) else None,
+        "E_individual_loo_route": round(e_loo_route, 10) if math.isfinite(e_loo_route) else None,
+        "inequality_E_free_le_E_route_le_E_learned": ineq_3level,
+        "inequality_E_free_le_E_block_le_E_R1_le_E_learned": ineq_4level,
+        "gap_block_granularity": round(e_block - e_free, 10) if (math.isfinite(e_free) and math.isfinite(e_block)) else None,
+        "gap_fixed_r1_reranker": round(e_r1 - e_block, 10) if (math.isfinite(e_block) and math.isfinite(e_r1)) else None,
+        "gap_routing_and_r1": round(e_r1 - e_free, 10) if (math.isfinite(e_free) and math.isfinite(e_r1)) else None,
+        "gap_learned_indexer": round(e_learned - e_r1, 10) if (math.isfinite(e_r1) and math.isfinite(e_learned)) else None,
         "best_free_sel": best_free_sel,
-        "best_route_blks": best_route_blks,
-        "best_route_sel": best_route_sel,
+        "best_block_blks": best_block_blks,
+        "best_block_sel": best_block_sel,
+        "best_route_blks": best_r1_blks,
+        "best_route_sel": best_r1_sel,
         "learned_blks": learned_blks,
         "learned_sel": learned_sel,
     }

@@ -1,0 +1,51 @@
+{
+  "profile_name": "medium_research",
+  "description": "Multi-stage (Stage A Dense KL -> Stage B Recall Grid -> Stage C Balanced V4/V4.1) up to 64K across 2 backbones.",
+  "frozen_backbone": true,
+  "target_model_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+  "target_model_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+  "indexer_representation": "mean_plus_dispersion",
+  "indexer_d_idx": 128,
+  "block_size": 4,
+  "qk_rmsnorm": true,
+  "causal_mode": "qsa_complete_block",
+  "teacher_stage_a": "T_QSA_headsum_blkmax",
+  "teacher_stage_b": "T_recall_evidence_plus_decoy_margin",
+  "teacher_stage_c": "T2_block_loo_plus_T_exchange",
+  "length_schedule": "C_mixed_length",
+  "lengths": [
+    8192,
+    16384,
+    32768,
+    65536
+  ],
+  "optimizer": "AdamW",
+  "lr": 0.0003,
+  "grad_accum": 4,
+  "mixed_precision": "bf16",
+  "total_steps": 1600,
+  "sampled_queries_per_doc": 64,
+  "corpus_layers": [
+    "train_corpus_v3",
+    "train_corpus_v3_1",
+    "train_corpus_v4",
+    "train_corpus_v4_1",
+    "corpus_v5"
+  ],
+  "use_hierarchical_sampler": true,
+  "use_eos_packing_modes": [
+    "P0_continuous_eos",
+    "P3_natural_continuous"
+  ],
+  "cal_val_sources": [
+    "calibration_corpus_v4/cal_val.jsonl.gz",
+    "calibration_corpus_v4_1/cal_val.jsonl.gz"
+  ],
+  "sealed_test_prohibited": true,
+  "multi_gpu_strategy": "single_gpu_1xH100_or_2xH100_DDP_indexer",
+  "unmeasured_estimate": true,
+  "est_gpu_hours": 4.5,
+  "est_peak_vram_gib": 46.0,
+  "est_external_cost_usd_h100": 21.3,
+  "notes": "UNMEASURED ESTIMATE. Frozen backbone enables zero backbone optimizer state; DDP syncs only ~31MB Indexer gradients."
+}

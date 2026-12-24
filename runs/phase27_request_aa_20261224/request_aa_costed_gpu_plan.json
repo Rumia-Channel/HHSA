@@ -1,0 +1,49 @@
+{
+  "schema": "hhsa_request_aa_costed_gpu_plan_v1",
+  "usd_per_hour": 4.734384,
+  "active_target_usd": 3.2,
+  "hard_cap_usd": 4.0,
+  "emergency_reserve_usd": 0.8,
+  "estimated_total_minutes": 31.0,
+  "estimated_total_usd": 2.45,
+  "within_active_target": true,
+  "within_hard_cap": true,
+  "units": [
+    {
+      "unit": "setup_and_model_load",
+      "priority": 0,
+      "est_min": 3.0,
+      "est_usd": 0.24
+    },
+    {
+      "unit": "p1a_gemma4_real_activations",
+      "priority": 1,
+      "est_min": 4.0,
+      "est_usd": 0.32
+    },
+    {
+      "unit": "p2_splitkv_dense_vs_hhsa_32k_64k",
+      "priority": 2,
+      "est_min": 9.0,
+      "est_usd": 0.71
+    },
+    {
+      "unit": "p3_prefill_g3_vs_g3prime_vs_g0",
+      "priority": 3,
+      "est_min": 5.0,
+      "est_usd": 0.39
+    },
+    {
+      "unit": "p1b_p4_qwen35_activations_and_k8192_timing",
+      "priority": 4,
+      "est_min": 8.0,
+      "est_usd": 0.63
+    },
+    {
+      "unit": "transfer_verify_teardown",
+      "priority": 5,
+      "est_min": 2.0,
+      "est_usd": 0.16
+    }
+  ]
+}

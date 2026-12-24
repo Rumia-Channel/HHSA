@@ -261,26 +261,43 @@ def hard_negative_ranking_loss(
     num_hard_neg: int = 8,
     margin: float = 0.5,
 ) -> torch.Tensor:
-    """Pairwise hinge ranking loss mining the highest-scoring false-positive blocks per query!"""
-    _q_n, n_blk = scores.shape
-    if n_blk <= top_pos:
-        return scores.new_zeros(())
-    tgt_v = torch.where(valid_mask, tgt, torch.full_like(tgt, -1.0))
-    pos_k = min(top_pos, max(1, n_blk // 4))
-    pos_idx = torch.topk(tgt_v, k=pos_k, dim=-1).indices
-    pos_mask = torch.zeros_like(valid_mask)
-    pos_mask.scatter_(-1, pos_idx, True)
+    """Per-row pairwise hinge ranking loss mining highest-scoring false-positive blocks per eligible query.
 
-    neg_cand = valid_mask & (~pos_mask)
-    min_neg = int(neg_cand.sum(dim=-1).min().item())
-    if min_neg <= 0:
+    Request AA P0-3.3 fix: computes positives & hard negatives strictly PER ELIGIBLE ROW so a single
+    early query with 0 available hard negatives NEVER silences ranking supervision for late queries
+    in the same batch!
+    """
+    q_n, n_blk = scores.shape
+    if n_blk <= 1 or q_n == 0:
         return scores.new_zeros(())
-    neg_scores_masked = scores.masked_fill(~neg_cand, -1e9)
-    neg_k = min(num_hard_neg, max(1, min_neg))
-    hard_neg_sc = torch.topk(neg_scores_masked, k=neg_k, dim=-1).values
-    pos_sc = torch.gather(scores, -1, pos_idx)
-    diff = hard_neg_sc.unsqueeze(1) - pos_sc.unsqueeze(2) + float(margin)
-    return F.relu(diff).mean()
+
+    row_losses: list[torch.Tensor] = []
+    for qi in range(q_n):
+        v_row = valid_mask[qi]
+        n_val = int(v_row.sum().item())
+        if n_val <= 1:
+            continue
+        pos_k = min(int(top_pos), max(1, n_val // 4))
+        n_neg_avail = n_val - pos_k
+        if n_neg_avail <= 0:
+            continue
+        tgt_v = torch.where(v_row, tgt[qi], torch.full_like(tgt[qi], -1e9))
+        pos_idx = torch.topk(tgt_v, k=pos_k, dim=-1).indices
+        pos_mask = torch.zeros_like(v_row)
+        pos_mask[pos_idx] = True
+        neg_mask = v_row & (~pos_mask)
+        n_neg = int(neg_mask.sum().item())
+        if n_neg <= 0:
+            continue
+        neg_k = min(int(num_hard_neg), n_neg)
+        neg_sc = torch.topk(scores[qi].masked_fill(~neg_mask, -1e9), k=neg_k, dim=-1).values
+        pos_sc = scores[qi][pos_idx]
+        diff = neg_sc.unsqueeze(0) - pos_sc.unsqueeze(1) + float(margin)
+        row_losses.append(F.relu(diff).mean())
+
+    if not row_losses:
+        return scores.new_zeros(())
+    return torch.stack(row_losses).mean()
 
 
 @dataclass(frozen=True)

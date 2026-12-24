@@ -147,10 +147,11 @@ def diagnose_single_query_layer_decomposition(
     out_arms["A_native_dense_bf16"] = _eval_selection(pos_all, use_comp_kv=False)
     out_arms["B_full_ret_int8"] = _eval_selection(pos_all, use_comp_kv=True)
 
-    # C. Random legal K
+    # C. Random legal K (unmatched: omits sink/recent protection) + matched-constraint control stored separately to preserve 12-arm schema
     gen = torch.Generator(device="cpu").manual_seed(42 + tk)
     rnd = torch.rand((tk,), generator=gen).to(dev)
     out_arms["C_random_legal_k"] = _eval_selection(lexicographic_topk_indices(rnd, pos_all, valid_all, torch.zeros_like(prot_all), k=k_eff))
+    c_matched_prot = _eval_selection(lexicographic_topk_indices(rnd, pos_all, valid_all, prot_all, k=k_eff))
     # D. Recent-only
     out_arms["D_recent_only"] = _eval_selection(pos_all[-k_eff:])
     # E. Sink + recent
@@ -190,6 +191,7 @@ def diagnose_single_query_layer_decomposition(
         "k_budget": k_eff,
         "oracle_diagnostic_only_notice": "Arms F, G, K, L are strictly offline diagnostic upper bounds.",
         "arms": out_arms,
+        "matched_constraint_controls": {"C_random_legal_k_matched_prot": c_matched_prot},
         "error_attribution_rel_l2": {
             "compression_error_B": out_arms["B_full_ret_int8"]["attn_output_rel_l2"],
             "irreducible_budget_error_F_minus_B": round(out_arms["F_oracle_token_attn_mass_diag"]["attn_output_rel_l2"] - out_arms["B_full_ret_int8"]["attn_output_rel_l2"], 5),

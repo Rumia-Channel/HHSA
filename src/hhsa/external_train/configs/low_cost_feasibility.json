@@ -1,0 +1,50 @@
+{
+  "profile_name": "low_cost_feasibility",
+  "description": "Rapid feasibility & ablation discrimination (teacher/representation/schedule) at 8K-32K.",
+  "frozen_backbone": true,
+  "target_model_repo": "google/gemma-4-12B-it-qat-q4_0-unquantized",
+  "target_model_revision": "b6ed86275a6a5735884e208bfed95b445a684ca2",
+  "indexer_representation": "mean_plus_dispersion",
+  "indexer_d_idx": 128,
+  "block_size": 4,
+  "qk_rmsnorm": true,
+  "causal_mode": "qsa_complete_block",
+  "teacher_stage_a": "T_QSA_headsum_blkmax",
+  "teacher_stage_b": "T_recall_evidence_plus_decoy_margin",
+  "teacher_stage_c": "T2_block_loo_plus_T_exchange",
+  "length_schedule": "C_mixed_length",
+  "lengths": [
+    8192,
+    16384,
+    32768
+  ],
+  "optimizer": "AdamW",
+  "lr": 0.0003,
+  "grad_accum": 4,
+  "mixed_precision": "bf16",
+  "total_steps": 300,
+  "sampled_queries_per_doc": 48,
+  "corpus_layers": [
+    "train_corpus_v3",
+    "train_corpus_v3_1",
+    "train_corpus_v4",
+    "train_corpus_v4_1",
+    "corpus_v5"
+  ],
+  "use_hierarchical_sampler": true,
+  "use_eos_packing_modes": [
+    "P0_continuous_eos",
+    "P3_natural_continuous"
+  ],
+  "cal_val_sources": [
+    "calibration_corpus_v4/cal_val.jsonl.gz",
+    "calibration_corpus_v4_1/cal_val.jsonl.gz"
+  ],
+  "sealed_test_prohibited": true,
+  "multi_gpu_strategy": "single_gpu_1xH100_80GB",
+  "unmeasured_estimate": true,
+  "est_gpu_hours": 0.5,
+  "est_peak_vram_gib": 34.0,
+  "est_external_cost_usd_h100": 2.4,
+  "notes": "UNMEASURED ESTIMATE based on Phase E 4K-32K 400-step timing (5.8 min on 1x H100)."
+}

@@ -1098,6 +1098,11 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
             return torch.cat([prev_k.to(key_states.dtype), key_states], dim=2), torch.cat([prev_v.to(value_states.dtype), value_states], dim=2)
 
         if spec.kind in ("standard_dual_kv", "quantized_dual_kv"):
+            # Astra single-writer dense-graph fix: during captured dense CUDA Graph decode (tq==1),
+            # `universal_pipeline.py` writes directly to `st["k/v"].index_copy_(2, device_pos, ...)`.
+            # Skipping host-indexed `prefill_chunk` here prevents double-writing / overwriting slot `p_len` on replay!
+            if spec.kind == "standard_dual_kv" and self.graph_capture_device_pos is not None and int(key_states.shape[2]) == 1:
+                return key_states, value_states
             # Write straight into UniversalStaticCache; return ONLY incoming slice (ZERO HF BF16 accumulation!)
             self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)
             return key_states, value_states
