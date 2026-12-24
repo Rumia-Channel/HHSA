@@ -629,6 +629,94 @@ def _reconstruct_candidates_and_r1(
     return k_buf, v_buf, r1_buf
 
 
+def native_sparse_splitkv_attention(
+    q: torch.Tensor,                      # [1, Hq, 1, D]
+    k_sel: torch.Tensor,                  # [1, Hkv, K, D]  (NATIVE MQA/GQA — ZERO head expansion!)
+    v_sel: torch.Tensor,                  # [1, Hkv, K, D]
+    *,
+    scaling: float,
+    p_splits: int = 32,
+    sel_valid: torch.Tensor | None = None,  # optional [1, 1, 1, K] bool mask
+) -> torch.Tensor:
+    """Request AC Track D (§6.1, §6.3) — Native MQA/GQA Sparse Split-KV Attention (CUDA-Graph-safe!).
+
+    Operates directly on native `[1, H_kv, K, D]` without ever expanding KV heads to `H_q`:
+      - Folds `P` KV splits into the batch dimension (`[P, H_kv, seg_l, D]`) so H100 launches
+        `P * H_kv` CTAs instead of `H_kv` CTAs!
+      - Handles BOTH aligned (`K % (16*P) == 0`, zero-copy!) AND non-aligned `K` (tail pad + exact mask).
+      - Exact FP32 online-softmax LSE reduction with safe handling of completely-masked splits (zero NaN!).
+    """
+    _b, hq, _tq, d = q.shape
+    hkv = int(k_sel.shape[1])
+    k_len = int(k_sel.shape[2])
+    n_rep = hq // hkv
+    p = max(1, min(int(p_splits), max(1, k_len // 16)))
+    if p <= 1:
+        if q.is_cuda and d > 256 and n_rep > 1:
+            return F.scaled_dot_product_attention(
+                q.view(1, hkv, n_rep, d), k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling),
+            ).view(1, hq, 1, d)
+        return F.scaled_dot_product_attention(q, k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling), enable_gqa=(n_rep > 1))
+
+    # Align segment length to multiple of 16 for efficient_attention tensor-core alignment!
+    seg_l = ((k_len + p * 16 - 1) // (p * 16)) * 16
+    k_pad = p * seg_l
+    pad_n = k_pad - k_len
+    if pad_n > 0:
+        k_use = F.pad(k_sel, (0, 0, 0, pad_n))
+        v_use = F.pad(v_sel, (0, 0, 0, pad_n))
+        if sel_valid is not None:
+            valid_1d = F.pad(sel_valid.reshape(k_len), (0, pad_n), value=False)
+        else:
+            valid_1d = torch.arange(k_pad, device=q.device) < k_len
+    else:
+        k_use = k_sel
+        v_use = v_sel
+        valid_1d = sel_valid.reshape(k_len) if sel_valid is not None else None
+
+    # Native MQA/GQA view: [1, Hkv, P, seg_l, D] -> [P, Hkv, seg_l, D] (ZERO expansion to Hq!)
+    k_p = k_use.view(1, hkv, p, seg_l, d).squeeze(0).transpose(0, 1).contiguous()
+    v_p = v_use.view(1, hkv, p, seg_l, d).squeeze(0).transpose(0, 1).contiguous()
+    q_p = q.view(1, hkv, n_rep, d).expand(p, hkv, n_rep, d).contiguous()
+
+    bias_p: torch.Tensor | None = None
+    split_has_valid: torch.Tensor | None = None
+    if valid_1d is not None:
+        v_2d = valid_1d.view(p, seg_l)  # [P, seg_l]
+        split_has_valid = v_2d.any(dim=-1).view(p, 1, 1)  # [P, 1, 1]
+        # Avoid all-(-1e4) NaN inside a completely padded split by unmasking slot 0 locally & zeroing via split_has_valid!
+        v_safe = v_2d.clone()
+        v_safe[:, 0] = v_safe[:, 0] | (~v_2d.any(dim=-1))
+        bias_p = torch.where(
+            v_safe,
+            torch.zeros((), device=q.device, dtype=q.dtype),
+            torch.full((), -1e4, device=q.device, dtype=q.dtype),
+        ).view(p, 1, 1, seg_l).expand(p, hkv, n_rep, seg_l)
+
+    if q.is_cuda and hasattr(torch.ops.aten, "_scaled_dot_product_efficient_attention"):
+        o_p, lse_p, _, _ = torch.ops.aten._scaled_dot_product_efficient_attention(
+            q_p, k_p, v_p, bias_p, True, 0.0, False, scale=float(scaling),
+        )
+        lse_p = lse_p[..., :n_rep].float()  # [P, Hkv, n_rep]
+        o_pf = o_p.float()                   # [P, Hkv, n_rep, D]
+    else:
+        sc_p = torch.matmul(q_p.float(), k_p.float().transpose(-1, -2)) * float(scaling)
+        if bias_p is not None:
+            sc_p = sc_p + bias_p.float()
+        lse_p = torch.logsumexp(sc_p, dim=-1)  # [P, Hkv, n_rep]
+        pr_p = torch.softmax(sc_p, dim=-1)
+        o_pf = torch.matmul(pr_p, v_p.float())
+
+    if split_has_valid is not None:
+        lse_p = torch.where(split_has_valid, lse_p, torch.full_like(lse_p, -1e9))
+    m_p = lse_p.amax(dim=0, keepdim=True)
+    w_p = torch.exp(lse_p - m_p)
+    if split_has_valid is not None:
+        w_p = torch.where(split_has_valid, w_p, torch.zeros_like(w_p))
+    out = (w_p.unsqueeze(-1) * o_pf).sum(dim=0) / w_p.sum(dim=0).clamp_min(1e-12).unsqueeze(-1)
+    return out.view(1, hq, 1, d).to(q.dtype)
+
+
 def zero_sync_hierarchical_single_token_decode(
     *,
     q: torch.Tensor,                                   # [1, Hq, 1, D]
@@ -648,6 +736,7 @@ def zero_sync_hierarchical_single_token_decode(
     sink_tokens: int = 4,
     recent_tokens: int = 16,
     use_triton: bool = True,
+    sparse_splitkv_splits: int = 0,
     profiler: OperationLatencyProfiler | None = None,
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -695,7 +784,11 @@ def zero_sync_hierarchical_single_token_decode(
         c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
         c_target = min(tk, max(k_eff, int(round(c_mult * k_eff))))
         c_blocks = min(n_blk, max(1, (c_target + r - 1) // r))
-        top_cb = torch.topk(blk_sc, k=c_blocks, dim=0).indices  # [c_blocks]
+        # Request AC §6.4 deterministic Stage-1 tie-breaking (eliminates CUDA non-deterministic topk on tied INT8 block scores!)
+        blk_ids_all = torch.arange(n_blk, device=q.device, dtype=torch.long)
+        blk_valid_all = torch.ones((n_blk,), device=q.device, dtype=torch.bool)
+        blk_self_all = blk_ids_all == (n_blk - 1)
+        top_cb = lexicographic_topk_indices(blk_sc, blk_ids_all, blk_valid_all, blk_self_all, k=c_blocks)  # [c_blocks]
         top_cb_sc = blk_sc[top_cb]  # [c_blocks]
         coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
         coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)
@@ -734,7 +827,11 @@ def zero_sync_hierarchical_single_token_decode(
     with prof.stage("sparse_attention"):
         k_sel = k_buf[:, :, sel_local, :]
         v_sel = v_buf[:, :, sel_local, :]
-        if q.is_cuda and d > 256 and n_rep > 1:
+        if int(sparse_splitkv_splits) > 1:
+            out = native_sparse_splitkv_attention(
+                q, k_sel, v_sel, scaling=float(scaling), p_splits=int(sparse_splitkv_splits),
+            )
+        elif q.is_cuda and d > 256 and n_rep > 1:
             # Zero-copy pack_gqa avoids PyTorch CUDA `enable_gqa=True` D>256 MATH fallback!
             out = F.scaled_dot_product_attention(
                 q.view(1, hkv, n_rep, d), k_sel, v_sel, scale=float(scaling),
@@ -766,6 +863,7 @@ def zero_sync_graph_safe_hierarchical_decode(
     sink_tokens: int = 4,
     recent_tokens: int = 16,
     use_triton: bool = True,
+    sparse_splitkv_splits: int = 0,
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Phase D1 True Whole-Model CUDA-Graph-Safe Single-Token Decode.
@@ -839,7 +937,11 @@ def zero_sync_graph_safe_hierarchical_decode(
     k_sel = k_buf[:, :, sel_local, :]
     v_sel = v_buf[:, :, sel_local, :]
     sel_valid = valid_slot[sel_local].view(1, 1, 1, -1)
-    if q.is_cuda and d > 256 and n_rep > 1:
+    if int(sparse_splitkv_splits) > 1:
+        out = native_sparse_splitkv_attention(
+            q, k_sel, v_sel, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sel_valid,
+        )
+    elif q.is_cuda and d > 256 and n_rep > 1:
         # Zero-copy pack_gqa + additive mask avoids D>256 enable_gqa MATH fallback!
         out = F.scaled_dot_product_attention(
             q.view(1, hkv, n_rep, d), k_sel, v_sel, attn_mask=sel_valid, scale=float(scaling),

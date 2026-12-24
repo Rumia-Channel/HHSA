@@ -541,6 +541,7 @@ class UniversalSparseAttentionBackend:
         self.graph_decode_active: bool = False
         self.graph_dense_bf16_mode: bool = False
         self.graph_dense_variant: str = "packed_q_masked_graph"  # Phase E1/F1 winner: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
+        self.sparse_splitkv_splits: int = 0  # Request AC §6.3: native MQA/GQA sparse Split-KV splits (0 = immutable baseline!)
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
         self._graph_dense_pos_grid: dict[int, torch.Tensor] = {}
@@ -943,7 +944,9 @@ class UniversalSparseAttentionBackend:
                 rerank_mode=self.rerank_mode, scaling=float(inputs.scaling),  # type: ignore[arg-type]
                 active_static=active_static, inc_cache=ic, q_idx=q_idx, workspace=ws,
                 k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
-                use_triton=self.use_triton_fast_decode, ledger=self.kernel_ledger,
+                use_triton=self.use_triton_fast_decode,
+                sparse_splitkv_splits=self.sparse_splitkv_splits,
+                ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_g, diagnostics={"graph_decode_active": True})
 
@@ -1075,7 +1078,9 @@ class UniversalSparseAttentionBackend:
                 rerank_mode=self.rerank_mode, scaling=float(inputs.scaling),  # type: ignore[arg-type]
                 active_static=active_static, inc_cache=ic, q_idx=q_idx, workspace=ws,
                 k_norm_weight=inputs.k_norm_weight, cos_h=cos_h, sin_h=sin_h,
-                use_triton=self.use_triton_fast_decode, profiler=prof, ledger=self.kernel_ledger,
+                use_triton=self.use_triton_fast_decode,
+                sparse_splitkv_splits=self.sparse_splitkv_splits,
+                profiler=prof, ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_fast, diagnostics={"fast_decode_mode": True})
 

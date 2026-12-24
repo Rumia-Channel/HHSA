@@ -62,5 +62,25 @@
     },
     "eval_dense_baseline": "B2_splitkv_effattn_graph",
     "note": "Cost and runtime estimates remain UNMEASURED_ESTIMATE until executed on external multi-GPU hardware."
+  },
+  "request_ac_updates": {
+    "schema_rev": "request_ac_v3",
+    "block_pooling_order": "production_mean_of_projected_k",
+    "kl_support_default": "full_legal_support",
+    "retrieval_continuation_recipe": "fork_general_ckpt_then_mixed_or_replay",
+    "retrieval_offset_mapping_required": true,
+    "compensation_stabilized_subtraction_min_rem_ratio": 0.5,
+    "native_sparse_splitkv_supported": true,
+    "model_specific_overrides": {
+      "gemma4_12b_mqa_hkv1_d512": {
+        "kv_mode": "shared_proj_int8",
+        "sparse_splitkv_splits": 32
+      },
+      "qwen35_9b_gqa_hkv4_d256": {
+        "kv_mode": "kivi_k8v4",
+        "sparse_splitkv_splits": 16
+      }
+    },
+    "note": "External multi-GPU budgets remain UNMEASURED_ESTIMATE."
   }
 }

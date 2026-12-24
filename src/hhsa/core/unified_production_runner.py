@@ -269,6 +269,7 @@ class UnifiedProductionSession:
         max_new_tokens: int = 256,
         use_triton: bool = True,
         dense_graph_variant: str = "packed_q_masked",
+        sparse_splitkv_splits: int = 0,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -295,6 +296,7 @@ class UnifiedProductionSession:
             self.max_cap = raw_cap
         self.use_triton = bool(use_triton)
         self.dense_graph_variant = dense_graph_variant
+        self.sparse_splitkv_splits = int(sparse_splitkv_splits)
         self.canonical_config = canonical_config
         self.fail_closed_on_graph_error = bool(fail_closed_on_graph_error)
 
@@ -352,6 +354,7 @@ class UnifiedProductionSession:
             use_triton_fast_decode=self.use_triton,
         )
         self.bk.graph_dense_variant = self.dense_graph_variant
+        self.bk.sparse_splitkv_splits = self.sparse_splitkv_splits
         self.bk.graph_dense_bf16_mode = bool(
             self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )
