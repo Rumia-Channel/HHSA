@@ -1,0 +1,98 @@
+{
+  "complementary_redundant": {
+    "schema": "hhsa_section7_counterfactual_teacher_comparison_v1",
+    "regime": "mixed_complementary_and_redundant",
+    "S": 24,
+    "r": 4,
+    "K": 4,
+    "C": 8,
+    "matched_optimizer_steps": 120,
+    "results": {
+      "T0_attn_mass": {
+        "steps": 120,
+        "teacher_exchange_evals": 0,
+        "mean_eval_rel_l2": 2.067815,
+        "mean_eval_E_route_opt": 0.787057,
+        "mean_eval_learned_minus_route_gap": 1.280758,
+        "mean_eval_retained_mass": 0.280662
+      },
+      "T2_block_loo": {
+        "steps": 120,
+        "teacher_exchange_evals": 0,
+        "mean_eval_rel_l2": 2.086051,
+        "mean_eval_E_route_opt": 0.787057,
+        "mean_eval_learned_minus_route_gap": 1.298994,
+        "mean_eval_retained_mass": 0.269443
+      },
+      "T_new_counterfactual_exchange": {
+        "steps": 120,
+        "teacher_exchange_evals": 3840,
+        "mean_eval_rel_l2": 1.847318,
+        "mean_eval_E_route_opt": 0.787057,
+        "mean_eval_learned_minus_route_gap": 1.060261,
+        "mean_eval_retained_mass": 0.318006
+      }
+    },
+    "expressivity_limit_proof": {
+      "schema": "hhsa_scalar_expressivity_limit_proof_v1",
+      "contradiction_verified": true,
+      "err_B02": 0.70710678,
+      "err_B01_optimal": 0.0,
+      "err_B23_optimal": 0.0,
+      "err_B13": 0.70710678,
+      "Gain_2_to_1_given_02": 0.70710678,
+      "Gain_1_to_2_given_13": 0.70710678,
+      "Gain_0_to_3_given_02": 0.70710678,
+      "Gain_3_to_0_given_13": 0.70710678,
+      "implication": "Independent scalar block scores s(q, b) form a strict weak order and CANNOT represent context-dependent complementary block-exchange preferences when Gain(b->b'|B) reverses sign across B."
+    }
+  },
+  "aligned_gaussian": {
+    "schema": "hhsa_section7_counterfactual_teacher_comparison_v1",
+    "regime": "aligned_gaussian",
+    "S": 24,
+    "r": 4,
+    "K": 4,
+    "C": 8,
+    "matched_optimizer_steps": 120,
+    "results": {
+      "T0_attn_mass": {
+        "steps": 120,
+        "teacher_exchange_evals": 0,
+        "mean_eval_rel_l2": 1.128982,
+        "mean_eval_E_route_opt": 0.201348,
+        "mean_eval_learned_minus_route_gap": 0.927634,
+        "mean_eval_retained_mass": 0.276314
+      },
+      "T2_block_loo": {
+        "steps": 120,
+        "teacher_exchange_evals": 0,
+        "mean_eval_rel_l2": 1.180378,
+        "mean_eval_E_route_opt": 0.201348,
+        "mean_eval_learned_minus_route_gap": 0.97903,
+        "mean_eval_retained_mass": 0.267114
+      },
+      "T_new_counterfactual_exchange": {
+        "steps": 120,
+        "teacher_exchange_evals": 3840,
+        "mean_eval_rel_l2": 1.272012,
+        "mean_eval_E_route_opt": 0.201348,
+        "mean_eval_learned_minus_route_gap": 1.070664,
+        "mean_eval_retained_mass": 0.197328
+      }
+    },
+    "expressivity_limit_proof": {
+      "schema": "hhsa_scalar_expressivity_limit_proof_v1",
+      "contradiction_verified": true,
+      "err_B02": 0.70710678,
+      "err_B01_optimal": 0.0,
+      "err_B23_optimal": 0.0,
+      "err_B13": 0.70710678,
+      "Gain_2_to_1_given_02": 0.70710678,
+      "Gain_1_to_2_given_13": 0.70710678,
+      "Gain_0_to_3_given_02": 0.70710678,
+      "Gain_3_to_0_given_13": 0.70710678,
+      "implication": "Independent scalar block scores s(q, b) form a strict weak order and CANNOT represent context-dependent complementary block-exchange preferences when Gain(b->b'|B) reverses sign across B."
+    }
+  }
+}

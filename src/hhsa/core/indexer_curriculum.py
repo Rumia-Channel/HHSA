@@ -912,7 +912,17 @@ class MultiStageIndexerTrainer:
 
                 q_blk = q_abs // r
                 k_blk_ids = torch.arange(n_blk, device=self.device)
-                valid_blk = k_blk_ids[None, :] <= q_blk[:, None]
+                # Strict historical causal mask (Request Z §3 fix): NEVER score self-block b == q_blk
+                # because k_blk_vecs[q_blk] pools tokens up to (q_blk+1)*r - 1 (leaking future tokens t > q_abs!).
+                valid_blk = k_blk_ids[None, :] < q_blk[:, None]
+                has_hist = valid_blk.any(dim=-1)
+                if not bool(has_hist.all().item()):
+                    if bool(has_hist.any().item()):
+                        sc = sc[has_hist]
+                        tgt = tgt[has_hist]
+                        valid_blk = valid_blk[has_hist]
+                    else:
+                        continue
                 loss_kl = safe_causal_kl_loss(sc, tgt, valid_blk)
                 loss_rk = hard_negative_ranking_loss(sc, tgt, valid_blk) if ranking_weight > 0 else sc.new_zeros(())
                 tot_kl = tot_kl + float(rec.weight) * loss_kl

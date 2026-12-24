@@ -208,7 +208,7 @@ class BoundedPrefillStagingBuffer:
                 None, True, 0.0, False, scale=float(scaling),
             )
             out_h = out_h_pack.reshape(b, hq, tq, d).float()
-            lse_h = lse_h_pack[:, :, : n_rep * tq].view(b, hq, tq, 1).float()
+            lse_h = lse_h_pack[:, :, : n_rep * tq].reshape(b, hq, tq, 1).float()
 
             # 2. Current chunk [past:end] strictly causal (expand only tiny Tq tokens!)
             kc_e = self.k_buf[:, :, past:end, :].repeat_interleave(n_rep, dim=1) if n_rep > 1 else self.k_buf[:, :, past:end, :]

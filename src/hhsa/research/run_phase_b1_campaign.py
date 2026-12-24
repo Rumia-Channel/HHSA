@@ -148,7 +148,15 @@ def _train_indexer_from_disk_cache(
                     k_blk = reduce_keys_with_partial_block(k_tok, r)
                     n_blk = int(k_blk.shape[0])
                     sc = torch.matmul(q_p, k_blk.transpose(0, 1)) / math.sqrt(d_idx)
-                    valid = torch.arange(n_blk, device=device)[None, :] <= (q_abs // r)[:, None]
+                    # Strict historical causal mask (Request Z §3 fix): exclude self-block b == q_abs // r to prevent future-token leakage!
+                    valid = torch.arange(n_blk, device=device)[None, :] < (q_abs // r)[:, None]
+                    has_hist = valid.any(dim=-1)
+                    if not bool(has_hist.any().item()):
+                        continue
+                    if not bool(has_hist.all().item()):
+                        sc = sc[has_hist]
+                        tgt = tgt[has_hist]
+                        valid = valid[has_hist]
                     kl_l.append(float(safe_causal_kl_loss(sc, tgt, valid).item()))
 
                     sc_v = sc.masked_fill(~valid, -1e9)
@@ -203,7 +211,16 @@ def _train_indexer_from_disk_cache(
                 k_blk = reduce_keys_with_partial_block(indexer.project_k(lid, h).float(), r)
                 n_blk = int(k_blk.shape[0])
                 sc = torch.matmul(q_p, k_blk.transpose(0, 1)) / math.sqrt(d_idx)
-                valid = torch.arange(n_blk, device=device)[None, :] <= (q_abs // r)[:, None]
+                # Strict historical causal mask (Request Z §3 fix): exclude self-block b == q_abs // r to prevent future-token leakage!
+                valid = torch.arange(n_blk, device=device)[None, :] < (q_abs // r)[:, None]
+                has_hist = valid.any(dim=-1)
+                if not bool(has_hist.any().item()):
+                    del h, q_idx, q_abs, tgt, q_p, k_blk, sc
+                    continue
+                if not bool(has_hist.all().item()):
+                    sc = sc[has_hist]
+                    tgt = tgt[has_hist]
+                    valid = valid[has_hist]
                 l_kl = safe_causal_kl_loss(sc, tgt, valid)
                 l_rk = hard_negative_ranking_loss(sc, tgt, valid) if ranking_weight > 0 else sc.new_zeros(())
                 tot_l = tot_l + float(rec["weight"]) * (l_kl + float(ranking_weight) * l_rk)
