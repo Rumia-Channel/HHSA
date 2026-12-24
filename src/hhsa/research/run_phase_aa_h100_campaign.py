@@ -521,6 +521,7 @@ def main() -> None:
     ap.add_argument("--qwen-ckpt", type=Path, default=None)
     ap.add_argument("--dev-long-v3", type=Path, default=Path("data/dev_long_v3/dev_long_v3.jsonl.gz"))
     ap.add_argument("--dev-long-v4", type=Path, default=Path("data/dev_long_v4/dev_long_v4.jsonl.gz"))
+    ap.add_argument("--only-p4", action="store_true")
     args = ap.parse_args()
 
     if args.dry_run_cpu:
@@ -539,69 +540,64 @@ def main() -> None:
     dev = torch.device("cuda:0")
     t_start = utc_now_iso()
 
-    # Load Gemma 4 12B Unified + Verified Stage-4 Indexer (3648b13b...)
-    print(f"[AA] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]}...", flush=True)
-    g_mod = AutoModelForImageTextToText.from_pretrained(
-        GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
-        dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
-    ).eval()
-    g_tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
-    g_prof = discover_architecture(g_mod)
-    g_ad = Gemma4Adapter()
-    g_fp = compute_backbone_fingerprint(g_prof)
-    idx_s4, _ = load_fail_closed_indexer_checkpoint(
-        args.stage4_ckpt, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
-        expected_backbone_fingerprint=g_fp, expected_full_layers=g_prof.full_attention_layers,
-        expected_hidden_size=g_prof.hidden_size, expected_block_size=4, device=dev,
-    )
-
-    # Build diverse activation capture examples (EN lit, JA lit, Code v4, EOS-packed)
     rows_nat = select_stratified_multilingual_records(args.dev_long_v3, per_language_count=1, min_gemma4_tokens=65536, seed=42)
     en_txt = next(r["text"] for r in rows_nat if r["language"] == "en")
     ja_txt = next(r["text"] for r in rows_nat if r["language"] == "ja")
-    code_txt = en_txt
-    if args.dev_long_v4.is_file():
-        with gzip.open(args.dev_long_v4, "rt", encoding="utf-8") as fh:
-            for ln in fh:
-                r = json.loads(ln)
-                if str(r.get("language", "")).lower() == "code":
-                    code_txt = r["text"]
-                    break
-    eos_str = g_tok.eos_token or ""
-    eos_packed_txt = en_txt[:4000] + eos_str + ja_txt[:4000] + eos_str + code_txt[:4000]
 
-    g_examples = [
-        {"id": "en_lit_2k", "language": "en", "domain": "literature", "kind": "natural", "input_ids": g_tok(en_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "ja_lit_2k", "language": "ja", "domain": "literature", "kind": "natural", "input_ids": g_tok(ja_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "code_v4_2k", "language": "code", "domain": "code", "kind": "natural", "input_ids": g_tok(code_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "eos_packed_2k", "language": "mixed", "domain": "eos_packed", "kind": "P0_eos_packed", "input_ids": g_tok(eos_packed_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-    ]
+    if not args.only_p4:
+        # Load Gemma 4 12B Unified + Verified Stage-4 Indexer (3648b13b...)
+        print(f"[AA] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]}...", flush=True)
+        g_mod = AutoModelForImageTextToText.from_pretrained(
+            GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
+            dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
+        ).eval()
+        g_tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
+        g_prof = discover_architecture(g_mod)
+        g_ad = Gemma4Adapter()
+        g_fp = compute_backbone_fingerprint(g_prof)
+        idx_s4, _ = load_fail_closed_indexer_checkpoint(
+            args.stage4_ckpt, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+            expected_backbone_fingerprint=g_fp, expected_full_layers=g_prof.full_attention_layers,
+            expected_hidden_size=g_prof.hidden_size, expected_block_size=4, device=dev,
+        )
 
-    # P1A: Gemma 4 Private Real Activations
-    p1a_meta = _capture_real_activation_library_for_model(
-        model=g_mod, adapter=g_ad, profile=g_prof, tokenizer=g_tok, indexer=idx_s4,
-        model_tag=f"{GEMMA4_REPO}@{GEMMA4_REV[:12]}", examples=g_examples,
-        kv_mode="shared_proj_int8", out_pt_path=priv_dir / "gemma4_activations_archive.pt", device=dev,
-    )
-    dump_strict_json(out_dir / "p1a_gemma4_activations_meta_REAL.json", p1a_meta)
+        code_txt = en_txt
+        if args.dev_long_v4.is_file():
+            with gzip.open(args.dev_long_v4, "rt", encoding="utf-8") as fh:
+                for ln in fh:
+                    r = json.loads(ln)
+                    if str(r.get("language", "")).lower() == "code":
+                        code_txt = r["text"]
+                        break
+        eos_str = g_tok.eos_token or ""
+        eos_packed_txt = en_txt[:4000] + eos_str + ja_txt[:4000] + eos_str + code_txt[:4000]
 
-    # P3 FIRST (~4 min): Prefill Overhead Falsification (G3 vs G3' vs G5 vs G0_chunked_4k @ 32K & 64K)
-    pids_64k = g_tok(en_txt, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
-    _run_p3_prefill_audit_falsification(
-        model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
-        prompt_ids_64k=pids_64k, out_dir=out_dir, device=dev,
-    )
+        g_examples = [
+            {"id": "en_lit_2k", "language": "en", "domain": "literature", "kind": "natural", "input_ids": g_tok(en_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "ja_lit_2k", "language": "ja", "domain": "literature", "kind": "natural", "input_ids": g_tok(ja_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "code_v4_2k", "language": "code", "domain": "code", "kind": "natural", "input_ids": g_tok(code_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "eos_packed_2k", "language": "mixed", "domain": "eos_packed", "kind": "P0_eos_packed", "input_ids": g_tok(eos_packed_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+        ]
 
-    # P2 (~8 min): Strong Split-KV Dense BF16 vs Packed-Q Dense vs Eager Dense vs Stage-4 K=4096 @ 32K & 64K!
-    _run_p2_splitkv_dense_falsification(
-        model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
-        prompt_ids_64k=pids_64k, out_dir=out_dir, device=dev,
-    )
+        p1a_meta = _capture_real_activation_library_for_model(
+            model=g_mod, adapter=g_ad, profile=g_prof, tokenizer=g_tok, indexer=idx_s4,
+            model_tag=f"{GEMMA4_REPO}@{GEMMA4_REV[:12]}", examples=g_examples,
+            kv_mode="shared_proj_int8", out_pt_path=priv_dir / "gemma4_activations_archive.pt", device=dev,
+        )
+        dump_strict_json(out_dir / "p1a_gemma4_activations_meta_REAL.json", p1a_meta)
 
-    # Free Gemma 4 -> P1B & P4: Qwen3.5-9B Private Real Activations + 32K K=8192 Timing!
-    del g_mod, idx_s4
-    gc.collect()
-    torch.cuda.empty_cache()
+        pids_64k = g_tok(en_txt, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
+        _run_p3_prefill_audit_falsification(
+            model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
+            prompt_ids_64k=pids_64k, out_dir=out_dir, device=dev,
+        )
+        _run_p2_splitkv_dense_falsification(
+            model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4,
+            prompt_ids_64k=pids_64k, out_dir=out_dir, device=dev,
+        )
+        del g_mod, idx_s4
+        gc.collect()
+        torch.cuda.empty_cache()
 
     print(f"[AA] Loading {QWEN35_REPO}@{QWEN35_REV[:12]}...", flush=True)
     q_mod = AutoModelForCausalLM.from_pretrained(
@@ -617,20 +613,21 @@ def main() -> None:
         expected_backbone_fingerprint=q_fp, expected_full_layers=q_prof.full_attention_layers,
         expected_hidden_size=q_prof.hidden_size, expected_block_size=4, device=dev,
     )
-    q_eos = q_tok.eos_token or ""
-    q_eos_txt = en_txt[:4000] + q_eos + ja_txt[:4000] + q_eos + code_txt[:4000]
-    q_examples = [
-        {"id": "en_lit_2k", "language": "en", "domain": "literature", "kind": "natural", "input_ids": q_tok(en_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "ja_lit_2k", "language": "ja", "domain": "literature", "kind": "natural", "input_ids": q_tok(ja_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "code_v4_2k", "language": "code", "domain": "code", "kind": "natural", "input_ids": q_tok(code_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-        {"id": "eos_packed_2k", "language": "mixed", "domain": "eos_packed", "kind": "P0_eos_packed", "input_ids": q_tok(q_eos_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
-    ]
-    p1b_meta = _capture_real_activation_library_for_model(
-        model=q_mod, adapter=q_ad, profile=q_prof, tokenizer=q_tok, indexer=q_idx,
-        model_tag=f"{QWEN35_REPO}@{QWEN35_REV[:12]}", examples=q_examples,
-        kv_mode="kivi_k8v4", out_pt_path=priv_dir / "qwen35_activations_archive.pt", device=dev,
-    )
-    dump_strict_json(out_dir / "p1b_qwen35_activations_meta_REAL.json", p1b_meta)
+    if not args.only_p4:
+        q_eos = q_tok.eos_token or ""
+        q_eos_txt = en_txt[:4000] + q_eos + ja_txt[:4000] + q_eos + code_txt[:4000]
+        q_examples = [
+            {"id": "en_lit_2k", "language": "en", "domain": "literature", "kind": "natural", "input_ids": q_tok(en_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "ja_lit_2k", "language": "ja", "domain": "literature", "kind": "natural", "input_ids": q_tok(ja_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "code_v4_2k", "language": "code", "domain": "code", "kind": "natural", "input_ids": q_tok(code_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+            {"id": "eos_packed_2k", "language": "mixed", "domain": "eos_packed", "kind": "P0_eos_packed", "input_ids": q_tok(q_eos_txt, add_special_tokens=False, truncation=True, max_length=2048, return_tensors="pt").input_ids},
+        ]
+        p1b_meta = _capture_real_activation_library_for_model(
+            model=q_mod, adapter=q_ad, profile=q_prof, tokenizer=q_tok, indexer=q_idx,
+            model_tag=f"{QWEN35_REPO}@{QWEN35_REV[:12]}", examples=q_examples,
+            kv_mode="kivi_k8v4", out_pt_path=priv_dir / "qwen35_activations_archive.pt", device=dev,
+        )
+        dump_strict_json(out_dir / "p1b_qwen35_activations_meta_REAL.json", p1b_meta)
 
     # P4: Qwen3.5-9B 32K K=8192 portability timing (fresh-prefill per trial for exact uncontaminated GDN state!)
     q_pids = q_tok(en_txt, add_special_tokens=False, truncation=True, max_length=32640, return_tensors="pt").input_ids.to(dev)
@@ -651,13 +648,13 @@ def main() -> None:
             nxt = last_l.argmax(dim=-1)
             s_ms, toks_r = [], []
             for _ in range(128):
-                torch.cuda.synchronize(device)
+                torch.cuda.synchronize(dev)
                 t0 = time.perf_counter()
                 o1 = q_mod(input_ids=nxt, past_key_values=past, use_cache=True)
                 past = o1.past_key_values
                 nxt = o1.logits[:, -1:, :].argmax(dim=-1)
                 del o1
-                torch.cuda.synchronize(device)
+                torch.cuda.synchronize(dev)
                 s_ms.append((time.perf_counter() - t0) * 1000.0)
                 toks_r.append(int(nxt.item()))
             if tr >= 3:
@@ -677,10 +674,10 @@ def main() -> None:
             s_ms, toks_h = [], []
             with torch.no_grad():
                 for _ in range(128):
-                    torch.cuda.synchronize(device)
+                    torch.cuda.synchronize(dev)
                     t0 = time.perf_counter()
                     _, nxt = q_sess._step_one(nxt)
-                    torch.cuda.synchronize(device)
+                    torch.cuda.synchronize(dev)
                     s_ms.append((time.perf_counter() - t0) * 1000.0)
                     toks_h.append(int(nxt.item()))
             if tr >= 3:
