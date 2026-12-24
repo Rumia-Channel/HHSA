@@ -931,6 +931,7 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
         self._pending_shared_tokens: dict[int, int] = {}
         self._conv_states: dict[tuple[int, int], torch.Tensor] = {}
         self._recurrent_states: dict[tuple[int, int], torch.Tensor] = {}
+        self._state_counts: dict[tuple[int, int], int] = {}
         self._layer_indices = sorted(static_cache.specs.keys())
         # Keep `self.layers` empty so ZERO HF DynamicLayer BF16 shadow tensors are ever allocated!
         if hasattr(self, "layers"):
@@ -942,6 +943,7 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
             "static_cache": self.static_cache.snapshot_bounded_prefill_state(),
             "conv_states": {k: v.detach().clone() for k, v in self._conv_states.items()},
             "recurrent_states": {k: v.detach().clone() for k, v in self._recurrent_states.items()},
+            "state_counts": dict(self._state_counts),
             "pending_shared_tokens": dict(self._pending_shared_tokens),
         }
 
@@ -964,7 +966,20 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
         for k in list(self._recurrent_states.keys()):
             if k not in snap["recurrent_states"]:
                 del self._recurrent_states[k]
+        self._state_counts = dict(snap.get("state_counts", {}))
         self._pending_shared_tokens = dict(snap["pending_shared_tokens"])
+
+    def increase_count(self, layer_idx: int, state_idx: int = 0) -> int:
+        key = (int(layer_idx), int(state_idx))
+        self._state_counts[key] = self._state_counts.get(key, 0) + 1
+        return self._state_counts[key]
+
+    def get_count(self, layer_idx: int, state_idx: int = 0) -> int:
+        return self._state_counts.get((int(layer_idx), int(state_idx)), 0)
+
+    def has_previous_state(self, layer_idx: int, state_idx: int = 0) -> bool:
+        key = (int(layer_idx), int(state_idx))
+        return key in self._conv_states or key in self._recurrent_states or self._state_counts.get(key, 0) > 0
 
     def get_conv_state(self, layer_idx: int, state_idx: int = 0) -> torch.Tensor | None:
         return self._conv_states.get((int(layer_idx), int(state_idx)))
