@@ -882,6 +882,7 @@ def main() -> None:
     g_mod = AutoModelForImageTextToText.from_pretrained(
         GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
         dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
+        use_kernels=False,
     ).eval()
     g_tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
     g_prof = discover_architecture(g_mod)
@@ -1139,6 +1140,7 @@ def main() -> None:
         q_mod = AutoModelForCausalLM.from_pretrained(
             QWEN35_REPO, revision=QWEN35_REV, attn_implementation="sdpa",
             dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
+            use_kernels=False,
         ).eval()
         q_tok = AutoTokenizer.from_pretrained(QWEN35_REPO, revision=QWEN35_REV)
         q_prof = discover_architecture(q_mod)
