@@ -1,0 +1,514 @@
+{
+  "schema": "hhsa_ac_forgetting_v1",
+  "branches": {
+    "BASE_before_continuation": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 120,
+        "total_tokens_exposed": 491520,
+        "supervised_queries": 3840,
+        "mean_kl_support_size": 639.66,
+        "wall_s": 4.139,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 0.98719,
+        "full_support_kl_vs_TQSA": 1.14257,
+        "topk_block_overlap_T0": 0.46267,
+        "h3_r1_output_rel_l2": 0.35555,
+        "h3_r1_post_wo_rel_l2": 0.2787,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.35684,
+          0.32672,
+          0.35525,
+          0.33575,
+          0.38501,
+          0.37372
+        ]
+      },
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.97945,
+        "full_support_kl_vs_TQSA": 1.14864,
+        "topk_block_overlap_T0": 0.47852,
+        "h3_r1_output_rel_l2": 0.28656,
+        "h3_r1_post_wo_rel_l2": 0.26371,
+        "evidence_block_recall": 0.26389,
+        "decoy_block_capture_rate": 0.24167,
+        "per_doc_l2": [
+          0.28335,
+          0.29326,
+          0.30673,
+          0.26289
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    },
+    "R0_continued_general": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 72,
+        "total_tokens_exposed": 294912,
+        "supervised_queries": 2304,
+        "mean_kl_support_size": 639.66,
+        "wall_s": 2.492,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 0.96413,
+        "full_support_kl_vs_TQSA": 1.11025,
+        "topk_block_overlap_T0": 0.46615,
+        "h3_r1_output_rel_l2": 0.34646,
+        "h3_r1_post_wo_rel_l2": 0.26754,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.34912,
+          0.31079,
+          0.34215,
+          0.33118,
+          0.37859,
+          0.36695
+        ]
+      },
+      "true_forgetting_delta_nat_l2": -0.00909,
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.96762,
+        "full_support_kl_vs_TQSA": 1.13438,
+        "topk_block_overlap_T0": 0.47721,
+        "h3_r1_output_rel_l2": 0.28266,
+        "h3_r1_post_wo_rel_l2": 0.26311,
+        "evidence_block_recall": 0.29167,
+        "decoy_block_capture_rate": 0.21389,
+        "per_doc_l2": [
+          0.27262,
+          0.28922,
+          0.30772,
+          0.26108
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    },
+    "R1_retrieval_only_continuation": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 72,
+        "total_tokens_exposed": 127080,
+        "supervised_queries": 2304,
+        "mean_kl_support_size": 275.33,
+        "wall_s": 2.653,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 1.15614,
+        "full_support_kl_vs_TQSA": 1.3051,
+        "topk_block_overlap_T0": 0.40625,
+        "h3_r1_output_rel_l2": 0.36771,
+        "h3_r1_post_wo_rel_l2": 0.29634,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.37727,
+          0.34329,
+          0.35565,
+          0.3414,
+          0.40872,
+          0.37993
+        ]
+      },
+      "true_forgetting_delta_nat_l2": 0.01216,
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.84574,
+        "full_support_kl_vs_TQSA": 0.98649,
+        "topk_block_overlap_T0": 0.53711,
+        "h3_r1_output_rel_l2": 0.27149,
+        "h3_r1_post_wo_rel_l2": 0.25229,
+        "evidence_block_recall": 0.51389,
+        "decoy_block_capture_rate": 0.35278,
+        "per_doc_l2": [
+          0.27296,
+          0.27021,
+          0.28979,
+          0.25298
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    },
+    "R2_mixed_50_50_continuation": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 72,
+        "total_tokens_exposed": 210996,
+        "supervised_queries": 2304,
+        "mean_kl_support_size": 457.5,
+        "wall_s": 2.568,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 1.02286,
+        "full_support_kl_vs_TQSA": 1.16971,
+        "topk_block_overlap_T0": 0.4592,
+        "h3_r1_output_rel_l2": 0.35601,
+        "h3_r1_post_wo_rel_l2": 0.27907,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.3517,
+          0.32903,
+          0.34791,
+          0.33503,
+          0.39564,
+          0.37677
+        ]
+      },
+      "true_forgetting_delta_nat_l2": 0.00046,
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.88374,
+        "full_support_kl_vs_TQSA": 1.03152,
+        "topk_block_overlap_T0": 0.5332,
+        "h3_r1_output_rel_l2": 0.27332,
+        "h3_r1_post_wo_rel_l2": 0.25164,
+        "evidence_block_recall": 0.40278,
+        "decoy_block_capture_rate": 0.34861,
+        "per_doc_l2": [
+          0.2699,
+          0.27104,
+          0.29919,
+          0.25314
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    },
+    "R3_retrieval_75_general_replay_25": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 72,
+        "total_tokens_exposed": 169038,
+        "supervised_queries": 2304,
+        "mean_kl_support_size": 366.41,
+        "wall_s": 2.6,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 1.04672,
+        "full_support_kl_vs_TQSA": 1.19038,
+        "topk_block_overlap_T0": 0.45052,
+        "h3_r1_output_rel_l2": 0.36231,
+        "h3_r1_post_wo_rel_l2": 0.289,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.37205,
+          0.32962,
+          0.35063,
+          0.33814,
+          0.40313,
+          0.38033
+        ]
+      },
+      "true_forgetting_delta_nat_l2": 0.00676,
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.87286,
+        "full_support_kl_vs_TQSA": 1.01462,
+        "topk_block_overlap_T0": 0.53711,
+        "h3_r1_output_rel_l2": 0.27315,
+        "h3_r1_post_wo_rel_l2": 0.25212,
+        "evidence_block_recall": 0.47222,
+        "decoy_block_capture_rate": 0.34861,
+        "per_doc_l2": [
+          0.27134,
+          0.27203,
+          0.29382,
+          0.25542
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    },
+    "R4_retrieval_l2_anchor_reg": {
+      "train_meta": {
+        "teacher_name": "T_QSA_headsum_blkmax",
+        "kl_support_mode": "full_legal_support",
+        "pooling_mode": "production_mean_of_projected_k",
+        "total_steps": 72,
+        "total_tokens_exposed": 127080,
+        "supervised_queries": 2304,
+        "mean_kl_support_size": 275.33,
+        "wall_s": 2.687,
+        "seed": 42
+      },
+      "eval_natural": {
+        "full_support_kl_vs_T0": 1.15613,
+        "full_support_kl_vs_TQSA": 1.30509,
+        "topk_block_overlap_T0": 0.40625,
+        "h3_r1_output_rel_l2": 0.36771,
+        "h3_r1_post_wo_rel_l2": 0.29634,
+        "evidence_block_recall": null,
+        "decoy_block_capture_rate": null,
+        "per_doc_l2": [
+          0.37727,
+          0.34329,
+          0.35565,
+          0.3414,
+          0.40872,
+          0.37993
+        ]
+      },
+      "true_forgetting_delta_nat_l2": 0.01216,
+      "eval_retrieval": {
+        "full_support_kl_vs_T0": 0.84573,
+        "full_support_kl_vs_TQSA": 0.98649,
+        "topk_block_overlap_T0": 0.53776,
+        "h3_r1_output_rel_l2": 0.27149,
+        "h3_r1_post_wo_rel_l2": 0.25229,
+        "evidence_block_recall": 0.51389,
+        "decoy_block_capture_rate": 0.35278,
+        "per_doc_l2": [
+          0.27296,
+          0.27021,
+          0.28979,
+          0.25298
+        ]
+      },
+      "generated_answer_em": {
+        "n_tasks": 4,
+        "dense_generated_answer_em": 0.0,
+        "sparse_generated_answer_em": 0.0,
+        "details": [
+          {
+            "task_id": "rev_0",
+            "answer": "VAL_85798",
+            "dense_gen": "85798.",
+            "dense_em": false,
+            "sparse_gen": "85798.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_1",
+            "answer": "VAL_56355",
+            "dense_gen": "56355.",
+            "dense_em": false,
+            "sparse_gen": "56355.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_2",
+            "answer": "VAL_92601",
+            "dense_gen": "92601.\n\nthought",
+            "dense_em": false,
+            "sparse_gen": "92601.",
+            "sparse_em": false
+          },
+          {
+            "task_id": "rev_3",
+            "answer": "VAL_56393",
+            "dense_gen": "56393.",
+            "dense_em": false,
+            "sparse_gen": "56393.",
+            "sparse_em": false
+          }
+        ]
+      }
+    }
+  }
+}
