@@ -40,15 +40,14 @@ import torch
 import torch.nn.functional as F
 from transformers import AutoModelForCausalLM, AutoModelForImageTextToText, AutoTokenizer
 
-from hhsa.adapters.gemma4 import Gemma4Adapter
-from hhsa.adapters.universal_auto import select_universal_adapter
+from hhsa.adapters.hybrid import Gemma4Adapter
 from hhsa.cache.universal_static_cache import UniversalHFCacheBridge, UniversalStaticCache
-from hhsa.core.architecture_discovery import compute_backbone_fingerprint, discover_architecture
+from hhsa.core.architecture_discovery import discover_architecture
 from hhsa.core.checkpoint_provenance import load_fail_closed_indexer_checkpoint
 from hhsa.core.contracts import AttentionInputs, AttentionOutput
-from hhsa.core.indexer_curriculum import UniversalBlockIndexer
+from hhsa.core.indexer_curriculum import UniversalBlockIndexer, compute_backbone_fingerprint
 from hhsa.core.unified_production_runner import UnifiedProductionSession, _make_policy
-from hhsa.core.universal_pipeline import UniversalSparseAttentionBackend
+from hhsa.core.universal_pipeline import UniversalSparseAttentionBackend, select_universal_adapter
 from hhsa.data.attention_aware_corpus_v5 import (
     build_near_identical_retrieval_task,
     build_verified_eos_packed_sequence,
@@ -718,10 +717,6 @@ def _run_priority4_gemma4_overhead_and_g5_parity(
 
     # --- P4A: Operation-Level CUDA-Event Breakdown of Gemma 4 12B 5.5ms HHSA Overhead at S=65536 ---
     # Micro-profile the EXACT 10-layer decode components inside UniversalSparseAttentionBackend!
-    from hhsa.kernels.triton_sparse_decode import (
-        triton_int8_block_score_and_mask,
-        triton_shared_proj_int8_norm_rope_r1,
-    )
     sl_prof = 65536
     n_blk_p = sl_prof // 4
     c_bud, k_bud = 8192, 4096
