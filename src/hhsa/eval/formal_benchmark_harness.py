@@ -46,33 +46,99 @@ def paired_speedup_bootstrap_ci(
     num_boot: int = 2000,
     seed: int = 42,
 ) -> dict[str, Any]:
-    """Compute paired median/mean speedup and 95% bootstrap CI (`dense / cand`, `>1.0` means candidate is faster)."""
+    """Compute speedup estimates with EXPLICITLY MATCHED bootstrap 95% CIs (`dense / cand`, `>1.0` faster).
+
+    Request AB P0-2.5 correction: explicitly separates `ratio_of_means`, `ratio_of_medians`,
+    `paired_ratio_mean`, and `paired_ratio_median`, each paired with its OWN bootstrap 95% CI,
+    so a median headline is never paired with a mean-ratio CI.
+    """
     d = [float(x) for x in dense_trials_ms]
     c = [float(x) for x in cand_trials_ms]
     n = min(len(d), len(c))
     if n == 0:
-        return {"n_pairs": 0, "median_speedup": None, "mean_speedup": None, "ci95_low": None, "ci95_high": None}
-    mean_sp = statistics.fmean(d[:n]) / max(1e-9, statistics.fmean(c[:n]))
-    med_sp = statistics.median(d[:n]) / max(1e-9, statistics.median(c[:n]))
+        return {
+            "n_pairs": 0,
+            "median_speedup": None,
+            "mean_speedup": None,
+            "ci95_low": None,
+            "ci95_high": None,
+            "ci95_estimand": "ratio_of_medians",
+        }
+    d = d[:n]
+    c = c[:n]
+    ratios = [di / max(1e-9, ci) for di, ci in zip(d, c)]
+    mean_sp = statistics.fmean(d) / max(1e-9, statistics.fmean(c))
+    med_sp = statistics.median(d) / max(1e-9, statistics.median(c))
+    pr_mean = statistics.fmean(ratios)
+    pr_med = statistics.median(ratios)
     if n == 1:
-        return {"n_pairs": 1, "median_speedup": round(med_sp, 4), "mean_speedup": round(mean_sp, 4), "ci95_low": round(mean_sp, 4), "ci95_high": round(mean_sp, 4)}
+        r4 = round(med_sp, 4)
+        return {
+            "n_pairs": 1,
+            "median_speedup": r4,
+            "mean_speedup": round(mean_sp, 4),
+            "ratio_of_medians": r4,
+            "ratio_of_medians_ci95_low": r4,
+            "ratio_of_medians_ci95_high": r4,
+            "ratio_of_means": round(mean_sp, 4),
+            "ratio_of_means_ci95_low": round(mean_sp, 4),
+            "ratio_of_means_ci95_high": round(mean_sp, 4),
+            "paired_ratio_median": round(pr_med, 4),
+            "paired_ratio_median_ci95_low": round(pr_med, 4),
+            "paired_ratio_median_ci95_high": round(pr_med, 4),
+            "paired_ratio_mean": round(pr_mean, 4),
+            "paired_ratio_mean_ci95_low": round(pr_mean, 4),
+            "paired_ratio_mean_ci95_high": round(pr_mean, 4),
+            "ci95_estimand": "ratio_of_medians",
+            "ci95_low": r4,
+            "ci95_high": r4,
+            "strict_pass_ci_low_gt_1": bool(med_sp > 1.0),
+        }
     rng = random.Random(seed)
-    boots: list[float] = []
+    boot_rom: list[float] = []
+    boot_rmed: list[float] = []
+    boot_pmean: list[float] = []
+    boot_pmed: list[float] = []
     for _ in range(int(num_boot)):
         idxs = [rng.randrange(n) for _ in range(n)]
-        bd = sum(d[i] for i in idxs) / n
-        bc = sum(c[i] for i in idxs) / n
-        boots.append(bd / max(1e-9, bc))
-    boots.sort()
-    lo = boots[int(0.025 * len(boots))]
-    hi = boots[min(len(boots) - 1, int(0.975 * len(boots)))]
+        bd = [d[i] for i in idxs]
+        bc = [c[i] for i in idxs]
+        br = [ratios[i] for i in idxs]
+        boot_rom.append((sum(bd) / n) / max(1e-9, sum(bc) / n))
+        boot_rmed.append(statistics.median(bd) / max(1e-9, statistics.median(bc)))
+        boot_pmean.append(sum(br) / n)
+        boot_pmed.append(statistics.median(br))
+
+    def _ci(arr: list[float]) -> tuple[float, float]:
+        arr.sort()
+        lo_i = int(0.025 * len(arr))
+        hi_i = min(len(arr) - 1, int(0.975 * len(arr)))
+        return round(arr[lo_i], 4), round(arr[hi_i], 4)
+
+    rom_lo, rom_hi = _ci(boot_rom)
+    rmed_lo, rmed_hi = _ci(boot_rmed)
+    pmean_lo, pmean_hi = _ci(boot_pmean)
+    pmed_lo, pmed_hi = _ci(boot_pmed)
     return {
         "n_pairs": n,
         "median_speedup": round(med_sp, 4),
         "mean_speedup": round(mean_sp, 4),
-        "ci95_low": round(lo, 4),
-        "ci95_high": round(hi, 4),
-        "strict_pass_ci_low_gt_1": bool(lo > 1.0),
+        "ratio_of_medians": round(med_sp, 4),
+        "ratio_of_medians_ci95_low": rmed_lo,
+        "ratio_of_medians_ci95_high": rmed_hi,
+        "ratio_of_means": round(mean_sp, 4),
+        "ratio_of_means_ci95_low": rom_lo,
+        "ratio_of_means_ci95_high": rom_hi,
+        "paired_ratio_median": round(pr_med, 4),
+        "paired_ratio_median_ci95_low": pmed_lo,
+        "paired_ratio_median_ci95_high": pmed_hi,
+        "paired_ratio_mean": round(pr_mean, 4),
+        "paired_ratio_mean_ci95_low": pmean_lo,
+        "paired_ratio_mean_ci95_high": pmean_hi,
+        "ci95_estimand": "ratio_of_medians",
+        "ci95_low": rmed_lo,
+        "ci95_high": rmed_hi,
+        "strict_pass_ci_low_gt_1": bool(rmed_lo > 1.0 and rom_lo > 1.0),
     }
 
 

@@ -991,24 +991,41 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
         return False
 
     def update_conv_state(self, hidden_states: torch.Tensor, layer_idx: int, conv_kernel_size: int, state_idx: int = 0) -> torch.Tensor:
-        lid, sid = int(layer_idx), int(state_idx)
-        prev = self._conv_states.get((lid, sid))
-        if prev is None or int(hidden_states.shape[-1]) > 1:
-            # Prefill / chunk: store last conv_kernel_size steps in state, return incoming conv input
-            pad_len = max(0, int(conv_kernel_size) - int(hidden_states.shape[-1]))
-            if pad_len > 0:
-                state = torch.nn.functional.pad(hidden_states, (pad_len, 0))
-            else:
-                state = hidden_states[..., -int(conv_kernel_size) :]
-            self._conv_states[(lid, sid)] = state.detach().clone()
-            return hidden_states
-        # Decode single step: roll buffer and append incoming token
-        new_state = torch.cat([prev[..., 1:], hidden_states], dim=-1)
-        self._conv_states[(lid, sid)] = new_state.detach().clone()
-        return new_state
+        """Exact HF LinearAttentionLayer.update_conv_state semantics (chunked-prefill safe + static-address in-place!).
 
-    def update_recurrent_state(self, recurrent_state: torch.Tensor, layer_idx: int, state_idx: int = 0) -> None:
-        self._recurrent_states[(int(layer_idx), int(state_idx))] = recurrent_state.detach().clone()
+        Fixes Request AB P0-2.5 / Track F GDN chunk-boundary corruption: when a previous conv state
+        already exists (chunk 2..N of chunked prefill OR decode), prepends `prev` so `causal_conv1d_fn`
+        sees exact left context across chunk boundaries, updates the cached tail in-place (preserving
+        CUDA Graph static addresses), and returns `full_conv_states`.
+        """
+        lid, sid = int(layer_idx), int(state_idx)
+        ks = int(conv_kernel_size)
+        prev = self._conv_states.get((lid, sid))
+        if prev is None:
+            full_conv_states = hidden_states
+            if int(full_conv_states.shape[-1]) < ks:
+                pad_len = ks - int(full_conv_states.shape[-1])
+                full_conv_states = torch.nn.functional.pad(full_conv_states, (pad_len, 0), value=0)
+            self._conv_states[(lid, sid)] = full_conv_states[..., -ks:].detach().clone()
+            return full_conv_states
+        full_conv_states = torch.cat([prev, hidden_states], dim=-1)
+        tail = full_conv_states[..., -ks:].detach()
+        if prev.shape == tail.shape and prev.device == tail.device and prev.dtype == tail.dtype:
+            prev.copy_(tail)
+        else:
+            self._conv_states[(lid, sid)] = tail.clone()
+        return full_conv_states
+
+    def update_recurrent_state(self, recurrent_state: torch.Tensor, layer_idx: int, state_idx: int = 0) -> torch.Tensor:
+        key = (int(layer_idx), int(state_idx))
+        prev = self._recurrent_states.get(key)
+        src = recurrent_state.detach()
+        if prev is not None and prev.shape == src.shape and prev.device == src.device and prev.dtype == src.dtype:
+            prev.copy_(src)
+            return prev
+        cloned = src.clone()
+        self._recurrent_states[key] = cloned
+        return cloned
 
     @property
     def is_sliding(self) -> list[bool]:

@@ -46,5 +46,21 @@
   "est_gpu_hours": 0.5,
   "est_peak_vram_gib": 34.0,
   "est_external_cost_usd_h100": 2.4,
-  "notes": "UNMEASURED ESTIMATE based on Phase E 4K-32K 400-step timing (5.8 min on 1x H100)."
+  "notes": "UNMEASURED ESTIMATE based on Phase E 4K-32K 400-step timing (5.8 min on 1x H100).",
+  "request_ab_updates": {
+    "schema_rev": "request_ab_v2",
+    "causal_mask_mode": "qsa_complete_block",
+    "primary_teachers": [
+      "T_QSA_blkmax_rKL",
+      "T_reconstruct_oc2_residual",
+      "T_recall_ev_decoy"
+    ],
+    "eos_packing_post_truncation_verified": true,
+    "omitted_reconstruction_branch": {
+      "mode": "summary_only_OC2_L16_int8",
+      "optional_diag_var": true
+    },
+    "eval_dense_baseline": "B2_splitkv_effattn_graph",
+    "note": "Cost and runtime estimates remain UNMEASURED_ESTIMATE until executed on external multi-GPU hardware."
+  }
 }
