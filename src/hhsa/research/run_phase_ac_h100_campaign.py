@@ -631,7 +631,7 @@ def _run_priority3_production_sparse_splitkv_and_profiler(
             prefill_chunk_size=4096, graph_mode="whole_model_cuda_graph", max_new_tokens=160,
             use_triton=True, dense_graph_variant="splitkv_effattn_graph",
         ) as sess_b2:
-            b2_sp = sess_b2.benchmark_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
+            b2_sp = sess_b2.bench_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
             ctx_row["B2_splitkv_dense_bf16"] = {
                 "tpot_stats": b2_sp["tpot_stats"],
                 "det128": b2_sp["exact_reset_token_determinism_all_trials"],
@@ -651,7 +651,7 @@ def _run_priority3_production_sparse_splitkv_and_profiler(
                 prefill_chunk_size=4096, graph_mode="whole_model_cuda_graph", max_new_tokens=160,
                 use_triton=True, sparse_splitkv_splits=p_sp,
             ) as sess_h:
-                h_sp = sess_h.benchmark_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
+                h_sp = sess_h.bench_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
                 gen_check = sess_h.generate_greedy(max_new_tokens=32)["generated_token_ids"]
                 h_trials = h_sp["tpot_stats"]["trials_ms"]
                 if p_sp == 0:
@@ -815,6 +815,7 @@ def main() -> None:
     ap.add_argument("--stage4-ckpt", type=Path, required=True)
     ap.add_argument("--qwen-ckpt", type=Path, required=True)
     ap.add_argument("--wall-limit-min", type=float, default=23.0)
+    ap.add_argument("--only-p3-p4", action="store_true")
     args = ap.parse_args()
 
     t_wall0 = time.perf_counter()
@@ -851,6 +852,44 @@ def main() -> None:
     )
     sel_layers = [g_prof.full_attention_layers[0], g_prof.full_attention_layers[len(g_prof.full_attention_layers) // 2], g_prof.full_attention_layers[-1]]
     tok_fn = lambda s: g_tok(s, add_special_tokens=False).input_ids
+
+    if args.only_p3_p4:
+        print("[AC --only-p3-p4] Running P3 (Whole-Model CUDA Graph Native MQA Sparse Split-KV) + P4 (Qwen3.5 KIVI Diagnostic)...", flush=True)
+        big_en = "\n".join(r["text"] for r in dv_en[:3]) + "\n" + tr_en[0]["text"]
+        pids_64k = g_tok(big_en, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
+        p3_res = _run_priority3_production_sparse_splitkv_and_profiler(
+            model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4, prompt_ids_64k=pids_64k, device=dev,
+        )
+        dump_atomic_json(out_dir / "p3_native_sparse_splitkv_graph_REAL.json", p3_res)
+        del g_mod, idx_s4
+        gc.collect()
+        torch.cuda.empty_cache()
+
+        print(f"[AC P4] Loading {QWEN35_REPO}@{QWEN35_REV[:12]} for KIVI diagnostic...", flush=True)
+        q_mod = AutoModelForCausalLM.from_pretrained(
+            QWEN35_REPO, revision=QWEN35_REV, attn_implementation="sdpa",
+            dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev}, use_kernels=False,
+        ).eval()
+        q_tok = AutoTokenizer.from_pretrained(QWEN35_REPO, revision=QWEN35_REV)
+        q_prof = discover_architecture(q_mod)
+        q_ad = select_universal_adapter(q_prof)
+        q_fp = compute_backbone_fingerprint(q_prof)
+        q_idx, _ = load_fail_closed_indexer_checkpoint(
+            args.qwen_ckpt, expected_file_sha256=VERIFIED_QWEN35_9B_SHA256,
+            expected_backbone_fingerprint=q_fp, expected_full_layers=q_prof.full_attention_layers,
+            expected_hidden_size=q_prof.hidden_size, expected_block_size=4, device=dev,
+        )
+        q_pids_4k = q_tok(dv_en[0]["text"], add_special_tokens=False, truncation=True, max_length=4096, return_tensors="pt").input_ids
+        p4_res = _run_priority4_qwen35_kivi_step_by_step_diagnostic(
+            q_mod=q_mod, q_ad=q_ad, q_prof=q_prof, q_idx=q_idx, q_pids_4k=q_pids_4k, device=dev,
+        )
+        dump_atomic_json(out_dir / "p4_qwen35_kivi_diagnostic_REAL.json", p4_res)
+        dump_atomic_json(out_dir / "request_ac_gpu_meta_REAL.json", {
+            "completed_at_utc": utc_now_iso(),
+            "p3_p4_wall_min": round((time.perf_counter() - t_wall0) / 60.0, 2),
+        })
+        print(f"[REQUEST AC P3+P4 COMPLETE in {(time.perf_counter() - t_wall0) / 60.0:.2f} min!!]", flush=True)
+        return
 
     wo_map: dict[int, torch.Tensor | None] = {}
     layers_mod = getattr(getattr(g_mod, "model", g_mod), "language_model", getattr(g_mod, "model", g_mod)).layers
