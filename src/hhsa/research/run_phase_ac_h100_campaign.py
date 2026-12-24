@@ -695,7 +695,7 @@ def _run_priority3_production_sparse_splitkv_and_profiler(
                     with torch.no_grad():
                         for _ in range(16):
                             _, nxt = sess_p._step_one(nxt)
-                    summ = op_prof.summary()
+                    summ = op_prof.summarize()["stages"]
                     # Per-decode-step ms across all global layers (sum over 16 steps / 16)
                     per_step_ms = {k: round(v["total_ms"] / 16.0, 4) for k, v in summ.items()}
                     prof_break[f"prod_native_eager_P{p_sp}_per_step_ms"] = per_step_ms
@@ -816,6 +816,7 @@ def main() -> None:
     ap.add_argument("--qwen-ckpt", type=Path, required=True)
     ap.add_argument("--wall-limit-min", type=float, default=23.0)
     ap.add_argument("--only-p3-p4", action="store_true")
+    ap.add_argument("--fast-prof-p4", action="store_true")
     args = ap.parse_args()
 
     t_wall0 = time.perf_counter()
@@ -853,13 +854,75 @@ def main() -> None:
     sel_layers = [g_prof.full_attention_layers[0], g_prof.full_attention_layers[len(g_prof.full_attention_layers) // 2], g_prof.full_attention_layers[-1]]
     tok_fn = lambda s: g_tok(s, add_special_tokens=False).input_ids
 
-    if args.only_p3_p4:
-        print("[AC --only-p3-p4] Running P3 (Whole-Model CUDA Graph Native MQA Sparse Split-KV) + P4 (Qwen3.5 KIVI Diagnostic)...", flush=True)
+    if args.only_p3_p4 or args.fast_prof_p4:
+        print("[AC P3+P4] Running P3 (Native MQA Sparse Split-KV & Production Profiler) + P4 (Qwen3.5 KIVI Diagnostic)...", flush=True)
         big_en = "\n".join(r["text"] for r in dv_en[:3]) + "\n" + tr_en[0]["text"]
         pids_64k = g_tok(big_en, add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids
-        p3_res = _run_priority3_production_sparse_splitkv_and_profiler(
-            model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4, prompt_ids_64k=pids_64k, device=dev,
-        )
+        if args.fast_prof_p4:
+            # Fast 64K graph verification (B2 vs P0 vs P32) + Real Production Native OperationLatencyProfiler!
+            sl = 65536
+            pids = pids_64k[:, :sl].to(dev)
+            ctx_row: dict[str, Any] = {}
+            with UnifiedProductionSession(
+                model=g_mod, adapter=g_ad, profile=g_prof, indexer=None, prompt_ids=pids,
+                k_budget=sl + 256, kv_mode="bf16", prefill_design="streaming_bounded_staging",
+                prefill_chunk_size=4096, graph_mode="whole_model_cuda_graph", max_new_tokens=160,
+                use_triton=True, dense_graph_variant="splitkv_effattn_graph",
+            ) as sb2:
+                b2_sp = sb2.bench_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
+                ctx_row["B2_splitkv_dense_bf16"] = {"tpot_stats": b2_sp["tpot_stats"], "det128": b2_sp["exact_reset_token_determinism_all_trials"], "graph_captured": b2_sp["graph_captured"]}
+                b2_trials = b2_sp["tpot_stats"]["trials_ms"]
+            torch.cuda.empty_cache()
+            p0_trials, p0_toks = None, None
+            for p_sp in (0, 32):
+                aname = f"HHSA_K4096_sparse_splitkv_P{p_sp}"
+                with UnifiedProductionSession(
+                    model=g_mod, adapter=g_ad, profile=g_prof, indexer=idx_s4, prompt_ids=pids,
+                    k_budget=4096, kv_mode="shared_proj_int8", prefill_design="streaming_bounded_staging",
+                    prefill_chunk_size=4096, graph_mode="whole_model_cuda_graph", max_new_tokens=160,
+                    use_triton=True, sparse_splitkv_splits=p_sp,
+                ) as sh:
+                    h_sp = sh.bench_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
+                    gt = sh.generate_greedy(max_new_tokens=32)["generated_token_ids"]
+                    ht = h_sp["tpot_stats"]["trials_ms"]
+                    if p_sp == 0:
+                        p0_trials, p0_toks = ht, gt
+                    ctx_row[aname] = {
+                        "sparse_splitkv_splits": p_sp, "tpot_stats": h_sp["tpot_stats"],
+                        "det128": h_sp["exact_reset_token_determinism_all_trials"], "graph_captured": h_sp["graph_captured"],
+                        "parity_32tok_vs_P0": sum(1 for a, b in zip(gt, p0_toks or gt) if a == b),
+                        "speedup_vs_B2_dense": paired_speedup_bootstrap_ci(b2_trials, ht),
+                        "speedup_vs_HHSA_P0": paired_speedup_bootstrap_ci(p0_trials or ht, ht),
+                    }
+                    print(f"  [P3 FAST 64K {aname}] med={h_sp['tpot_stats']['median_ms']:.3f}ms vs_B2={ctx_row[aname]['speedup_vs_B2_dense']['ratio_of_medians']:.4f}x vs_P0={ctx_row[aname]['speedup_vs_HHSA_P0']['ratio_of_medians']:.4f}x", flush=True)
+                torch.cuda.empty_cache()
+            prof_break: dict[str, Any] = {}
+            for p_sp in (0, 32):
+                with UnifiedProductionSession(
+                    model=g_mod, adapter=g_ad, profile=g_prof, indexer=idx_s4, prompt_ids=pids,
+                    k_budget=4096, kv_mode="shared_proj_int8", prefill_design="streaming_bounded_staging",
+                    prefill_chunk_size=4096, graph_mode="eager", max_new_tokens=32,
+                    use_triton=True, sparse_splitkv_splits=p_sp,
+                ) as sp:
+                    nxt = sp.last_prefill_logits[:, -1:, :].argmax(dim=-1)
+                    with torch.no_grad():
+                        for _ in range(3):
+                            _, nxt = sp._step_one(nxt)
+                    op_prof = OperationLatencyProfiler(enabled=True)
+                    sp.bk.profiler = op_prof
+                    with torch.no_grad():
+                        for _ in range(16):
+                            _, nxt = sp._step_one(nxt)
+                    summ = op_prof.summarize()["stages"]
+                    prof_break[f"prod_native_eager_P{p_sp}_per_step_ms"] = {k: round(v["total_ms"] / 16.0, 4) for k, v in summ.items()}
+                torch.cuda.empty_cache()
+            ctx_row["real_production_native_profiler_64k"] = prof_break
+            print("  [P3 REAL NATIVE PROFILER 64K]:", prof_break, flush=True)
+            p3_res = {"schema": "hhsa_request_ac_p3_native_sparse_splitkv_v1", "by_context": {"S65536": ctx_row}}
+        else:
+            p3_res = _run_priority3_production_sparse_splitkv_and_profiler(
+                model=g_mod, adapter=g_ad, profile=g_prof, idx_stage4=idx_s4, prompt_ids_64k=pids_64k, device=dev,
+            )
         dump_atomic_json(out_dir / "p3_native_sparse_splitkv_graph_REAL.json", p3_res)
         del g_mod, idx_s4
         gc.collect()
