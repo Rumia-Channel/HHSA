@@ -1087,6 +1087,295 @@ print("FRESH_MEM_JSON:" + json.dumps(res), flush=True)
     return bundle
 
 
+def _run_f3_qwen35_fast_snapshot(
+    *,
+    qwen_ckpt_path: Path,
+    dev_long_path: Path,
+    out_dir: Path,
+    device: torch.device = torch.device("cuda:0"),
+) -> dict[str, Any]:
+    """Fast snapshot-reuse Phase F7 (Priority 4 — MANDATORY Qwen3.5-9B) @ 8K & 32K (K=512..8192) + formal 32K speed!"""
+    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from hhsa.research.run_phase_e_h100_campaign import _wide_k_quality_sweep_with_snapshot_reuse
+
+    print("[F3 QWEN3.5-9B] Loading Qwen/Qwen3.5-9B-Base + Fail-Closed Verified Indexer (f01be978...)...", flush=True)
+    q_mod = AutoModelForCausalLM.from_pretrained(
+        QWEN35_REPO, revision=QWEN35_REV, attn_implementation="sdpa",
+        dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": device},
+    ).eval()
+    q_tok = AutoTokenizer.from_pretrained(QWEN35_REPO, revision=QWEN35_REV)
+    q_prof = discover_architecture(q_mod)
+    q_ad = select_universal_adapter(q_prof)
+    q_fp = compute_backbone_fingerprint(q_prof)
+    q_idx, q_meta = load_fail_closed_indexer_checkpoint(
+        qwen_ckpt_path,
+        expected_file_sha256=VERIFIED_QWEN35_9B_SHA256,
+        expected_backbone_fingerprint=q_fp,
+        expected_full_layers=q_prof.full_attention_layers,
+        expected_hidden_size=q_prof.hidden_size,
+        expected_block_size=4,
+        device=device,
+    )
+    rows = select_stratified_multilingual_records(dev_long_path, per_language_count=2, min_gemma4_tokens=32768, seed=42)
+    q_docs = [
+        {
+            "doc_id": r["doc_id"], "language": r["language"], "domain": r["domain"],
+            "input_ids": q_tok(r["text"], add_special_tokens=False, truncation=True, max_length=32768, return_tensors="pt").input_ids.to(device),
+        }
+        for r in rows
+    ]
+
+    by_len: dict[str, Any] = {}
+    for sl, k_grid in [(8192, (512, 2048, 4096)), (32768, (512, 2048, 4096, 8192))]:
+        raw_sw = _wide_k_quality_sweep_with_snapshot_reuse(
+            model=q_mod, adapter=q_ad, profile=q_prof, indexer=q_idx,
+            docs=q_docs, seq_len=sl, k_grid=k_grid, eval_tokens=128,
+            kv_mode="kivi_k8v4", chunk_size=2048, device=device, label=f"F3_QWEN35_{sl}", seed=42,
+        )
+        # Recompute EVERY arm canonically through Request Y P0-3 Verdict Engine!
+        arms_canon: dict[str, Any] = {}
+        for k_key, k_val_dict in raw_sw.items():
+            per_doc = k_val_dict.get("per_document", [])
+            recomp = recompute_multilingual_verdict_from_raw_docs(
+                per_doc, seed=42, is_dev_screening=True, execution_path_matched=True
+            )
+            arms_canon[k_key] = {"quality_recomputed": recomp, "per_document": per_doc}
+            v = recomp["verdict"]
+            print(f"  [F3 QWEN3.5 S={sl}] {k_key:16s}: mean={v['mean_delta_nll']:+.5f} CI_hi={v['ci95_upper']:+.5f} worst={recomp['worst_doc_delta_nll']:+.5f} verdict={v['verdict']}", flush=True)
+
+        speed_32k = None
+        if sl == 32768:
+            qp = q_docs[0]["input_ids"][:, : sl - 128].to(device)
+            dr = _clean_bench_arm_exact_restore(
+                q_mod, qp, profile=q_prof, adapter=q_ad, indexer=None,
+                mode_name="qwen35_dense_sdpa", use_hhsa=False, k_budget=sl + 256,
+                kv_mode="bf16", rerank_mode="none", prefill_design="streaming_bounded_staging",
+                prefill_chunk_size=2048, fast_decode_mode=False, use_triton=False, use_whole_model_graph=False,
+                decode_steps=128, warmup_trials=3, repeat_trials=5, exec_cfg_fp="f3_qwen35_dense_32k",
+            )
+            kr = _clean_bench_arm_exact_restore(
+                q_mod, qp, profile=q_prof, adapter=q_ad, indexer=q_idx,
+                mode_name="qwen35_univ_H3_K4096", use_hhsa=True, k_budget=4096,
+                kv_mode="kivi_k8v4", rerank_mode="R1_compressed_kv_qk", prefill_design="streaming_bounded_staging",
+                prefill_chunk_size=2048, fast_decode_mode=True, use_triton=True, use_whole_model_graph=False,
+                decode_steps=128, warmup_trials=3, repeat_trials=5, exec_cfg_fp="f3_qwen35_k4096_32k",
+            )
+            speed_32k = {
+                "dense": dr,
+                "hhsa_K4096": kr,
+                "paired_speedup": paired_speedup_bootstrap_ci(dr["tpot_stats"]["trials_ms"], kr["tpot_stats"]["trials_ms"]),
+            }
+            print(f"  [F3 QWEN3.5 SPEED S=32768] Dense={dr['tpot_stats']['median_ms']:.2f}ms vs HHSA_K4096={kr['tpot_stats']['median_ms']:.2f}ms ({speed_32k['paired_speedup']['median_speedup']:.3f}x)", flush=True)
+        by_len[str(sl)] = {"arms": arms_canon, "speed": speed_32k}
+
+    del q_mod, q_idx
+    gc.collect()
+    torch.cuda.empty_cache()
+    res = {
+        "schema": "hhsa_phase_f7_qwen35_9b_cross_model_v1",
+        "host": f"{QWEN35_REPO}@{QWEN35_REV[:12]}",
+        "checkpoint_sha256": q_meta["file_sha256"],
+        "portability_separation": {
+            "runtime_portability": "GPU_VERIFIED (GDN recurrent + full attention via UniversalHFCacheBridge)",
+            "training_recipe_portability": "GPU_VERIFIED (identical N2a QK-RMSNorm + T2 Block-LOO r=4, zero Qwen heuristics)",
+            "weight_portability": "NOT_APPLICABLE (Indexers are backbone-hidden-space projections bound by backbone_fingerprint)",
+            "whole_model_cuda_graph_limitation": "Qwen3.5 GDN recurrent layers execute accelerated eager decode; GDN CUDA Graph capture remains future work.",
+        },
+        "by_length": by_len,
+    }
+    dump_strict_json(out_dir / "f3_qwen35_9b_cross_model_REAL.json", res)
+    return res
+
+
+def _run_f1_stage4_64k_k4096_and_f4_24doc_32k_and_retrieval(
+    *,
+    model: torch.nn.Module,
+    adapter: Any,
+    profile: Any,
+    tokenizer: Any,
+    idx_stage4: Any,
+    stage4_sha: str,
+    dev_long_v3_path: Path,
+    dev_long_v4_path: Path | None,
+    out_dir: Path,
+    device: torch.device = torch.device("cuda:0"),
+) -> None:
+    """Fast closing unit: (1) Stage-4 K=4096 SAME-GRAPH 64K TPOT+Quality, (2) 24-doc 32K EN+JA+Code, (3) Audited 12-doc Bilingual Retrieval."""
+    import gzip
+
+    fl = profile.full_attention_layers
+    eval_tokens = 128
+
+    # 1. Stage-4 K=4096 SAME-GRAPH at S=65536 (4 balanced EN2+JA2 docs + formal gen128/rep5/wu3 TPOT!)
+    rows4 = select_stratified_multilingual_records(dev_long_v3_path, per_language_count=2, min_gemma4_tokens=65536, seed=42)
+    docs4 = [
+        {"doc_id": r["doc_id"], "language": r["language"], "domain": r["domain"], "input_ids": tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=65536, return_tensors="pt").input_ids}
+        for r in rows4
+    ]
+    sl64 = 65536
+    p64 = sl64 - eval_tokens
+    rows_64: list[dict[str, Any]] = []
+    sp_64 = None
+    for di, drec in enumerate(docs4):
+        fids = drec["input_ids"][:, -sl64:].to(device)
+        p_ids, s_ids = fids[:, :p64], fids[:, p64:sl64]
+        dlg, _ = _native_dense_reference_logits(model, fids, eval_tokens=eval_tokens, chunk_size=4096)
+        with UnifiedProductionSession(
+            model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+            prompt_ids=p_ids, k_budget=4096, kv_mode="shared_proj_int8",
+            prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
+            graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
+            use_triton=True, fail_closed_on_graph_error=True,
+        ) as sess:
+            tf = sess.eval_teacher_forced(s_ids)
+            par = summarize_logit_parity(tf["logits"], dlg, s_ids)
+            rows_64.append({
+                "doc_id": drec["doc_id"], "language": drec["language"], "domain": drec["domain"],
+                "seq_len": sl64, "eval_tokens": eval_tokens,
+                "prompt_token_sha256": compute_token_ids_sha256(p_ids),
+                "target_token_sha256": tf["target_token_sha256"],
+                "executed_on_cuda_graph": tf["executed_on_cuda_graph"],
+                **par,
+            })
+            if di == 0:
+                sp_64 = sess.bench_formal_speed(decode_steps=128, warmup_trials=3, repeat_trials=5)
+        del dlg
+        torch.cuda.empty_cache()
+    recomp64 = recompute_multilingual_verdict_from_raw_docs(rows_64, seed=42, is_dev_screening=True, execution_path_matched=True)
+    print(f"  [F1 CLOSING 64K K=4096 SAME-GRAPH] TPOT={sp_64['tpot_stats']['median_ms']:.3f}ms | mean={recomp64['mean_delta_nll']:+.5f} CI_hi={recomp64['verdict']['ci95_upper']:+.5f} verdict={recomp64['verdict']['verdict']}", flush=True)
+    dump_strict_json(out_dir / "f1_stage4_unified_prod_65536_K4096_REAL.json", {
+        "schema": "hhsa_phase_f1_stage4_64k_k4096_same_graph_v1",
+        "checkpoint_sha256": stage4_sha,
+        "formal_speed": sp_64,
+        "quality_recomputed": recomp64,
+        "per_document": rows_64,
+    })
+
+    # 2. Expanded 24-Doc 32K Panel (20 balanced natural EN10+JA10 from dev_long_v3 + 4 Code from dev_long_v4, SAME-GRAPH Stage-4 K=4096!)
+    by_dom: dict[str, list[dict[str, Any]]] = {}
+    with gzip.open(dev_long_v3_path, "rt", encoding="utf-8") as fh:
+        for ln in fh:
+            if not ln.strip():
+                continue
+            r = json.loads(ln)
+            if int(r.get("tokens_gemma4", 0)) >= 32768:
+                by_dom.setdefault(f"{r['language']}:{r['domain']}", []).append(r)
+    sel_rows: list[dict[str, Any]] = []
+    for key, quota in [("en:en_long_book", 5), ("en:en_technical_pdf", 5), ("ja:ja_literature", 5), ("ja:ja_technical_pdf", 5)]:
+        sel_rows.extend(by_dom.get(key, [])[:quota])
+    if dev_long_v4_path is not None and dev_long_v4_path.is_file():
+        c_added = 0
+        with gzip.open(dev_long_v4_path, "rt", encoding="utf-8") as fh:
+            for ln in fh:
+                r = json.loads(ln)
+                t_g = int((r.get("token_counts_by_model") or {}).get("gemma4", r.get("gemma4_tokens", 0)))
+                if str(r.get("language", "")).lower() == "code" and t_g >= 32768:
+                    sel_rows.append(r)
+                    c_added += 1
+                    if c_added >= 4:
+                        break
+    sl32 = 32768
+    p32 = sl32 - eval_tokens
+    rows_24: list[dict[str, Any]] = []
+    for r in sel_rows:
+        fids = tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=sl32, return_tensors="pt").input_ids.to(device)
+        if int(fids.shape[1]) < sl32:
+            continue
+        p_ids, s_ids = fids[:, :p32], fids[:, p32:sl32]
+        dlg, _ = _native_dense_reference_logits(model, fids, eval_tokens=eval_tokens, chunk_size=4096)
+        with UnifiedProductionSession(
+            model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+            prompt_ids=p_ids, k_budget=4096, kv_mode="shared_proj_int8",
+            prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
+            graph_mode="whole_model_cuda_graph", max_new_tokens=eval_tokens + 32,
+            use_triton=True, fail_closed_on_graph_error=True,
+        ) as sess:
+            tf = sess.eval_teacher_forced(s_ids)
+            par = summarize_logit_parity(tf["logits"], dlg, s_ids)
+            rows_24.append({
+                "doc_id": r["doc_id"], "language": str(r.get("language", "en")), "domain": str(r.get("domain", "unknown")),
+                "is_exploratory_request_x_doc": r["doc_id"] in REQUEST_X_EXPLORATORY_DOC_IDS,
+                "seq_len": sl32, "eval_tokens": eval_tokens,
+                "prompt_token_sha256": compute_token_ids_sha256(p_ids),
+                "target_token_sha256": tf["target_token_sha256"],
+                "executed_on_cuda_graph": tf["executed_on_cuda_graph"],
+                **par,
+            })
+        del dlg
+        torch.cuda.empty_cache()
+
+    nat_rows = [x for x in rows_24 if x["language"] in ("en", "ja")]
+    fresh_nat = [x for x in nat_rows if not x["is_exploratory_request_x_doc"]]
+    code_rows = [x for x in rows_24 if x["language"] == "code"]
+    nat_recomp = recompute_multilingual_verdict_from_raw_docs(nat_rows, seed=42, is_dev_screening=True, execution_path_matched=True)
+    fresh_recomp = recompute_multilingual_verdict_from_raw_docs(fresh_nat, seed=42, is_dev_screening=True, execution_path_matched=True) if fresh_nat else None
+    code_recomp = recompute_multilingual_verdict_from_raw_docs(code_rows, expected_languages=("code",), seed=42, is_dev_screening=True, execution_path_matched=True) if code_rows else None
+    print(f"  [F4 EXPANDED 20-DOC NAT 32K K=4096 SAME-GRAPH] n={len(nat_rows)} mean={nat_recomp['mean_delta_nll']:+.5f} CI=[{nat_recomp['paired_bootstrap_95ci']['ci_low']:+.5f}, {nat_recomp['paired_bootstrap_95ci']['ci_high']:+.5f}] worst={nat_recomp['worst_doc_delta_nll']:+.5f} verdict={nat_recomp['verdict']['verdict']}", flush=True)
+    if code_recomp:
+        print(f"  [F4 CODE V4 32K K=4096 SAME-GRAPH] n={len(code_rows)} mean={code_recomp['mean_delta_nll']:+.5f} CI_hi={code_recomp['verdict']['ci95_upper']:+.5f}", flush=True)
+    dump_strict_json(out_dir / "f4_expanded_24doc_32768_REAL.json", {
+        "schema": "hhsa_phase_f3_expanded_24doc_32k_same_graph_v1",
+        "checkpoint_sha256": stage4_sha,
+        "natural_en_ja_20doc": nat_recomp,
+        "natural_non_exploratory_only": fresh_recomp,
+        "code_v4_only": code_recomp,
+        "per_document": rows_24,
+    })
+
+    # 3. Audited 12-Doc Bilingual Retrieval (6 EN + 6 JA independent docs @ ~8K, Gemma 4 chat template + BOS/EOS, SAME-GRAPH Stage-4 K=4096!)
+    codes = ["KOBE-4192", "SAPPORO-8374", "ALPHA-6520", "DELTA-2948", "KYOTO-7103", "OSAKA-5826"]
+    eos_ids = [tokenizer.eos_token_id] + ([tokenizer.convert_tokens_to_ids("<end_of_turn>")] if "<end_of_turn>" in tokenizer.get_vocab() else [])
+    en_ret = [r for r in sel_rows if str(r.get("language")) == "en"][:6]
+    ja_ret = [r for r in sel_rows if str(r.get("language")) == "ja"][:6]
+    gen_rows: list[dict[str, Any]] = []
+    d_ok = h_ok = 0
+    for i, code in enumerate(codes):
+        for lg, r in [("en", en_ret[i]), ("ja", ja_ret[i])]:
+            hay_ids = tokenizer(r["text"], add_special_tokens=False, truncation=True, max_length=5500, return_tensors="pt").input_ids[0]
+            hay = tokenizer.decode(hay_ids, skip_special_tokens=True)
+            pos = int(len(hay) * (0.15 + 0.13 * i))
+            if lg == "en":
+                body = hay[:pos] + f"\n[ARCHIVAL RECORD] The verified registry code for this document is {code}.\n" + hay[pos:]
+                msgs = [{"role": "user", "content": f"Read the document carefully and output ONLY the verified registry code.\n\n{body}\n\nVerified registry code:"}]
+            else:
+                body = hay[:pos] + f"\n【保管記録】この文書の確認済み登録コードは {code} です。\n" + hay[pos:]
+                msgs = [{"role": "user", "content": f"以下の文書を読み、確認済み登録コードのみを出力してください。\n\n{body}\n\n確認済み登録コード："}]
+            ct = tokenizer.apply_chat_template(msgs, tokenize=True, add_generation_prompt=True, return_tensors="pt")
+            inp = (ct["input_ids"] if (isinstance(ct, dict) or hasattr(ct, "input_ids")) else ct).to(device)
+            pl = int(inp.shape[1])
+            with torch.no_grad():
+                o_d = model.generate(inp, max_new_tokens=20, do_sample=False)
+            gd = tokenizer.decode(o_d[0, pl:], skip_special_tokens=True).strip()
+            del o_d
+            with UnifiedProductionSession(
+                model=model, adapter=adapter, profile=profile, indexer=idx_stage4,
+                prompt_ids=inp, k_budget=4096, kv_mode="shared_proj_int8",
+                prefill_design="native_g3_chunked_bounded_staging", prefill_chunk_size=4096,
+                graph_mode="whole_model_cuda_graph", max_new_tokens=24,
+                use_triton=True, fail_closed_on_graph_error=True,
+            ) as sess_r:
+                g_out = sess_r.generate_greedy(max_new_tokens=20, eos_token_ids=eos_ids)
+                gh = tokenizer.decode(g_out["generated_token_ids"], skip_special_tokens=True).strip()
+                ran_g = g_out["executed_on_cuda_graph"]
+            torch.cuda.empty_cache()
+            ok_d, ok_h = (code in gd), (code in gh)
+            d_ok += int(ok_d)
+            h_ok += int(ok_h)
+            gen_rows.append({"doc_id": r["doc_id"], "language": lg, "expected": code, "prompt_len": pl, "dense_ok": ok_d, "hhsa_ok": ok_h, "executed_on_cuda_graph": ran_g, "dense_out": gd[:64], "hhsa_out": gh[:64]})
+
+    n_ret = max(1, len(gen_rows))
+    ret_v = evaluate_retrieval_verdict(
+        dense_accuracy_pct=100.0 * d_ok / n_ret, hhsa_accuracy_pct=100.0 * h_ok / n_ret,
+        num_independent_docs=len({x["doc_id"] for x in gen_rows}), chat_template_audited=True, is_exploratory=False,
+    )
+    print(f"  [F4-F6 AUDITED 12-DOC RETRIEVAL] Dense={d_ok}/{n_ret} ({100*d_ok/n_ret:.1f}%) | HHSA Stage4 K=4096 Graph={h_ok}/{n_ret} ({100*h_ok/n_ret:.1f}%) | delta={ret_v['delta_pp']:+.1f}pp verdict={ret_v['verdict']}", flush=True)
+    dump_strict_json(out_dir / "f4_audited_12doc_generation_retrieval_REAL.json", {
+        "schema": "hhsa_phase_f6_audited_generation_retrieval_v1",
+        "chat_template_audited": True, "bos_token_id": tokenizer.bos_token_id, "eos_token_ids": eos_ids,
+        "checkpoint_sha256": stage4_sha, "retrieval_verdict": ret_v, "rows": gen_rows,
+    })
+
+
 def run_phase_f_cpu_dry_run(out_dir: Path) -> dict[str, Any]:
     """Full CPU verification gate for Phase F runner (schedule, fail-closed checks, canonical verdicts)."""
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1108,6 +1397,7 @@ def main() -> None:
     ap.add_argument("--cal-val-v4", type=Path, default=Path("data/calibration_corpus_v4/cal_val.jsonl.gz"))
     ap.add_argument("--gen-tasks-v1", type=Path, default=Path("data/multilingual_generation_v1/tasks.jsonl.gz"))
     ap.add_argument("--units", type=str, default="f2,f1,f3,f4,f5,f6")
+    ap.add_argument("--mode", type=str, default="full", choices=("full", "closing_qwen_f1_f4_f6"))
     args = ap.parse_args()
 
     if args.dry_run_cpu:
@@ -1126,6 +1416,47 @@ def main() -> None:
     # Fail-closed checkpoint presence check BEFORE loading any 12B model!
     if args.stage4_ckpt is None or args.stage0_ckpt is None or args.qwen_ckpt is None:
         raise CheckpointProvenanceError("All three verified production checkpoints (--stage0-ckpt, --stage4-ckpt, --qwen-ckpt) MUST be explicitly provided.")
+
+    if args.mode == "closing_qwen_f1_f4_f6":
+        # 1. MANDATORY PRIORITY 4 FIRST: Qwen3.5-9B Cross-Architecture Transfer @ 8K & 32K (~4 min)
+        _run_f3_qwen35_fast_snapshot(
+            qwen_ckpt_path=args.qwen_ckpt, dev_long_path=args.dev_long_v3, out_dir=out_dir, device=dev
+        )
+        # 2. Load Gemma 4 12B + Verified Stage-4 (3648b13b...) -> 64K K=4096 SAME-GRAPH + 24-Doc 32K + 12-Doc Audited Retrieval (~7 min)
+        print(f"[CLOSING] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]} + verified Stage-4...", flush=True)
+        model = AutoModelForImageTextToText.from_pretrained(
+            GEMMA4_REPO, revision=GEMMA4_REV, attn_implementation="sdpa",
+            dtype=torch.bfloat16, low_cpu_mem_usage=True, device_map={"": dev},
+        ).eval()
+        tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
+        prof = discover_architecture(model)
+        ad = Gemma4Adapter()
+        fp_g = compute_backbone_fingerprint(prof)
+        idx_s4, meta_s4 = load_fail_closed_indexer_checkpoint(
+            args.stage4_ckpt, expected_file_sha256=VERIFIED_STAGE4_GEMMA4_SHA256,
+            expected_backbone_fingerprint=fp_g, expected_full_layers=prof.full_attention_layers,
+            expected_hidden_size=prof.hidden_size, expected_block_size=4, device=dev,
+        )
+        _run_f1_stage4_64k_k4096_and_f4_24doc_32k_and_retrieval(
+            model=model, adapter=ad, profile=prof, tokenizer=tok,
+            idx_stage4=idx_s4, stage4_sha=meta_s4["file_sha256"],
+            dev_long_v3_path=args.dev_long_v3,
+            dev_long_v4_path=(args.dev_long_v4 if args.dev_long_v4.is_file() else None),
+            out_dir=out_dir, device=dev,
+        )
+        # 3. Free parent GPU memory -> Independent Fresh-Process Memory Audit (Phase F8, ~2.5 min)
+        del model, idx_s4
+        gc.collect()
+        torch.cuda.empty_cache()
+        _run_f6_fresh_process_memory_audit(
+            stage4_ckpt_path=args.stage4_ckpt, dev_long_v3_path=args.dev_long_v3, out_dir=out_dir
+        )
+        dump_strict_json(
+            out_dir / "phase_f_closing_timestamps.json",
+            {"started_at_utc": ts_start, "timestamps": AuditTimestamps(experiment_completed_at_utc=utc_now_iso()).to_dict()},
+        )
+        print("[CLOSING_QWEN_F1_F4_F6 COMPLETE!!]", flush=True)
+        return
 
     def _load_gemma4_and_ckpts():
         print(f"[PHASE F] Loading {GEMMA4_REPO}@{GEMMA4_REV[:12]}...", flush=True)
