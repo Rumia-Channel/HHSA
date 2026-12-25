@@ -269,6 +269,7 @@ class UnifiedProductionSession:
         max_new_tokens: int = 256,
         use_triton: bool = True,
         dense_graph_variant: str = "packed_q_masked",
+        dense_splitkv_splits: int = 128,
         sparse_splitkv_splits: int = 0,
         follower_to_leader: dict[int, int] | None = None,
         cross_layer_sharing_mode: str = "none",
@@ -278,6 +279,9 @@ class UnifiedProductionSession:
         execution_architecture: str = "B0_hierarchical_r1",
         dense_exception_layers: set[int] | None = None,
         learned_exception_layers: set[int] | None = None,
+        diag_forced_include_blocks: Sequence[int] = (),
+        diag_forced_exclude_blocks: Sequence[int] = (),
+        record_selection_masks: bool = False,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -291,6 +295,9 @@ class UnifiedProductionSession:
         self.execution_architecture = str(execution_architecture)
         self.dense_exception_layers: set[int] = set(int(x) for x in (dense_exception_layers or set()))
         self.learned_exception_layers: set[int] = set(int(x) for x in (learned_exception_layers or set()))
+        self.diag_forced_include_blocks: tuple[int, ...] = tuple(int(x) for x in diag_forced_include_blocks)
+        self.diag_forced_exclude_blocks: tuple[int, ...] = tuple(int(x) for x in diag_forced_exclude_blocks)
+        self.record_selection_masks: bool = bool(record_selection_masks)
         self.prompt_ids = prompt_ids
         self.dev = prompt_ids.device
         self.p_len = int(prompt_ids.shape[1])
@@ -302,11 +309,12 @@ class UnifiedProductionSession:
         self.cand_multiplier = int(cand_multiplier)
         self.graph_mode = graph_mode
         self.max_new_tokens = int(max_new_tokens)
+        self.dense_splitkv_splits = int(dense_splitkv_splits)
         raw_cap = self.p_len + self.max_new_tokens + 64
         _is_stat_req = (requested_scorer == "stat_block_key_mean")
         if dense_graph_variant == "splitkv_effattn_graph" and indexer is None and (not _is_stat_req) and kv_mode == "bf16":
-            # Align capacity to 16 * 128 = 2048 for zero-copy split-KV view [P=128, 1, L, D] with L % 16 == 0!
-            self.max_cap = ((raw_cap + 2047) // 2048) * 2048
+            align_u = 16 * max(128, self.dense_splitkv_splits)
+            self.max_cap = ((raw_cap + align_u - 1) // align_u) * align_u
         else:
             self.max_cap = raw_cap
         self.use_triton = bool(use_triton)
@@ -378,6 +386,7 @@ class UnifiedProductionSession:
             use_triton_fast_decode=self.use_triton,
         )
         self.bk.graph_dense_variant = self.dense_graph_variant
+        self.bk.dense_splitkv_splits = self.dense_splitkv_splits
         self.bk.sparse_splitkv_splits = self.sparse_splitkv_splits
         self.bk.follower_to_leader = dict(self.follower_to_leader)
         self.bk.cross_layer_sharing_mode = self.cross_layer_sharing_mode
@@ -386,6 +395,9 @@ class UnifiedProductionSession:
         self.bk.execution_architecture = self.execution_architecture
         self.bk.dense_exception_layers = set(self.dense_exception_layers)
         self.bk.learned_exception_layers = set(self.learned_exception_layers)
+        self.bk.diag_forced_include_blocks = self.diag_forced_include_blocks
+        self.bk.diag_forced_exclude_blocks = self.diag_forced_exclude_blocks
+        self.bk.record_selection_masks = self.record_selection_masks
         self.bk.graph_dense_bf16_mode = bool(
             (not is_sparse) and self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )

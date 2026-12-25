@@ -541,6 +541,7 @@ class UniversalSparseAttentionBackend:
         self.graph_decode_active: bool = False
         self.graph_dense_bf16_mode: bool = False
         self.graph_dense_variant: str = "packed_q_masked_graph"  # Phase E1/F1 winner: packed_q_masked_graph | repeat_kv_masked_graph | splitk_triton_d512_graph
+        self.dense_splitkv_splits: int = 128                     # Request AJ Track A: sweep P in {32, 64, 128, 256, 512}!
         self.sparse_splitkv_splits: int = 0  # Request AC §6.3: native MQA/GQA sparse Split-KV splits (0 = immutable baseline!)
         self.follower_to_leader: dict[int, int] = {}  # Request AD Track B CSA2 causal cross-layer sharing (leader < follower!)
         self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
@@ -549,7 +550,9 @@ class UniversalSparseAttentionBackend:
         self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH/AI Track B: B0|B1|B1b|B2|B2b|B3|B3b|diag_A1..A3
         self.dense_exception_layers: set[int] = set()                # Request AI Track D: architecture-relative full-retention exceptions
         self.learned_exception_layers: set[int] = set()              # Request AI Track D: hybrid learned-indexer exception layers
-        self.diag_forced_include_blocks: tuple[int, ...] = ()        # Request AI Track D10 DIAGNOSTIC ONLY (forced legal evidence blocks)
+        self.diag_forced_include_blocks: tuple[int, ...] = ()        # Request AI/AJ Track D DIAGNOSTIC ONLY (equal-budget replacement!)
+        self.diag_forced_exclude_blocks: tuple[int, ...] = ()        # Request AJ Track D9/D10 DIAGNOSTIC ONLY (mask blocks to -FLT_MAX!)
+        self.last_executed_top_cb_by_layer: dict[int, torch.Tensor] = {}  # Request AJ Track D actual executed block-ID trace!
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
@@ -884,11 +887,11 @@ class UniversalSparseAttentionBackend:
                 self._graph_dense_pos_grid[cap] = pgrid
 
             if self.graph_dense_variant == "splitkv_effattn_graph" and hkv == 1:
-                # Request AA P2 (Opus Split-KV Dense BF16 for D=512, H_kv=1): fold KV splits into batch dim
-                # so H100 uses 64-128 CTAs instead of 1 CTA (~20 GB/s), merging via exact FP32 LSE!
+                # Request AA/AJ Track A: configurable Split-KV partition P in {32, 64, 128, 256, 512}
+                req_p = max(2, int(self.dense_splitkv_splits))
                 p_splits = 1
-                for cand_p in (128, 64, 32, 16, 8, 4, 2):
-                    if cap % (16 * cand_p) == 0:
+                for cand_p in (req_p, 512, 256, 128, 64, 32, 16, 8, 4, 2):
+                    if cand_p <= req_p and cap % (16 * cand_p) == 0:
                         p_splits = cand_p
                         break
                 if p_splits > 1:
@@ -1020,8 +1023,16 @@ class UniversalSparseAttentionBackend:
                 shared_leader_out=sh_out,
                 sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
                 execution_architecture=self.execution_architecture,
+                diag_forced_include_blocks=self.diag_forced_include_blocks,
+                diag_forced_exclude_blocks=self.diag_forced_exclude_blocks,
                 ledger=self.kernel_ledger,
             )
+            if self.record_selection_masks:
+                buf = self.last_executed_top_cb_by_layer.get(l_idx)
+                if buf is None or buf.shape != _sel_g.shape or buf.dtype != _sel_g.dtype:
+                    buf = torch.empty_like(_sel_g)
+                    self.last_executed_top_cb_by_layer[l_idx] = buf
+                buf.copy_(_sel_g)
             return AttentionOutput(output=out_g, diagnostics={"graph_decode_active": True})
 
         # Determine exact sequence length tk & commit writes to UniversalStaticCache

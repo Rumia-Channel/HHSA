@@ -970,6 +970,8 @@ def zero_sync_graph_safe_hierarchical_decode(
     shared_leader_out: dict[str, torch.Tensor] | None = None,
     sharing_mode: str = "none",
     execution_architecture: str = "B0_hierarchical_r1",
+    diag_forced_include_blocks: tuple[int, ...] = (),
+    diag_forced_exclude_blocks: tuple[int, ...] = (),
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Phase D1 + Request AD Track B True Whole-Model CUDA-Graph-Safe Single-Token Decode.
@@ -1042,6 +1044,15 @@ def zero_sync_graph_safe_hierarchical_decode(
             is_future_blk = blk_ids > self_blk
             is_self_blk = blk_ids == self_blk
             blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+            # Request AJ Track D DIAGNOSTIC ONLY: equal-budget force-include/exclude via score override BEFORE Top-C!
+            if diag_forced_include_blocks or diag_forced_exclude_blocks:
+                blk_sc = blk_sc.clone()
+                for fb in diag_forced_include_blocks:
+                    if 0 <= int(fb) < b_cap:
+                        blk_sc[int(fb)] = 5e8
+                for eb in diag_forced_exclude_blocks:
+                    if 0 <= int(eb) < b_cap:
+                        blk_sc[int(eb)] = -3.4e38
             top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks_b)
         if shared_leader_out is not None:
             shared_leader_out["top_cb"] = top_cb
@@ -1124,6 +1135,14 @@ def zero_sync_graph_safe_hierarchical_decode(
         is_future_blk = blk_ids > self_blk
         is_self_blk = blk_ids == self_blk
         blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+        if diag_forced_include_blocks or diag_forced_exclude_blocks:
+            blk_sc = blk_sc.clone()
+            for fb in diag_forced_include_blocks:
+                if 0 <= int(fb) < b_cap:
+                    blk_sc[int(fb)] = 5e8
+            for eb in diag_forced_exclude_blocks:
+                if 0 <= int(eb) < b_cap:
+                    blk_sc[int(eb)] = -3.4e38
 
         # 2. Fixed-shape candidate Top-K with EXACT deterministic lexicographic tie-breaking (Request AF Track F)!
         c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
