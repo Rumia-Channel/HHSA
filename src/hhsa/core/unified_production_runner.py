@@ -274,6 +274,7 @@ class UnifiedProductionSession:
         cross_layer_sharing_mode: str = "none",
         requested_scorer: str | None = None,
         stat_key_proj_by_layer: dict[int, torch.Tensor] | None = None,
+        stat_query_proj_by_layer: dict[int, torch.Tensor] | None = None,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -283,6 +284,7 @@ class UnifiedProductionSession:
         self.indexer = indexer
         self.requested_scorer = requested_scorer
         self.stat_key_proj_by_layer = {int(k): v for k, v in (stat_key_proj_by_layer or {}).items()}
+        self.stat_query_proj_by_layer = {int(k): v for k, v in (stat_query_proj_by_layer or {}).items()}
         self.prompt_ids = prompt_ids
         self.dev = prompt_ids.device
         self.p_len = int(prompt_ids.shape[1])
@@ -374,6 +376,7 @@ class UnifiedProductionSession:
         self.bk.follower_to_leader = dict(self.follower_to_leader)
         self.bk.cross_layer_sharing_mode = self.cross_layer_sharing_mode
         self.bk.stat_key_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_key_proj_by_layer.items()}
+        self.bk.stat_query_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_query_proj_by_layer.items()}
         self.bk.graph_dense_bf16_mode = bool(
             (not is_sparse) and self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )

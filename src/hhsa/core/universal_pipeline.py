@@ -544,7 +544,8 @@ class UniversalSparseAttentionBackend:
         self.sparse_splitkv_splits: int = 0  # Request AC §6.3: native MQA/GQA sparse Split-KV splits (0 = immutable baseline!)
         self.follower_to_leader: dict[int, int] = {}  # Request AD Track B CSA2 causal cross-layer sharing (leader < follower!)
         self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
-        self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AF Track B/F optional calibration-only PCA [Hkv*D, d_low]
+        self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}    # Request AF/AG calibration B_k [Hkv*D, d_low]
+        self.stat_query_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AG asymmetric A_q [Hkv*D, d_low] (defaults to B_k if omitted!)
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
@@ -967,10 +968,12 @@ class UniversalSparseAttentionBackend:
                     n_rep_s = hq // hkv
                     q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
                     k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
-                    p_mat = self.stat_key_proj_by_layer.get(l_idx)
-                    if p_mat is not None:
-                        q_idx = torch.matmul(q_idx, p_mat)
-                        k_new = torch.matmul(k_new, p_mat)
+                    p_k = self.stat_key_proj_by_layer.get(l_idx)
+                    p_q = self.stat_query_proj_by_layer.get(l_idx, p_k)
+                    if p_q is not None:
+                        q_idx = torch.matmul(q_idx, p_q)
+                    if p_k is not None:
+                        k_new = torch.matmul(k_new, p_k)
                 else:
                     assert self.indexer_module is not None and inputs.hidden_states is not None
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
@@ -1109,8 +1112,10 @@ class UniversalSparseAttentionBackend:
                     n_rep_s = hq // hkv
                     q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
                     k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
+                    p_q_e = self.stat_query_proj_by_layer.get(l_idx, p_mat_e)
+                    if p_q_e is not None:
+                        q_idx = torch.matmul(q_idx, p_q_e)
                     if p_mat_e is not None:
-                        q_idx = torch.matmul(q_idx, p_mat_e)
                         k_new = torch.matmul(k_new, p_mat_e)
                     ic.append_keys(l_idx, k_new)
                 elif prof is not None:

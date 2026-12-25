@@ -85,10 +85,21 @@ def collect_authoritative_session_memory_mib(
     backend: Any,
     indexer: Any | None,
     device: torch.device,
-    graph_pool_delta_mib: float | str = "NOT_MEASURED",
+    allocator_reserved_delta_mib: float | str = "NOT_MEASURED",
+    cuda_graph_private_pool_mib: float | str = "NOT_MEASURED",
+    graph_pool_delta_mib: float | str | None = None,
     recon_summary_tensors: list[torch.Tensor] | None = None,
 ) -> dict[str, Any]:
-    """Collect deduplicated memory breakdown across ALL 11 P0-2.6 required buckets (in MiB)."""
+    """Collect deduplicated memory breakdown across ALL 11 P0-2.6 / AG-2.5 required buckets (in MiB).
+
+    P0-2.5 Fix: Strictly separates signed `allocator_reserved_delta_mib` (which may be negative when
+    transient prefill segments shrink) from nonnegative physical `cuda_graph_private_pool_mib`
+    (kept 'NOT_MEASURED' unless a verified nonnegative driver-level pool ownership probe is supplied!).
+    """
+    if graph_pool_delta_mib is not None and allocator_reserved_delta_mib == "NOT_MEASURED":
+        allocator_reserved_delta_mib = graph_pool_delta_mib
+    if isinstance(cuda_graph_private_pool_mib, (int, float)) and float(cuda_graph_private_pool_mib) < 0.0:
+        raise ValueError(f"Physical cuda_graph_private_pool_mib must be nonnegative, got {cuda_graph_private_pool_mib}")
     seen: set[tuple[int, int]] = set()
     to_mib = lambda b: round(float(b) / (1024**2), 3)
 
@@ -108,10 +119,13 @@ def collect_authoritative_session_memory_mib(
     native_kv_b = _unique_tensor_bytes(native_kv_tensors, seen)
     comp_kv_b = _unique_tensor_bytes(comp_kv_tensors, seen)
 
-    # 3. Indexer / selector weights (learned Indexer OR calibration PCA key projections!)
+    # 3. Indexer / selector weights (learned Indexer OR calibration PCA/asymmetric Q&K projections!)
     idx_w_tensors = list(indexer.parameters()) + list(indexer.buffers()) if indexer is not None else []
-    if backend is not None and isinstance(getattr(backend, "stat_key_proj_by_layer", None), dict):
-        idx_w_tensors.extend(_collect_obj_tensors(backend.stat_key_proj_by_layer))
+    if backend is not None:
+        for attr in ("stat_key_proj_by_layer", "stat_query_proj_by_layer"):
+            mp = getattr(backend, attr, None)
+            if isinstance(mp, dict):
+                idx_w_tensors.extend(_collect_obj_tensors(mp))
     idx_w_b = _unique_tensor_bytes(idx_w_tensors, seen)
 
     # 4. Indexer persistent state (`UniversalIncrementalBlockIndexerCache` slots!)
@@ -158,7 +172,9 @@ def collect_authoritative_session_memory_mib(
         "reconstruction_summaries_mib": to_mib(recon_b),
         "selection_workspace_mib": to_mib(ws_b),
         "temporary_allocations_mib": to_mib(temp_b),
-        "cuda_graph_pool_delta_mib": graph_pool_delta_mib,
+        "allocator_reserved_delta_mib": allocator_reserved_delta_mib,
+        "cuda_graph_private_pool_mib": cuda_graph_private_pool_mib,
+        "cuda_graph_pool_delta_mib": cuda_graph_private_pool_mib,  # Never negative!
         "total_hhsa_dedup_resident_mib": total_dedup_mib,
         "peak_allocated_mib": peak_alloc,
         "peak_reserved_mib": peak_res,

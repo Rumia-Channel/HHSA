@@ -1,0 +1,618 @@
+{
+  "elapsed_s": 51.04,
+  "track_a_asymmetric_theory_and_counterexamples": {
+    "asymmetric_theorem_verification": {
+      "eckart_young_lower_bound": 0.34,
+      "P2_key_pca_score_mse": 566.270284,
+      "P5_query_cov_weighted_mse": 0.346273,
+      "P6_asymmetric_whitened_qk_svd_mse": 0.34042,
+      "p6_matches_eckart_young_bound": true,
+      "p2_over_p6_error_ratio": 1663.4
+    },
+    "margin_recall_guarantee_verified": true,
+    "proxy_counterexamples_proven": 7,
+    "proxy_counterexamples_total": 7,
+    "proxy_counterexamples": [
+      {
+        "id": 1,
+        "pair": "key_recon_vs_query_recon",
+        "proven": true,
+        "evidence": "Key PCA achieves 0.99 key variance but misses orthogonal query subspace (score_err P2=566.27 vs P6=0.3404)"
+      },
+      {
+        "id": 2,
+        "pair": "query_recon_vs_score_error",
+        "proven": true,
+        "evidence": "High-variance query dir with zero key energy has huge query recon error but 0 attention score contribution."
+      },
+      {
+        "id": 3,
+        "pair": "score_error_vs_candidate_ranking",
+        "proven": true,
+        "evidence": "Uniform shift +100 has MSE=10000 with 0 rank error; +-0.6 perturbation has MSE=0.24 but flips top rank!"
+      },
+      {
+        "id": 4,
+        "pair": "ranking_error_vs_candidate_recall",
+        "proven": true,
+        "evidence": "Swapping ranks 1<->2 causes 100% Top-1 inversion yet preserves 100% Top-2 candidate recall for local R1!"
+      },
+      {
+        "id": 5,
+        "pair": "candidate_recall_vs_output_l2",
+        "proven": true,
+        "evidence": "Dropping a 0.01-mass token with ||v||=100 yields 10x larger output L2 than dropping a 0.09-mass token with ||v||=1 (proven in AF Track A CE4)."
+      },
+      {
+        "id": 6,
+        "pair": "output_l2_vs_downstream_nll",
+        "proven": true,
+        "evidence": "L2 error orthogonal to W_O/LM-head has 0 \u0394NLL; 3.3x smaller L2 aligned with gold logit direction adds >2.0 NLL (AF Track A CE9)."
+      },
+      {
+        "id": 7,
+        "pair": "downstream_nll_vs_retrieval_em",
+        "proven": true,
+        "evidence": "Proven empirically on Gemma 4 12B in AF: E_stat_2L improved 32K NLL (-0.188) yet 4L/1L retrieval degraded when a single distractor ID beat the gold ID on 1 token!"
+      }
+    ]
+  },
+  "gemma4_12b_tracks_b_c_e_f": {
+    "backbone": "Gemma4-12B",
+    "meta": {
+      "H_q": 16,
+      "H_kv": 1,
+      "D": 512,
+      "d_tot": 512,
+      "layers": [
+        5,
+        29,
+        47
+      ],
+      "n_cal": 2,
+      "n_eval": 2,
+      "K": 128,
+      "C": 256
+    },
+    "effective_rank_by_layer": {
+      "5": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 43.86,
+          "rank_90pct": 140,
+          "rank_95pct": 195,
+          "rank_99pct": 319
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.5,
+          "rank_90pct": 2,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      },
+      "29": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 56.9,
+          "rank_90pct": 120,
+          "rank_95pct": 196,
+          "rank_99pct": 348
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.72,
+          "rank_90pct": 2,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      },
+      "47": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 28.17,
+          "rank_90pct": 98,
+          "rank_95pct": 153,
+          "rank_99pct": 288
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.29,
+          "rank_90pct": 1,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      }
+    },
+    "track_b_methods_d128": {
+      "P0_raw_key_mean": {
+        "mean_rel_l2": 0.273116,
+        "mean_score_corr": 0.999962,
+        "mean_cand_recall_vs_C3b": 0.994792,
+        "fit_cpu_ms": 1.45,
+        "block_bytes_int8_aligned": 528
+      },
+      "P1_random_proj": {
+        "mean_rel_l2": 0.373832,
+        "mean_score_corr": 0.75456,
+        "mean_cand_recall_vs_C3b": 0.578125,
+        "fit_cpu_ms": 5.41,
+        "block_bytes_int8_aligned": 144
+      },
+      "P2_key_pca": {
+        "mean_rel_l2": 0.309995,
+        "mean_score_corr": 0.973827,
+        "mean_cand_recall_vs_C3b": 0.859375,
+        "fit_cpu_ms": 302.8,
+        "block_bytes_int8_aligned": 144
+      },
+      "P3_query_pca": {
+        "mean_rel_l2": 0.31859,
+        "mean_score_corr": 0.774619,
+        "mean_cand_recall_vs_C3b": 0.6875,
+        "fit_cpu_ms": 17.12,
+        "block_bytes_int8_aligned": 144
+      },
+      "P4_joint_qk_pca": {
+        "mean_rel_l2": 0.302748,
+        "mean_score_corr": 0.984282,
+        "mean_cand_recall_vs_C3b": 0.888021,
+        "fit_cpu_ms": 89.97,
+        "block_bytes_int8_aligned": 144
+      },
+      "P5_query_cov_weighted": {
+        "mean_rel_l2": 0.30178,
+        "mean_score_corr": 0.983318,
+        "mean_cand_recall_vs_C3b": 0.880208,
+        "fit_cpu_ms": 169.45,
+        "block_bytes_int8_aligned": 144
+      },
+      "P6_asymmetric_whitened_qk_svd": {
+        "mean_rel_l2": 0.302673,
+        "mean_score_corr": 0.983821,
+        "mean_cand_recall_vs_C3b": 0.888021,
+        "fit_cpu_ms": 471.58,
+        "block_bytes_int8_aligned": 144
+      },
+      "P7_supervised_lowrank_reg": {
+        "mean_rel_l2": 0.30238,
+        "mean_score_corr": 0.984102,
+        "mean_cand_recall_vs_C3b": 0.885417,
+        "fit_cpu_ms": 458.34,
+        "block_bytes_int8_aligned": 144
+      },
+      "P8_learned_indexer_d128": {
+        "mean_rel_l2": 0.299318,
+        "block_bytes_int8_aligned": 144
+      },
+      "P9_pca128_plus_learned_resid": {
+        "mean_rel_l2": 0.277267,
+        "block_bytes_int8_aligned": 288
+      }
+    },
+    "track_b_rank_sweep": {
+      "32": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.344911,
+          "mean_score_corr": 0.911758,
+          "mean_cand_recall_vs_C3b": 0.716146
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.310897,
+          "mean_score_corr": 0.956772,
+          "mean_cand_recall_vs_C3b": 0.828125
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.305859,
+          "mean_score_corr": 0.955987,
+          "mean_cand_recall_vs_C3b": 0.854167
+        }
+      },
+      "64": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.318409,
+          "mean_score_corr": 0.956473,
+          "mean_cand_recall_vs_C3b": 0.794271
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.300252,
+          "mean_score_corr": 0.971991,
+          "mean_cand_recall_vs_C3b": 0.854167
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.298868,
+          "mean_score_corr": 0.97172,
+          "mean_cand_recall_vs_C3b": 0.861979
+        }
+      },
+      "96": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.311524,
+          "mean_score_corr": 0.96913,
+          "mean_cand_recall_vs_C3b": 0.833333
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.301918,
+          "mean_score_corr": 0.98014,
+          "mean_cand_recall_vs_C3b": 0.869792
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.302142,
+          "mean_score_corr": 0.980159,
+          "mean_cand_recall_vs_C3b": 0.877604
+        }
+      },
+      "128": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.309995,
+          "mean_score_corr": 0.973827,
+          "mean_cand_recall_vs_C3b": 0.859375
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.302748,
+          "mean_score_corr": 0.984282,
+          "mean_cand_recall_vs_C3b": 0.888021
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.302673,
+          "mean_score_corr": 0.983821,
+          "mean_cand_recall_vs_C3b": 0.888021
+        }
+      },
+      "192": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.299495,
+          "mean_score_corr": 0.985253,
+          "mean_cand_recall_vs_C3b": 0.877604
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.297806,
+          "mean_score_corr": 0.989944,
+          "mean_cand_recall_vs_C3b": 0.901042
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.294682,
+          "mean_score_corr": 0.989668,
+          "mean_cand_recall_vs_C3b": 0.908854
+        }
+      },
+      "256": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.285279,
+          "mean_score_corr": 0.991025,
+          "mean_cand_recall_vs_C3b": 0.908854
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.294444,
+          "mean_score_corr": 0.993124,
+          "mean_cand_recall_vs_C3b": 0.929688
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.293198,
+          "mean_score_corr": 0.99281,
+          "mean_cand_recall_vs_C3b": 0.934896
+        }
+      }
+    },
+    "track_b_adaptive_layer_dim_fixed_budget": {
+      "allocated_ranks_by_layer": {
+        "5": 128,
+        "29": 176,
+        "47": 80
+      },
+      "total_rank_budget": 384,
+      "mean_rel_l2": 0.306389,
+      "mean_score_corr": 0.970173,
+      "mean_cand_recall_vs_C3b": 0.841146
+    },
+    "track_c_calibration_data_efficiency": {
+      "n_cal_records_1": {
+        "mean_rel_l2": 0.287839,
+        "mean_score_corr": 0.972736,
+        "mean_cand_recall_vs_C3b": 0.838542,
+        "mean_cos_principal_angle_vs_full_cal": 0.84927
+      },
+      "n_cal_records_2": {
+        "mean_rel_l2": 0.309995,
+        "mean_score_corr": 0.973827,
+        "mean_cand_recall_vs_C3b": 0.859375,
+        "mean_cos_principal_angle_vs_full_cal": 1.0
+      }
+    },
+    "track_e_calibration_only_transfer_matrix": {
+      "5": {
+        "5": 1.0,
+        "29": 0.2734,
+        "47": 0.1953
+      },
+      "29": {
+        "29": 1.0,
+        "47": 0.1875
+      },
+      "47": {
+        "47": 1.0
+      }
+    },
+    "track_f_native_qk_residual_pilot": {
+      "layer_tested": 29,
+      "residual_rank": 16,
+      "extra_params": 20480,
+      "pure_pca128_oos_rel_l2": 0.311639,
+      "pca128_plus_native_qk_residual_oos_rel_l2": 0.305137,
+      "dimensional_incompatibility_note": "Hidden-state Indexer projects [H_model -> 128] whereas PCA operates on post-RoPE native Q/K [512 -> 128]. Directly copying PCA matrices into hidden-state Indexer weights is dimensionally invalid; valid routes are (1) Native-QK low-rank residual adapter (tested here), or (2) pre-RoPE composite W_k_backbone @ B_pca."
+    }
+  },
+  "qwen35_9b_tracks_b_c_e_f": {
+    "backbone": "Qwen3.5-9B",
+    "meta": {
+      "H_q": 16,
+      "H_kv": 4,
+      "D": 256,
+      "d_tot": 1024,
+      "layers": [
+        3,
+        19,
+        31
+      ],
+      "n_cal": 2,
+      "n_eval": 2,
+      "K": 128,
+      "C": 256
+    },
+    "effective_rank_by_layer": {
+      "3": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 18.79,
+          "rank_90pct": 73,
+          "rank_95pct": 153,
+          "rank_99pct": 408
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.77,
+          "rank_90pct": 2,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      },
+      "19": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 37.47,
+          "rank_90pct": 92,
+          "rank_95pct": 163,
+          "rank_99pct": 374
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.85,
+          "rank_90pct": 2,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      },
+      "31": {
+        "K_block_mean": {
+          "effective_rank_exp_H": 27.14,
+          "rank_90pct": 77,
+          "rank_95pct": 147,
+          "rank_99pct": 367
+        },
+        "Q_grouped_mean": {
+          "effective_rank_exp_H": 1.68,
+          "rank_90pct": 2,
+          "rank_95pct": 2,
+          "rank_99pct": 2
+        }
+      }
+    },
+    "track_b_methods_d128": {
+      "P0_raw_key_mean": {
+        "mean_rel_l2": 0.202309,
+        "mean_score_corr": 0.99999,
+        "mean_cand_recall_vs_C3b": 0.997396,
+        "fit_cpu_ms": 1.79,
+        "block_bytes_int8_aligned": 1040
+      },
+      "P1_random_proj": {
+        "mean_rel_l2": 0.250245,
+        "mean_score_corr": 0.830263,
+        "mean_cand_recall_vs_C3b": 0.578125,
+        "fit_cpu_ms": 10.22,
+        "block_bytes_int8_aligned": 144
+      },
+      "P2_key_pca": {
+        "mean_rel_l2": 0.202907,
+        "mean_score_corr": 0.987008,
+        "mean_cand_recall_vs_C3b": 0.893229,
+        "fit_cpu_ms": 1056.28,
+        "block_bytes_int8_aligned": 144
+      },
+      "P3_query_pca": {
+        "mean_rel_l2": 0.408399,
+        "mean_score_corr": 0.702459,
+        "mean_cand_recall_vs_C3b": 0.424479,
+        "fit_cpu_ms": 59.69,
+        "block_bytes_int8_aligned": 144
+      },
+      "P4_joint_qk_pca": {
+        "mean_rel_l2": 0.202772,
+        "mean_score_corr": 0.988827,
+        "mean_cand_recall_vs_C3b": 0.901042,
+        "fit_cpu_ms": 444.3,
+        "block_bytes_int8_aligned": 144
+      },
+      "P5_query_cov_weighted": {
+        "mean_rel_l2": 0.201653,
+        "mean_score_corr": 0.98755,
+        "mean_cand_recall_vs_C3b": 0.895833,
+        "fit_cpu_ms": 963.31,
+        "block_bytes_int8_aligned": 144
+      },
+      "P6_asymmetric_whitened_qk_svd": {
+        "mean_rel_l2": 0.200565,
+        "mean_score_corr": 0.989768,
+        "mean_cand_recall_vs_C3b": 0.90625,
+        "fit_cpu_ms": 2754.57,
+        "block_bytes_int8_aligned": 144
+      },
+      "P7_supervised_lowrank_reg": {
+        "mean_rel_l2": 0.201468,
+        "mean_score_corr": 0.9897,
+        "mean_cand_recall_vs_C3b": 0.908854,
+        "fit_cpu_ms": 2691.91,
+        "block_bytes_int8_aligned": 144
+      },
+      "P8_learned_indexer_d128": {
+        "mean_rel_l2": 0.36908,
+        "block_bytes_int8_aligned": 144
+      },
+      "P9_pca128_plus_learned_resid": {
+        "mean_rel_l2": 0.202799,
+        "block_bytes_int8_aligned": 288
+      }
+    },
+    "track_b_rank_sweep": {
+      "32": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.209005,
+          "mean_score_corr": 0.955817,
+          "mean_cand_recall_vs_C3b": 0.804688
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.204769,
+          "mean_score_corr": 0.95463,
+          "mean_cand_recall_vs_C3b": 0.807292
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.200913,
+          "mean_score_corr": 0.959996,
+          "mean_cand_recall_vs_C3b": 0.825521
+        }
+      },
+      "64": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.206518,
+          "mean_score_corr": 0.974849,
+          "mean_cand_recall_vs_C3b": 0.846354
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.202854,
+          "mean_score_corr": 0.97583,
+          "mean_cand_recall_vs_C3b": 0.851562
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.202666,
+          "mean_score_corr": 0.978167,
+          "mean_cand_recall_vs_C3b": 0.848958
+        }
+      },
+      "96": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.2028,
+          "mean_score_corr": 0.982507,
+          "mean_cand_recall_vs_C3b": 0.875
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.203361,
+          "mean_score_corr": 0.985393,
+          "mean_cand_recall_vs_C3b": 0.885417
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.198768,
+          "mean_score_corr": 0.986012,
+          "mean_cand_recall_vs_C3b": 0.890625
+        }
+      },
+      "128": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.202907,
+          "mean_score_corr": 0.987008,
+          "mean_cand_recall_vs_C3b": 0.893229
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.202772,
+          "mean_score_corr": 0.988827,
+          "mean_cand_recall_vs_C3b": 0.901042
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.200565,
+          "mean_score_corr": 0.989768,
+          "mean_cand_recall_vs_C3b": 0.90625
+        }
+      },
+      "192": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.203458,
+          "mean_score_corr": 0.992152,
+          "mean_cand_recall_vs_C3b": 0.924479
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.203791,
+          "mean_score_corr": 0.994297,
+          "mean_cand_recall_vs_C3b": 0.932292
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.203315,
+          "mean_score_corr": 0.99445,
+          "mean_cand_recall_vs_C3b": 0.929688
+        }
+      },
+      "256": {
+        "P2_key_pca": {
+          "mean_rel_l2": 0.203087,
+          "mean_score_corr": 0.994476,
+          "mean_cand_recall_vs_C3b": 0.921875
+        },
+        "P4_joint_qk_pca": {
+          "mean_rel_l2": 0.203352,
+          "mean_score_corr": 0.996053,
+          "mean_cand_recall_vs_C3b": 0.934896
+        },
+        "P6_asymmetric_whitened_qk_svd": {
+          "mean_rel_l2": 0.203,
+          "mean_score_corr": 0.996017,
+          "mean_cand_recall_vs_C3b": 0.932292
+        }
+      }
+    },
+    "track_b_adaptive_layer_dim_fixed_budget": {
+      "allocated_ranks_by_layer": {
+        "3": 80,
+        "19": 176,
+        "31": 128
+      },
+      "total_rank_budget": 384,
+      "mean_rel_l2": 0.202879,
+      "mean_score_corr": 0.986321,
+      "mean_cand_recall_vs_C3b": 0.895833
+    },
+    "track_c_calibration_data_efficiency": {
+      "n_cal_records_1": {
+        "mean_rel_l2": 0.203138,
+        "mean_score_corr": 0.956673,
+        "mean_cand_recall_vs_C3b": 0.838542,
+        "mean_cos_principal_angle_vs_full_cal": 0.849625
+      },
+      "n_cal_records_2": {
+        "mean_rel_l2": 0.202907,
+        "mean_score_corr": 0.987008,
+        "mean_cand_recall_vs_C3b": 0.893229,
+        "mean_cos_principal_angle_vs_full_cal": 1.0
+      }
+    },
+    "track_e_calibration_only_transfer_matrix": {
+      "3": {
+        "3": 1.0,
+        "19": 0.4062,
+        "31": 0.5625
+      },
+      "19": {
+        "19": 1.0,
+        "31": 0.5859
+      },
+      "31": {
+        "31": 1.0
+      }
+    },
+    "track_f_native_qk_residual_pilot": {
+      "layer_tested": 19,
+      "residual_rank": 16,
+      "extra_params": 36864,
+      "pure_pca128_oos_rel_l2": 0.227507,
+      "pca128_plus_native_qk_residual_oos_rel_l2": 0.232118,
+      "dimensional_incompatibility_note": "Hidden-state Indexer projects [H_model -> 128] whereas PCA operates on post-RoPE native Q/K [1024 -> 128]. Directly copying PCA matrices into hidden-state Indexer weights is dimensionally invalid; valid routes are (1) Native-QK low-rank residual adapter (tested here), or (2) pre-RoPE composite W_k_backbone @ B_pca."
+    }
+  }
+}

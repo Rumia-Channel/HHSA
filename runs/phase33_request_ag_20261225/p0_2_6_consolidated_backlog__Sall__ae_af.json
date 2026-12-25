@@ -1,0 +1,60 @@
+{
+  "schema": "hhsa_consolidated_ae_af_backlog_v1",
+  "total_items": 9,
+  "items": [
+    {
+      "id": "AE-2.6 / AF-2.5",
+      "item": "Process-scoped NVML VRAM measurement inside container",
+      "status": "BLOCKED",
+      "reason": "Container lacks host PID namespace mapping in nvidia-smi compute-apps; peak_allocated & peak_reserved GPU_VERIFIED."
+    },
+    {
+      "id": "AF-2.1",
+      "item": "Outlier code doc v4_45d6fc8b causal mechanism & LODO sensitivity",
+      "status": "COMPLETE",
+      "reason": "LODO sensitivity + paired selector CIs computed on CPU; matched Dense/FullRet-INT8/K-sweep/window interventions scheduled in AG P1/P2."
+    },
+    {
+      "id": "AF-2.2",
+      "item": "Retrieval denominator reconciliation & two_hop adequate generation length",
+      "status": "PARTIAL",
+      "reason": "Denominators reconciled (17/18=94.44% -5.56pp; 17/21=80.95% -4.76pp); two_hop max_new_tokens=128 re-run scheduled in AG P1."
+    },
+    {
+      "id": "AF-2.3",
+      "item": "Qwen3.5 active-region checksum trace across 24/24 GDN layers & 2 KIVI rollovers",
+      "status": "PARTIAL",
+      "reason": "Found exact br._conv_states / br._recurrent_states attributes & inactive tail explanation; live H100 step-by-step trace scheduled in AG P1."
+    },
+    {
+      "id": "AF-P4",
+      "item": "Genuine multi-request whole-model batched HHSA (B=2,4,8) CUDA Graph",
+      "status": "PARTIAL",
+      "reason": "AF P4 relabeled SYNTHETIC_KERNEL_SCREENING_ONLY; genuine multi-request CPU contract & B=1 reference parity implemented in AG Track G; whole-model GPU graph remains future work."
+    },
+    {
+      "id": "AE-Goal2",
+      "item": "B=1 Gemma 4 12B decode faster than B2 Split-KV Dense at 32K/64K",
+      "status": "INCONCLUSIVE",
+      "reason": "At B=1 MQA H_kv=1, 64K Dense KV is only 1.07 GiB (0.32ms HBM3); Goal 2 crossover requires B>=4 or S>=128K or higher-H_kv GQA with fused Triton kernel."
+    },
+    {
+      "id": "AF-128K",
+      "item": "128K context evaluation on H100",
+      "status": "NOT_RUN",
+      "reason": "Deferred to keep Request AF/AG compute strictly within $2.00-$3.50 caps."
+    },
+    {
+      "id": "AF-QwenFLA",
+      "item": "Qwen3.5-9B with flash-linear-attention + causal-conv1d + CUDA Graph",
+      "status": "NOT_RUN",
+      "reason": "Default GPU container lacks compiled flash-linear-attention wheel; deferred to dedicated kernel build."
+    },
+    {
+      "id": "AE-TrackE",
+      "item": "Unconfounded large-scale production Indexer training (4K->16K->32K)",
+      "status": "BLOCKED",
+      "reason": "Explicitly reserved for external production compute services per \u00a70."
+    }
+  ]
+}
