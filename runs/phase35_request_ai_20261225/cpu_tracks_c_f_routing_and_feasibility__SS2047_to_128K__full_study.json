@@ -1,0 +1,353 @@
+{
+  "elapsed_s": 4.71,
+  "track_c_gemma4": {
+    "backbone": "Gemma4-12B",
+    "exact_c0_vs_c1_match_rate": 1.0,
+    "exact_c0_vs_c2_set_match_rate": 1.0,
+    "C0_exact_lexicographic_rel_l2": 0.302914,
+    "C1_topk_sorted_rel_l2": 0.302914,
+    "C2_topk_unsorted_rel_l2": 0.302914,
+    "C4_calibrated_threshold_bounded_bucket": {
+      "mean_rel_l2": 0.312301,
+      "mean_raw_selected_tokens": 262.7,
+      "min_max_raw_tokens": [
+        208,
+        320
+      ],
+      "overflow_count": 0,
+      "underflow_count": 0,
+      "mean_assigned_bucket": 426.7,
+      "cuda_graph_verdict": "Threshold variable count requires host sync or dynamic bucket dispatch; exact Top-C on static CUDA Graph has fixed shape and 0 sync overhead."
+    }
+  },
+  "track_c_qwen35": {
+    "backbone": "Qwen3.5-9B",
+    "exact_c0_vs_c1_match_rate": 1.0,
+    "exact_c0_vs_c2_set_match_rate": 1.0,
+    "C0_exact_lexicographic_rel_l2": 0.201626,
+    "C1_topk_sorted_rel_l2": 0.201626,
+    "C2_topk_unsorted_rel_l2": 0.201626,
+    "C4_calibrated_threshold_bounded_bucket": {
+      "mean_rel_l2": 0.202948,
+      "mean_raw_selected_tokens": 253.3,
+      "min_max_raw_tokens": [
+        200,
+        300
+      ],
+      "overflow_count": 0,
+      "underflow_count": 0,
+      "mean_assigned_bucket": 384.0,
+      "cuda_graph_verdict": "Threshold variable count requires host sync or dynamic bucket dispatch; exact Top-C on static CUDA Graph has fixed shape and 0 sync overhead."
+    }
+  },
+  "track_f_feasibility_regions": {
+    "formula": "Speedup > 1.0 requires (B * S * kv_bytes_per_tok) / HBM_BW > routing_and_dequant_overhead_per_layer (~0.14ms on H100).",
+    "recommended_future_conventional_gqa_backbone": {
+      "model": "Qwen2.5-14B-Instruct or Llama-3.1-8B-Instruct",
+      "reason": "32-48 ALL-global GQA-8 layers (H_kv=8, D=128, 4096 B/tok BF16 -> 8.6-12.9 GiB KV at 64K B=1, 34-51 GiB at B=4!), cleanly testing HHSA where global KV bandwidth dominates decode instead of an 8-layer MQA-1 hybrid."
+    },
+    "models": [
+      {
+        "name": "Gemma 4 12B Unified (MQA-1)",
+        "weight_gb": 24.0,
+        "n_global": 8,
+        "n_local": 40,
+        "H_q": 16,
+        "H_kv": 1,
+        "D": 512,
+        "kv_bytes_tok_bf16": 2048,
+        "crossover_B_times_S_tokens": 229004,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 0.54,
+            "analytical_speedup_hhsa_vs_dense": 0.884,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 1.07,
+            "analytical_speedup_hhsa_vs_dense": 0.903,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 2.15,
+            "analytical_speedup_hhsa_vs_dense": 0.942,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 2.15,
+            "analytical_speedup_hhsa_vs_dense": 0.94,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 1.017,
+            "feasible_gt_1_05x": false
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 8.59,
+            "analytical_speedup_hhsa_vs_dense": 1.169,
+            "feasible_gt_1_05x": true
+          }
+        }
+      },
+      {
+        "name": "Qwen3.5-9B Hybrid (GQA-4)",
+        "weight_gb": 18.0,
+        "n_global": 8,
+        "n_local": 24,
+        "H_q": 16,
+        "H_kv": 4,
+        "D": 256,
+        "kv_bytes_tok_bf16": 4096,
+        "crossover_B_times_S_tokens": 114502,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 1.07,
+            "analytical_speedup_hhsa_vs_dense": 0.876,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 2.15,
+            "analytical_speedup_hhsa_vs_dense": 0.925,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 1.023,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 1.019,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 8.59,
+            "analytical_speedup_hhsa_vs_dense": 1.215,
+            "feasible_gt_1_05x": true
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 17.18,
+            "analytical_speedup_hhsa_vs_dense": 1.598,
+            "feasible_gt_1_05x": true
+          }
+        }
+      },
+      {
+        "name": "Gemma 4 E2B Edge (MQA-1)",
+        "weight_gb": 5.0,
+        "n_global": 6,
+        "n_local": 29,
+        "H_q": 8,
+        "H_kv": 1,
+        "D": 256,
+        "kv_bytes_tok_bf16": 1024,
+        "crossover_B_times_S_tokens": 458008,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 0.2,
+            "analytical_speedup_hhsa_vs_dense": 0.665,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 0.4,
+            "analytical_speedup_hhsa_vs_dense": 0.691,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 0.81,
+            "analytical_speedup_hhsa_vs_dense": 0.742,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 0.81,
+            "analytical_speedup_hhsa_vs_dense": 0.741,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 1.61,
+            "analytical_speedup_hhsa_vs_dense": 0.843,
+            "feasible_gt_1_05x": false
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 3.22,
+            "analytical_speedup_hhsa_vs_dense": 1.045,
+            "feasible_gt_1_05x": false
+          }
+        }
+      },
+      {
+        "name": "Gemma 4 26B-A4B MoE (GQA-2)",
+        "weight_gb": 8.0,
+        "n_global": 8,
+        "n_local": 22,
+        "H_q": 16,
+        "H_kv": 2,
+        "D": 512,
+        "kv_bytes_tok_bf16": 4096,
+        "crossover_B_times_S_tokens": 114502,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 1.07,
+            "analytical_speedup_hhsa_vs_dense": 0.77,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 2.15,
+            "analytical_speedup_hhsa_vs_dense": 0.861,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 1.043,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 1.034,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 8.59,
+            "analytical_speedup_hhsa_vs_dense": 1.396,
+            "feasible_gt_1_05x": true
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 17.18,
+            "analytical_speedup_hhsa_vs_dense": 2.095,
+            "feasible_gt_1_05x": true
+          }
+        }
+      },
+      {
+        "name": "LFM2.5-8B-A1B MoE (GQA-8)",
+        "weight_gb": 3.0,
+        "n_global": 6,
+        "n_local": 18,
+        "H_q": 32,
+        "H_kv": 8,
+        "D": 128,
+        "kv_bytes_tok_bf16": 4096,
+        "crossover_B_times_S_tokens": 114502,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 0.81,
+            "analytical_speedup_hhsa_vs_dense": 0.652,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 1.61,
+            "analytical_speedup_hhsa_vs_dense": 0.79,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 3.22,
+            "analytical_speedup_hhsa_vs_dense": 1.065,
+            "feasible_gt_1_05x": true
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 3.22,
+            "analytical_speedup_hhsa_vs_dense": 1.052,
+            "feasible_gt_1_05x": true
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 6.44,
+            "analytical_speedup_hhsa_vs_dense": 1.596,
+            "feasible_gt_1_05x": true
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 12.88,
+            "analytical_speedup_hhsa_vs_dense": 2.641,
+            "feasible_gt_1_05x": true
+          }
+        }
+      },
+      {
+        "name": "Llama-3.1-8B / Qwen2.5-14B (GQA-8)",
+        "weight_gb": 16.0,
+        "n_global": 32,
+        "n_local": 0,
+        "H_q": 32,
+        "H_kv": 8,
+        "D": 128,
+        "kv_bytes_tok_bf16": 4096,
+        "crossover_B_times_S_tokens": 114502,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 4.29,
+            "analytical_speedup_hhsa_vs_dense": 0.652,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 8.59,
+            "analytical_speedup_hhsa_vs_dense": 0.79,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 17.18,
+            "analytical_speedup_hhsa_vs_dense": 1.065,
+            "feasible_gt_1_05x": true
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 17.18,
+            "analytical_speedup_hhsa_vs_dense": 1.052,
+            "feasible_gt_1_05x": true
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 34.36,
+            "analytical_speedup_hhsa_vs_dense": 1.596,
+            "feasible_gt_1_05x": true
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 68.72,
+            "analytical_speedup_hhsa_vs_dense": 2.641,
+            "feasible_gt_1_05x": true
+          }
+        }
+      },
+      {
+        "name": "Conventional 70B (GQA-8)",
+        "weight_gb": 140.0,
+        "n_global": 80,
+        "n_local": 0,
+        "H_q": 64,
+        "H_kv": 8,
+        "D": 128,
+        "kv_bytes_tok_bf16": 4096,
+        "crossover_B_times_S_tokens": 114502,
+        "grid": {
+          "B1_S32K": {
+            "dense_kv_gb": 10.74,
+            "analytical_speedup_hhsa_vs_dense": 0.848,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S64K": {
+            "dense_kv_gb": 21.47,
+            "analytical_speedup_hhsa_vs_dense": 0.908,
+            "feasible_gt_1_05x": false
+          },
+          "B1_S128K": {
+            "dense_kv_gb": 42.95,
+            "analytical_speedup_hhsa_vs_dense": 1.029,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S32K": {
+            "dense_kv_gb": 42.95,
+            "analytical_speedup_hhsa_vs_dense": 1.023,
+            "feasible_gt_1_05x": false
+          },
+          "B4_S64K": {
+            "dense_kv_gb": 85.9,
+            "analytical_speedup_hhsa_vs_dense": 1.263,
+            "feasible_gt_1_05x": true
+          },
+          "B8_S64K": {
+            "dense_kv_gb": 171.8,
+            "analytical_speedup_hhsa_vs_dense": 1.73,
+            "feasible_gt_1_05x": true
+          }
+        }
+      }
+    ]
+  }
+}

@@ -196,7 +196,10 @@ def _attention_forward(
 
 def _guard_text_forward(_model: nn.Module, args: tuple, kwargs: dict) -> None:
     cache_arg = kwargs.get("cache") or kwargs.get("past_key_values")
-    is_graph_decode = bool(cache_arg is not None and getattr(cache_arg, "graph_capture_device_pos", None) is not None)
+    is_graph_decode = bool(
+        (cache_arg is not None and getattr(cache_arg, "graph_capture_device_pos", None) is not None)
+        or getattr(_model, "_hhsa_allow_explicit_position_ids", False)
+    )
     unsupported = (
         "attention_mask", "pixel_values", "pixel_values_videos",
         "input_features", "input_features_mask",

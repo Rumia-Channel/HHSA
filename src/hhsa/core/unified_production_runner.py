@@ -276,6 +276,8 @@ class UnifiedProductionSession:
         stat_key_proj_by_layer: dict[int, torch.Tensor] | None = None,
         stat_query_proj_by_layer: dict[int, torch.Tensor] | None = None,
         execution_architecture: str = "B0_hierarchical_r1",
+        dense_exception_layers: set[int] | None = None,
+        learned_exception_layers: set[int] | None = None,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -287,6 +289,8 @@ class UnifiedProductionSession:
         self.stat_key_proj_by_layer = {int(k): v for k, v in (stat_key_proj_by_layer or {}).items()}
         self.stat_query_proj_by_layer = {int(k): v for k, v in (stat_query_proj_by_layer or {}).items()}
         self.execution_architecture = str(execution_architecture)
+        self.dense_exception_layers: set[int] = set(int(x) for x in (dense_exception_layers or set()))
+        self.learned_exception_layers: set[int] = set(int(x) for x in (learned_exception_layers or set()))
         self.prompt_ids = prompt_ids
         self.dev = prompt_ids.device
         self.p_len = int(prompt_ids.shape[1])
@@ -366,7 +370,7 @@ class UnifiedProductionSession:
             block_size=4,
             max_seq_len=self.max_cap,
             requested_scorer=eff_scorer,  # type: ignore[arg-type]
-            indexer_module=self.indexer if (is_sparse and not _is_stat) else None,
+            indexer_module=self.indexer if (is_sparse and ((not _is_stat) or bool(self.learned_exception_layers))) else None,
             indexer_cache_precision="int8",
             rerank_mode=self.rerank_mode if is_sparse else "none",
             candidate_multiplier=self.cand_multiplier,
@@ -380,6 +384,8 @@ class UnifiedProductionSession:
         self.bk.stat_key_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_key_proj_by_layer.items()}
         self.bk.stat_query_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_query_proj_by_layer.items()}
         self.bk.execution_architecture = self.execution_architecture
+        self.bk.dense_exception_layers = set(self.dense_exception_layers)
+        self.bk.learned_exception_layers = set(self.learned_exception_layers)
         self.bk.graph_dense_bf16_mode = bool(
             (not is_sparse) and self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )

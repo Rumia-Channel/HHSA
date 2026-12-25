@@ -46,13 +46,18 @@ class KernelInvocationLedger:
     triton_int8_block_score_calls: int = 0
     pytorch_block_score_fallback_calls: int = 0
     triton_kivi_int8_fused_gather_norm_rope_r1_calls: int = 0
+    triton_kivi_int8_gather_only_no_r1_calls: int = 0
     triton_kivi_int4_fused_gather_norm_rope_r1_calls: int = 0
     triton_shared_proj_norm_rope_r1_calls: int = 0
     pytorch_kv_reconstruct_fallback_calls: int = 0
     pytorch_dual_kv_gather_calls: int = 0
     pytorch_lexicographic_topk_calls: int = 0
     pytorch_sdpa_sparse_attn_calls: int = 0
+    triton_b2b_direct_block_id_gather_calls: int = 0
     triton_b3_fused_selected_block_attn_calls: int = 0
+    triton_b3b_tensorcore_block_id_attn_calls: int = 0
+    r1_score_computations: int = 0
+    secondary_kv_gather_calls: int = 0
 
     def to_dict(self) -> dict[str, int]:
         return asdict(self)
@@ -200,8 +205,11 @@ if _TRITON_AVAILABLE:
         D: tl.constexpr,
         HALF_D: tl.constexpr,
         scaling,
+        COMPUTE_R1: tl.constexpr = True,
     ):
-        """Fused K2+K3+K4 INT8 kernel reading live GPU `quant_len_ptr` (CUDA-Graph-safe, zero p_c HBM allocation!)."""
+        """Fused K2+K3(+K4) INT8 kernel reading live GPU `quant_len_ptr` (CUDA-Graph-safe!).
+        Request AI P0-2.1: When `COMPUTE_R1=False`, Triton compiles away 100% of query loads, R1 dots, and r1_out stores!
+        """
         c_idx = tl.program_id(0)
         if c_idx >= C:
             return
@@ -252,13 +260,15 @@ if _TRITON_AVAILABLE:
             tl.store(k_out_ptr + out_base + d_lo, k_lo)
             tl.store(k_out_ptr + out_base + d_hi, k_hi)
 
-            for r_i in range(N_REP):
-                h_q = h_kv * N_REP + r_i
-                q_lo = tl.load(q_ptr + h_q * D + d_lo).to(tl.float32)
-                q_hi = tl.load(q_ptr + h_q * D + d_hi).to(tl.float32)
-                score_acc += (tl.sum(q_lo * k_lo, axis=0) + tl.sum(q_hi * k_hi, axis=0)) * scaling
+            if COMPUTE_R1:
+                for r_i in range(N_REP):
+                    h_q = h_kv * N_REP + r_i
+                    q_lo = tl.load(q_ptr + h_q * D + d_lo).to(tl.float32)
+                    q_hi = tl.load(q_ptr + h_q * D + d_hi).to(tl.float32)
+                    score_acc += (tl.sum(q_lo * k_lo, axis=0) + tl.sum(q_hi * k_hi, axis=0)) * scaling
 
-        tl.store(r1_out_ptr + c_idx, score_acc / Hq)
+        if COMPUTE_R1:
+            tl.store(r1_out_ptr + c_idx, score_acc / Hq)
 
     @triton.jit
     def _triton_kivi_int4_fused_gather_norm_rope_r1_kernel(
@@ -440,8 +450,11 @@ class StaticHierarchicalWorkspace:
     block_ids_buf: torch.Tensor     # [max_blocks_cap] int64
     sink_offsets: torch.Tensor      # [max_sink] int64
     recent_offsets: torch.Tensor    # [max_recent] int64
-    b3_o_part: torch.Tensor | None = None    # [64, Hq_max, D] fp32 static scratch for B3 fused Triton Split-KV
-    b3_lse_part: torch.Tensor | None = None  # [64, Hq_max] fp32 static scratch for B3 fused Triton Split-KV
+    b3_o_part: torch.Tensor | None = None    # [64, Hq_max, D] fp32 static scratch for B3/B3b fused Triton Split-KV
+    b3_lse_part: torch.Tensor | None = None  # [64, Hq_max] fp32 static scratch for B3/B3b fused Triton Split-KV
+    b2b_valid_buf: torch.Tensor | None = None    # [max_candidates] uint8 static scratch for B2b genuine block-ID
+    diag_out_buf: torch.Tensor | None = None     # [1, Hq, 1, D] static scratch for Track A diag_A1 bypass
+    diag_top_cb_buf: torch.Tensor | None = None  # [max_candidates] int64 static precomputed block IDs for diag_A2
 
     @classmethod
     def allocate(
@@ -475,6 +488,9 @@ class StaticHierarchicalWorkspace:
             recent_offsets=torch.arange(int(max_recent), device=dev, dtype=torch.long),
             b3_o_part=torch.zeros((64, int(num_q_heads), int(head_dim)), device=dev, dtype=torch.float32),
             b3_lse_part=torch.zeros((64, int(num_q_heads)), device=dev, dtype=torch.float32),
+            b2b_valid_buf=torch.ones((int(max_candidates),), device=dev, dtype=torch.uint8),
+            diag_out_buf=torch.zeros((1, int(num_q_heads), 1, int(head_dim)), device=dev, dtype=dtype),
+            diag_top_cb_buf=torch.arange(int(max_candidates), device=dev, dtype=torch.long),
         )
 
     def bytes_allocated(self) -> int:
@@ -503,6 +519,7 @@ def _reconstruct_candidates_and_r1(
     rerank_mode: str,
     use_triton: bool,
     ledger: KernelInvocationLedger | None,
+    compute_r1: bool = True,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Single-pass candidate gather + dequant + RMSNorm + RoPE + FP32 R1 scoring (reuses k_buf, v_buf for SDPA!)."""
     _b, hq, _tq, d = q.shape
@@ -531,9 +548,10 @@ def _reconstruct_candidates_and_r1(
             and int(scache_obj.config.sink_tokens) > 0
             and int(scache_obj.config.bits) in (4, 8)
         ):
-            qf_2d = q[0, :, 0, :].float().contiguous()
             knw_f = k_norm_weight.float().contiguous()
             if int(scache_obj.config.bits) == 8:
+                # Request AI P0-2.1: When compute_r1=False, skip FP32 q conversion & compile away ALL R1 loads/dots/stores!
+                qf_arg = q[0, :, 0, :].float().contiguous() if compute_r1 else q[0, :, 0, :]
                 _triton_kivi_int8_fused_gather_norm_rope_r1_kernel[(c_fixed,)](
                     scache_obj.sink_p,
                     scache_obj.quant_p_q,
@@ -544,7 +562,7 @@ def _reconstruct_candidates_and_r1(
                     knw_f,
                     cos_h.contiguous(),
                     sin_h.contiguous(),
-                    qf_2d,
+                    qf_arg,
                     k_buf,
                     v_buf,
                     r1_buf,
@@ -559,10 +577,16 @@ def _reconstruct_candidates_and_r1(
                     D=d,
                     HALF_D=d // 2,
                     scaling=float(scaling),
+                    COMPUTE_R1=bool(compute_r1),
                 )
                 if ledger is not None:
-                    ledger.triton_kivi_int8_fused_gather_norm_rope_r1_calls += 1
+                    if compute_r1:
+                        ledger.triton_kivi_int8_fused_gather_norm_rope_r1_calls += 1
+                        ledger.r1_score_computations += 1
+                    else:
+                        ledger.triton_kivi_int8_gather_only_no_r1_calls += 1
             else:
+                qf_2d = q[0, :, 0, :].float().contiguous()
                 _triton_kivi_int4_fused_gather_norm_rope_r1_kernel[(c_fixed,)](
                     scache_obj.sink_p,
                     scache_obj.quant_p_q,
@@ -969,6 +993,97 @@ def zero_sync_graph_safe_hierarchical_decode(
     rec_start_dev = (tk_dev - rec_n).clamp_min(0)  # [1] int64
     k_eff = int(k_budget)
 
+    # =========================================================================
+    # REQUEST AI TRACK A — DIAGNOSTIC LOWER-BOUND CONTROLS (Attribution ONLY!)
+    # =========================================================================
+    if execution_architecture == "diag_A1_global_attn_bypass":
+        assert workspace.diag_out_buf is not None
+        return workspace.diag_out_buf, workspace.diag_top_cb_buf[:1] if workspace.diag_top_cb_buf is not None else device_pos
+
+    if execution_architecture == "diag_A3_prereconstructed_kv_attn":
+        c_t = max(k_eff, int(round(max(1.0, float(candidate_multiplier)) * k_eff)))
+        k_pre = workspace.k_cand[:, :, :c_t, :]
+        v_pre = workspace.v_cand[:, :, :c_t, :]
+        if int(sparse_splitkv_splits) > 1:
+            out_a3 = native_sparse_splitkv_attention(q, k_pre, v_pre, scaling=float(scaling), p_splits=int(sparse_splitkv_splits))
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out_a3 = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), k_pre, v_pre, scale=float(scaling)).view(1, hq, 1, d)
+        else:
+            out_a3 = F.scaled_dot_product_attention(q, k_pre, v_pre, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out_a3, workspace.diag_top_cb_buf[:c_t] if workspace.diag_top_cb_buf is not None else device_pos
+
+    # =========================================================================
+    # REQUEST AI P0-2.2 & TRACK B — GENUINE BLOCK-ID DIRECT EXECUTION (`B2b`, `B3b`, `diag_A2`)
+    # ZERO `coarse_raw`, ZERO `raw_pos`, ZERO `cand_pos`, ZERO `torch.cat`, ZERO `R1`!
+    # =========================================================================
+    if execution_architecture in ("B2b_genuine_block_id_direct", "B3b_tensorcore_block_id_triton", "diag_A2_precomputed_selection") and spec.kind == "shared_projection_kv":
+        from hhsa.kernels.fused_direct_block_attention import (
+            fused_b3b_tensorcore_block_id_splitkv_attention,
+            genuine_block_id_gather_no_r1,
+        )
+        c_mult_b = max(1.0, float(candidate_multiplier))
+        c_target_b = max(k_eff, int(round(c_mult_b * k_eff)))
+        c_blocks_b = min(b_cap, max(1, (c_target_b + r - 1) // r))
+
+        if execution_architecture == "diag_A2_precomputed_selection":
+            assert workspace.diag_top_cb_buf is not None
+            top_cb = workspace.diag_top_cb_buf[:c_blocks_b]
+        elif shared_leader_in is not None and sharing_mode == "shared_candidates_local_r1":
+            top_cb = shared_leader_in["top_cb"]
+        else:
+            raw_blk_sc = score_int8_block_indexer_fast(
+                inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
+                out_buf=workspace.block_scores_buf, ledger=ledger,
+            )
+            self_blk = torch.div(device_pos, r, rounding_mode="floor")
+            blk_ids = workspace.block_ids_buf[:b_cap]
+            is_future_blk = blk_ids > self_blk
+            is_self_blk = blk_ids == self_blk
+            blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+            top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks_b)
+        if shared_leader_out is not None:
+            shared_leader_out["top_cb"] = top_cb
+
+        scache_obj = active_static.get_shared_proj_cache(l_idx)
+        assert k_norm_weight is not None and cos_h is not None and sin_h is not None
+        if execution_architecture == "B3b_tensorcore_block_id_triton":
+            out_b3b, used_tc = fused_b3b_tensorcore_block_id_splitkv_attention(
+                q=q, scache_obj=scache_obj, top_cb=top_cb, device_pos=device_pos,
+                k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=float(scaling),
+                block_size=r, sink_tokens=sink_n, recent_tokens=rec_n,
+                p_splits=max(16, int(sparse_splitkv_splits) or 32),
+                o_part_buf=workspace.b3_o_part, lse_part_buf=workspace.b3_lse_part, use_triton=use_triton,
+            )
+            if ledger is not None:
+                if used_tc:
+                    ledger.triton_b3b_tensorcore_block_id_attn_calls += 1
+                else:
+                    ledger.pytorch_sdpa_sparse_attn_calls += 1
+            return out_b3b, top_cb
+
+        assert workspace.b2b_valid_buf is not None
+        k_buf, v_buf, val_b2b, used_g = genuine_block_id_gather_no_r1(
+            scache_obj=scache_obj, top_cb=top_cb, device_pos=device_pos,
+            k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h,
+            block_size=r, sink_tokens=sink_n, recent_tokens=rec_n,
+            k_out_buf=workspace.k_cand, v_out_buf=workspace.v_cand, valid_out_buf=workspace.b2b_valid_buf,
+            use_triton=use_triton,
+        )
+        if ledger is not None and used_g:
+            ledger.triton_b2b_direct_block_id_gather_calls += 1
+        sv_b2b = val_b2b.view(1, 1, 1, -1)
+        if int(sparse_splitkv_splits) > 1:
+            out_b2b = native_sparse_splitkv_attention(q, k_buf, v_buf, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sv_b2b)
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out_b2b = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), k_buf, v_buf, attn_mask=sv_b2b, scale=float(scaling)).view(1, hq, 1, d)
+        else:
+            out_b2b = F.scaled_dot_product_attention(q, k_buf, v_buf, attn_mask=sv_b2b, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out_b2b, top_cb
+
     # CSA2 L1 Follower fast path: reuse leader's final selected K token positions directly!
     if shared_leader_in is not None and sharing_mode == "shared_final_tokens":
         sel_pos = shared_leader_in["sel_pos"]
@@ -1031,8 +1146,8 @@ def zero_sync_graph_safe_hierarchical_decode(
         cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
         c_fixed = int(cand_pos.numel())
 
-    # Request AH Track B: B1 Direct Candidate / B2 Direct Block-Sparse / B3 Fused Selected-Block Triton (CUDA-Graph-safe!)
-    if execution_architecture in ("B1_direct_candidate_attn", "B2_direct_block_sparse", "B3_fused_selected_block_triton"):
+    # Request AH/AI Track B: B1 (unused-R1 ref) vs B1b (TRUE no-R1!) / B2 / B3 (CUDA-Graph-safe!)
+    if execution_architecture in ("B1_direct_candidate_attn", "B1b_true_no_r1_direct_candidate", "B2_direct_block_sparse", "B3_fused_selected_block_triton"):
         sv = valid_slot.view(1, 1, 1, -1)
         if shared_leader_out is not None:
             shared_leader_out["cand_pos"] = cand_pos
@@ -1056,10 +1171,12 @@ def zero_sync_graph_safe_hierarchical_decode(
                 else:
                     ledger.pytorch_sdpa_sparse_attn_calls += 1
             return out, cand_pos
+        # P0-2.1: Preserve original B1 as immutable ref (`compute_r1=True`); B1b truly eliminates R1 (`compute_r1=False`)!
+        do_r1_flag = (execution_architecture != "B1b_true_no_r1_direct_candidate")
         k_buf, v_buf, _ = _reconstruct_candidates_and_r1(
             q=q, l_idx=l_idx, cand_pos=cand_pos, active_static=active_static, workspace=workspace,
             k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=scaling,
-            rerank_mode="none", use_triton=use_triton, ledger=ledger,
+            rerank_mode="none", use_triton=use_triton, ledger=ledger, compute_r1=do_r1_flag,
         )
         if int(sparse_splitkv_splits) > 1:
             out = native_sparse_splitkv_attention(q, k_buf, v_buf, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sv)
@@ -1089,6 +1206,8 @@ def zero_sync_graph_safe_hierarchical_decode(
     # 5. Sparse Attention over selected K_eff slots (masking any invalid slots if tk < k_eff)
     k_sel = k_buf[:, :, sel_local, :]
     v_sel = v_buf[:, :, sel_local, :]
+    if ledger is not None:
+        ledger.secondary_kv_gather_calls += 1
     sel_valid = valid_slot[sel_local].view(1, 1, 1, -1)
 
     if shared_leader_out is not None:

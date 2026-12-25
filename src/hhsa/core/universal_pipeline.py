@@ -546,7 +546,10 @@ class UniversalSparseAttentionBackend:
         self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
         self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}    # Request AF/AG calibration B_k [Hkv*D, d_low]
         self.stat_query_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AG asymmetric A_q [Hkv*D, d_low] (defaults to B_k if omitted!)
-        self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH Track B: B0 | B1 | B2 | B3
+        self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH/AI Track B: B0|B1|B1b|B2|B2b|B3|B3b|diag_A1..A3
+        self.dense_exception_layers: set[int] = set()                # Request AI Track D: architecture-relative full-retention exceptions
+        self.learned_exception_layers: set[int] = set()              # Request AI Track D: hybrid learned-indexer exception layers
+        self.diag_forced_include_blocks: tuple[int, ...] = ()        # Request AI Track D10 DIAGNOSTIC ONLY (forced legal evidence blocks)
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
@@ -602,11 +605,11 @@ class UniversalSparseAttentionBackend:
         return self.policy.kv_precision_by_layer.get(layer_idx, "bf16").lower()
 
     def _active_indexer_layers(self) -> tuple[int, ...]:
-        """Request AF Track C — Genuine leader-only allocation (physically releases unused follower Indexer state!)."""
+        """Request AF/AI Track C/D — Genuine leader-only allocation (+ any hybrid learned exception layers!)."""
         fl = tuple(int(l) for l in self.profile.full_attention_layers)
         if self.follower_to_leader and self.cross_layer_sharing_mode != "none":
             followers = set(int(f) for f in self.follower_to_leader.keys())
-            leaders = tuple(l for l in fl if l not in followers)
+            leaders = tuple(l for l in fl if (l not in followers) or (l in self.learned_exception_layers))
             if leaders:
                 return leaders
         return fl
@@ -954,18 +957,19 @@ class UniversalSparseAttentionBackend:
                 scache = active_static.get_shared_proj_cache(l_idx)
                 scache.append_shared_proj_token_graph_safe(inputs.shared_proj_p)
             ic = self._inc_indexer_caches[inputs.request_id]
+            # Request AI Track A: diag_A1/A2/A3 skip online projection & indexer append to isolate exact lower bounds!
+            _skip_online_sel = self.execution_architecture in ("diag_A1_global_attn_bypass", "diag_A2_precomputed_selection", "diag_A3_prereconstructed_kv_attn")
+            _use_learned_this_layer = (not _is_stat_scorer) or (l_idx in self.learned_exception_layers and self.indexer_module is not None and inputs.hidden_states is not None)
             sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
-            leader_for_me = self.follower_to_leader.get(l_idx) if sharing_active else None
-            if leader_for_me is not None:
-                if leader_for_me >= l_idx:
+            leader_for_me = self.follower_to_leader.get(l_idx) if (sharing_active and l_idx not in self.learned_exception_layers and l_idx not in self.dense_exception_layers) else None
+            if _skip_online_sel or (leader_for_me is not None):
+                if (not _skip_online_sel) and leader_for_me is not None and leader_for_me >= l_idx:
                     raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
-                # Follower skips ALL scoring & cache append AND owns ZERO Indexer cache memory!
                 q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
-                sh_in = self._shared_leader_state[leader_for_me]
+                sh_in = None if _skip_online_sel else self._shared_leader_state[leader_for_me]
                 sh_out = None
             else:
-                if _is_stat_scorer:
-                    # Request AF Track F: ZERO-PARAMETER C3b OR Calibration-Only Key-Space PCA (native MQA/GQA!)
+                if not _use_learned_this_layer:
                     n_rep_s = hq // hkv
                     q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
                     k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
@@ -983,8 +987,8 @@ class UniversalSparseAttentionBackend:
                 sh_in = None
                 sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
 
-            k_budget_g = int(self.policy.k_per_layer.get(l_idx, 512))
-            c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+            k_budget_g = int(self.max_seq_len) if (l_idx in self.dense_exception_layers) else int(self.policy.k_per_layer.get(l_idx, 512))
+            c_m = 1.0 if (l_idx in self.dense_exception_layers) else self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
             max_c_cap = max(k_budget_g, int(math.ceil(c_m * k_budget_g)) + self.block_size * 2) + 32
             ws_key = (hkv, d, max_c_cap)
             ws = self._static_workspaces.get(ws_key)
@@ -1260,8 +1264,8 @@ class UniversalSparseAttentionBackend:
                         ic = self._get_or_alloc_inc_cache(inputs.request_id, d_idx=eff_d_idx, tk=tk, batch_size=b, device=q.device)
                         if l_idx in ic._slots:
                             t_stat0 = _pf_time.perf_counter()
-                            if _is_stat_scorer:
-                                # Request AF Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
+                            if _is_stat_scorer and (l_idx not in self.learned_exception_layers):
+                                # Request AF/AI Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
                                 k_flat = k_in.transpose(1, 2).reshape(b, tq, hkv * d)
                                 for c0 in range(0, tq, 4096):
                                     kc = k_flat[:, c0 : c0 + 4096, :].float()
@@ -1438,8 +1442,8 @@ class UniversalSparseAttentionBackend:
                         ic = self._get_or_alloc_inc_cache(inputs.request_id, d_idx=eff_d_idx, tk=tk, batch_size=b, device=q.device)
                         if l_idx in ic._slots:
                             t_stat0 = _pf_time.perf_counter()
-                            if _is_stat_scorer:
-                                # Request AF Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
+                            if _is_stat_scorer and (l_idx not in self.learned_exception_layers):
+                                # Request AF/AI Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
                                 k_flat = k_in.transpose(1, 2).reshape(b, tq, hkv * d)
                                 for c0 in range(0, tq, 4096):
                                     kc = k_flat[:, c0 : c0 + 4096, :].float()
