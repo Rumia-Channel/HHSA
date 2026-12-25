@@ -1,0 +1,356 @@
+{
+  "arm": "B_learned_4L_CSA2",
+  "allocated_indexer_slots": 4,
+  "formal_speed": {
+    "decode_steps": 128,
+    "warmup_trials": 3,
+    "repeat_trials": 5,
+    "prefill_ms": 3789.579,
+    "tpot_stats": {
+      "n": 5,
+      "trials_ms": [
+        19.785,
+        19.787,
+        19.787,
+        19.786,
+        19.788
+      ],
+      "mean_ms": 19.787,
+      "median_ms": 19.787,
+      "std_ms": 0.001,
+      "iqr_ms": 0.001,
+      "min_ms": 19.785,
+      "max_ms": 19.788
+    },
+    "exact_reset_token_determinism_all_trials": true,
+    "exact_reset_tokens_verified_count": 128,
+    "exact_reset_max_final_logit_diff": 0.0,
+    "graph_captured": true,
+    "graph_replays_executed": 1024,
+    "forbidden_fallback_calls": 0,
+    "capture_kernel_invocation_ledger": {
+      "triton_int8_block_score_calls": 12,
+      "pytorch_block_score_fallback_calls": 0,
+      "triton_kivi_int8_fused_gather_norm_rope_r1_calls": 24,
+      "triton_kivi_int4_fused_gather_norm_rope_r1_calls": 0,
+      "triton_shared_proj_norm_rope_r1_calls": 0,
+      "pytorch_kv_reconstruct_fallback_calls": 0,
+      "pytorch_dual_kv_gather_calls": 0,
+      "pytorch_lexicographic_topk_calls": 24,
+      "pytorch_sdpa_sparse_attn_calls": 24
+    },
+    "kernel_invocation_ledger": {
+      "triton_int8_block_score_calls": 12,
+      "pytorch_block_score_fallback_calls": 0,
+      "triton_kivi_int8_fused_gather_norm_rope_r1_calls": 24,
+      "triton_kivi_int4_fused_gather_norm_rope_r1_calls": 0,
+      "triton_shared_proj_norm_rope_r1_calls": 0,
+      "pytorch_kv_reconstruct_fallback_calls": 0,
+      "pytorch_dual_kv_gather_calls": 0,
+      "pytorch_lexicographic_topk_calls": 24,
+      "pytorch_sdpa_sparse_attn_calls": 24
+    },
+    "formal_speed_verdict_met": true,
+    "canonical_config_sha256": null
+  },
+  "continuous_e2e": {
+    "measurement_type": "continuous_single_request_e2e",
+    "is_warm": true,
+    "prompt_tokens": 32768,
+    "decode_tokens": 128,
+    "ttft_wall_ms": 3742.645,
+    "ttft_cuda_ms": 3742.45,
+    "decode_rest_wall_ms": 2521.869,
+    "decode_rest_cuda_ms": 2521.89,
+    "tpot_wall_ms": 19.8572,
+    "tpot_cuda_ms": 19.8574,
+    "total_e2e_wall_ms": 6264.514,
+    "total_e2e_cuda_ms": 6264.34,
+    "e2e_output_tok_per_s": 20.433
+  },
+  "memory_p0_2_5": {
+    "schema": "hhsa_authoritative_memory_v1",
+    "deduplicated_by_storage_ptr": true,
+    "native_kv_mib": 320.0,
+    "compressed_kv_payload_and_meta_mib": 145.861,
+    "total_kv_mib": 465.861,
+    "indexer_weights_mib": 30.0,
+    "indexer_persistent_state_mib": 4.155,
+    "shared_candidate_state_mib": 0.274,
+    "reconstruction_summaries_mib": 0.0,
+    "selection_workspace_mib": 8.189,
+    "temporary_allocations_mib": 64.438,
+    "allocator_reserved_delta_mib": -980.0,
+    "cuda_graph_private_pool_mib": "NOT_MEASURED",
+    "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+    "total_hhsa_dedup_resident_mib": 572.918,
+    "peak_allocated_mib": 25018.55,
+    "peak_reserved_mib": 25288.0,
+    "device_nvml_used_mib": 26074.8,
+    "process_nvml_used_mib": "NOT_MEASURED"
+  },
+  "clean_6doc_32k_nll": {
+    "all6_ci": {
+      "mean": -0.22963,
+      "ci95_lo": -0.633208,
+      "ci95_hi": -0.00597,
+      "worst": 0.022232
+    },
+    "lodo_no_45d6_ci": {
+      "mean": -0.029458,
+      "ci95_lo": -0.064161,
+      "ci95_hi": 0.005693,
+      "worst": 0.022232
+    },
+    "per_doc": [
+      {
+        "doc_id": "v4_3a527517874bcf8e9fb2e726",
+        "language": "code",
+        "nll": 1.04224,
+        "delta_nll": -0.067007
+      },
+      {
+        "doc_id": "v4_45d6fc8bb13ca3e00a0a23c6",
+        "language": "code",
+        "nll": 2.721525,
+        "delta_nll": -1.230488
+      },
+      {
+        "doc_id": "v4_dcffd594cbe45d894902fbee",
+        "language": "en",
+        "nll": 0.518297,
+        "delta_nll": 0.022232
+      },
+      {
+        "doc_id": "v4_51656dd396461a5f552df3a2",
+        "language": "en",
+        "nll": 1.577094,
+        "delta_nll": -0.059495
+      },
+      {
+        "doc_id": "v4_d0d54458c2b1e72b6a0775f2",
+        "language": "ja",
+        "nll": 2.968725,
+        "delta_nll": 0.021749
+      },
+      {
+        "doc_id": "v4_46ddde169abdfb4013632cd4",
+        "language": "ja",
+        "nll": 3.559163,
+        "delta_nll": -0.064768
+      }
+    ]
+  },
+  "unseen_cf_and_2hop_128tok": {
+    "aggregate": {
+      "n_tasks": 9,
+      "all_canon_em": 0.6667,
+      "all_id_rec": 0.6667,
+      "non_2hop_canon_em": 1.0,
+      "two_hop_128tok_canon_em": 0.0,
+      "two_hop_128tok_id_rec": 0.0
+    },
+    "per_task": [
+      {
+        "task_id": "S4096_near_id_late",
+        "category": "near_identical_distractor",
+        "expected": "VAL_40402",
+        "generated": "VAL_40402",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": true,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_40402",
+          "unique_ids_found": [
+            "VAL_40402"
+          ]
+        }
+      },
+      {
+        "task_id": "S4096_two_hop",
+        "category": "two_hop_reasoning",
+        "expected": "ANS_33406",
+        "generated": "To find the final value, we follow the two-step link starting from NODE_406A:\n\n1.  **First Link:** Locate `[LINK] NODE_406A` in the document. It is found in \u00a7 7.44 (a)(1) as: `[LINK] NODE_406A -> NODE_406B`. This indicates that NODE_406A points to **NODE_406B**.\n2.  **Second Step:** Locate the value assigned to `NODE_406B`. In the document, under \u00a7 ",
+        "stop_reason": "max_new_tokens",
+        "scores": {
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "conflicting_identifier": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": false,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "2.  **Second Step:** Locate the value assigned to `NODE_406B`. I",
+          "unique_ids_found": [
+            "NODE_406A",
+            "NODE_406B"
+          ]
+        }
+      },
+      {
+        "task_id": "S16384_near_id_late",
+        "category": "near_identical_distractor",
+        "expected": "VAL_41632",
+        "generated": "VAL_41632",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": true,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_41632",
+          "unique_ids_found": [
+            "VAL_41632"
+          ]
+        }
+      },
+      {
+        "task_id": "S16384_two_hop",
+        "category": "two_hop_reasoning",
+        "expected": "ANS_34636",
+        "generated": "To find the final value, I will follow the two-step link starting from NODE_1636A:\n\n1.  **Identify the first link:** The document contains the link `[LINK] NODE_1636A -> NODE_1636B`. This indicates that NODE_1636A points to **NODE_1636B**.\n2.  **Find the value of the target node:** I will now locate the definition/value for NODE_1636B in the text. The document states: `[VALUE] NODE_1636B",
+        "stop_reason": "max_new_tokens",
+        "scores": {
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "conflicting_identifier": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": false,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "2.  **Find the value of the target node:** I will now locate the",
+          "unique_ids_found": [
+            "NODE_1636A",
+            "NODE_1636B"
+          ]
+        }
+      },
+      {
+        "task_id": "S32768_near_id_late",
+        "category": "near_identical_distractor",
+        "expected": "VAL_43272",
+        "generated": "VAL_43272",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": true,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "VAL_43272",
+          "unique_ids_found": [
+            "VAL_43272"
+          ]
+        }
+      },
+      {
+        "task_id": "S32768_crosslang_ja",
+        "category": "cross_language_evidence",
+        "expected": "CODE_54273",
+        "generated": "CODE_54273",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": true,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "CODE_54273",
+          "unique_ids_found": [
+            "CODE_54273"
+          ]
+        }
+      },
+      {
+        "task_id": "S32768_code_symbol",
+        "category": "code_symbol_recall",
+        "expected": "SYM_65274",
+        "generated": "'SYM_65274'",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "SYM_65274",
+          "unique_ids_found": [
+            "SYM_65274"
+          ]
+        }
+      },
+      {
+        "task_id": "S32768_neg_unans",
+        "category": "negative_unanswerable",
+        "expected": "NOT_FOUND",
+        "generated": "NOT_FOUND",
+        "stop_reason": "eos_token_id_106",
+        "scores": {
+          "strict_full_response_em": true,
+          "canonical_final_answer_em": true,
+          "identifier_recovery": true,
+          "conflicting_identifier": false,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": null,
+          "output_format_compliance": true,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "NOT_FOUND",
+          "unique_ids_found": []
+        }
+      },
+      {
+        "task_id": "S32768_two_hop",
+        "category": "two_hop_reasoning",
+        "expected": "ANS_36276",
+        "generated": "To find the final value, I will follow the two-step link starting from **NODE_3276A**:\n\n1.  **First Link:** Locate **NODE_3276A** in the document. It appears in the section for \"Rigid ventilation tubing\" under \u00a7 7.23(c)(8):\n    \"...Resin: type, supplier, [LINK] NODE_3276A -> NODE_3276B the supplier's stock number...\"\n    This indicates that **NODE_3276A** points to **NODE_327",
+        "stop_reason": "max_new_tokens",
+        "scores": {
+          "strict_full_response_em": false,
+          "canonical_final_answer_em": false,
+          "identifier_recovery": false,
+          "conflicting_identifier": true,
+          "distractor_capture": false,
+          "unsupported_answer": false,
+          "multi_hop_correct": false,
+          "output_format_compliance": false,
+          "had_glued_thought_artifact": false,
+          "extracted_canonical_answer": "This indicates that **NODE_3276A** points to **NODE_327",
+          "unique_ids_found": [
+            "NODE_3276A",
+            "NODE_3276B",
+            "NODE_327"
+          ]
+        }
+      }
+    ]
+  }
+}
