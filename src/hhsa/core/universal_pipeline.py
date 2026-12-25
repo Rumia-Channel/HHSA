@@ -83,7 +83,7 @@ from hhsa.kernels.universal_attention_dispatch import (
     select_universal_attention_route,
 )
 
-ScorerMode = Literal["learned_indexer", "attention_mass_oracle"]
+ScorerMode = Literal["learned_indexer", "stat_block_key_mean", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent", "none"]
 
 
 def compute_full_backbone_checksum(model: nn.Module) -> str:
@@ -544,6 +544,7 @@ class UniversalSparseAttentionBackend:
         self.sparse_splitkv_splits: int = 0  # Request AC §6.3: native MQA/GQA sparse Split-KV splits (0 = immutable baseline!)
         self.follower_to_leader: dict[int, int] = {}  # Request AD Track B CSA2 causal cross-layer sharing (leader < follower!)
         self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
+        self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AF Track B/F optional calibration-only PCA [Hkv*D, d_low]
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
@@ -566,7 +567,7 @@ class UniversalSparseAttentionBackend:
         self.last_keep_mask_by_layer: dict[int, torch.Tensor] = {}
 
         # Fail-closed validation at construction time!
-        _allowed_scorers = ("learned_indexer", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent", "none")
+        _allowed_scorers = ("learned_indexer", "stat_block_key_mean", "attention_mass_oracle", "recent_only", "random_legal_k", "sink_plus_recent", "none")
         if self.requested_scorer not in _allowed_scorers:
             raise ValueError(f"Unsupported requested_scorer={self.requested_scorer!r}; expected one of {_allowed_scorers}")
         if self.requested_scorer == "learned_indexer":
@@ -597,6 +598,34 @@ class UniversalSparseAttentionBackend:
         if self.kv_mode_override is not None and self.kv_mode_override.lower() != "auto":
             return self.kv_mode_override.lower()
         return self.policy.kv_precision_by_layer.get(layer_idx, "bf16").lower()
+
+    def _active_indexer_layers(self) -> tuple[int, ...]:
+        """Request AF Track C — Genuine leader-only allocation (physically releases unused follower Indexer state!)."""
+        fl = tuple(int(l) for l in self.profile.full_attention_layers)
+        if self.follower_to_leader and self.cross_layer_sharing_mode != "none":
+            followers = set(int(f) for f in self.follower_to_leader.keys())
+            leaders = tuple(l for l in fl if l not in followers)
+            if leaders:
+                return leaders
+        return fl
+
+    def _get_or_alloc_inc_cache(
+        self, req_id: str, *, d_idx: int, tk: int, batch_size: int, device: torch.device
+    ) -> UniversalIncrementalBlockIndexerCache:
+        ic = self._inc_indexer_caches.get(req_id)
+        if ic is None:
+            ic = UniversalIncrementalBlockIndexerCache(
+                self._active_indexer_layers(),
+                d_idx=int(d_idx),
+                block_size=self.block_size,
+                max_seq_len=max(self.max_seq_len, int(tk) + 64),
+                batch_size=int(batch_size),
+                precision=self.indexer_cache_precision,
+                summary_mode=self.indexer_summary_mode,
+                device=device,
+            )
+            self._inc_indexer_caches[req_id] = ic
+        return ic
 
     def _get_rope_tables(
         self, device: torch.device, head_dim: int, partial_rotary_factor: float, theta: float
@@ -894,7 +923,13 @@ class UniversalSparseAttentionBackend:
                 out_d = F.scaled_dot_product_attention(q, st["k"], st["v"], attn_mask=amask, scale=float(inputs.scaling), enable_gqa=(n_rep > 1))
             return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": self.graph_dense_variant})
 
-        # Phase D1 TRUE WHOLE-MODEL CUDA GRAPH DECODE PATH (ZERO frozen Python tk, ZERO .item(), ZERO host sync!)
+        # Phase D1 + Request AF Track F TRUE WHOLE-MODEL CUDA GRAPH DECODE PATH (Learned OR Training-Free Statistical!)
+        _is_stat_scorer = (self.requested_scorer == "stat_block_key_mean")
+        _is_learned_scorer = (
+            self.requested_scorer == "learned_indexer"
+            and self.indexer_module is not None
+            and inputs.hidden_states is not None
+        )
         if (
             self.graph_decode_active
             and self.graph_device_pos is not None
@@ -902,9 +937,7 @@ class UniversalSparseAttentionBackend:
             and b == 1
             and active_static is not None
             and not is_native_shared
-            and self.requested_scorer == "learned_indexer"
-            and self.indexer_module is not None
-            and inputs.hidden_states is not None
+            and (_is_learned_scorer or _is_stat_scorer)
             and inputs.request_id is not None
             and self.rerank_mode in ("none", "R1_compressed_kv_qk")
         ):
@@ -924,13 +957,24 @@ class UniversalSparseAttentionBackend:
             if leader_for_me is not None:
                 if leader_for_me >= l_idx:
                     raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
-                # Follower skips Indexer Q/K projections & cache append completely inside the CUDA Graph!
+                # Follower skips ALL scoring & cache append AND owns ZERO Indexer cache memory!
                 q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
                 sh_in = self._shared_leader_state[leader_for_me]
                 sh_out = None
             else:
-                q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
-                k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
+                if _is_stat_scorer:
+                    # Request AF Track F: ZERO-PARAMETER C3b OR Calibration-Only Key-Space PCA (native MQA/GQA!)
+                    n_rep_s = hq // hkv
+                    q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
+                    k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
+                    p_mat = self.stat_key_proj_by_layer.get(l_idx)
+                    if p_mat is not None:
+                        q_idx = torch.matmul(q_idx, p_mat)
+                        k_new = torch.matmul(k_new, p_mat)
+                else:
+                    assert self.indexer_module is not None and inputs.hidden_states is not None
+                    q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
+                    k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                 ic.append_token_graph_safe(l_idx, k_new)
                 sh_in = None
                 sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
@@ -1030,16 +1074,14 @@ class UniversalSparseAttentionBackend:
                 if int(valid.shape[-1]) != tk:
                     valid = inputs.query_positions.unsqueeze(-1) >= key_positions.unsqueeze(-2)
 
-        # Phase C2 ZERO-SYNC FAST DECODE PATH (K1..K5): ZERO .item(), ZERO torch.nonzero(), ZERO audit/SHA D2H copies, ZERO double dequant!
+        # Phase C2 + Request AF Track F ZERO-SYNC FAST DECODE PATH (Learned OR Training-Free Statistical!)
         if (
             self.fast_decode_mode
             and tq == 1
             and b == 1
             and active_static is not None
             and not is_native_shared
-            and self.requested_scorer == "learned_indexer"
-            and self.indexer_module is not None
-            and inputs.hidden_states is not None
+            and (_is_learned_scorer or _is_stat_scorer)
             and inputs.request_id is not None
             and self.rerank_mode in ("none", "R1_compressed_kv_qk")
         ):
@@ -1049,19 +1091,9 @@ class UniversalSparseAttentionBackend:
             )
 
             spec = active_static.specs[l_idx]
-            ic = self._inc_indexer_caches.get(inputs.request_id)
-            if ic is None:
-                ic = UniversalIncrementalBlockIndexerCache(
-                    self.profile.full_attention_layers,
-                    d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
-                    block_size=self.block_size,
-                    max_seq_len=max(self.max_seq_len, tk + 64),
-                    batch_size=1,
-                    precision=self.indexer_cache_precision,
-                    summary_mode=self.indexer_summary_mode,
-                    device=q.device,
-                )
-                self._inc_indexer_caches[inputs.request_id] = ic
+            p_mat_e = self.stat_key_proj_by_layer.get(l_idx) if _is_stat_scorer else None
+            eff_d_idx = (int(p_mat_e.shape[1]) if p_mat_e is not None else (hkv * d)) if _is_stat_scorer else int(getattr(self.indexer_module, "d_idx", 128))
+            ic = self._get_or_alloc_inc_cache(inputs.request_id, d_idx=eff_d_idx, tk=tk, batch_size=1, device=q.device)
 
             prof = self.profiler
             sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
@@ -1073,13 +1105,23 @@ class UniversalSparseAttentionBackend:
                 sh_in = self._shared_leader_state[leader_for_me]
                 sh_out = None
             else:
-                if prof is not None:
+                if _is_stat_scorer:
+                    n_rep_s = hq // hkv
+                    q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
+                    k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
+                    if p_mat_e is not None:
+                        q_idx = torch.matmul(q_idx, p_mat_e)
+                        k_new = torch.matmul(k_new, p_mat_e)
+                    ic.append_keys(l_idx, k_new)
+                elif prof is not None:
+                    assert self.indexer_module is not None and inputs.hidden_states is not None
                     with prof.stage("indexer_q_proj"):
                         q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
                     with prof.stage("indexer_k_proj_append"):
                         k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                         ic.append_keys(l_idx, k_new)
                 else:
+                    assert self.indexer_module is not None and inputs.hidden_states is not None
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                     ic.append_keys(l_idx, k_new)
@@ -1202,32 +1244,34 @@ class UniversalSparseAttentionBackend:
 
                     l_calls = o_calls = pq_calls = pk_calls = 0
                     exec_sc = self.requested_scorer
-                    if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
-                        ic = self._inc_indexer_caches.get(inputs.request_id)
-                        if ic is None:
-                            ic = UniversalIncrementalBlockIndexerCache(
-                                self.profile.full_attention_layers,
-                                d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
-                                block_size=self.block_size,
-                                max_seq_len=max(self.max_seq_len, tk + 64),
-                                batch_size=b,
-                                precision=self.indexer_cache_precision,
-                                summary_mode=self.indexer_summary_mode,
-                                device=q.device,
-                            )
-                            self._inc_indexer_caches[inputs.request_id] = ic
-                        if self.prefill_mode == "native_g4_overlapped_stream":
-                            if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
-                                self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
-                            idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
-                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
-                            )
-                        else:
-                            idx_ms = append_indexer_keys_chunked(
-                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
-                            )
-                        self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
-                        pk_calls = 1
+                    if (_is_learned_scorer or _is_stat_scorer) and inputs.request_id is not None:
+                        p_mat_p = self.stat_key_proj_by_layer.get(l_idx) if _is_stat_scorer else None
+                        _any_p = next(iter(self.stat_key_proj_by_layer.values()), None) if _is_stat_scorer else None
+                        eff_d_idx = (int(_any_p.shape[1]) if _any_p is not None else (hkv * d)) if _is_stat_scorer else int(getattr(self.indexer_module, "d_idx", 128))
+                        ic = self._get_or_alloc_inc_cache(inputs.request_id, d_idx=eff_d_idx, tk=tk, batch_size=b, device=q.device)
+                        if l_idx in ic._slots:
+                            t_stat0 = _pf_time.perf_counter()
+                            if _is_stat_scorer:
+                                # Request AF Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
+                                k_flat = k_in.transpose(1, 2).reshape(b, tq, hkv * d)
+                                for c0 in range(0, tq, 4096):
+                                    kc = k_flat[:, c0 : c0 + 4096, :].float()
+                                    if p_mat_p is not None:
+                                        kc = torch.matmul(kc, p_mat_p)
+                                    ic.append_keys(l_idx, kc)
+                                idx_ms = (_pf_time.perf_counter() - t_stat0) * 1000.0
+                            elif self.prefill_mode == "native_g4_overlapped_stream":
+                                if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
+                                    self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
+                                idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
+                                    self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                                )
+                            else:
+                                idx_ms = append_indexer_keys_chunked(
+                                    self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                                )
+                            self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
+                            pk_calls = 1
 
                     if self.prefill_mode in ("native_g1_post_convert", "native_g2_layerwise_release", "native_g4_overlapped_stream"):
                         t_sdpa0 = _pf_time.perf_counter()
@@ -1378,32 +1422,34 @@ class UniversalSparseAttentionBackend:
 
                     l_calls = o_calls = pq_calls = pk_calls = 0
                     exec_sc = self.requested_scorer
-                    if self.requested_scorer == "learned_indexer" and self.indexer_module is not None and inputs.hidden_states is not None and inputs.request_id is not None:
-                        ic = self._inc_indexer_caches.get(inputs.request_id)
-                        if ic is None:
-                            ic = UniversalIncrementalBlockIndexerCache(
-                                self.profile.full_attention_layers,
-                                d_idx=int(getattr(self.indexer_module, "d_idx", 128)),
-                                block_size=self.block_size,
-                                max_seq_len=max(self.max_seq_len, tk + 64),
-                                batch_size=b,
-                                precision=self.indexer_cache_precision,
-                                summary_mode=self.indexer_summary_mode,
-                                device=q.device,
-                            )
-                            self._inc_indexer_caches[inputs.request_id] = ic
-                        if self.prefill_mode == "native_g4_overlapped_stream":
-                            if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
-                                self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
-                            idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
-                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
-                            )
-                        else:
-                            idx_ms = append_indexer_keys_chunked(
-                                self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
-                            )
-                        self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
-                        pk_calls = 1
+                    if (_is_learned_scorer or _is_stat_scorer) and inputs.request_id is not None:
+                        p_mat_p = self.stat_key_proj_by_layer.get(l_idx) if _is_stat_scorer else None
+                        _any_p = next(iter(self.stat_key_proj_by_layer.values()), None) if _is_stat_scorer else None
+                        eff_d_idx = (int(_any_p.shape[1]) if _any_p is not None else (hkv * d)) if _is_stat_scorer else int(getattr(self.indexer_module, "d_idx", 128))
+                        ic = self._get_or_alloc_inc_cache(inputs.request_id, d_idx=eff_d_idx, tk=tk, batch_size=b, device=q.device)
+                        if l_idx in ic._slots:
+                            t_stat0 = _pf_time.perf_counter()
+                            if _is_stat_scorer:
+                                # Request AF Track F: chunked O(S/r) INT8 block-key mean append directly from k_in (or PCA-projected!)
+                                k_flat = k_in.transpose(1, 2).reshape(b, tq, hkv * d)
+                                for c0 in range(0, tq, 4096):
+                                    kc = k_flat[:, c0 : c0 + 4096, :].float()
+                                    if p_mat_p is not None:
+                                        kc = torch.matmul(kc, p_mat_p)
+                                    ic.append_keys(l_idx, kc)
+                                idx_ms = (_pf_time.perf_counter() - t_stat0) * 1000.0
+                            elif self.prefill_mode == "native_g4_overlapped_stream":
+                                if self._overlapped_stream_mgr is None or self._overlapped_stream_mgr.device != q.device:
+                                    self._overlapped_stream_mgr = OverlappedPrefillStreamManager(q.device)
+                                idx_ms = self._overlapped_stream_mgr.run_overlapped_indexer_update(
+                                    self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                                )
+                            else:
+                                idx_ms = append_indexer_keys_chunked(
+                                    self.indexer_module, ic, l_idx, inputs.hidden_states, tk=tk, chunk_tokens=4096
+                                )
+                            self.prefill_timing_breakdown["indexer_build_ms"] += idx_ms
+                            pk_calls = 1
                     if self.prefill_mode in ("native_g1_post_convert", "native_g2_layerwise_release", "native_g4_overlapped_stream"):
                         t_sdpa0 = _pf_time.perf_counter()
                         out = native_causal_sdpa_prefill(

@@ -373,7 +373,7 @@ def score_int8_block_indexer_fast(
     if nb > 0 and slot.precision == "int8" and use_triton and _TRITON_AVAILABLE and qf.is_cuda and (d_idx & (d_idx - 1)) == 0:
         assert slot.block_scales is not None
         out = out_buf[:nb] if (out_buf is not None and out_buf.numel() >= nb) else torch.empty((nb,), device=qf.device, dtype=torch.float32)
-        BLOCK_B = 64
+        BLOCK_B = 64 if d_idx <= 128 else (32 if d_idx <= 256 else (16 if d_idx <= 512 else 8))
         grid = ((nb + BLOCK_B - 1) // BLOCK_B,)
         _triton_int8_block_score_kernel[grid](
             qf,
@@ -963,11 +963,11 @@ def zero_sync_graph_safe_hierarchical_decode(
         is_self_blk = blk_ids == self_blk
         blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
 
-        # 2. Fixed-shape candidate Top-K & live device_pos disjoint union with sink + recent!
+        # 2. Fixed-shape candidate Top-K with EXACT deterministic lexicographic tie-breaking (Request AF Track F)!
         c_mult = 1.0 if rerank_mode == "none" else max(1.0, float(candidate_multiplier))
         c_target = max(k_eff, int(round(c_mult * k_eff)))
         c_blocks = min(b_cap, max(1, (c_target + r - 1) // r))
-        top_cb = torch.topk(blk_sc, k=c_blocks, dim=0).indices
+        top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks)
         top_cb_sc = blk_sc[top_cb]
         coarse_raw = (top_cb.unsqueeze(-1) * r + workspace.offsets_r[:r].unsqueeze(0)).reshape(-1)
         coarse_blk_sc = top_cb_sc.unsqueeze(-1).expand(c_blocks, r).reshape(-1)

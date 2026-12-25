@@ -124,10 +124,13 @@ def score_strict_retrieval_response(
         id_recovery = (unique_ids == [exp]) and (not distractor_captured) and (not exp_negated)
         unsupported = False
 
+    conflicting_id = bool(len(unique_ids) > 1 or (category == "negative_unanswerable" and len(unique_ids) > 0))
+
     return {
         "strict_full_response_em": bool(strict_full_em),
         "canonical_final_answer_em": bool(canonical_em),
         "identifier_recovery": bool(id_recovery),
+        "conflicting_identifier": conflicting_id,
         "distractor_capture": bool(distractor_captured),
         "unsupported_answer": bool(unsupported),
         "multi_hop_correct": bool(canonical_em) if category == "two_hop_reasoning" else None,
@@ -138,19 +141,21 @@ def score_strict_retrieval_response(
     }
 
 
-def collect_model_stop_token_ids(tokenizer: Any) -> list[int]:
-    """Collect ALL model-native EOS, end-of-turn, and thinking-turn stop IDs cleanly."""
+def collect_model_stop_token_ids(tokenizer: Any, model: Any | None = None) -> list[int]:
+    """Collect ALL model-native EOS, end-of-turn (`<turn|>` ID 106 on Gemma 4!), and generation_config stop IDs."""
     stops: set[int] = set()
-    if getattr(tokenizer, "eos_token_id", None) is not None:
-        e = tokenizer.eos_token_id
-        if isinstance(e, (list, tuple)):
-            stops.update(int(x) for x in e if x is not None)
+    for src in (getattr(tokenizer, "eos_token_id", None), getattr(getattr(model, "generation_config", None), "eos_token_id", None)):
+        if src is None:
+            continue
+        if isinstance(src, (list, tuple, set)):
+            stops.update(int(x) for x in src if x is not None)
         else:
-            stops.add(int(e))
+            stops.add(int(src))
+    unk_id = getattr(tokenizer, "unk_token_id", -1)
     if hasattr(tokenizer, "convert_tokens_to_ids"):
-        for tok in ("<end_of_turn>", "<|turn>", "<|eot_id|>", "<|im_end|>", "<eos>", "</s>"):
+        for tok in ("<turn|>", "<end_of_turn>", "<|turn>", "<|eot_id|>", "<|im_end|>", "<eos>", "</s>"):
             tid = tokenizer.convert_tokens_to_ids(tok)
-            if isinstance(tid, int) and tid >= 0 and tid != getattr(tokenizer, "unk_token_id", -1):
+            if isinstance(tid, int) and tid >= 0 and tid != unk_id:
                 stops.add(tid)
     return sorted(stops)
 
@@ -198,9 +203,8 @@ def build_exact_length_long_context_retrieval_suite(
             ("crosslang_ja",  "cross_language_evidence",   0.38),
             ("code_symbol",   "code_symbol_recall",        0.65),
             ("neg_unans",     "negative_unanswerable",     0.45),
+            ("two_hop",       "two_hop_reasoning",         0.30),
         ]
-        if L <= 16384:
-            specs.append(("two_hop", "two_hop_reasoning", 0.30))
 
         for s_idx, (tag, cat, ev_frac) in enumerate(specs):
             tid = f"S{L}_{tag}"

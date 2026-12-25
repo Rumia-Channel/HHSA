@@ -1,0 +1,90 @@
+{
+  "schema": "request_ae_completion_ledger_v1",
+  "total_items": 14,
+  "entries": [
+    {
+      "id": "AE-2.1",
+      "title": "Request AD retrieval audit & strict 8-metric scorer",
+      "status": "PARTIAL",
+      "note": "Audit & retraction completed; 8-metric scorer CPU_VERIFIED; Gemma 4 P2 still emitted glued `thought` tokens (Strict EM=0.0) & missed two_hop due to missing `<turn|>` ID 106 stop token \u2014 fixed in AF P0-2.2."
+    },
+    {
+      "id": "AE-2.2",
+      "title": "Explain C-F=0.113ms vs 2*(D-E)=0.978ms without 2x extrapolation",
+      "status": "GPU_VERIFIED",
+      "note": "Explained by final_topk + second K gather executed across all 8 layers in F vs skipped in CSA2 L1."
+    },
+    {
+      "id": "AE-2.3",
+      "title": "Warm prefill & direct vs derived E2E separation",
+      "status": "PARTIAL",
+      "note": "Warm prefill fixed 32K Dense 6476->3953ms (GPU_VERIFIED); AE direct_e2e was assembled from separate prefill+decode \u2014 genuine continuous single-request E2E added in AF P0-2.4."
+    },
+    {
+      "id": "AE-2.4",
+      "title": "Progressive schedule optimizer/LR & doc-diversity confound audit",
+      "status": "CPU_VERIFIED",
+      "note": "Confound documented and universal length-schedule winner withheld; controlled comparison run in AF Track E."
+    },
+    {
+      "id": "AE-2.5",
+      "title": "Paired D-C/E-C/E-D CIs & same-context constrained Pareto",
+      "status": "PARTIAL",
+      "note": "Paired CIs recomputed and 32K same-context NLL run, but dv_en_32k_1 accidentally concatenated a train_fit doc \u2014 audited & fixed fail-closed in AF P0-2.1."
+    },
+    {
+      "id": "AE-2.6",
+      "title": "Authoritative deduplicated 11-bucket memory accounting",
+      "status": "PARTIAL",
+      "note": "10/11 buckets GPU_VERIFIED; process_nvml_used_mib remains INCONCLUSIVE (container PID namespace); unused follower Indexer slots remained allocated \u2014 fixed in AF Track C/F."
+    },
+    {
+      "id": "AE-TrackA",
+      "title": "Global constrained optimization & non-additive failure counterexample",
+      "status": "CPU_VERIFIED",
+      "note": "Formalized in hhsa_global_optimizer.py; expanded to 10 adversarial counterexamples in AF Track A."
+    },
+    {
+      "id": "AE-TrackB",
+      "title": "Cross-layer reuse B0..B8 & leader counts 1,2,4,8",
+      "status": "GPU_VERIFIED",
+      "note": "8L/4L/2L/1L tested on H100; 1-Leader candidate sharing + local R1 was missing \u2014 added in AF Track C & P2."
+    },
+    {
+      "id": "AE-TrackC",
+      "title": "Minimum sufficient selection C0..C9 (C3b breakthrough)",
+      "status": "REAL_ACTIVATION_VERIFIED",
+      "note": "C3b beat learned C5 by -10.4% (Gemma 4) and -35.0% (Qwen3.5) on local replay; promoted to live H100 CUDA Graph in AF."
+    },
+    {
+      "id": "AE-TrackD",
+      "title": "Joint selection/compression/reconstruction interactions",
+      "status": "REAL_ACTIVATION_VERIFIED",
+      "note": "Expanded to formal fractional factorial in AF Track D."
+    },
+    {
+      "id": "AE-TrackE",
+      "title": "QSA training recommendations",
+      "status": "CPU_VERIFIED",
+      "note": "Expanded with C3b distillation & residual learning in AF Track E."
+    },
+    {
+      "id": "AE-TrackF",
+      "title": "6-backbone cross-architecture capability matrix",
+      "status": "CPU_VERIFIED",
+      "note": "Expanded with analytical HBM crossover formula in AF Track G."
+    },
+    {
+      "id": "AE-TrackG",
+      "title": "Qwen3.5 step-by-step drift tracer & 32K CSA2",
+      "status": "PARTIAL",
+      "note": "32K 4L CSA2 -10.0ms GPU_VERIFIED; drift tracer checked only layer-0/sample tensors \u2014 upgraded to ALL-tensor hierarchical checksum tracer in AF P0-2.3."
+    },
+    {
+      "id": "AE-P4",
+      "title": "Genuine independent batched scaling B=1,2,4",
+      "status": "PARTIAL",
+      "note": "Genuine batched Dense BF16 GPU_VERIFIED; batched HHSA was NOT_RUN."
+    }
+  ]
+}

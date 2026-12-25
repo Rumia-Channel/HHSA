@@ -272,6 +272,8 @@ class UnifiedProductionSession:
         sparse_splitkv_splits: int = 0,
         follower_to_leader: dict[int, int] | None = None,
         cross_layer_sharing_mode: str = "none",
+        requested_scorer: str | None = None,
+        stat_key_proj_by_layer: dict[int, torch.Tensor] | None = None,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
     ) -> None:
@@ -279,6 +281,8 @@ class UnifiedProductionSession:
         self.adapter = adapter
         self.profile = profile
         self.indexer = indexer
+        self.requested_scorer = requested_scorer
+        self.stat_key_proj_by_layer = {int(k): v for k, v in (stat_key_proj_by_layer or {}).items()}
         self.prompt_ids = prompt_ids
         self.dev = prompt_ids.device
         self.p_len = int(prompt_ids.shape[1])
@@ -291,7 +295,8 @@ class UnifiedProductionSession:
         self.graph_mode = graph_mode
         self.max_new_tokens = int(max_new_tokens)
         raw_cap = self.p_len + self.max_new_tokens + 64
-        if dense_graph_variant == "splitkv_effattn_graph" and indexer is None and kv_mode == "bf16":
+        _is_stat_req = (requested_scorer == "stat_block_key_mean")
+        if dense_graph_variant == "splitkv_effattn_graph" and indexer is None and (not _is_stat_req) and kv_mode == "bf16":
             # Align capacity to 16 * 128 = 2048 for zero-copy split-KV view [P=128, 1, L, D] with L % 16 == 0!
             self.max_cap = ((raw_cap + 2047) // 2048) * 2048
         else:
@@ -332,9 +337,16 @@ class UnifiedProductionSession:
     def prepare_and_capture(self) -> dict[str, Any]:
         fl = self.profile.full_attention_layers
         dtype = next(self.model.parameters()).dtype
-        is_sparse = self.indexer is not None and self.k_budget < self.max_cap
+        _is_stat = (self.requested_scorer == "stat_block_key_mean")
+        is_sparse = (self.indexer is not None or _is_stat) and self.k_budget < self.max_cap
+        eff_scorer = (
+            "stat_block_key_mean" if (_is_stat and is_sparse)
+            else ("learned_indexer" if is_sparse else "none")
+        )
         pol_pf = _make_policy(self.profile, {l: self.max_cap for l in fl}, {l: self.kv_mode for l in fl})
         pol_dec = _make_policy(self.profile, {l: self.k_budget for l in fl}, {l: self.kv_mode for l in fl})
+        self._pol_pf = pol_pf
+        self._pol_dec = pol_dec
 
         self.sc = UniversalStaticCache.from_architecture_profile(
             self.profile,
@@ -349,8 +361,8 @@ class UnifiedProductionSession:
             runtime_static_cache=self.sc,
             block_size=4,
             max_seq_len=self.max_cap,
-            requested_scorer="learned_indexer" if is_sparse else "none",
-            indexer_module=self.indexer if is_sparse else None,
+            requested_scorer=eff_scorer,  # type: ignore[arg-type]
+            indexer_module=self.indexer if (is_sparse and not _is_stat) else None,
             indexer_cache_precision="int8",
             rerank_mode=self.rerank_mode if is_sparse else "none",
             candidate_multiplier=self.cand_multiplier,
@@ -361,8 +373,9 @@ class UnifiedProductionSession:
         self.bk.sparse_splitkv_splits = self.sparse_splitkv_splits
         self.bk.follower_to_leader = dict(self.follower_to_leader)
         self.bk.cross_layer_sharing_mode = self.cross_layer_sharing_mode
+        self.bk.stat_key_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_key_proj_by_layer.items()}
         self.bk.graph_dense_bf16_mode = bool(
-            self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
+            (not is_sparse) and self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
         )
         self.br = UniversalHFCacheBridge(self.sc)
 
@@ -476,31 +489,138 @@ class UnifiedProductionSession:
         max_new_tokens: int = 32,
         eos_token_ids: Sequence[int] = (),
     ) -> dict[str, Any]:
-        """Greedy autoregressive generation using the SAME captured graph."""
+        """Greedy autoregressive generation using the SAME captured graph (records raw IDs + exact stop_reason!)."""
         assert self.last_prefill_logits is not None
         self.restore_prefill_snapshot()
         eos_set = set(int(x) for x in eos_token_ids if x is not None)
         nxt = torch.argmax(self.last_prefill_logits[:, -1, :], dim=-1, keepdim=True)
-        generated: list[int] = []
+        generated_raw: list[int] = []
+        stop_reason = "max_new_tokens"
         self._sync()
         t0 = time.perf_counter()
         with torch.no_grad():
             for s_i in range(max_new_tokens):
                 tid = int(nxt.item())
-                generated.append(tid)
+                generated_raw.append(tid)
                 if tid in eos_set:
+                    stop_reason = f"eos_token_id_{tid}"
                     break
                 if s_i + 1 >= max_new_tokens:
                     break
                 _, nxt = self._step_one(nxt if (s_i == 0 or self.runner is None) else None)
         self._sync()
         gen_ms = (time.perf_counter() - t0) * 1000.0
+        # Exclude ONLY a terminal stop token from `generated_token_ids` while keeping `generated_token_ids_raw` intact!
+        generated_clean = generated_raw[:-1] if (generated_raw and generated_raw[-1] in eos_set) else list(generated_raw)
         return {
-            "generated_token_ids": generated,
-            "num_generated": len(generated),
+            "generated_token_ids": generated_clean,
+            "generated_token_ids_raw": generated_raw,
+            "stop_reason": stop_reason,
+            "num_generated": len(generated_clean),
             "decode_total_ms": round(gen_ms, 3),
             "e2e_ms_including_prefill": round(self.prefill_ms + gen_ms, 3),
             "executed_on_cuda_graph": bool(self.dev.type == "cuda" and self.graph_captured and self.runner is not None),
+        }
+
+    def measure_continuous_single_request_e2e(
+        self,
+        *,
+        decode_steps: int = 128,
+        is_warm: bool = True,
+    ) -> dict[str, Any]:
+        """Request AF P0-2.4 — Genuine continuous single-request E2E measurement:
+        prompt submission -> prefill -> 1st generated token (TTFT) -> remaining n-1 tokens -> completion.
+        Records synchronized wall-clock AND CUDA events separately (strictly distinct from assembled prefill+128*TPOT!).
+        """
+        assert self.sc is not None and self.bk is not None and self.br is not None
+        assert hasattr(self, "_pol_pf") and hasattr(self, "_pol_dec")
+
+        # Clean in-place reset (preserves ALL static buffer data_ptrs so captured CUDA Graph replays validly!)
+        self.sc.rollback(0)
+        for sd in (getattr(self.br, "conv_states", None), getattr(self.br, "recurrent_states", None)):
+            if isinstance(sd, dict):
+                for v in sd.values():
+                    if isinstance(v, torch.Tensor):
+                        v.zero_()
+        for ic in self.bk._inc_indexer_caches.values():
+            ic.reset()
+        self.bk.policy = self._pol_pf
+        self.bk.graph_decode_active = False
+
+        use_cuda_ev = (self.dev.type == "cuda")
+        if use_cuda_ev:
+            ev_start = torch.cuda.Event(enable_timing=True)
+            ev_ttft = torch.cuda.Event(enable_timing=True)
+            ev_end = torch.cuda.Event(enable_timing=True)
+
+        self._sync()
+        t_start = time.perf_counter()
+        if use_cuda_ev:
+            ev_start.record()
+
+        # 1. Continuous Prefill -> First Generated Token (TTFT)
+        pf_logits, _ = _run_prefill_into_backend(
+            self.model,
+            self.profile,
+            self.bk,
+            self.br,
+            self.prompt_ids,
+            prefill_design=self.prefill_design,
+            chunk_size=self.prefill_chunk_size,
+        )
+        nxt = torch.argmax(pf_logits[:, -1, :], dim=-1, keepdim=True)
+        if use_cuda_ev:
+            ev_ttft.record()
+        self._sync()
+        t_ttft = time.perf_counter()
+
+        # 2. Switch seamlessly into captured decode graph & generate remaining (decode_steps - 1) tokens!
+        self.bk.policy = self._pol_dec
+        if self.runner is not None and self.graph_captured:
+            self.br.sync_device_counters_from_host()
+            for ic in self.bk._inc_indexer_caches.values():
+                ic.sync_device_counters_from_host()
+            self.runner.device_pos.fill_(self.p_len)
+            self.runner.next_token_buf.copy_(nxt)
+            self.bk.graph_decode_active = True
+            self.bk.graph_device_pos = self.runner.device_pos
+        else:
+            self.bk.graph_decode_active = False
+
+        rem_steps = max(0, int(decode_steps) - 1)
+        with torch.no_grad():
+            for s_i in range(rem_steps):
+                _, nxt = self._step_one(nxt if (s_i == 0 or self.runner is None) else None)
+
+        if use_cuda_ev:
+            ev_end.record()
+        self._sync()
+        t_end = time.perf_counter()
+
+        # Restore prefill snapshot so subsequent session methods see identical prefill state!
+        self.restore_prefill_snapshot()
+
+        ttft_wall = (t_ttft - t_start) * 1000.0
+        dec_wall = (t_end - t_ttft) * 1000.0
+        tot_wall = (t_end - t_start) * 1000.0
+        ttft_cuda = float(ev_start.elapsed_time(ev_ttft)) if use_cuda_ev else None
+        dec_cuda = float(ev_ttft.elapsed_time(ev_end)) if use_cuda_ev else None
+        tot_cuda = float(ev_start.elapsed_time(ev_end)) if use_cuda_ev else None
+
+        return {
+            "measurement_type": "continuous_single_request_e2e",
+            "is_warm": bool(is_warm),
+            "prompt_tokens": int(self.p_len),
+            "decode_tokens": int(decode_steps),
+            "ttft_wall_ms": round(ttft_wall, 3),
+            "ttft_cuda_ms": round(ttft_cuda, 3) if ttft_cuda is not None else "NOT_APPLICABLE_CPU",
+            "decode_rest_wall_ms": round(dec_wall, 3),
+            "decode_rest_cuda_ms": round(dec_cuda, 3) if dec_cuda is not None else "NOT_APPLICABLE_CPU",
+            "tpot_wall_ms": round(dec_wall / max(1, rem_steps), 4),
+            "tpot_cuda_ms": round(dec_cuda / max(1, rem_steps), 4) if dec_cuda is not None else "NOT_APPLICABLE_CPU",
+            "total_e2e_wall_ms": round(tot_wall, 3),
+            "total_e2e_cuda_ms": round(tot_cuda, 3) if tot_cuda is not None else "NOT_APPLICABLE_CPU",
+            "e2e_output_tok_per_s": round(float(decode_steps) / max(1e-6, tot_wall / 1000.0), 3),
         }
 
     def bench_formal_speed(

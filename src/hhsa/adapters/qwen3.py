@@ -168,7 +168,7 @@ class Qwen3AttentionWrapper(nn.Module):
             k_pos = buf[:, :tk]
         else:
             buf = _buffer(tk, None)
-            buf[:, :] = (
+            buf[:, :tk] = (
                 torch.arange(tk, device=device, dtype=torch.long).unsqueeze(0)
             )
             k_pos = buf[:, :tk]

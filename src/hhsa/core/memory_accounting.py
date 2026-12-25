@@ -108,8 +108,10 @@ def collect_authoritative_session_memory_mib(
     native_kv_b = _unique_tensor_bytes(native_kv_tensors, seen)
     comp_kv_b = _unique_tensor_bytes(comp_kv_tensors, seen)
 
-    # 3. Indexer weights
+    # 3. Indexer / selector weights (learned Indexer OR calibration PCA key projections!)
     idx_w_tensors = list(indexer.parameters()) + list(indexer.buffers()) if indexer is not None else []
+    if backend is not None and isinstance(getattr(backend, "stat_key_proj_by_layer", None), dict):
+        idx_w_tensors.extend(_collect_obj_tensors(backend.stat_key_proj_by_layer))
     idx_w_b = _unique_tensor_bytes(idx_w_tensors, seen)
 
     # 4. Indexer persistent state (`UniversalIncrementalBlockIndexerCache` slots!)
