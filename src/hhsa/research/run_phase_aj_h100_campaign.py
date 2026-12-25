@@ -140,7 +140,7 @@ def _build_custom_topology(fl: list[int], leaders: tuple[int, ...]) -> tuple[dic
         else:
             assert cur is not None, f"Layer {l} has no earlier leader in {leaders}"
             f2l[l] = cur
-    return f2l, ("shared_candidates_only" if f2l else "none")
+    return f2l, ("shared_candidates_local_r1" if f2l else "none")
 
 
 def main() -> None:
@@ -358,10 +358,133 @@ def main() -> None:
         print(f"[AJ][P2] SUMMARY: A1 6-doc = {q_summary['A1_all6_ci']} | EN3={q_summary['A1_EN3_mean']:+.5f} JA3={q_summary['A1_JA3_mean']:+.5f} | A2 8L 4-doc = {q_summary['A2_8L_indep_4docs_ci']}", flush=True)
 
     # =========================================================================
+    # P4 (TRACK D) FIRST WHEN RESUMING: CONTROLLED EQUAL-BUDGET CAUSAL INTERVENTIONS
+    # =========================================================================
+    p4_prev = _unit_done(out_dir, "aj_p4_track_d_causal_interventions", "S32768", "b0_and_b3b")
+    if args.only in ("all", "p4", "p4p3") and p4_prev is None:
+        print("\n=== [AJ][P4] TRACK D: EQUAL-BUDGET SINGLE-EDGE & SINGLE-BLOCK CAUSALITY (B0 & B3b) ===", flush=True)
+        from hhsa.data.eval_provenance_guard import collect_forbidden_train_families, select_clean_single_natural_eval_docs
+        train_paths = [
+            Path("data/train_corpus_v4/train_fit.jsonl.gz"), Path("data/train_corpus_v4_1/train_fit.jsonl.gz"),
+            Path("data/calibration_corpus_v4/cal_train.jsonl.gz"), Path("data/calibration_corpus_v4/cal_val.jsonl.gz"),
+            Path("data/calibration_corpus_v4_1/cal_train.jsonl.gz"), Path("data/calibration_corpus_v4_1/cal_val.jsonl.gz"),
+        ]
+        dev_paths = [Path("data/dev_long_v4/dev_long_v4.jsonl.gz"), Path("data/dev_long_v4_1/dev_long_v4_1.jsonl.gz")]
+        c6 = select_clean_single_natural_eval_docs(
+            dev_paths=dev_paths, forbidden_families=collect_forbidden_train_families(train_paths),
+            tokenize_fn=lambda s: tok(s, add_special_tokens=False).input_ids,
+            per_language_counts={"en": 2, "ja": 2, "code": 2}, context_len=32768, target_len=128,
+        )
+        af_fillers = [tok.decode(r["input_ids"][:18000], skip_special_tokens=True) for r in c6[:2]]
+        af_suite = build_exact_length_long_context_retrieval_suite(tokenizer=tok, filler_texts=af_fillers, target_lengths=(4096, 16384, 32768), seed=2026, use_task_local_seed=False)
+        fail_task = [t for t in af_suite if t["task_id"] == "S32768_near_id_late"][0]
+        cf_suite = build_exact_length_long_context_retrieval_suite(tokenizer=tok, filler_texts=af_fillers, target_lengths=(32768,), seed=7777, use_task_local_seed=True)
+        cf_task = [t for t in cf_suite if t["category"] == "near_identical_distractor"][0]
+
+        ev_span = find_exact_evidence_span_via_offsets(tok, fail_task["prompt_text"], fail_task["expected_answer"], block_size=4)
+        ev_blks = tuple(int(b) for b in ev_span["block_ids"])
+        ev_prim = int(ev_blks[1]) if len(ev_blks) >= 2 else int(ev_span["primary_block_id"])  # Block 6949 = exact digits `43272`!
+        dist_blks = tuple(int(find_exact_evidence_span_via_offsets(tok, fail_task["prompt_text"], dv, block_size=4)["primary_block_id"]) for dv in fail_task["distractor_values"])
+        print(f"  Exact target: {fail_task['task_id']} exp={fail_task['expected_answer']} ev_blks={ev_blks} prim={ev_prim} dist_blks={dist_blks}", flush=True)
+
+        L4 = tuple(fl[0::2])
+        L8 = tuple(fl)
+        interventions = [
+            ("D0_Dense_BF16",                    True,  L4, (), ()),
+            ("D1_4L_shared",                     False, L4, (), ()),
+            ("D2_8L_independent",                False, L8, (), ()),
+            ("D3_unshare_ONLY_edge1_L5_to_L11",  False, tuple(sorted(set(L4) | {fl[1]})), (), ()),
+            ("D4_unshare_ONLY_edge2_L17_to_L23", False, tuple(sorted(set(L4) | {fl[3]})), (), ()),
+            ("D5_unshare_ONLY_edge3_L29_to_L35", False, tuple(sorted(set(L4) | {fl[5]})), (), ()),
+            ("D6_unshare_ONLY_edge4_L41_to_L47", False, tuple(sorted(set(L4) | {fl[7]})), (), ()),
+            ("D7_4L_force_inc_all3_ev_eqbud",    False, L4, ev_blks, ()),
+            ("D8_4L_force_inc_ONLY_prim_eqbud",  False, L4, (ev_prim,), ()),
+            ("D9_8L_force_exc_ONLY_prim_eqbud",  False, L8, (), (ev_prim,)),
+            ("D10_4L_force_exc_distractors",     False, L4, (), dist_blks),
+        ]
+        fail_ids = torch.tensor([fail_task["input_ids"]], dtype=torch.long, device=dev)
+        cf_ids = torch.tensor([cf_task["input_ids"]], dtype=torch.long, device=dev)
+
+        res_by_arch: dict[str, list[dict[str, Any]]] = {}
+        for arch in ("B0_hierarchical_r1", "B3b_tensorcore_block_id_triton"):
+            arows = []
+            for nm, is_dense, lds, f_inc, f_exc in interventions:
+                if arch == "B3b_tensorcore_block_id_triton" and is_dense:
+                    continue
+                f2l_i, sm_i = ({}, "none") if is_dense else _build_custom_topology(fl, lds)
+                gc.collect(); torch.cuda.empty_cache()
+                with UnifiedProductionSession(
+                    model=model, adapter=adapter, profile=prof, indexer=None, prompt_ids=fail_ids,
+                    k_budget=(131072 if is_dense else 2048), kv_mode=("bf16" if is_dense else "shared_proj_int8"),
+                    prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
+                    rerank_mode=("none" if is_dense else "R1_compressed_kv_qk"), cand_multiplier=2,
+                    graph_mode="whole_model_cuda_graph", max_new_tokens=64,
+                    dense_graph_variant=("splitkv_effattn_graph" if is_dense else "packed_q_masked"),
+                    dense_splitkv_splits=best_p, sparse_splitkv_splits=(0 if is_dense else 32),
+                    follower_to_leader=f2l_i, cross_layer_sharing_mode=sm_i,
+                    requested_scorer=(None if is_dense else "stat_block_key_mean"),
+                    stat_key_proj_by_layer=(None if is_dense else b_p2c),
+                    stat_query_proj_by_layer=(None if is_dense else a_p2c),
+                    execution_architecture=arch,
+                    diag_forced_include_blocks=f_inc, diag_forced_exclude_blocks=f_exc,
+                    record_selection_masks=(not is_dense),
+                ) as sess:
+                    g = sess.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
+                    exec_trace: dict[str, Any] = {}
+                    if not is_dense:
+                        is_tok_pos = (arch == "B0_hierarchical_r1")
+                        for lk, tb in sorted(sess.bk.last_executed_top_cb_by_layer.items()):
+                            vals = tb.detach().cpu().tolist()
+                            bset = set(int(x) // 4 if is_tok_pos else int(x) for x in vals if int(x) >= 0)
+                            exec_trace[f"L{lk}"] = {
+                                "n_unique_blocks": len(bset), "prim_ev_present": (ev_prim in bset),
+                                "ev_blks_present": [b for b in ev_blks if b in bset],
+                                "dist_blks_present": [b for b in dist_blks if b in bset],
+                            }
+                txt = tok.decode(g["generated_token_ids"], skip_special_tokens=True)
+                sc = score_strict_retrieval_response(expected=fail_task["expected_answer"], generated_text=txt, category=fail_task["category"], distractor_values=fail_task["distractor_values"])
+
+                cf_rec = None
+                if nm in ("D0_Dense_BF16", "D1_4L_shared", "D2_8L_independent", "D5_unshare_ONLY_edge3_L29_to_L35"):
+                    with UnifiedProductionSession(
+                        model=model, adapter=adapter, profile=prof, indexer=None, prompt_ids=cf_ids,
+                        k_budget=(131072 if is_dense else 2048), kv_mode=("bf16" if is_dense else "shared_proj_int8"),
+                        prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
+                        rerank_mode=("none" if is_dense else "R1_compressed_kv_qk"), cand_multiplier=2,
+                        graph_mode="whole_model_cuda_graph", max_new_tokens=64,
+                        dense_graph_variant=("splitkv_effattn_graph" if is_dense else "packed_q_masked"),
+                        dense_splitkv_splits=best_p, sparse_splitkv_splits=(0 if is_dense else 32),
+                        follower_to_leader=f2l_i, cross_layer_sharing_mode=sm_i,
+                        requested_scorer=(None if is_dense else "stat_block_key_mean"),
+                        stat_key_proj_by_layer=(None if is_dense else b_p2c),
+                        stat_query_proj_by_layer=(None if is_dense else a_p2c),
+                        execution_architecture=arch,
+                    ) as sess_cf:
+                        gcf = sess_cf.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
+                    tcf = tok.decode(gcf["generated_token_ids"], skip_special_tokens=True)
+                    scf = score_strict_retrieval_response(expected=cf_task["expected_answer"], generated_text=tcf, category=cf_task["category"], distractor_values=cf_task["distractor_values"])
+                    cf_rec = {"cf_task_id": cf_task["task_id"], "cf_expected": cf_task["expected_answer"], "cf_gen": tcf, **scf}
+
+                arows.append({
+                    "intervention": nm, "arch": arch, "leaders": list(lds),
+                    "forced_include": list(f_inc), "forced_exclude": list(f_exc),
+                    "generated": txt, **sc, "actual_executed_blocks_final_step": exec_trace,
+                    "independent_counterfactual": cf_rec,
+                })
+                print(f"  [{arch[:3]}] {nm:34s} | gen={txt.strip()[:26]!r:28s} | EM={sc['strict_full_response_em']} | dist={sc['distractor_capture']} | exec_prim={ {k:v['prim_ev_present'] for k,v in exec_trace.items()} }", flush=True)
+            res_by_arch[arch] = arows
+
+        write_immutable_unit_json(out_dir, exp_id="aj_p4_track_d_causal_interventions", context_len="S32768", arm_id="b0_and_b3b", payload={
+            "target_task": {"task_id": fail_task["task_id"], "expected": fail_task["expected_answer"], "ev_span": ev_span, "dist_blks": list(dist_blks)},
+            "cf_task": {"task_id": cf_task["task_id"], "expected": cf_task["expected_answer"]},
+            "results_by_arch": res_by_arch,
+        })
+
+    # =========================================================================
     # P3 (TRACK B.2 + F): EXACT-LENGTH 128K PRACTICAL RETRIEVAL SUITE (F1..F5)
     # =========================================================================
     p3_prev = _unit_done(out_dir, "aj_p3_128k_practical_retrieval", "S131072", "same_config")
-    if args.only in ("all", "p3") and p3_prev is None:
+    if args.only in ("all", "p3", "p4p3") and p3_prev is None:
         print("\n=== [AJ][P3] TRACK B.2/F: EXACT-LENGTH 128K PRACTICAL RETRIEVAL SUITE (F1..F5) ===", flush=True)
         filler_texts = [tok.decode(d["prompt_ids"][:40000], skip_special_tokens=True) for d in clean_docs[:4]]
         tasks_128k = build_practical_long_context_suite(tokenizer=tok, filler_texts=filler_texts, target_lengths=(131072,), base_seed=202601)
@@ -397,14 +520,15 @@ def main() -> None:
                     "n_gen_tokens": len(gen_ids), "raw_gen_token_ids": gen_ids[:48], "raw_output": txt[:240],
                     **sc, **ver,
                 })
-                print(f"  {aname:22s} | {t['task_id']:24s} | S={t['actual_seq_len']} | strictEM={sc['strict_full_response_em']} | ans={sc['answer_present_anywhere']} | dist={sc['distractor_capture']} | out={txt.strip()[:40]!r}", flush=True)
+                print(f"  {aname:22s} | {t['task_id']:24s} | S={t['actual_seq_len']} | strictEM={sc['strict_full_response_em']} | canonEM={sc['canonical_final_answer_em']} | idRec={sc['identifier_recovery']} | dist={sc['distractor_capture']} | out={txt.strip()[:40]!r}", flush=True)
             ret_by_arm[aname] = rows
 
         agg_r = {
             an: {
                 "n_tasks": len(rs),
                 "strict_full_response_em": sum(int(r["strict_full_response_em"]) for r in rs),
-                "answer_present_anywhere": sum(int(r["answer_present_anywhere"]) for r in rs),
+                "canonical_final_answer_em": sum(int(r["canonical_final_answer_em"]) for r in rs),
+                "identifier_recovery": sum(int(r["identifier_recovery"]) for r in rs),
                 "distractor_capture": sum(int(r["distractor_capture"]) for r in rs),
             }
             for an, rs in ret_by_arm.items()
@@ -443,7 +567,7 @@ def main() -> None:
 
         ev_span = find_exact_evidence_span_via_offsets(tok, fail_task["prompt_text"], fail_task["expected_answer"], block_size=4)
         ev_blks = tuple(int(b) for b in ev_span["block_ids"])
-        ev_prim = int(ev_span["primary_block_id"])
+        ev_prim = int(ev_blks[1]) if len(ev_blks) >= 2 else int(ev_span["primary_block_id"])  # Block 6949 = exact digits `43272`!
         dist_blks = tuple(int(find_exact_evidence_span_via_offsets(tok, fail_task["prompt_text"], dv, block_size=4)["primary_block_id"]) for dv in fail_task["distractor_values"])
         print(f"  Exact target: {fail_task['task_id']} exp={fail_task['expected_answer']} ev_blks={ev_blks} prim={ev_prim} dist_blks={dist_blks}", flush=True)
 
