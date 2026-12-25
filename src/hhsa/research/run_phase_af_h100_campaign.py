@@ -201,7 +201,7 @@ def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
     prof = discover_architecture(model)
     adapter = select_universal_adapter(prof)
     fl = prof.full_attention_layers
-    idx_ckpt = Path("runs/phase24_request_x_20261223/gemma4_12b_h2_c2_real_indexer.pt")
+    idx_ckpt = Path("runs/phase24_request_x_20261223/h100_phase_e/phase_e_gemma4_long_curriculum_indexer.pt")
     indexer, _ = build_indexer_from_verified_checkpoint(idx_ckpt, device=dev)
     indexer.eval()
     stop_ids = collect_model_stop_token_ids(tok, model=model)
@@ -232,7 +232,7 @@ def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
 
     # Fit Calibration-Only Key-Space PCA-128 STRICTLY on ONE disjoint `train_fit` document (4096 tokens, ZERO dev overlap!)
     cal_txt = ""
-    with gzip.open(train_paths[0], "rt", encoding="utf-8") as fh:
+    with gzip.open(Path("data/calibration_corpus_v4/cal_train.jsonl.gz"), "rt", encoding="utf-8") as fh:
         for ln in fh:
             r = json.loads(ln)
             if len(str(r.get("text", ""))) > 20000:
@@ -568,7 +568,7 @@ def run_qwen35_p3(out_dir: Path, dev: torch.device) -> None:
     prof = discover_architecture(model)
     adapter = select_universal_adapter(prof)
     fl = prof.full_attention_layers
-    idx_ckpt = Path("runs/phase24_request_x_20261223/qwen35_9b_h2_c2_real_indexer.pt")
+    idx_ckpt = Path("runs/phase23_request_w_20261223/h100_phase_d/phase_d_qwen35_9b_indexer_N2a_T2_r4.pt")
     indexer, _ = build_indexer_from_verified_checkpoint(idx_ckpt, device=dev)
     indexer.eval()
 
@@ -593,7 +593,7 @@ def run_qwen35_p3(out_dir: Path, dev: torch.device) -> None:
 
     # Fit Calibration-Only Key-Space PCA-128 on disjoint train_fit doc!
     cal_txt = ""
-    with gzip.open(train_paths[0], "rt", encoding="utf-8") as fh:
+    with gzip.open(Path("data/calibration_corpus_v4/cal_train.jsonl.gz"), "rt", encoding="utf-8") as fh:
         for ln in fh:
             r = json.loads(ln)
             if len(str(r.get("text", ""))) > 20000:
