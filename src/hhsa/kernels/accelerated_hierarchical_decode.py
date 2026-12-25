@@ -970,8 +970,10 @@ def zero_sync_graph_safe_hierarchical_decode(
     shared_leader_out: dict[str, torch.Tensor] | None = None,
     sharing_mode: str = "none",
     execution_architecture: str = "B0_hierarchical_r1",
+    follower_private_ratio: float = 0.0,
     diag_forced_include_blocks: tuple[int, ...] = (),
     diag_forced_exclude_blocks: tuple[int, ...] = (),
+    diag_forced_layers: tuple[int, ...] = (),
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Phase D1 + Request AD Track B True Whole-Model CUDA-Graph-Safe Single-Token Decode.
@@ -1017,23 +1019,46 @@ def zero_sync_graph_safe_hierarchical_decode(
         return out_a3, workspace.diag_top_cb_buf[:c_t] if workspace.diag_top_cb_buf is not None else device_pos
 
     # =========================================================================
-    # REQUEST AI P0-2.2 & TRACK B — GENUINE BLOCK-ID DIRECT EXECUTION (`B2b`, `B3b`, `diag_A2`)
-    # ZERO `coarse_raw`, ZERO `raw_pos`, ZERO `cand_pos`, ZERO `torch.cat`, ZERO `R1`!
+    # REQUEST AI/AK TRACKS B, E & F — GENUINE BLOCK-ID DIRECT EXECUTION (`B2b`, `B3b`, `diag_A2`)
+    # Supports `shared_projection_kv` (Gemma 4), `quantized_dual_kv` (Qwen3-8B INT8), AND `standard_dual_kv` (BF16)!
+    # ZERO `coarse_raw`, ZERO `cand_pos` expansion, ZERO `k/v_buf` writes, ZERO `R1`!
     # =========================================================================
-    if execution_architecture in ("B2b_genuine_block_id_direct", "B3b_tensorcore_block_id_triton", "diag_A2_precomputed_selection") and spec.kind == "shared_projection_kv":
+    if execution_architecture in ("B2b_genuine_block_id_direct", "B3b_tensorcore_block_id_triton", "diag_A2_precomputed_selection") and spec.kind in ("shared_projection_kv", "quantized_dual_kv", "standard_dual_kv"):
         from hhsa.kernels.fused_direct_block_attention import (
             fused_b3b_tensorcore_block_id_splitkv_attention,
             genuine_block_id_gather_no_r1,
         )
+        from hhsa.kernels.triton_gqa_dual_kv_decode import fused_b3b_dual_kv_block_id_splitkv_attention
+
         c_mult_b = max(1.0, float(candidate_multiplier))
         c_target_b = max(k_eff, int(round(c_mult_b * k_eff)))
         c_blocks_b = min(b_cap, max(1, (c_target_b + r - 1) // r))
+        _apply_diag_here = (not diag_forced_layers) or (int(l_idx) in diag_forced_layers)
 
         if execution_architecture == "diag_A2_precomputed_selection":
             assert workspace.diag_top_cb_buf is not None
             top_cb = workspace.diag_top_cb_buf[:c_blocks_b]
         elif shared_leader_in is not None and sharing_mode == "shared_candidates_local_r1":
             top_cb = shared_leader_in["top_cb"]
+        elif shared_leader_in is not None and sharing_mode == "selective_compact_private_repair" and follower_private_ratio > 0.0:
+            # Request AK Track B: Selective Cross-Layer Sharing (`C_total = C_shared + C_private`, exact deduplication!)
+            n_priv = max(1, min(c_blocks_b - 1, int(round(float(follower_private_ratio) * c_blocks_b))))
+            n_sh = c_blocks_b - n_priv
+            b_sh = shared_leader_in["top_cb"][:n_sh]
+            raw_blk_sc = score_int8_block_indexer_fast(
+                inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
+                out_buf=workspace.block_scores_buf, ledger=ledger,
+            )
+            self_blk = torch.div(device_pos, r, rounding_mode="floor")
+            blk_ids = workspace.block_ids_buf[:b_cap]
+            is_future_blk = blk_ids > self_blk
+            is_self_blk = blk_ids == self_blk
+            blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+            # Exact zero-sync deduplication: mask already-picked shared leader blocks out before private Top-K!
+            blk_sc = blk_sc.clone()
+            blk_sc.scatter_(0, b_sh.clamp(0, b_cap - 1), -3.4e38)
+            b_priv = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, torch.zeros_like(is_self_blk), k=n_priv)
+            top_cb = torch.cat([b_sh, b_priv], dim=0)
         else:
             raw_blk_sc = score_int8_block_indexer_fast(
                 inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
@@ -1044,8 +1069,8 @@ def zero_sync_graph_safe_hierarchical_decode(
             is_future_blk = blk_ids > self_blk
             is_self_blk = blk_ids == self_blk
             blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
-            # Request AJ Track D DIAGNOSTIC ONLY: equal-budget force-include/exclude via score override BEFORE Top-C!
-            if diag_forced_include_blocks or diag_forced_exclude_blocks:
+            # Request AJ/AK Track D DIAGNOSTIC ONLY: equal-budget force-include/exclude (now layer-scoped!)
+            if _apply_diag_here and (diag_forced_include_blocks or diag_forced_exclude_blocks):
                 blk_sc = blk_sc.clone()
                 for fb in diag_forced_include_blocks:
                     if 0 <= int(fb) < b_cap:
@@ -1056,6 +1081,33 @@ def zero_sync_graph_safe_hierarchical_decode(
             top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks_b)
         if shared_leader_out is not None:
             shared_leader_out["top_cb"] = top_cb
+
+        # Dual-KV GQA Block-ID Sparse Attention (`Qwen/Qwen3-8B`, `Qwen3.5-9B`, etc.): INT8 OR BF16!
+        if spec.kind in ("quantized_dual_kv", "standard_dual_kv"):
+            p_dual = max(8, int(sparse_splitkv_splits) or 16)
+            if spec.kind == "quantized_dual_kv":
+                qslot_obj = active_static.get_quantized_dual_slot(l_idx)
+                out_dkv, used_dkv = fused_b3b_dual_kv_block_id_splitkv_attention(
+                    q=q, top_cb=top_cb, device_pos=device_pos, scaling=float(scaling),
+                    block_size=r, sink_tokens=sink_n, recent_tokens=rec_n, p_splits=p_dual,
+                    qslot=qslot_obj, o_part_buf=workspace.b3_o_part, lse_part_buf=workspace.b3_lse_part,
+                    use_triton=use_triton,
+                )
+            else:
+                owner_d = active_static._resolve_owner(l_idx)
+                st_d = active_static._storage[owner_d]
+                out_dkv, used_dkv = fused_b3b_dual_kv_block_id_splitkv_attention(
+                    q=q, top_cb=top_cb, device_pos=device_pos, scaling=float(scaling),
+                    block_size=r, sink_tokens=sink_n, recent_tokens=rec_n, p_splits=p_dual,
+                    k_buf=st_d["k"], v_buf=st_d["v"], o_part_buf=workspace.b3_o_part, lse_part_buf=workspace.b3_lse_part,
+                    use_triton=use_triton,
+                )
+            if ledger is not None:
+                if used_dkv:
+                    ledger.triton_b3b_tensorcore_block_id_attn_calls += 1
+                else:
+                    ledger.pytorch_sdpa_sparse_attn_calls += 1
+            return out_dkv, top_cb
 
         scache_obj = active_static.get_shared_proj_cache(l_idx)
         assert k_norm_weight is not None and cos_h is not None and sin_h is not None

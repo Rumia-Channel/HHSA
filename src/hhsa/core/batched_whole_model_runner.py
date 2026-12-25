@@ -128,11 +128,12 @@ class _BatchedWholeModelAttentionBackend:
         }
 
     def snapshot_state(self) -> dict[str, Any]:
+        """Request AK Track G: CPU-offload SWA snapshots to eliminate 640+ MiB GPU VRAM duplication!"""
         return {
             "seq_lens": self.seq_lens.clone(),
             "active_mask": self.active_mask.clone(),
-            "swa_k": {l: t.clone() for l, t in self.swa_k.items()},
-            "swa_v": {l: t.clone() for l, t in self.swa_v.items()},
+            "swa_k": {l: t.detach().cpu().clone() for l, t in self.swa_k.items()},
+            "swa_v": {l: t.detach().cpu().clone() for l, t in self.swa_v.items()},
             "vec_snap": self.vec_hhsa.snapshot_state() if self.vec_hhsa is not None else None,
         }
 
@@ -140,9 +141,9 @@ class _BatchedWholeModelAttentionBackend:
         self.seq_lens.copy_(snap["seq_lens"])
         self.active_mask.copy_(snap["active_mask"])
         for l, t in snap["swa_k"].items():
-            self.swa_k[l].copy_(t)
+            self.swa_k[l].copy_(t.to(device=self.device))
         for l, t in snap["swa_v"].items():
-            self.swa_v[l].copy_(t)
+            self.swa_v[l].copy_(t.to(device=self.device))
         if self.vec_hhsa is not None and snap["vec_snap"] is not None:
             self.vec_hhsa.restore_state(snap["vec_snap"])
 
@@ -241,7 +242,18 @@ class _BatchedWholeModelAttentionBackend:
             use_causal = False
 
         if q.is_cuda and d > 256 and n_rep > 1:
-            out = F.scaled_dot_product_attention(q, kh.repeat_interleave(n_rep, dim=1), vh.repeat_interleave(n_rep, dim=1), attn_mask=mask, is_causal=use_causal, scale=float(inputs.scaling))
+            # Request AK Track G: 4-head group chunking eliminates 2,048 MiB `.repeat_interleave(16)` OOM spike!
+            grp_outs = []
+            for h_i in range(hkv):
+                kh_i = kh[:, h_i : h_i + 1]
+                vh_i = vh[:, h_i : h_i + 1]
+                for r0 in range(0, n_rep, 4):
+                    r1 = min(n_rep, r0 + 4)
+                    q_sub = q[:, h_i * n_rep + r0 : h_i * n_rep + r1]
+                    k_sub = kh_i.expand(1, r1 - r0, tk_h, d)
+                    v_sub = vh_i.expand(1, r1 - r0, tk_h, d)
+                    grp_outs.append(F.scaled_dot_product_attention(q_sub, k_sub, v_sub, attn_mask=mask, is_causal=use_causal, scale=float(inputs.scaling)))
+            out = torch.cat(grp_outs, dim=1)
         else:
             out = F.scaled_dot_product_attention(q, kh, vh, attn_mask=mask, is_causal=use_causal, scale=float(inputs.scaling), enable_gqa=(n_rep > 1))
         return AttentionOutput(output=out, diagnostics={})
@@ -377,15 +389,29 @@ class _BatchedWholeModelAttentionBackend:
             cand_pos = torch.minimum(raw_pos.clamp_min(0), max_pos_b.unsqueeze(-1))
             self._step_leader_cands[lid] = (cand_pos, valid_slot)
 
-        # 3. Vectorized INT8 Candidate Gather & Dequantization (NaN-poison immune!)
+        # 3. Vectorized INT8 Candidate Gather & Dequantization into ONE Shared Static Scratch Workspace
+        # (Request AK Track G: single-stream sequential layer lifetime -> 8x-36x smaller CUDA-Graph private pool!)
         c_tot = int(cand_pos.shape[1])
+        ws_key = (B, Hkv, c_tot, D)
+        shared_ws = getattr(self, "_shared_batched_scratch", None)
+        if shared_ws is None or shared_ws[0] != ws_key:
+            shared_ws = (
+                ws_key,
+                torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=self.dtype),
+                torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=self.dtype),
+                torch.empty((B, Hkv, c_tot, 1), device=self.device, dtype=torch.float32),
+            )
+            self._shared_batched_scratch = shared_ws
+        _, k_cand, v_cand, sc_tmp = shared_ws
         g_idx = cand_pos.view(B, 1, c_tot, 1).expand(B, Hkv, c_tot, D)
         g_idx_s = cand_pos.view(B, 1, c_tot, 1).expand(B, Hkv, c_tot, 1)
         vm4 = valid_slot.view(B, 1, c_tot, 1)
-        ks_g = torch.where(vm4, torch.gather(vec.k_s[lid], 2, g_idx_s), torch.zeros((B, Hkv, c_tot, 1), device=self.device))
-        vs_g = torch.where(vm4, torch.gather(vec.v_s[lid], 2, g_idx_s), torch.zeros((B, Hkv, c_tot, 1), device=self.device))
-        k_cand = (torch.gather(vec.k_q[lid], 2, g_idx).float() * ks_g).to(self.dtype)
-        v_cand = (torch.gather(vec.v_q[lid], 2, g_idx).float() * vs_g).to(self.dtype)
+        torch.gather(vec.k_s[lid], 2, g_idx_s, out=sc_tmp)
+        sc_tmp.masked_fill_(~vm4, 0.0)
+        k_cand.copy_((torch.gather(vec.k_q[lid], 2, g_idx).float() * sc_tmp).to(self.dtype))
+        torch.gather(vec.v_s[lid], 2, g_idx_s, out=sc_tmp)
+        sc_tmp.masked_fill_(~vm4, 0.0)
+        v_cand.copy_((torch.gather(vec.v_q[lid], 2, g_idx).float() * sc_tmp).to(self.dtype))
 
         if vec.direct_candidate_attn:
             k_sel, v_sel, sel_valid = k_cand, v_cand, valid_slot

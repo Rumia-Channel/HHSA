@@ -214,32 +214,40 @@ class Qwen3AttentionWrapper(nn.Module):
         is_univ_bridge = bool(getattr(cache, "is_universal_static_bridge", False)) if cache is not None else False
         kivi_cache = cache if isinstance(cache, HFKiviDynamicCache) else None
         univ_static_obj = cache.static_cache if is_univ_bridge else None
-        if kivi_cache is not None or is_univ_bridge:
-            tk = int(cache.get_seq_length(int(self.base_attn.layer_idx)))
+        if is_univ_bridge and getattr(cache, "graph_capture_device_pos", None) is not None and tq == 1:
+            # Request AK Track E: Zero-sync Whole-Model CUDA Graph decode path (matches hybrid.py)!
+            tk = 1
+            q_pos = cache.graph_capture_device_pos.view(1, 1)
+            k_pos = q_pos
+            valid_mask = _all_true_mask_source(query_states.device).expand(batch_size, 1, 1)
+            all_valid_mask = True
         else:
-            tk = int(key_states.shape[2])
-        q_pos, k_pos = self._resolve_positions(
-            batch_size=batch_size,
-            tq=tq,
-            tk=tk,
-            device=query_states.device,
-            position_ids=position_ids,
-            cache=cache,
-        )
-
-        valid_mask = _to_valid_mask(
-            attention_mask=attention_mask,
-            batch_size=batch_size,
-            tq=tq,
-            tk=tk,
-            device=query_states.device,
-        )
-        all_valid_mask = attention_mask is None and self.base_attn.sliding_window is None
-        if self.base_attn.sliding_window is not None:
-            valid_mask = valid_mask & (
-                (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window
+            if kivi_cache is not None or is_univ_bridge:
+                tk = int(cache.get_seq_length(int(self.base_attn.layer_idx)))
+            else:
+                tk = int(key_states.shape[2])
+            q_pos, k_pos = self._resolve_positions(
+                batch_size=batch_size,
+                tq=tq,
+                tk=tk,
+                device=query_states.device,
+                position_ids=position_ids,
+                cache=cache,
             )
-            all_valid_mask = False
+
+            valid_mask = _to_valid_mask(
+                attention_mask=attention_mask,
+                batch_size=batch_size,
+                tq=tq,
+                tk=tk,
+                device=query_states.device,
+            )
+            all_valid_mask = attention_mask is None and self.base_attn.sliding_window is None
+            if self.base_attn.sliding_window is not None:
+                valid_mask = valid_mask & (
+                    (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window
+                )
+                all_valid_mask = False
 
         indexer_state = (
             self._adapter._indexer_caches.setdefault(cache, IndexerKVCache())

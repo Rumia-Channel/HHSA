@@ -1,0 +1,32 @@
+[
+  {
+    "id": "H1",
+    "statement": "On conventional all-global GQA-8 (Qwen3-8B, 144 KiB/tok BF16 KV = 9.0x Gemma 4 global KV), B3b Dual-KV INT8 sparse decode beats Strongest Dense BF16 even at B=1, S=32K while passing \u0394NLL <= +0.03 and physical KV reduction.",
+    "status": "PENDING_H100_TEST"
+  },
+  {
+    "id": "H2",
+    "statement": "Selective Cross-Layer Sharing (Leader PCA-128 + compact Follower PCA-32 private repair) achieves lower L2 & higher evidence recall than adding extra full PCA-128 leaders at LOWER physical storage and LOWER HBM read traffic.",
+    "status": "TESTED_CPU_PENDING_GPU"
+  },
+  {
+    "id": "H3",
+    "statement": "Calibration-only DAG topology discovery ranks valid causal leader subsets cleanly without hardcoded layer IDs, while live multi-layer subset interactions remain non-additive.",
+    "status": "TESTED_CPU_PENDING_GPU"
+  },
+  {
+    "id": "H4",
+    "statement": "A tiny rank-16 learned residual (`score = score_P2c + \u03bb * score_res`) improves over P2c without re-learning already-correct coarse rankings, whereas the residual alone without base statistical score collapses.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "H5",
+    "statement": "Removing prefill `.repeat_interleave`, offloading SWA snapshots, and sharing one static workspace eliminates Request AI's 32K B=4 HHSA OOM and unlocks batched B=2,4 throughput wins on Qwen3-8B.",
+    "status": "PENDING_H100_TEST"
+  },
+  {
+    "id": "H6",
+    "statement": "Request AJ's 9.66 GiB / 9.6x Qwen3-8B figures were a decimal-GB vs binary-GiB unit mix-up (exact: 9.00 GiB @ 64K B=1, 4.50 GiB @ 32K B=1, 9.00x vs Gemma 4).",
+    "status": "CONFIRMED_MATHEMATICALLY"
+  }
+]

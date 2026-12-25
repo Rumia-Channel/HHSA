@@ -74,7 +74,8 @@ class _StaticQuantizedDualSlot:
         self.group_size = g
         self.sink_tokens = int(spec.sink_tokens)
         self.recent_window = int(spec.recent_window)
-        self.ring_cap = max(g, ((self.recent_window + g - 1) // g + 1) * g)
+        # Ensure ring_cap holds recent_window + >=320 graph-decode tokens without collision!
+        self.ring_cap = max(384, ((self.recent_window + g - 1) // g + 1) * g)
         self.max_groups = max(1, (spec.max_seq_len + g - 1) // g)
         h, d = int(spec.num_kv_heads), int(spec.head_dim)
 
@@ -191,6 +192,15 @@ class _StaticQuantizedDualSlot:
         self.total_len = new_total
         self.total_len_buf.fill_(new_total)
         self.quant_len_buf.fill_(self.quant_len)
+
+    def append_token_graph_safe(self, k_tok: torch.Tensor, v_tok: torch.Tensor, device_pos: torch.Tensor) -> None:
+        """Zero-sync CUDA-Graph-safe single-token append into static ring buffer (Request AK Track E)."""
+        pos_1 = device_pos.view(1).to(device=self.device, dtype=torch.long)
+        rel_1 = (pos_1 - self.sink_tokens).clamp_min(0)
+        slot_r = torch.remainder(rel_1, self.ring_cap)
+        self.ring_k.index_copy_(2, slot_r, k_tok.to(device=self.device, dtype=self.dtype))
+        self.ring_v.index_copy_(2, slot_r, v_tok.to(device=self.device, dtype=self.dtype))
+        self.total_len_buf.copy_(pos_1 + 1)
 
     def gather_dequantized(self, slots: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         s = slots.to(device=self.device, dtype=torch.long).reshape(-1)
@@ -495,6 +505,14 @@ class UniversalStaticCache:
         st = self._storage[owner]
         if not isinstance(st, KiviSharedProjectionKVCache):
             raise TypeError(f"Layer {owner} does not use KiviSharedProjectionKVCache")
+        return st
+
+    def get_quantized_dual_slot(self, layer_idx: int) -> _StaticQuantizedDualSlot:
+        owner = self._resolve_owner(layer_idx)
+        self.read_calls_by_layer[int(layer_idx)] = self.read_calls_by_layer.get(int(layer_idx), 0) + 1
+        st = self._storage[owner]
+        if not isinstance(st, _StaticQuantizedDualSlot):
+            raise TypeError(f"Layer {owner} does not use _StaticQuantizedDualSlot")
         return st
 
     def get_recurrent_state(self, layer_idx: int) -> torch.Tensor:
@@ -1115,10 +1133,9 @@ class UniversalHFCacheBridge(_HFBaseCache):  # type: ignore[misc]
             return torch.cat([prev_k.to(key_states.dtype), key_states], dim=2), torch.cat([prev_v.to(value_states.dtype), value_states], dim=2)
 
         if spec.kind in ("standard_dual_kv", "quantized_dual_kv"):
-            # Astra single-writer dense-graph fix: during captured dense CUDA Graph decode (tq==1),
-            # `universal_pipeline.py` writes directly to `st["k/v"].index_copy_(2, device_pos, ...)`.
-            # Skipping host-indexed `prefill_chunk` here prevents double-writing / overwriting slot `p_len` on replay!
-            if spec.kind == "standard_dual_kv" and self.graph_capture_device_pos is not None and int(key_states.shape[2]) == 1:
+            # Astra/AK single-writer graph fix: during captured CUDA Graph decode (tq==1),
+            # `universal_pipeline.py` writes directly via device_pos (index_copy_ / append_token_graph_safe).
+            if self.graph_capture_device_pos is not None and int(key_states.shape[2]) == 1:
                 return key_states, value_states
             # Write straight into UniversalStaticCache; return ONLY incoming slice (ZERO HF BF16 accumulation!)
             self.static_cache.prefill_chunk(lid, k=key_states, v=value_states)

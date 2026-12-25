@@ -56,6 +56,7 @@ class UniversalIncrementalBlockIndexerCache:
         full_layers: Sequence[int],
         *,
         d_idx: int = 128,
+        d_idx_by_layer: dict[int, int] | None = None,
         block_size: int = 4,
         max_seq_len: int = 262144,
         batch_size: int = 1,
@@ -81,8 +82,10 @@ class UniversalIncrementalBlockIndexerCache:
 
         store_dtype = torch.float32 if precision == "fp32" else (torch.bfloat16 if precision == "bf16" else torch.int8)
         self._slots: dict[int, _LayerBlockSlot] = {}
+        d_map = {int(k): int(v) for k, v in (d_idx_by_layer or {}).items()}
         for lid in self.full_layers:
-            bk = torch.zeros((self.batch_size, self.max_blocks, self.d_idx), device=self.device, dtype=store_dtype)
+            d_l = int(d_map.get(lid, self.d_idx))
+            bk = torch.zeros((self.batch_size, self.max_blocks, d_l), device=self.device, dtype=store_dtype)
             bs = (
                 torch.ones((self.batch_size, self.max_blocks, 1), device=self.device, dtype=torch.float32)
                 if precision == "int8"
@@ -93,12 +96,12 @@ class UniversalIncrementalBlockIndexerCache:
                 if summary_mode == "mean_plus_var"
                 else None
             )
-            psum = torch.zeros((self.batch_size, self.d_idx), device=self.device, dtype=torch.float32)
+            psum = torch.zeros((self.batch_size, d_l), device=self.device, dtype=torch.float32)
             psq = torch.zeros((self.batch_size, 1), device=self.device, dtype=torch.float32)
             self._slots[lid] = _LayerBlockSlot(
                 layer_idx=lid,
                 block_size=self.block_size,
-                d_idx=self.d_idx,
+                d_idx=d_l,
                 max_blocks=self.max_blocks,
                 precision=precision,
                 block_keys=bk,
@@ -179,7 +182,7 @@ class UniversalIncrementalBlockIndexerCache:
         n_full = rem // r
         if n_full > 0:
             end_full = offset + n_full * r
-            blk_v = kf[:, offset:end_full, :].view(self.batch_size, n_full, r, self.d_idx)
+            blk_v = kf[:, offset:end_full, :].view(self.batch_size, n_full, r, slot.d_idx)
             means = blk_v.mean(dim=2)
             self._write_completed_blocks(slot, slot.num_completed_blocks, means)
             if slot.block_spreads is not None:
@@ -205,7 +208,7 @@ class UniversalIncrementalBlockIndexerCache:
         slot = self._slots[int(layer_idx)]
         nb = slot.num_completed_blocks
         if nb == 0:
-            return torch.empty((self.batch_size, 0, self.d_idx), device=self.device, dtype=torch.float32)
+            return torch.empty((self.batch_size, 0, slot.d_idx), device=self.device, dtype=torch.float32)
         raw = slot.block_keys[:, :nb, :]
         if slot.precision == "fp32":
             return raw
@@ -254,7 +257,7 @@ class UniversalIncrementalBlockIndexerCache:
 
         # O(Tq * (S/r) * d_idx) block dot-product scoring (+ optional H4 mean_plus_var intra-block spread bonus!)
         qf = q_idx.to(device=self.device, dtype=torch.float32)
-        blk_scores = torch.matmul(qf, all_blk_k.transpose(-1, -2)) / (float(self.d_idx) ** 0.5)
+        blk_scores = torch.matmul(qf, all_blk_k.transpose(-1, -2)) / (float(slot.d_idx) ** 0.5)
         if slot.block_spreads is not None and self.spread_bonus_alpha > 0.0:
             nb_c = slot.num_completed_blocks
             comp_sp = slot.block_spreads[:, :nb_c, 0]  # [B, n_comp]

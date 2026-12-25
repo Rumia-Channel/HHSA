@@ -552,6 +552,8 @@ class UniversalSparseAttentionBackend:
         self.learned_exception_layers: set[int] = set()              # Request AI Track D: hybrid learned-indexer exception layers
         self.diag_forced_include_blocks: tuple[int, ...] = ()        # Request AI/AJ Track D DIAGNOSTIC ONLY (equal-budget replacement!)
         self.diag_forced_exclude_blocks: tuple[int, ...] = ()        # Request AJ Track D9/D10 DIAGNOSTIC ONLY (mask blocks to -FLT_MAX!)
+        self.diag_forced_layers: tuple[int, ...] = ()                # Request AK P0-2.4: optional single-layer intervention scope!
+        self.follower_private_ratio: float = 0.0                     # Request AK Track B: Selective Cross-Layer Sharing C_private / C_total!
         self.last_executed_top_cb_by_layer: dict[int, torch.Tensor] = {}  # Request AJ Track D actual executed block-ID trace!
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
@@ -608,8 +610,10 @@ class UniversalSparseAttentionBackend:
         return self.policy.kv_precision_by_layer.get(layer_idx, "bf16").lower()
 
     def _active_indexer_layers(self) -> tuple[int, ...]:
-        """Request AF/AI Track C/D — Genuine leader-only allocation (+ exception layers & orphaned followers!)."""
+        """Request AF/AI/AK — Genuine leader-only allocation (plus compact followers ONLY under selective_compact_private_repair!)."""
         fl = tuple(int(l) for l in self.profile.full_attention_layers)
+        if self.cross_layer_sharing_mode == "selective_compact_private_repair":
+            return fl
         if self.follower_to_leader and self.cross_layer_sharing_mode != "none":
             followers = set(int(f) for f in self.follower_to_leader.keys())
             orphaned = {int(f) for f, l in self.follower_to_leader.items() if int(l) in self.dense_exception_layers}
@@ -623,9 +627,15 @@ class UniversalSparseAttentionBackend:
     ) -> UniversalIncrementalBlockIndexerCache:
         ic = self._inc_indexer_caches.get(req_id)
         if ic is None:
+            d_by_l = (
+                {int(l): int(m.shape[1]) for l, m in self.stat_key_proj_by_layer.items()}
+                if (self.requested_scorer == "stat_block_key_mean" and self.stat_key_proj_by_layer)
+                else None
+            )
             ic = UniversalIncrementalBlockIndexerCache(
                 self._active_indexer_layers(),
                 d_idx=int(d_idx),
+                d_idx_by_layer=d_by_l,
                 block_size=self.block_size,
                 max_seq_len=max(self.max_seq_len, int(tk) + 64),
                 batch_size=int(batch_size),
@@ -858,12 +868,52 @@ class UniversalSparseAttentionBackend:
             and active_static is not None
             and not is_native_shared
         ):
-            st = active_static._storage[l_idx]
+            spec_d = active_static.specs[l_idx]
             slot = self.graph_device_pos  # [1] int64
+            n_rep = hq // hkv
+            # Request AK Track F Arm A1: Dense Attention directly over Compressed INT8 KV (`kivi_k8v8`)!
+            if spec_d.kind == "quantized_dual_kv":
+                from hhsa.kernels.triton_gqa_dual_kv_decode import fused_gqa_splitkv_dense_kivi_k8v8_attention
+
+                qslot_d = active_static.get_quantized_dual_slot(l_idx)
+                qslot_d.append_token_graph_safe(k_in, v_in, slot)
+                p_use = max(8, int(self.dense_splitkv_splits) or 32)
+                ws_k = (hkv, hq, d, p_use)
+                dk_ws = self._splitk_dense_workspaces.get(ws_k)
+                if dk_ws is None:
+                    dk_ws = (
+                        torch.empty((p_use, hq, d), device=q.device, dtype=torch.float32),
+                        torch.empty((p_use, hq), device=q.device, dtype=torch.float32),
+                    )
+                    self._splitk_dense_workspaces[ws_k] = dk_ws
+                out_d, _ = fused_gqa_splitkv_dense_kivi_k8v8_attention(
+                    q=q, qslot=qslot_d, device_pos=slot, scaling=float(inputs.scaling),
+                    p_splits=p_use, o_part_buf=dk_ws[0], lse_part_buf=dk_ws[1], use_triton=self.use_triton_fast_decode,
+                )
+                return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": "dense_kivi_k8v8_graph", "p_splits": p_use})
+
+            st = active_static._storage[l_idx]
             st["k"].index_copy_(2, slot, k_in.to(device=st["k"].device, dtype=st["k"].dtype))
             st["v"].index_copy_(2, slot, v_in.to(device=st["v"].device, dtype=st["v"].dtype))
             cap = int(st["k"].shape[2])
-            n_rep = hq // hkv
+            if self.graph_dense_variant == "splitkv_gqa_triton_graph":
+                from hhsa.kernels.triton_gqa_dual_kv_decode import fused_gqa_splitkv_dense_bf16_attention
+
+                p_use = max(4, int(self.dense_splitkv_splits) or 32)
+                ws_k = (hkv, hq, d, p_use)
+                dk_ws = self._splitk_dense_workspaces.get(ws_k)
+                if dk_ws is None:
+                    dk_ws = (
+                        torch.empty((p_use, hq, d), device=q.device, dtype=torch.float32),
+                        torch.empty((p_use, hq), device=q.device, dtype=torch.float32),
+                    )
+                    self._splitk_dense_workspaces[ws_k] = dk_ws
+                out_d, _ = fused_gqa_splitkv_dense_bf16_attention(
+                    q=q, k_buf=st["k"], v_buf=st["v"], device_pos=slot, scaling=float(inputs.scaling),
+                    p_splits=p_use, o_part_buf=dk_ws[0], lse_part_buf=dk_ws[1], use_triton=self.use_triton_fast_decode,
+                )
+                return AttentionOutput(output=out_d, diagnostics={"graph_dense_variant": "splitkv_gqa_triton_graph", "p_splits": p_use})
+
             if self.graph_dense_variant == "splitk_triton_d512_graph":
                 from hhsa.kernels.strong_dense_baselines import SplitKDenseWorkspace, splitk_triton_dense_gqa_decode
 
@@ -960,6 +1010,14 @@ class UniversalSparseAttentionBackend:
                 assert inputs.shared_proj_p is not None and inputs.k_norm_weight is not None
                 scache = active_static.get_shared_proj_cache(l_idx)
                 scache.append_shared_proj_token_graph_safe(inputs.shared_proj_p)
+            elif spec.kind == "quantized_dual_kv":
+                qslot_s = active_static.get_quantized_dual_slot(l_idx)
+                qslot_s.append_token_graph_safe(k_in, v_in, self.graph_device_pos)
+            elif spec.kind == "standard_dual_kv":
+                owner_s = active_static._resolve_owner(l_idx)
+                st_s = active_static._storage[owner_s]
+                st_s["k"].index_copy_(2, self.graph_device_pos, k_in.to(device=st_s["k"].device, dtype=st_s["k"].dtype))
+                st_s["v"].index_copy_(2, self.graph_device_pos, v_in.to(device=st_s["v"].device, dtype=st_s["v"].dtype))
             ic = self._inc_indexer_caches[inputs.request_id]
             # Request AI Track A: diag_A1/A2/A3 skip online projection & indexer append to isolate exact lower bounds!
             _skip_online_sel = self.execution_architecture in ("diag_A1_global_attn_bypass", "diag_A2_precomputed_selection", "diag_A3_prereconstructed_kv_attn")
@@ -967,13 +1025,21 @@ class UniversalSparseAttentionBackend:
             sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
             raw_ldr = self.follower_to_leader.get(l_idx) if sharing_active else None
             leader_for_me = raw_ldr if (raw_ldr is not None and l_idx not in self.learned_exception_layers and l_idx not in self.dense_exception_layers and raw_ldr not in self.dense_exception_layers) else None
-            if _skip_online_sel or (leader_for_me is not None):
+            _is_selective_repair_follower = (
+                (not _skip_online_sel)
+                and (leader_for_me is not None)
+                and self.cross_layer_sharing_mode == "selective_compact_private_repair"
+                and self.follower_private_ratio > 0.0
+            )
+            if _skip_online_sel or (leader_for_me is not None and not _is_selective_repair_follower):
                 if (not _skip_online_sel) and leader_for_me is not None and leader_for_me >= l_idx:
                     raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
                 q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
                 sh_in = None if _skip_online_sel else self._shared_leader_state[leader_for_me]
                 sh_out = None
             else:
+                if _is_selective_repair_follower and leader_for_me is not None and leader_for_me >= l_idx:
+                    raise ValueError(f"Selective sharing causal violation: follower {l_idx} >= leader {leader_for_me}!")
                 if not _use_learned_this_layer:
                     n_rep_s = hq // hkv
                     q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
@@ -989,7 +1055,7 @@ class UniversalSparseAttentionBackend:
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                 ic.append_token_graph_safe(l_idx, k_new)
-                sh_in = None
+                sh_in = self._shared_leader_state[leader_for_me] if (_is_selective_repair_follower and leader_for_me is not None) else None
                 sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values()) and l_idx not in self.dense_exception_layers) else None
 
             k_budget_g = int(self.max_seq_len) if (l_idx in self.dense_exception_layers) else int(self.policy.k_per_layer.get(l_idx, 512))
@@ -1023,8 +1089,10 @@ class UniversalSparseAttentionBackend:
                 shared_leader_out=sh_out,
                 sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
                 execution_architecture=self.execution_architecture,
+                follower_private_ratio=self.follower_private_ratio,
                 diag_forced_include_blocks=self.diag_forced_include_blocks,
                 diag_forced_exclude_blocks=self.diag_forced_exclude_blocks,
+                diag_forced_layers=self.diag_forced_layers,
                 ledger=self.kernel_ledger,
             )
             if self.record_selection_masks:
@@ -1121,13 +1189,16 @@ class UniversalSparseAttentionBackend:
             prof = self.profiler
             sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
             leader_for_me = self.follower_to_leader.get(l_idx) if sharing_active else None
-            if leader_for_me is not None:
+            _is_sel_rep_e = (leader_for_me is not None) and (self.cross_layer_sharing_mode == "selective_compact_private_repair") and (self.follower_private_ratio > 0.0)
+            if leader_for_me is not None and not _is_sel_rep_e:
                 if leader_for_me >= l_idx:
                     raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
                 q_idx = torch.empty((1, 1, 1), device=q.device, dtype=torch.float32)
                 sh_in = self._shared_leader_state[leader_for_me]
                 sh_out = None
             else:
+                if _is_sel_rep_e and leader_for_me is not None and leader_for_me >= l_idx:
+                    raise ValueError(f"Selective sharing causal violation: follower {l_idx} >= leader {leader_for_me}!")
                 if _is_stat_scorer:
                     n_rep_s = hq // hkv
                     q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
@@ -1150,7 +1221,7 @@ class UniversalSparseAttentionBackend:
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                     ic.append_keys(l_idx, k_new)
-                sh_in = None
+                sh_in = self._shared_leader_state[leader_for_me] if (_is_sel_rep_e and leader_for_me is not None) else None
                 sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
 
             c_m = self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)

@@ -281,6 +281,8 @@ class UnifiedProductionSession:
         learned_exception_layers: set[int] | None = None,
         diag_forced_include_blocks: Sequence[int] = (),
         diag_forced_exclude_blocks: Sequence[int] = (),
+        diag_forced_layers: Sequence[int] = (),
+        follower_private_ratio: float = 0.0,
         record_selection_masks: bool = False,
         canonical_config: CanonicalProductionConfig | None = None,
         fail_closed_on_graph_error: bool = True,
@@ -297,6 +299,8 @@ class UnifiedProductionSession:
         self.learned_exception_layers: set[int] = set(int(x) for x in (learned_exception_layers or set()))
         self.diag_forced_include_blocks: tuple[int, ...] = tuple(int(x) for x in diag_forced_include_blocks)
         self.diag_forced_exclude_blocks: tuple[int, ...] = tuple(int(x) for x in diag_forced_exclude_blocks)
+        self.diag_forced_layers: tuple[int, ...] = tuple(int(x) for x in diag_forced_layers)
+        self.follower_private_ratio: float = float(follower_private_ratio)
         self.record_selection_masks: bool = bool(record_selection_masks)
         self.prompt_ids = prompt_ids
         self.dev = prompt_ids.device
@@ -397,9 +401,11 @@ class UnifiedProductionSession:
         self.bk.learned_exception_layers = set(self.learned_exception_layers)
         self.bk.diag_forced_include_blocks = self.diag_forced_include_blocks
         self.bk.diag_forced_exclude_blocks = self.diag_forced_exclude_blocks
+        self.bk.diag_forced_layers = self.diag_forced_layers
+        self.bk.follower_private_ratio = self.follower_private_ratio
         self.bk.record_selection_masks = self.record_selection_masks
         self.bk.graph_dense_bf16_mode = bool(
-            (not is_sparse) and self.indexer is None and self.kv_mode == "bf16" and self.graph_mode == "whole_model_cuda_graph"
+            (not is_sparse) and self.indexer is None and self.kv_mode in ("bf16", "kivi_k8v8") and self.graph_mode == "whole_model_cuda_graph"
         )
         self.br = UniversalHFCacheBridge(self.sc)
 
