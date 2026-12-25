@@ -1,0 +1,150 @@
+{
+  "arm": "C4_p6_asym_cal8_4L_B0_hier",
+  "execution_architecture": "B0_hierarchical_r1",
+  "k_effective_attended": 2048,
+  "speed_32k": {
+    "decode_steps": 128,
+    "warmup_trials": 3,
+    "repeat_trials": 5,
+    "prefill_ms": 3759.011,
+    "tpot_stats": {
+      "n": 5,
+      "trials_ms": [
+        19.783,
+        19.785,
+        19.784,
+        19.785,
+        19.785
+      ],
+      "mean_ms": 19.784,
+      "median_ms": 19.785,
+      "std_ms": 0.001,
+      "iqr_ms": 0.0,
+      "min_ms": 19.783,
+      "max_ms": 19.785
+    },
+    "exact_reset_token_determinism_all_trials": true,
+    "exact_reset_tokens_verified_count": 128,
+    "exact_reset_max_final_logit_diff": 0.0,
+    "graph_captured": true,
+    "graph_replays_executed": 1024,
+    "forbidden_fallback_calls": 0,
+    "capture_kernel_invocation_ledger": {
+      "triton_int8_block_score_calls": 12,
+      "pytorch_block_score_fallback_calls": 0,
+      "triton_kivi_int8_fused_gather_norm_rope_r1_calls": 24,
+      "triton_kivi_int4_fused_gather_norm_rope_r1_calls": 0,
+      "triton_shared_proj_norm_rope_r1_calls": 0,
+      "pytorch_kv_reconstruct_fallback_calls": 0,
+      "pytorch_dual_kv_gather_calls": 0,
+      "pytorch_lexicographic_topk_calls": 24,
+      "pytorch_sdpa_sparse_attn_calls": 24,
+      "triton_b3_fused_selected_block_attn_calls": 0
+    },
+    "kernel_invocation_ledger": {
+      "triton_int8_block_score_calls": 12,
+      "pytorch_block_score_fallback_calls": 0,
+      "triton_kivi_int8_fused_gather_norm_rope_r1_calls": 24,
+      "triton_kivi_int4_fused_gather_norm_rope_r1_calls": 0,
+      "triton_shared_proj_norm_rope_r1_calls": 0,
+      "pytorch_kv_reconstruct_fallback_calls": 0,
+      "pytorch_dual_kv_gather_calls": 0,
+      "pytorch_lexicographic_topk_calls": 24,
+      "pytorch_sdpa_sparse_attn_calls": 24,
+      "triton_b3_fused_selected_block_attn_calls": 0
+    },
+    "formal_speed_verdict_met": true,
+    "canonical_config_sha256": null
+  },
+  "e2e_32k": {
+    "measurement_type": "continuous_single_request_e2e",
+    "is_warm": true,
+    "prompt_tokens": 32768,
+    "decode_tokens": 128,
+    "ttft_wall_ms": 3749.877,
+    "ttft_cuda_ms": 3749.78,
+    "decode_rest_wall_ms": 2515.506,
+    "decode_rest_cuda_ms": 2515.498,
+    "tpot_wall_ms": 19.8071,
+    "tpot_cuda_ms": 19.8071,
+    "total_e2e_wall_ms": 6265.384,
+    "total_e2e_cuda_ms": 6265.277,
+    "e2e_output_tok_per_s": 20.43
+  },
+  "mem_32k": {
+    "schema": "hhsa_authoritative_memory_v1",
+    "deduplicated_by_storage_ptr": true,
+    "native_kv_mib": 320.0,
+    "compressed_kv_payload_and_meta_mib": 145.861,
+    "total_kv_mib": 465.861,
+    "indexer_weights_mib": 4.0,
+    "indexer_persistent_state_mib": 4.155,
+    "shared_candidate_state_mib": 0.274,
+    "reconstruction_summaries_mib": 0.0,
+    "selection_workspace_mib": 10.193,
+    "temporary_allocations_mib": 64.438,
+    "allocator_reserved_delta_mib": -960.0,
+    "cuda_graph_private_pool_mib": "NOT_MEASURED",
+    "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+    "total_hhsa_dedup_resident_mib": 548.922,
+    "peak_allocated_mib": 25026.9,
+    "peak_reserved_mib": 25234.0,
+    "device_nvml_used_mib": 26020.8,
+    "process_nvml_used_mib": "NOT_MEASURED"
+  },
+  "speed_64k": null,
+  "e2e_64k": null,
+  "mem_64k": null,
+  "clean_6doc_32k_nll": {
+    "all6_ci": {
+      "mean": -0.1393,
+      "ci95_lo": -0.454466,
+      "ci95_hi": 0.03844,
+      "worst": 0.06252
+    },
+    "lodo_no_45d6_ci": {
+      "mean": 0.016121,
+      "ci95_lo": -0.015458,
+      "ci95_hi": 0.047155,
+      "worst": 0.06252
+    },
+    "per_doc": [
+      {
+        "doc_id": "v4_3a527517874bcf8e9fb2e726",
+        "language": "code",
+        "nll": 1.104111,
+        "delta_nll": -0.005136
+      },
+      {
+        "doc_id": "v4_45d6fc8bb13ca3e00a0a23c6",
+        "language": "code",
+        "nll": 3.035604,
+        "delta_nll": -0.916409
+      },
+      {
+        "doc_id": "v4_dcffd594cbe45d894902fbee",
+        "language": "en",
+        "nll": 0.548626,
+        "delta_nll": 0.052561
+      },
+      {
+        "doc_id": "v4_51656dd396461a5f552df3a2",
+        "language": "en",
+        "nll": 1.601636,
+        "delta_nll": -0.034953
+      },
+      {
+        "doc_id": "v4_d0d54458c2b1e72b6a0775f2",
+        "language": "ja",
+        "nll": 3.009496,
+        "delta_nll": 0.06252
+      },
+      {
+        "doc_id": "v4_46ddde169abdfb4013632cd4",
+        "language": "ja",
+        "nll": 3.629546,
+        "delta_nll": 0.005615
+      }
+    ]
+  }
+}
