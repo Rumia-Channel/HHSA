@@ -109,6 +109,8 @@ def _fit_calibration_pca_from_train_doc(
 
     class _KeyHookBackend:
         requires_shared_proj_p = False
+        def __call__(self, inputs: Any, query_chunk_size: Any = None, observer: Any = None) -> Any:
+            return self.forward(inputs)
         def forward(self, inputs: Any) -> Any:
             from hhsa.core.contracts import AttentionOutput
             lid = int(inputs.layer_idx)
@@ -194,7 +196,7 @@ def _diff_checksums(a: dict[str, Any], b: dict[str, Any]) -> dict[str, list[str]
     return diffs
 
 
-def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
+def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device, *, skip_p1: bool = False) -> None:
     print("\n================ GEMMA 4 12B — PRIORITY 1 (RETRIEVAL FIX) & PRIORITY 2 (7-ARM MATCHED 32K/64K) ================", flush=True)
     tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
     model = AutoModelForCausalLM.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV, dtype=torch.bfloat16, device_map={"": dev}).eval()
@@ -228,7 +230,8 @@ def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
     )
     doc_prov = [{k: v for k, v in d.items() if k != "input_ids"} for d in clean_6_docs]
     print(f"P0-2.1 FAIL-CLOSED selected 6 CLEAN single natural dev docs: {[(d['doc_id'], d['language'], d['full_doc_tokens']) for d in doc_prov]}", flush=True)
-    write_immutable_unit_json(out_dir, exp_id="p0_2_1_clean_eval_provenance", context_len="32K", arm_id="gemma4_6docs", payload={"forbidden_train_families_count": len(forbidden_fams), "selected_docs": doc_prov})
+    if not skip_p1:
+        write_immutable_unit_json(out_dir, exp_id="p0_2_1_clean_eval_provenance", context_len="32K", arm_id="gemma4_6docs", payload={"forbidden_train_families_count": len(forbidden_fams), "selected_docs": doc_prov})
 
     # Fit Calibration-Only Key-Space PCA-128 STRICTLY on ONE disjoint `train_fit` document (4096 tokens, ZERO dev overlap!)
     cal_txt = ""
@@ -261,100 +264,98 @@ def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
     # =========================================================================
     # PRIORITY 1 (P0-2.2): NATIVE model.generate vs UnifiedProductionSession PARITY + ALL-7-CATEGORY RETRIEVAL (4K, 16K, 32K)!
     # =========================================================================
-    filler_texts = []
-    for d_rec in clean_6_docs[:2]:
-        filler_texts.append(tok.decode(d_rec["input_ids"][:18000], skip_special_tokens=True))
-    ret_tasks = build_exact_length_long_context_retrieval_suite(
-        tokenizer=tok, filler_texts=filler_texts, target_lengths=(4096, 16384, 32768), seed=2026,
-    )
-    # Verify ALL 7 categories including two_hop_reasoning & negative_unanswerable are present!
-    cats_present = sorted(set(t["category"] for t in ret_tasks))
-    print(f"P1 Retrieval Suite: {len(ret_tasks)} tasks across categories={cats_present}", flush=True)
+    if not skip_p1:
+        filler_texts = []
+        for d_rec in clean_6_docs[:2]:
+            filler_texts.append(tok.decode(d_rec["input_ids"][:18000], skip_special_tokens=True))
+        ret_tasks = build_exact_length_long_context_retrieval_suite(
+            tokenizer=tok, filler_texts=filler_texts, target_lengths=(4096, 16384, 32768), seed=2026,
+        )
+        cats_present = sorted(set(t["category"] for t in ret_tasks))
+        print(f"P1 Retrieval Suite: {len(ret_tasks)} tasks across categories={cats_present}", flush=True)
 
-    # 1A. Direct Native `model.generate` vs `UnifiedProductionSession` control parity on 3 short-context tasks (4K)!
-    native_vs_sess = []
-    for t in ret_tasks[:3]:
-        p_ids = torch.tensor([t["input_ids"]], dtype=torch.long, device=dev)
-        with torch.no_grad():
-            g_nat = model.generate(input_ids=p_ids, max_new_tokens=32, do_sample=False, eos_token_id=stop_ids)
-        nat_new_raw = g_nat[0, p_ids.shape[1] :].tolist()
-        nat_clean = nat_new_raw[:-1] if (nat_new_raw and nat_new_raw[-1] in set(stop_ids)) else nat_new_raw
-        nat_txt = tok.decode(nat_clean, skip_special_tokens=True)
-
-        with UnifiedProductionSession(
-            model=model, adapter=adapter, profile=prof, indexer=None, prompt_ids=p_ids,
-            k_budget=131072, kv_mode="bf16", prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
-            rerank_mode="none", graph_mode="whole_model_cuda_graph", max_new_tokens=48,
-            dense_graph_variant="splitkv_effattn_graph",
-        ) as sess:
-            g_ses = sess.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
-        ses_txt = tok.decode(g_ses["generated_token_ids"], skip_special_tokens=True)
-        native_vs_sess.append({
-            "task_id": t["task_id"], "expected": t["expected_answer"],
-            "native_raw_ids": nat_new_raw, "native_text": nat_txt,
-            "session_raw_ids": g_ses["generated_token_ids_raw"], "session_text": ses_txt,
-            "session_stop_reason": g_ses["stop_reason"],
-            "exact_token_match": bool(nat_clean == g_ses["generated_token_ids"]),
-            "native_strict_em": score_strict_retrieval_response(expected=t["expected_answer"], generated_text=nat_txt, category=t["category"], distractor_values=t["distractor_values"])["strict_full_response_em"],
-            "session_strict_em": score_strict_retrieval_response(expected=t["expected_answer"], generated_text=ses_txt, category=t["category"], distractor_values=t["distractor_values"])["strict_full_response_em"],
-        })
-    print(f"P0-2.2 Native vs Session Control Parity: {[(x['task_id'], x['native_text'], x['session_text'], x['exact_token_match']) for x in native_vs_sess]}", flush=True)
-    write_immutable_unit_json(out_dir, exp_id="p1_native_vs_session_parity", context_len="4K", arm_id="gemma4_control", payload={"stop_ids": stop_ids, "comparisons": native_vs_sess})
-
-    # 1B. Full 21-task ALL-7-CATEGORY retrieval across 5 shortlisted arms!
-    ret_arms = [arms_spec[0], arms_spec[1], arms_spec[3], arms_spec[5], arms_spec[6]]  # A_Dense, B_Learned_4L, D_Stat_4L, F_Stat_1L, G_PCA128_4L
-    ret_summary: dict[str, Any] = {}
-    for sp in ret_arms:
-        aname = sp["arm"]
-        per_task = []
-        for t in ret_tasks:
+        native_vs_sess = []
+        for t in ret_tasks[:3]:
             p_ids = torch.tensor([t["input_ids"]], dtype=torch.long, device=dev)
+            with torch.no_grad():
+                g_nat = model.generate(input_ids=p_ids, max_new_tokens=32, do_sample=False, eos_token_id=stop_ids)
+            nat_new_raw = g_nat[0, p_ids.shape[1] :].tolist()
+            nat_clean = nat_new_raw[:-1] if (nat_new_raw and nat_new_raw[-1] in set(stop_ids)) else nat_new_raw
+            nat_txt = tok.decode(nat_clean, skip_special_tokens=True)
+
             with UnifiedProductionSession(
-                model=model, adapter=adapter, profile=prof, indexer=sp["idx"], prompt_ids=p_ids,
-                k_budget=sp["k"], kv_mode=sp["kv"], prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
-                rerank_mode=("R1_compressed_kv_qk" if sp["k"] < 100000 else "none"), cand_multiplier=2,
-                graph_mode="whole_model_cuda_graph", max_new_tokens=48,
-                dense_graph_variant=sp["dv"], sparse_splitkv_splits=sp["p32"],
-                follower_to_leader=sp["f2l"], cross_layer_sharing_mode=sp["smode"],
-                requested_scorer=sp["scorer"], stat_key_proj_by_layer=sp["pca"],
+                model=model, adapter=adapter, profile=prof, indexer=None, prompt_ids=p_ids,
+                k_budget=131072, kv_mode="bf16", prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
+                rerank_mode="none", graph_mode="whole_model_cuda_graph", max_new_tokens=48,
+                dense_graph_variant="splitkv_effattn_graph",
             ) as sess:
-                g = sess.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
-            txt = tok.decode(g["generated_token_ids"], skip_special_tokens=True)
-            sc = score_strict_retrieval_response(expected=t["expected_answer"], generated_text=txt, category=t["category"], distractor_values=t["distractor_values"])
-            per_task.append({
-                "task_id": t["task_id"], "target_len": t["target_length"], "actual_len": len(t["input_ids"]),
-                "category": t["category"], "expected": t["expected_answer"],
-                "raw_token_ids": g["generated_token_ids_raw"], "stop_reason": g["stop_reason"],
-                "generated_text": txt, "scores": sc,
+                g_ses = sess.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
+            ses_txt = tok.decode(g_ses["generated_token_ids"], skip_special_tokens=True)
+            native_vs_sess.append({
+                "task_id": t["task_id"], "expected": t["expected_answer"],
+                "native_raw_ids": nat_new_raw, "native_text": nat_txt,
+                "session_raw_ids": g_ses["generated_token_ids_raw"], "session_text": ses_txt,
+                "session_stop_reason": g_ses["stop_reason"],
+                "exact_token_match": bool(nat_clean == g_ses["generated_token_ids"]),
+                "native_strict_em": score_strict_retrieval_response(expected=t["expected_answer"], generated_text=nat_txt, category=t["category"], distractor_values=t["distractor_values"])["strict_full_response_em"],
+                "session_strict_em": score_strict_retrieval_response(expected=t["expected_answer"], generated_text=ses_txt, category=t["category"], distractor_values=t["distractor_values"])["strict_full_response_em"],
             })
-        n_t = len(per_task)
-        ans_t = [x for x in per_task if x["category"] != "negative_unanswerable"]
-        neg_t = [x for x in per_task if x["category"] == "negative_unanswerable"]
-        hop_t = [x for x in per_task if x["category"] == "two_hop_reasoning"]
-        agg = {
-            "arm": aname, "n_tasks": n_t,
-            "strict_full_response_em": round(sum(x["scores"]["strict_full_response_em"] for x in per_task) / n_t, 4),
-            "canonical_final_answer_em": round(sum(x["scores"]["canonical_final_answer_em"] for x in per_task) / n_t, 4),
-            "identifier_recovery": round(sum(x["scores"]["identifier_recovery"] for x in per_task) / n_t, 4),
-            "conflicting_identifier_rate": round(sum(x["scores"]["conflicting_identifier"] for x in per_task) / n_t, 4),
-            "distractor_capture_rate": round(sum(x["scores"]["distractor_capture"] for x in ans_t) / max(1, len(ans_t)), 4),
-            "unsupported_answer_rate": round(sum(x["scores"]["unsupported_answer"] for x in neg_t) / max(1, len(neg_t)), 4),
-            "two_hop_accuracy": round(sum(x["scores"]["canonical_final_answer_em"] for x in hop_t) / max(1, len(hop_t)), 4),
-            "output_format_compliance": round(sum(x["scores"]["output_format_compliance"] for x in per_task) / n_t, 4),
-            "glued_thought_artifact_rate": round(sum(x["scores"]["had_glued_thought_artifact"] for x in per_task) / n_t, 4),
-            "by_length_strict_em": {
-                str(L): round(sum(x["scores"]["strict_full_response_em"] for x in per_task if x["target_len"] == L) / max(1, sum(1 for x in per_task if x["target_len"] == L)), 4)
-                for L in (4096, 16384, 32768)
-            },
-            "by_length_canon_em": {
-                str(L): round(sum(x["scores"]["canonical_final_answer_em"] for x in per_task if x["target_len"] == L) / max(1, sum(1 for x in per_task if x["target_len"] == L)), 4)
-                for L in (4096, 16384, 32768)
-            },
-        }
-        ret_summary[aname] = agg
-        print(f"  [P1 RETRIEVAL] {aname:28s}: strictEM={agg['strict_full_response_em']:.3f} canonEM={agg['canonical_final_answer_em']:.3f} idRec={agg['identifier_recovery']:.3f} 2hop={agg['two_hop_accuracy']:.3f} unsup={agg['unsupported_answer_rate']:.2f} fmtOK={agg['output_format_compliance']:.2f} gluedThought={agg['glued_thought_artifact_rate']:.2f}", flush=True)
-        write_immutable_unit_json(out_dir, exp_id="p1_retrieval_all7cats", context_len="4K_32K", arm_id=aname, payload={"aggregate": agg, "per_task": per_task})
-    write_immutable_unit_json(out_dir, exp_id="p1_retrieval_summary", context_len="4K_32K", arm_id="all5arms", payload=ret_summary)
+        print(f"P0-2.2 Native vs Session Control Parity: {[(x['task_id'], x['native_text'], x['session_text'], x['exact_token_match']) for x in native_vs_sess]}", flush=True)
+        write_immutable_unit_json(out_dir, exp_id="p1_native_vs_session_parity", context_len="4K", arm_id="gemma4_control", payload={"stop_ids": stop_ids, "comparisons": native_vs_sess})
+
+        ret_arms = [arms_spec[0], arms_spec[1], arms_spec[3], arms_spec[5], arms_spec[6]]
+        ret_summary: dict[str, Any] = {}
+        for sp in ret_arms:
+            aname = sp["arm"]
+            per_task = []
+            for t in ret_tasks:
+                p_ids = torch.tensor([t["input_ids"]], dtype=torch.long, device=dev)
+                with UnifiedProductionSession(
+                    model=model, adapter=adapter, profile=prof, indexer=sp["idx"], prompt_ids=p_ids,
+                    k_budget=sp["k"], kv_mode=sp["kv"], prefill_design="streaming_bounded_staging", prefill_chunk_size=2048,
+                    rerank_mode=("R1_compressed_kv_qk" if sp["k"] < 100000 else "none"), cand_multiplier=2,
+                    graph_mode="whole_model_cuda_graph", max_new_tokens=48,
+                    dense_graph_variant=sp["dv"], sparse_splitkv_splits=sp["p32"],
+                    follower_to_leader=sp["f2l"], cross_layer_sharing_mode=sp["smode"],
+                    requested_scorer=sp["scorer"], stat_key_proj_by_layer=sp["pca"],
+                ) as sess:
+                    g = sess.generate_greedy(max_new_tokens=32, eos_token_ids=stop_ids)
+                txt = tok.decode(g["generated_token_ids"], skip_special_tokens=True)
+                sc = score_strict_retrieval_response(expected=t["expected_answer"], generated_text=txt, category=t["category"], distractor_values=t["distractor_values"])
+                per_task.append({
+                    "task_id": t["task_id"], "target_len": t["target_length"], "actual_len": len(t["input_ids"]),
+                    "category": t["category"], "expected": t["expected_answer"],
+                    "raw_token_ids": g["generated_token_ids_raw"], "stop_reason": g["stop_reason"],
+                    "generated_text": txt, "scores": sc,
+                })
+            n_t = len(per_task)
+            ans_t = [x for x in per_task if x["category"] != "negative_unanswerable"]
+            neg_t = [x for x in per_task if x["category"] == "negative_unanswerable"]
+            hop_t = [x for x in per_task if x["category"] == "two_hop_reasoning"]
+            agg = {
+                "arm": aname, "n_tasks": n_t,
+                "strict_full_response_em": round(sum(x["scores"]["strict_full_response_em"] for x in per_task) / n_t, 4),
+                "canonical_final_answer_em": round(sum(x["scores"]["canonical_final_answer_em"] for x in per_task) / n_t, 4),
+                "identifier_recovery": round(sum(x["scores"]["identifier_recovery"] for x in per_task) / n_t, 4),
+                "conflicting_identifier_rate": round(sum(x["scores"]["conflicting_identifier"] for x in per_task) / n_t, 4),
+                "distractor_capture_rate": round(sum(x["scores"]["distractor_capture"] for x in ans_t) / max(1, len(ans_t)), 4),
+                "unsupported_answer_rate": round(sum(x["scores"]["unsupported_answer"] for x in neg_t) / max(1, len(neg_t)), 4),
+                "two_hop_accuracy": round(sum(x["scores"]["canonical_final_answer_em"] for x in hop_t) / max(1, len(hop_t)), 4),
+                "output_format_compliance": round(sum(x["scores"]["output_format_compliance"] for x in per_task) / n_t, 4),
+                "glued_thought_artifact_rate": round(sum(x["scores"]["had_glued_thought_artifact"] for x in per_task) / n_t, 4),
+                "by_length_strict_em": {
+                    str(L): round(sum(x["scores"]["strict_full_response_em"] for x in per_task if x["target_len"] == L) / max(1, sum(1 for x in per_task if x["target_len"] == L)), 4)
+                    for L in (4096, 16384, 32768)
+                },
+                "by_length_canon_em": {
+                    str(L): round(sum(x["scores"]["canonical_final_answer_em"] for x in per_task if x["target_len"] == L) / max(1, sum(1 for x in per_task if x["target_len"] == L)), 4)
+                    for L in (4096, 16384, 32768)
+                },
+            }
+            ret_summary[aname] = agg
+            print(f"  [P1 RETRIEVAL] {aname:28s}: strictEM={agg['strict_full_response_em']:.3f} canonEM={agg['canonical_final_answer_em']:.3f} idRec={agg['identifier_recovery']:.3f} 2hop={agg['two_hop_accuracy']:.3f} unsup={agg['unsupported_answer_rate']:.2f} fmtOK={agg['output_format_compliance']:.2f} gluedThought={agg['glued_thought_artifact_rate']:.2f}", flush=True)
+            write_immutable_unit_json(out_dir, exp_id="p1_retrieval_all7cats", context_len="4K_32K", arm_id=aname, payload={"aggregate": agg, "per_task": per_task})
+        write_immutable_unit_json(out_dir, exp_id="p1_retrieval_summary", context_len="4K_32K", arm_id="all5arms", payload=ret_summary)
 
     # =========================================================================
     # PRIORITY 2: MATCHED 7-ARM GEMMA 4 12B SPEED + CONTINUOUS E2E + 11-BUCKET MEMORY (32K & 64K) + CLEAN 6-DOC 32K NLL!
@@ -411,20 +412,22 @@ def run_gemma4_p1_and_p2(out_dir: Path, dev: torch.device) -> None:
                     graph_pool_delta_mib=round(float(sess.graph_memory_ownership.get("allocator_reserved_delta_bytes", 0)) / (1024**2), 3),
                 )
                 n_idx_slots = sum(len(ic._slots) for ic in sess.bk._inc_indexer_caches.values())
+            tpot_m = float(spd["tpot_stats"]["mean_ms"])
+            det128 = bool(spd["exact_reset_token_determinism_all_trials"])
             rec = {
                 "arm": aname, "family": sp["family"], "context_len": s_ctx,
                 "k_budget": sp["k"], "allocated_indexer_slots": n_idx_slots,
                 "prefill_initial_ms": round(sess.prefill_ms, 3),
                 "formal_speed": spd,
                 "continuous_single_request_e2e": cont_e2e,
-                "derived_e2e_assembled_ms": round(cont_e2e["ttft_wall_ms"] + 128.0 * float(spd["tpot_mean_ms"]), 3),
+                "derived_e2e_assembled_ms": round(cont_e2e["ttft_wall_ms"] + 128.0 * tpot_m, 3),
                 "memory_11_buckets": mem,
             }
             p2_speed_mem[str(s_ctx)][aname] = rec
             print(
-                f"  [P2 S={s_ctx}] {aname:28s} | TPOT={spd['tpot_mean_ms']:.3f}ms det128={spd['deterministic_128_of_128']} "
+                f"  [P2 S={s_ctx}] {aname:28s} | TPOT={tpot_m:.3f}ms det128={det128} "
                 f"| ContE2E(wall/cuda)={cont_e2e['total_e2e_wall_ms']:.0f}/{cont_e2e['total_e2e_cuda_ms']:.0f}ms (TTFT={cont_e2e['ttft_wall_ms']:.0f}ms) "
-                f"| KV={mem['total_kv_mib']:.1f} IdxSt={mem['indexer_persistent_state_mib']:.2f}({n_idx_slots}L) IdxW={mem['indexer_weights_mib']:.2f} Peak={mem['peak_torch_allocated_mib']:.0f} MiB",
+                f"| KV={mem['total_kv_mib']:.1f} IdxSt={mem['indexer_persistent_state_mib']:.2f}({n_idx_slots}L) IdxW={mem['indexer_weights_mib']:.2f} Peak={mem['peak_allocated_mib']:.0f} MiB",
                 flush=True,
             )
             write_immutable_unit_json(out_dir, exp_id="p2_matched_speed_mem", context_len=f"S{s_ctx}", arm_id=aname, payload=rec)
@@ -617,25 +620,27 @@ def run_qwen35_p3(out_dir: Path, dev: torch.device) -> None:
                 rerank_mode="R1_compressed_kv_qk", cand_multiplier=2, graph_mode="eager", max_new_tokens=96,
             ) as sess:
                 base_nxt = torch.argmax(sess.last_prefill_logits[:, -1, :], dim=-1, keepdim=True)
-                # Fresh run 1
+                # Fresh run 1 (strictly under torch.no_grad() — zero autograd graph!)
                 chk_fresh1: dict[int, Any] = {}
                 lgs_fresh1: dict[int, torch.Tensor] = {}
                 nxt = base_nxt.clone()
-                for s in range(72):
-                    lg, nxt = sess._step_one(nxt)
-                    if s in (0, 31, 63, 64, 71):
-                        chk_fresh1[s] = _snapshot_all_cache_checksums(sess.sc, sess.br, sess.bk)
-                        lgs_fresh1[s] = lg.detach().float().clone()
+                with torch.no_grad():
+                    for s in range(72):
+                        lg, nxt = sess._step_one(nxt)
+                        if s in (0, 31, 63, 64, 71):
+                            chk_fresh1[s] = _snapshot_all_cache_checksums(sess.sc, sess.br, sess.bk)
+                            lgs_fresh1[s] = lg.detach().float().cpu().clone()
                 # Restored run 2
                 sess.restore_prefill_snapshot()
                 chk_rest: dict[int, Any] = {}
                 lgs_rest: dict[int, torch.Tensor] = {}
                 nxt = base_nxt.clone()
-                for s in range(72):
-                    lg, nxt = sess._step_one(nxt)
-                    if s in (0, 31, 63, 64, 71):
-                        chk_rest[s] = _snapshot_all_cache_checksums(sess.sc, sess.br, sess.bk)
-                        lgs_rest[s] = lg.detach().float().clone()
+                with torch.no_grad():
+                    for s in range(72):
+                        lg, nxt = sess._step_one(nxt)
+                        if s in (0, 31, 63, 64, 71):
+                            chk_rest[s] = _snapshot_all_cache_checksums(sess.sc, sess.br, sess.bk)
+                            lgs_rest[s] = lg.detach().float().cpu().clone()
                 # Report exact hierarchical diffs!
                 step_report = {}
                 for s in (0, 31, 63, 64, 71):
@@ -709,9 +714,11 @@ def run_qwen35_p3(out_dir: Path, dev: torch.device) -> None:
         deltas = [r["delta_nll"] for r in per_doc]
         ci = _paired_bootstrap_ci(deltas)
         q_results[aname] = {"arm": aname, "allocated_indexer_slots": n_slots, "speed": spd, "memory_11_buckets": mem, "clean_3doc_32k_quality": {"bootstrap_ci": ci, "per_doc": per_doc}}
+        tpot_q = float(spd["tpot_stats"]["mean_ms"])
+        det_q = bool(spd["exact_reset_token_determinism_all_trials"])
         print(
-            f"  [P3 QWEN3.5 32K] {aname:24s} | TPOT={spd['tpot_mean_ms']:.2f}ms det128={spd['deterministic_128_of_128']} "
-            f"| KV={mem['total_kv_mib']:.1f} IdxSt={mem['indexer_persistent_state_mib']:.2f}({n_slots}L) Peak={mem['peak_torch_allocated_mib']:.0f} MiB "
+            f"  [P3 QWEN3.5 32K] {aname:24s} | TPOT={tpot_q:.2f}ms det128={det_q} "
+            f"| KV={mem['total_kv_mib']:.1f} IdxSt={mem['indexer_persistent_state_mib']:.2f}({n_slots}L) Peak={mem['peak_allocated_mib']:.0f} MiB "
             f"| ΔNLL={ci['mean']:+.5f} worst={ci['worst']:+.4f}",
             flush=True,
         )
@@ -722,17 +729,21 @@ def run_qwen35_p3(out_dir: Path, dev: torch.device) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=str, default="runs/phase32_request_af_20261224/h100_af")
+    ap.add_argument("--skip-p1", action="store_true")
+    ap.add_argument("--only-p3", action="store_true")
     args = ap.parse_args()
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     dev = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     t0 = time.perf_counter()
-    write_immutable_unit_json(out_dir, exp_id="request_af_gpu_meta", context_len="all", arm_id="env", payload={
-        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
-        "torch": torch.__version__, "cuda": str(torch.version.cuda),
-        "start_time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
-    run_gemma4_p1_and_p2(out_dir, dev)
+    if (not args.skip_p1) and (not args.only_p3):
+        write_immutable_unit_json(out_dir, exp_id="request_af_gpu_meta", context_len="all", arm_id="env", payload={
+            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+            "torch": torch.__version__, "cuda": str(torch.version.cuda),
+            "start_time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
+    if not args.only_p3:
+        run_gemma4_p1_and_p2(out_dir, dev, skip_p1=bool(args.skip_p1))
     run_qwen35_p3(out_dir, dev)
     print(f"\nALL REQUEST AF H100 CAMPAIGN UNITS COMPLETE in {(time.perf_counter()-t0)/60.0:.2f} min!", flush=True)
 

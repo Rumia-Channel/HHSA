@@ -577,13 +577,8 @@ class UnifiedProductionSession:
         # 2. Switch seamlessly into captured decode graph & generate remaining (decode_steps - 1) tokens!
         self.bk.policy = self._pol_dec
         if self.runner is not None and self.graph_captured:
-            self.br.sync_device_counters_from_host()
-            for ic in self.bk._inc_indexer_caches.values():
-                ic.sync_device_counters_from_host()
-            self.runner.device_pos.fill_(self.p_len)
-            self.runner.next_token_buf.copy_(nxt)
+            self.runner.reset_position_buffers(self.p_len)
             self.bk.graph_decode_active = True
-            self.bk.graph_device_pos = self.runner.device_pos
         else:
             self.bk.graph_decode_active = False
 
