@@ -162,6 +162,17 @@ def _verify_ptx_no_r1_and_b2b_b3b_cuda_parity(dev: torch.device) -> dict[str, An
     }
 
 
+def _unit_path(out_dir: Path, exp_id: str, context_len: str, arm_id: str) -> Path:
+    return out_dir / f"{exp_id}__S{context_len}__{arm_id}.json"
+
+
+def _unit_done(out_dir: Path, exp_id: str, context_len: str, arm_id: str) -> dict[str, Any] | None:
+    p = _unit_path(out_dir, exp_id, context_len, arm_id)
+    if p.is_file():
+        return json.loads(p.read_text())
+    return None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-dir", type=str, default="runs/phase35_request_ai_20261225/h100_ai")
@@ -171,16 +182,18 @@ def main() -> None:
     dev = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     t0 = time.perf_counter()
 
-    write_immutable_unit_json(out_dir, exp_id="request_ai_gpu_meta", context_len="all", arm_id="env", payload={
-        "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
-        "torch": torch.__version__, "cuda": str(torch.version.cuda),
-        "start_time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-    })
+    if _unit_done(out_dir, "request_ai_gpu_meta", "all", "env") is None:
+        write_immutable_unit_json(out_dir, exp_id="request_ai_gpu_meta", context_len="all", arm_id="env", payload={
+            "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
+            "torch": torch.__version__, "cuda": str(torch.version.cuda),
+            "start_time_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        })
 
     # 0. P0-2.1/2.2 PTX No-R1 Verification + B2b & B3b Tensor-Core CUDA Parity!
-    ptx_par = _verify_ptx_no_r1_and_b2b_b3b_cuda_parity(dev)
-    print(f"=== P0-2.1/2.2 PTX & CUDA PARITY ===\n  PTX: {ptx_par['ptx_no_r1_audit']}\n  B2b_diff={ptx_par['b2b_max_abs_diff']} | B3b_TC_diff={ptx_par['b3b_max_abs_diff']} (mean={ptx_par['b3b_mean_abs_diff']})", flush=True)
-    write_immutable_unit_json(out_dir, exp_id="p0_ptx_no_r1_and_b2b_b3b_parity", context_len="S2048", arm_id="gemma4_d512", payload=ptx_par)
+    if _unit_done(out_dir, "p0_ptx_no_r1_and_b2b_b3b_parity", "S2048", "gemma4_d512") is None:
+        ptx_par = _verify_ptx_no_r1_and_b2b_b3b_cuda_parity(dev)
+        print(f"=== P0-2.1/2.2 PTX & CUDA PARITY ===\n  PTX: {ptx_par['ptx_no_r1_audit']}\n  B2b_diff={ptx_par['b2b_max_abs_diff']} | B3b_TC_diff={ptx_par['b3b_max_abs_diff']} (mean={ptx_par['b3b_mean_abs_diff']})", flush=True)
+        write_immutable_unit_json(out_dir, exp_id="p0_ptx_no_r1_and_b2b_b3b_parity", context_len="S2048", arm_id="gemma4_d512", payload=ptx_par)
 
     # Load Gemma 4 12B + verified indexer + clean 6 dev docs + matched cal8 P2c
     tok = AutoTokenizer.from_pretrained(GEMMA4_REPO, revision=GEMMA4_REV)
@@ -242,6 +255,11 @@ def main() -> None:
         for nm, idx_m, sc_m, kvm, kb, cm, f2l, sm, aq, bk_p, earch, dv, p32, do128 in lb_arms:
             if s_ctx == 131072 and not do128:
                 continue
+            prev = _unit_done(out_dir, "p1_lower_bound_ladder", f"S{s_ctx}", nm)
+            if prev is not None:
+                lb_results[str(s_ctx)][nm] = prev
+                print(f"  [P1 S={s_ctx:6d}] {nm:30s} | RESUMED_FROM_DISK TPOT={prev['speed']['tpot_stats']['mean_ms']:.3f}ms", flush=True)
+                continue
             gc.collect(); torch.cuda.empty_cache(); torch.cuda.reset_peak_memory_stats(dev)
             with UnifiedProductionSession(
                 model=model, adapter=adapter, profile=prof, indexer=idx_m, prompt_ids=p_t,
@@ -269,7 +287,8 @@ def main() -> None:
                 flush=True,
             )
             write_immutable_unit_json(out_dir, exp_id="p1_lower_bound_ladder", context_len=f"S{s_ctx}", arm_id=nm, payload=rec)
-    write_immutable_unit_json(out_dir, exp_id="p1_lower_bound_summary", context_len="32K_64K_128K", arm_id="all", payload=lb_results)
+    if _unit_done(out_dir, "p1_lower_bound_summary", "32K_64K_128K", "all") is None:
+        write_immutable_unit_json(out_dir, exp_id="p1_lower_bound_summary", context_len="32K_64K_128K", arm_id="all", payload=lb_results)
 
     # =========================================================================
     # GPU PRIORITY 2 — DIRECT CAUSAL INTERVENTIONS ON `VAL_43272` (`D0..D9`) + CLEAN 6-DOC `32K` NLL FOR `B1b/B2b/B3b`!

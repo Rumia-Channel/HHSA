@@ -605,11 +605,12 @@ class UniversalSparseAttentionBackend:
         return self.policy.kv_precision_by_layer.get(layer_idx, "bf16").lower()
 
     def _active_indexer_layers(self) -> tuple[int, ...]:
-        """Request AF/AI Track C/D — Genuine leader-only allocation (+ any hybrid learned exception layers!)."""
+        """Request AF/AI Track C/D — Genuine leader-only allocation (+ exception layers & orphaned followers!)."""
         fl = tuple(int(l) for l in self.profile.full_attention_layers)
         if self.follower_to_leader and self.cross_layer_sharing_mode != "none":
             followers = set(int(f) for f in self.follower_to_leader.keys())
-            leaders = tuple(l for l in fl if (l not in followers) or (l in self.learned_exception_layers))
+            orphaned = {int(f) for f, l in self.follower_to_leader.items() if int(l) in self.dense_exception_layers}
+            leaders = tuple(l for l in fl if (l not in followers) or (l in self.learned_exception_layers) or (l in self.dense_exception_layers) or (l in orphaned))
             if leaders:
                 return leaders
         return fl
@@ -961,7 +962,8 @@ class UniversalSparseAttentionBackend:
             _skip_online_sel = self.execution_architecture in ("diag_A1_global_attn_bypass", "diag_A2_precomputed_selection", "diag_A3_prereconstructed_kv_attn")
             _use_learned_this_layer = (not _is_stat_scorer) or (l_idx in self.learned_exception_layers and self.indexer_module is not None and inputs.hidden_states is not None)
             sharing_active = bool(self.follower_to_leader) and self.cross_layer_sharing_mode != "none"
-            leader_for_me = self.follower_to_leader.get(l_idx) if (sharing_active and l_idx not in self.learned_exception_layers and l_idx not in self.dense_exception_layers) else None
+            raw_ldr = self.follower_to_leader.get(l_idx) if sharing_active else None
+            leader_for_me = raw_ldr if (raw_ldr is not None and l_idx not in self.learned_exception_layers and l_idx not in self.dense_exception_layers and raw_ldr not in self.dense_exception_layers) else None
             if _skip_online_sel or (leader_for_me is not None):
                 if (not _skip_online_sel) and leader_for_me is not None and leader_for_me >= l_idx:
                     raise ValueError(f"CSA2 causal violation: follower {l_idx} cannot consume future leader {leader_for_me}!")
@@ -985,7 +987,7 @@ class UniversalSparseAttentionBackend:
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
                 ic.append_token_graph_safe(l_idx, k_new)
                 sh_in = None
-                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values())) else None
+                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values()) and l_idx not in self.dense_exception_layers) else None
 
             k_budget_g = int(self.max_seq_len) if (l_idx in self.dense_exception_layers) else int(self.policy.k_per_layer.get(l_idx, 512))
             c_m = 1.0 if (l_idx in self.dense_exception_layers) else self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)

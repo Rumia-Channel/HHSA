@@ -582,6 +582,8 @@ def fused_b3b_tensorcore_block_id_splitkv_attention(
             D=d,
             HALF_D=d // 2,
             scaling=float(scaling),
+            num_stages=1,
+            num_warps=4,
         )
         m_max = lse_part.amax(dim=0, keepdim=True)
         w = torch.exp((lse_part - m_max).clamp_min(-80.0)) * (lse_part > -1e8).float()
@@ -675,6 +677,8 @@ def fused_kivi_int8_selected_splitkv_attention(
             D=d,
             HALF_D=d // 2,
             scaling=float(scaling),
+            num_stages=1,
+            num_warps=4,
         )
         m_max = lse_part.amax(dim=0, keepdim=True)
         w = torch.exp((lse_part - m_max).clamp_min(-80.0)) * (lse_part > -1e8).float()
