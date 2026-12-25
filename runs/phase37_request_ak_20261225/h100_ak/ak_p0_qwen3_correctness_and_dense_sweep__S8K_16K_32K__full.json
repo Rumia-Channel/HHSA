@@ -1,0 +1,345 @@
+{
+  "hf_vs_static_max_abs_logit_diff": 0.0,
+  "w_sha_before": "5d693cd6fd563642",
+  "best_dense_name": "D_triton_gqa_P32",
+  "best_dense_variant": "splitkv_gqa_triton_graph",
+  "best_dense_p_splits": 32,
+  "dense_sweep_cal_32k": {
+    "D_sdpa_masked_gqa": {
+      "variant": "packed_q_masked_graph",
+      "p_splits": 32,
+      "trials_ms": [
+        10.757,
+        10.756,
+        10.757
+      ],
+      "mean_ms": 10.7567,
+      "median_ms": 10.757,
+      "std_ms": 0.0006,
+      "det128": false,
+      "parity32_vs_sdpa": true,
+      "memory": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 4639.5,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 4639.5,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.252,
+        "allocator_reserved_delta_mib": -4942.0,
+        "cuda_graph_private_pool_mib": "NOT_MEASURED",
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 4639.752,
+        "peak_allocated_mib": 25540.49,
+        "peak_reserved_mib": 25620.0,
+        "device_nvml_used_mib": 21412.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "tel_before": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 16757.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 47.62,
+        "power_w": 260.69
+      },
+      "tel_after": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21413.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 54.56,
+        "power_w": 398.37
+      }
+    },
+    "D_triton_gqa_P8": {
+      "variant": "splitkv_gqa_triton_graph",
+      "p_splits": 8,
+      "trials_ms": [
+        13.722,
+        13.722,
+        13.722
+      ],
+      "mean_ms": 13.722,
+      "median_ms": 13.722,
+      "std_ms": 0.0,
+      "det128": true,
+      "parity32_vs_sdpa": true,
+      "memory": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 4639.5,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 4639.5,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.0,
+        "allocator_reserved_delta_mib": -4942.0,
+        "cuda_graph_private_pool_mib": "NOT_MEASURED",
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 4639.5,
+        "peak_allocated_mib": 25541.07,
+        "peak_reserved_mib": 25620.0,
+        "device_nvml_used_mib": 21412.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "tel_before": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21361.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 51.94,
+        "power_w": 328.07
+      },
+      "tel_after": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21413.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 56.81,
+        "power_w": 365.9
+      }
+    },
+    "D_triton_gqa_P16": {
+      "variant": "splitkv_gqa_triton_graph",
+      "p_splits": 16,
+      "trials_ms": [
+        11.81,
+        11.796,
+        11.797
+      ],
+      "mean_ms": 11.801,
+      "median_ms": 11.797,
+      "std_ms": 0.0078,
+      "det128": true,
+      "parity32_vs_sdpa": true,
+      "memory": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 4639.5,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 4639.5,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.0,
+        "allocator_reserved_delta_mib": -4944.0,
+        "cuda_graph_private_pool_mib": "NOT_MEASURED",
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 4639.5,
+        "peak_allocated_mib": 25541.07,
+        "peak_reserved_mib": 25622.0,
+        "device_nvml_used_mib": 21412.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "tel_before": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21363.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 54.59,
+        "power_w": 324.15
+      },
+      "tel_after": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21413.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 57.84,
+        "power_w": 400.75
+      }
+    },
+    "D_triton_gqa_P32": {
+      "variant": "splitkv_gqa_triton_graph",
+      "p_splits": 32,
+      "trials_ms": [
+        11.333,
+        11.331,
+        11.331
+      ],
+      "mean_ms": 11.3317,
+      "median_ms": 11.331,
+      "std_ms": 0.0012,
+      "det128": true,
+      "parity32_vs_sdpa": true,
+      "memory": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 4639.5,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 4639.5,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.0,
+        "allocator_reserved_delta_mib": -4942.0,
+        "cuda_graph_private_pool_mib": "NOT_MEASURED",
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 4639.5,
+        "peak_allocated_mib": 25541.07,
+        "peak_reserved_mib": 25620.0,
+        "device_nvml_used_mib": 21412.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "tel_before": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21361.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 55.53,
+        "power_w": 334.27
+      },
+      "tel_after": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21413.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 57.16,
+        "power_w": 392.79
+      }
+    },
+    "D_triton_gqa_P64": {
+      "variant": "splitkv_gqa_triton_graph",
+      "p_splits": 64,
+      "trials_ms": [
+        11.755,
+        11.754,
+        11.754
+      ],
+      "mean_ms": 11.7543,
+      "median_ms": 11.754,
+      "std_ms": 0.0006,
+      "det128": true,
+      "parity32_vs_sdpa": true,
+      "memory": {
+        "schema": "hhsa_authoritative_memory_v1",
+        "deduplicated_by_storage_ptr": true,
+        "native_kv_mib": 4639.5,
+        "compressed_kv_payload_and_meta_mib": 0.0,
+        "total_kv_mib": 4639.5,
+        "indexer_weights_mib": 0.0,
+        "indexer_persistent_state_mib": 0.0,
+        "shared_candidate_state_mib": 0.0,
+        "reconstruction_summaries_mib": 0.0,
+        "selection_workspace_mib": 0.0,
+        "temporary_allocations_mib": 0.0,
+        "allocator_reserved_delta_mib": -4942.0,
+        "cuda_graph_private_pool_mib": "NOT_MEASURED",
+        "cuda_graph_pool_delta_mib": "NOT_MEASURED",
+        "total_hhsa_dedup_resident_mib": 4639.5,
+        "peak_allocated_mib": 25541.07,
+        "peak_reserved_mib": 25622.0,
+        "device_nvml_used_mib": 21412.8,
+        "process_nvml_used_mib": "NOT_MEASURED"
+      },
+      "tel_before": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21361.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 54.97,
+        "power_w": 345.35
+      },
+      "tel_after": {
+        "pid": 705,
+        "process_nvml_used_mib": null,
+        "device_nvml_used_mib": 21413.0,
+        "sm_clock_mhz": 1980.0,
+        "mem_clock_mhz": 2619.0,
+        "temp_c": 55.84,
+        "power_w": 382.77
+      }
+    }
+  },
+  "scaling_8k_16k": {
+    "S8192": {
+      "A0_strong_dense": {
+        "mean_ms": 10.014,
+        "median_ms": 10.014,
+        "trials_ms": [
+          10.014,
+          10.013,
+          10.015
+        ],
+        "kv_mib": 1183.5,
+        "peak_alloc_mib": 21714.04
+      },
+      "A3_CSA2_12L_C2K": {
+        "mean_ms": 12.05,
+        "median_ms": 12.05,
+        "trials_ms": [
+          12.05,
+          12.051,
+          12.049
+        ],
+        "kv_mib": 694.231,
+        "peak_alloc_mib": 18089.17
+      }
+    },
+    "S16384": {
+      "A0_strong_dense": {
+        "mean_ms": 10.3837,
+        "median_ms": 10.384,
+        "trials_ms": [
+          10.384,
+          10.384,
+          10.383
+        ],
+        "kv_mib": 2335.5,
+        "peak_alloc_mib": 20896.63
+      },
+      "A3_CSA2_12L_C2K": {
+        "mean_ms": 12.1837,
+        "median_ms": 12.184,
+        "trials_ms": [
+          12.184,
+          12.183,
+          12.184
+        ],
+        "kv_mib": 1315.231,
+        "peak_alloc_mib": 19883.64
+      }
+    }
+  },
+  "auto_dag_meta": {
+    "method": "exact_causal_dp_jaccard_miss_cal_only",
+    "n_leaders": 12,
+    "discovered_leaders": [
+      0,
+      2,
+      7,
+      8,
+      11,
+      15,
+      20,
+      22,
+      29,
+      30,
+      31,
+      35
+    ],
+    "dp_cal_total_miss_cost": 7.2354,
+    "uniform_periodic_cal_total_miss_cost": 8.3779,
+    "cal_cost_reduction_pct": 13.64
+  }
+}

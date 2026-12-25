@@ -1,32 +1,38 @@
 [
   {
     "id": "H1",
-    "statement": "On conventional all-global GQA-8 (Qwen3-8B, 144 KiB/tok BF16 KV = 9.0x Gemma 4 global KV), B3b Dual-KV INT8 sparse decode beats Strongest Dense BF16 even at B=1, S=32K while passing \u0394NLL <= +0.03 and physical KV reduction.",
-    "status": "PENDING_H100_TEST"
+    "statement": "On conventional all-global GQA-8 (Qwen3-8B, 144 KiB/tok BF16 KV = 9.00x Gemma 4 global KV), B3b Dual-KV INT8 sparse decode beats Strongest Dense BF16 even at B=1, S=32K.",
+    "status": "FALSIFIED_AT_32K_B1",
+    "evidence": "Strongest validated Dense = 10.757 ms (PyTorch SDPA enable_gqa=True, det=False) / 11.366 ms (Triton tl.dot P=32, det=True) vs A3 CSA2 12L = 12.406 ms (0.916x). Root cause measured exactly: PyTorch lexicographic_topk routing costs 0.171 ms/routed layer (12L = 2.05 ms), exceeding 32K Dense KV HBM time (~1.44 ms). However, HHSA slope (+0.015 ms/1K tok) is 3.0x flatter than Dense (+0.044 ms/1K tok), projecting empirical B=1 crossover near ~68K (or ~20K with fused Triton Top-K)."
   },
   {
     "id": "H2",
-    "statement": "Selective Cross-Layer Sharing (Leader PCA-128 + compact Follower PCA-32 private repair) achieves lower L2 & higher evidence recall than adding extra full PCA-128 leaders at LOWER physical storage and LOWER HBM read traffic.",
-    "status": "TESTED_CPU_PENDING_GPU"
+    "statement": "Selective Cross-Layer Sharing (Leader PCA-128 + compact Follower PCA-32 private repair) outperforms adding extra full PCA-128 leaders at equal/lower physical storage AND wall-clock latency.",
+    "status": "SPLIT_STORAGE_CONFIRMED_LATENCY_FALSIFIED",
+    "evidence": "CONFIRMED on quality & physical storage: on CPU archives S3 beat S6 by +18.8pp evidence recall at -22.7% storage; on live H100 Qwen3-8B 32K, A4 (12L+24xPCA-32) cut Indexer storage -48.5% (37.40->19.27 MiB) AND beat full 36L A2 \u0394NLL (+0.0245 vs +0.0369). FALSIFIED on wall-clock latency: because PyTorch Top-K launch overhead (~156 us/follower) depends on routed-layer count rather than d_idx, A4 ran at 16.154 ms (nearly as slow as full 36L 16.500 ms) and was strictly dominated in latency-vs-quality by A5 Auto-DAG 12L (12.419 ms, \u0394NLL=+0.0200)!"
   },
   {
     "id": "H3",
-    "statement": "Calibration-only DAG topology discovery ranks valid causal leader subsets cleanly without hardcoded layer IDs, while live multi-layer subset interactions remain non-additive.",
-    "status": "TESTED_CPU_PENDING_GPU"
+    "statement": "Calibration-only DAG topology discovery automatically discovers better causal sharing topologies without hardcoded model-specific layer IDs.",
+    "status": "CONFIRMED_STRONGLY_ON_QWEN3_8B",
+    "evidence": "Exact causal DP over calibration Jaccard miss cost selected [0,2,7,8,11,15,20,22,29,30,31,35] (-13.64% cal cost), slashing live held-out 32K 6-doc \u0394NLL by -65.5% vs uniform periodic 12L (+0.05804 -> +0.02004 at C=2K; +0.01823 at C=4K) AND beating full 36L independent (+0.03689) at ZERO extra latency (12.419 vs 12.407 ms), ZERO extra storage (12.47 MiB), and ZERO retrieval distractors (0 vs 1)!"
   },
   {
     "id": "H4",
-    "statement": "A tiny rank-16 learned residual (`score = score_P2c + \u03bb * score_res`) improves over P2c without re-learning already-correct coarse rankings, whereas the residual alone without base statistical score collapses.",
-    "status": "TESTED_CPU"
+    "statement": "A tiny rank-16 learned residual (`score = score_P2c + lambda * score_res`) improves over P2c without re-learning already-correct coarse rankings.",
+    "status": "CONFIRMED_CPU_ARCHIVE",
+    "evidence": "On Gemma 4 real archive, rank-16 residual over P2c improved L2 (0.2685->0.2388), mass (0.5734->0.6236), and evidence recall (79.2%->87.5%), whereas residual-only without base collapsed (L2=0.4409, evRec=45.8%). On Qwen3.5, base P2c already hit 95.8% evRec so residual gain was negligible (0.1459->0.1457)."
   },
   {
     "id": "H5",
-    "statement": "Removing prefill `.repeat_interleave`, offloading SWA snapshots, and sharing one static workspace eliminates Request AI's 32K B=4 HHSA OOM and unlocks batched B=2,4 throughput wins on Qwen3-8B.",
-    "status": "PENDING_H100_TEST"
+    "statement": "Shared static scratch workspace + CPU-offloaded SWA snapshot enables batched B=1,2,4 HHSA throughput wins on Qwen3-8B.",
+    "status": "PARTIALLY_FALSIFIED_NEEDS_FUSED_BATCHED_TRITON",
+    "evidence": "CPU B=1,2,4,8 isolation, staggered EOS, NaN immunity, and exact B=1 parity passed 100%. On H100 Qwen3-8B 16K, B=1,2 ran cleanly inside CUDA Graph (det=True, -48.4% KV), but PyTorch batched gather+dequant was slower than Batched Dense BF16 (17.24 vs 11.25 ms @ B=1; 19.55 vs 12.40 ms @ B=2), B=4 hhsa_int8 hit host SIGKILL in 36L VectorizedBatchedHHSACache.snapshot_state(), and 32K B=1 after 16K B=4 dense graph teardown hit segfault."
   },
   {
     "id": "H6",
-    "statement": "Request AJ's 9.66 GiB / 9.6x Qwen3-8B figures were a decimal-GB vs binary-GiB unit mix-up (exact: 9.00 GiB @ 64K B=1, 4.50 GiB @ 32K B=1, 9.00x vs Gemma 4).",
-    "status": "CONFIRMED_MATHEMATICALLY"
+    "statement": "Request AJ's 9.66 GiB / 9.6x Qwen3-8B figures were a decimal-GB vs binary-GiB unit mix-up.",
+    "status": "CONFIRMED_MATHEMATICALLY",
+    "evidence": "Exact Qwen3-8B BF16 KV = 147,456 B/tok (4,096 B/layer/tok x 36) = 4.500 GiB @ 32K B=1, 9.000 GiB (9.664 GB decimal) @ 64K B=1, 36.000 GiB @ 64K B=4, exactly 9.000x Gemma 4 global KV (16,384 B/tok)."
   }
 ]

@@ -242,7 +242,10 @@ class Qwen3AttentionWrapper(nn.Module):
                 tk=tk,
                 device=query_states.device,
             )
-            all_valid_mask = attention_mask is None and self.base_attn.sliding_window is None
+            all_valid_mask = (
+                (attention_mask is None or (batch_size == 1 and attention_mask.ndim == 4))
+                and self.base_attn.sliding_window is None
+            )
             if self.base_attn.sliding_window is not None:
                 valid_mask = valid_mask & (
                     (q_pos[:, :, None] - k_pos[:, None, :]) < self.base_attn.sliding_window

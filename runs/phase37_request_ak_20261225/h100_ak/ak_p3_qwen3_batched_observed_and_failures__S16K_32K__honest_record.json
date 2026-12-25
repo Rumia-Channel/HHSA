@@ -1,0 +1,111 @@
+{
+  "source_logs": [
+    "ak_v4.log",
+    "ak_p4p3.log"
+  ],
+  "observed_units": [
+    {
+      "S": 16384,
+      "B": 1,
+      "mode": "dense_bf16",
+      "langs": [
+        "code"
+      ],
+      "med_ms": 11.251,
+      "agg_tok_s": 88.9,
+      "req_tok_s": 88.9,
+      "kv_mib": 2331.0,
+      "peak_alloc_mib": 20652,
+      "graph": true,
+      "det": true,
+      "status": "OK"
+    },
+    {
+      "S": 16384,
+      "B": 1,
+      "mode": "hhsa_int8",
+      "langs": [
+        "code"
+      ],
+      "med_ms": 17.237,
+      "agg_tok_s": 58.0,
+      "req_tok_s": 58.0,
+      "kv_mib": 1201.9,
+      "peak_alloc_mib": 19537,
+      "graph": true,
+      "det": true,
+      "status": "OK"
+    },
+    {
+      "S": 16384,
+      "B": 2,
+      "mode": "dense_bf16",
+      "langs": [
+        "code",
+        "en"
+      ],
+      "med_ms": 12.401,
+      "agg_tok_s": 161.3,
+      "req_tok_s": 80.7,
+      "kv_mib": 4662.0,
+      "peak_alloc_mib": 21824,
+      "graph": true,
+      "det": true,
+      "status": "OK"
+    },
+    {
+      "S": 16384,
+      "B": 2,
+      "mode": "hhsa_int8",
+      "langs": [
+        "code",
+        "en"
+      ],
+      "med_ms": 19.548,
+      "agg_tok_s": 102.3,
+      "req_tok_s": 51.2,
+      "kv_mib": 2403.8,
+      "peak_alloc_mib": 23077,
+      "graph": true,
+      "det": true,
+      "status": "OK"
+    },
+    {
+      "S": 16384,
+      "B": 4,
+      "mode": "dense_bf16",
+      "langs": [
+        "code",
+        "en",
+        "ja",
+        "code"
+      ],
+      "med_ms": 14.063,
+      "agg_tok_s": 284.4,
+      "req_tok_s": 71.1,
+      "kv_mib": 9324.0,
+      "peak_alloc_mib": 27704,
+      "graph": true,
+      "det": false,
+      "status": "OK"
+    },
+    {
+      "S": 16384,
+      "B": 4,
+      "mode": "hhsa_int8",
+      "langs": [
+        "code",
+        "en",
+        "ja",
+        "code"
+      ],
+      "status": "HOST_OOM_SIGKILL_36L_SNAPSHOT"
+    },
+    {
+      "S": 32768,
+      "B": 1,
+      "mode": "dense_bf16_after_B4_graph",
+      "status": "SEGFAULT_EXIT_139_AFTER_9GB_GRAPH_TEARDOWN"
+    }
+  ]
+}

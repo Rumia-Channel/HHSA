@@ -135,6 +135,24 @@ def _verify_cuda_gqa_kernels(dev: torch.device) -> dict[str, Any]:
     }
 
 
+def _build_periodic_csa2(fl: list[int], n_leaders: int) -> tuple[dict[int, int], str]:
+    """General architecture-agnostic periodic causal CSA2 topology for any number of global layers."""
+    n = len(fl)
+    if n_leaders >= n:
+        return {}, "none"
+    idxs = sorted({int(round(i * n / float(n_leaders))) for i in range(n_leaders)} | {0})
+    idxs = [min(n - 1, ix) for ix in idxs]
+    leaders = {fl[ix] for ix in idxs}
+    f2l: dict[int, int] = {}
+    cur = fl[0]
+    for l in fl:
+        if l in leaders:
+            cur = l
+        else:
+            f2l[l] = cur
+    return f2l, ("shared_candidates_local_r1" if f2l else "none")
+
+
 def _discover_auto_dag_topology_cal_only(
     cal_qk: list[tuple[dict[int, torch.Tensor], dict[int, torch.Tensor]]],
     fl: list[int],
@@ -213,7 +231,7 @@ def _discover_auto_dag_topology_cal_only(
             f2l[l] = cur_ldr
 
     # Compare DP calibration cost vs uniform periodic 12L cost
-    f_unif, _ = _build_csa2_topology(tuple(fl), n_leaders)
+    f_unif, _ = _build_periodic_csa2(list(fl), n_leaders)
     unif_cost = sum(cost[fl.index(f_unif[f])][fl.index(f)] for f in f_unif)
     dp_cost = dp[n_leaders][n - 1]
     meta = {
@@ -274,7 +292,7 @@ def main() -> None:
     cal_qk = [_capture_qk_for_doc(model=model, adapter=adapter, profile=prof, input_ids=torch.tensor([cd["input_ids"]], dtype=torch.long, device=dev), block_size=4) for cd in cal_docs]
     a_p128, b_p128, sha_p128, _ = _fit_matched_proj(cal_qk, fl, method="P2_key_pca", rank=128, centered=True, dev=dev)
     a_p32, b_p32, sha_p32, _ = _fit_matched_proj(cal_qk, fl, method="P2_key_pca", rank=32, centered=True, dev=dev)
-    f12_unif, m12_unif = _build_csa2_topology(tuple(fl), 12)
+    f12_unif, m12_unif = _build_periodic_csa2(fl, 12)
     f12_dag, m12_dag, dag_meta = _discover_auto_dag_topology_cal_only(cal_qk, fl, a_p128, b_p128, n_leaders=12)
 
     # Build mixed projection dicts for Selective Cross-Layer Sharing (`A4`: 12L PCA-128 + 24 followers PCA-32!)

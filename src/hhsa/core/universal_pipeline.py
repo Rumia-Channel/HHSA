@@ -811,6 +811,8 @@ class UniversalSparseAttentionBackend:
                 self.last_keep_mask_by_layer[l_idx] = keep_mask.detach()
             return keep_mask, self.requested_scorer, 0, 0, 0, 0
 
+        if k_budget >= tk:
+            return valid.clone(), f"{self.requested_scorer}_full_retention", 0, 0, 0, 0
         if self.requested_scorer == "none":
             if k_budget < tk:
                 raise ValueError(f"requested_scorer='none' is only valid for full retention (k_budget={k_budget} < tk={tk}).")
@@ -1134,7 +1136,7 @@ class UniversalSparseAttentionBackend:
         leader_idx = self.policy.follower_to_leader.get(l_idx, l_idx)
         c_budget = int(self.policy.c_per_leader.get(leader_idx, k_budget))
 
-        # Request AA P3: Bypass 18.25 GB [1, Tq, Tk] boolean mask allocation & CPU SHA-256 audit on unpadded dense prefill!
+        # Request AA/AK P3: Bypass [1, Tq, Tk] boolean mask allocation on unpadded b==1 dense prefill (incl. Qwen3 4D causal mask!)
         _fast_dense_prefill_no_audit = bool(
             tq > 1
             and inputs.all_valid_mask
