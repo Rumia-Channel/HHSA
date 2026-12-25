@@ -52,6 +52,7 @@ class KernelInvocationLedger:
     pytorch_dual_kv_gather_calls: int = 0
     pytorch_lexicographic_topk_calls: int = 0
     pytorch_sdpa_sparse_attn_calls: int = 0
+    triton_b3_fused_selected_block_attn_calls: int = 0
 
     def to_dict(self) -> dict[str, int]:
         return asdict(self)
@@ -439,6 +440,8 @@ class StaticHierarchicalWorkspace:
     block_ids_buf: torch.Tensor     # [max_blocks_cap] int64
     sink_offsets: torch.Tensor      # [max_sink] int64
     recent_offsets: torch.Tensor    # [max_recent] int64
+    b3_o_part: torch.Tensor | None = None    # [64, Hq_max, D] fp32 static scratch for B3 fused Triton Split-KV
+    b3_lse_part: torch.Tensor | None = None  # [64, Hq_max] fp32 static scratch for B3 fused Triton Split-KV
 
     @classmethod
     def allocate(
@@ -454,6 +457,7 @@ class StaticHierarchicalWorkspace:
         max_blocks_cap: int = 65536,
         max_sink: int = 32,
         max_recent: int = 64,
+        num_q_heads: int = 16,
     ) -> "StaticHierarchicalWorkspace":
         dev = torch.device(device)
         return cls(
@@ -469,18 +473,20 @@ class StaticHierarchicalWorkspace:
             block_ids_buf=torch.arange(int(max_blocks_cap), device=dev, dtype=torch.long),
             sink_offsets=torch.arange(int(max_sink), device=dev, dtype=torch.long),
             recent_offsets=torch.arange(int(max_recent), device=dev, dtype=torch.long),
+            b3_o_part=torch.zeros((64, int(num_q_heads), int(head_dim)), device=dev, dtype=torch.float32),
+            b3_lse_part=torch.zeros((64, int(num_q_heads)), device=dev, dtype=torch.float32),
         )
 
     def bytes_allocated(self) -> int:
-        return int(
-            sum(
-                t.numel() * t.element_size()
-                for t in (
-                    self.k_cand, self.v_cand, self.r1_scores, self.offsets_r,
-                    self.block_scores_buf, self.block_ids_buf, self.sink_offsets, self.recent_offsets,
-                )
-            )
-        )
+        ts = [
+            self.k_cand, self.v_cand, self.r1_scores, self.offsets_r,
+            self.block_scores_buf, self.block_ids_buf, self.sink_offsets, self.recent_offsets,
+        ]
+        if self.b3_o_part is not None:
+            ts.append(self.b3_o_part)
+        if self.b3_lse_part is not None:
+            ts.append(self.b3_lse_part)
+        return int(sum(t.numel() * t.element_size() for t in ts))
 
 
 def _reconstruct_candidates_and_r1(
@@ -740,6 +746,7 @@ def zero_sync_hierarchical_single_token_decode(
     shared_leader_in: dict[str, torch.Tensor] | None = None,
     shared_leader_out: dict[str, torch.Tensor] | None = None,
     sharing_mode: str = "none",
+    execution_architecture: str = "B0_hierarchical_r1",
     profiler: OperationLatencyProfiler | None = None,
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -835,6 +842,45 @@ def zero_sync_hierarchical_single_token_decode(
             cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
             c_fixed = int(cand_pos.numel())
 
+    if execution_architecture in ("B1_direct_candidate_attn", "B2_direct_block_sparse", "B3_fused_selected_block_triton"):
+        if shared_leader_out is not None:
+            shared_leader_out["cand_pos"] = cand_pos
+            shared_leader_out["valid_slot"] = valid_slot
+            shared_leader_out["cand_blk_sc"] = cand_blk_sc
+            shared_leader_out["sel_pos"] = cand_pos
+        if execution_architecture == "B3_fused_selected_block_triton" and spec.kind == "shared_projection_kv":
+            from hhsa.kernels.fused_direct_block_attention import fused_kivi_int8_selected_splitkv_attention
+            scache_obj = active_static.get_shared_proj_cache(l_idx)
+            assert k_norm_weight is not None and cos_h is not None and sin_h is not None
+            out, used_trit = fused_kivi_int8_selected_splitkv_attention(
+                q=q, scache_obj=scache_obj, cand_pos=cand_pos, valid_slot=valid_slot,
+                k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=float(scaling),
+                p_splits=max(16, int(sparse_splitkv_splits) or 32),
+                o_part_buf=workspace.b3_o_part, lse_part_buf=workspace.b3_lse_part, use_triton=use_triton,
+            )
+            if ledger is not None:
+                if used_trit:
+                    ledger.triton_b3_fused_selected_block_attn_calls += 1
+                else:
+                    ledger.pytorch_sdpa_sparse_attn_calls += 1
+            return out, cand_pos
+        # B1/B2 direct candidate attention: ZERO R1, ZERO final_topk, ZERO secondary KV gather!
+        k_buf, v_buf, _ = _reconstruct_candidates_and_r1(
+            q=q, l_idx=l_idx, cand_pos=cand_pos, active_static=active_static, workspace=workspace,
+            k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=scaling,
+            rerank_mode="none", use_triton=use_triton, ledger=ledger,
+        )
+        sv = valid_slot.view(1, 1, 1, -1)
+        if int(sparse_splitkv_splits) > 1:
+            out = native_sparse_splitkv_attention(q, k_buf, v_buf, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sv)
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), k_buf, v_buf, attn_mask=sv, scale=float(scaling)).view(1, hq, 1, d)
+        else:
+            out = F.scaled_dot_product_attention(q, k_buf, v_buf, attn_mask=sv, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out, cand_pos
+
     with prof.stage("kv_gather_dequant_norm_rope_r1"):
         k_buf, v_buf, r1_buf = _reconstruct_candidates_and_r1(
             q=q, l_idx=l_idx, cand_pos=cand_pos, active_static=active_static, workspace=workspace,
@@ -899,6 +945,7 @@ def zero_sync_graph_safe_hierarchical_decode(
     shared_leader_in: dict[str, torch.Tensor] | None = None,
     shared_leader_out: dict[str, torch.Tensor] | None = None,
     sharing_mode: str = "none",
+    execution_architecture: str = "B0_hierarchical_r1",
     ledger: KernelInvocationLedger | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Phase D1 + Request AD Track B True Whole-Model CUDA-Graph-Safe Single-Token Decode.
@@ -983,6 +1030,46 @@ def zero_sync_graph_safe_hierarchical_decode(
         cand_pos = torch.minimum(raw_pos.clamp_min(0), device_pos)  # clamp to live device_pos (zero out-of-bounds read!)
         cand_blk_sc = torch.cat([coarse_blk_sc, torch.zeros((sink_n + rec_n,), device=q.device, dtype=torch.float32)], dim=0)
         c_fixed = int(cand_pos.numel())
+
+    # Request AH Track B: B1 Direct Candidate / B2 Direct Block-Sparse / B3 Fused Selected-Block Triton (CUDA-Graph-safe!)
+    if execution_architecture in ("B1_direct_candidate_attn", "B2_direct_block_sparse", "B3_fused_selected_block_triton"):
+        sv = valid_slot.view(1, 1, 1, -1)
+        if shared_leader_out is not None:
+            shared_leader_out["cand_pos"] = cand_pos
+            shared_leader_out["valid_slot"] = valid_slot
+            shared_leader_out["cand_blk_sc"] = cand_blk_sc
+            shared_leader_out["sel_pos"] = cand_pos
+            shared_leader_out["sel_valid"] = sv
+        if execution_architecture == "B3_fused_selected_block_triton" and spec.kind == "shared_projection_kv":
+            from hhsa.kernels.fused_direct_block_attention import fused_kivi_int8_selected_splitkv_attention
+            scache_obj = active_static.get_shared_proj_cache(l_idx)
+            assert k_norm_weight is not None and cos_h is not None and sin_h is not None
+            out, used_trit = fused_kivi_int8_selected_splitkv_attention(
+                q=q, scache_obj=scache_obj, cand_pos=cand_pos, valid_slot=valid_slot,
+                k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=float(scaling),
+                p_splits=max(16, int(sparse_splitkv_splits) or 32),
+                o_part_buf=workspace.b3_o_part, lse_part_buf=workspace.b3_lse_part, use_triton=use_triton,
+            )
+            if ledger is not None:
+                if used_trit:
+                    ledger.triton_b3_fused_selected_block_attn_calls += 1
+                else:
+                    ledger.pytorch_sdpa_sparse_attn_calls += 1
+            return out, cand_pos
+        k_buf, v_buf, _ = _reconstruct_candidates_and_r1(
+            q=q, l_idx=l_idx, cand_pos=cand_pos, active_static=active_static, workspace=workspace,
+            k_norm_weight=k_norm_weight, cos_h=cos_h, sin_h=sin_h, scaling=scaling,
+            rerank_mode="none", use_triton=use_triton, ledger=ledger,
+        )
+        if int(sparse_splitkv_splits) > 1:
+            out = native_sparse_splitkv_attention(q, k_buf, v_buf, scaling=float(scaling), p_splits=int(sparse_splitkv_splits), sel_valid=sv)
+        elif q.is_cuda and d > 256 and n_rep > 1:
+            out = F.scaled_dot_product_attention(q.view(1, hkv, n_rep, d), k_buf, v_buf, attn_mask=sv, scale=float(scaling)).view(1, hq, 1, d)
+        else:
+            out = F.scaled_dot_product_attention(q, k_buf, v_buf, attn_mask=sv, scale=float(scaling), enable_gqa=(n_rep > 1))
+        if ledger is not None:
+            ledger.pytorch_sdpa_sparse_attn_calls += 1
+        return out, cand_pos
 
     # 3. Single-pass candidate KV reconstruction & R1 scoring (reads live quant_len_buf on GPU!)
     k_buf, v_buf, r1_buf = _reconstruct_candidates_and_r1(

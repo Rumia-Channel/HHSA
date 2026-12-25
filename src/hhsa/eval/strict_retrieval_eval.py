@@ -20,6 +20,7 @@ Explicitly remedies EVERY Request AD P0-2.1 retrieval scoring flaw:
 
 from __future__ import annotations
 
+import hashlib
 import random
 import re
 from typing import Any, Sequence
@@ -28,6 +29,48 @@ from hhsa.theory.request_ad_training_and_retrieval import format_native_prompt
 
 _ID_PATTERN = re.compile(r"\b(?:CODE|VAL|ANS|SYM|KEY|TOK|NODE|CFG|REF)_[A-Z0-9_]+\b")
 _NEGATION_BEFORE_RE = re.compile(r"(?:not|incorrect|wrong|rather than|instead of)\s*$", re.IGNORECASE)
+
+
+def derive_task_local_seed(base_seed: int, task_id: str) -> int:
+    """Request AH Track D — Deterministic task-local RNG seed independent of unrelated task ordering."""
+    h = hashlib.sha256(f"{int(base_seed)}::{task_id}".encode("utf-8")).digest()
+    return int.from_bytes(h[:8], "little") & 0x7FFFFFFF
+
+
+def find_exact_evidence_span_via_offsets(
+    tokenizer: Any,
+    full_text: str,
+    needle_str: str,
+    *,
+    block_size: int = 4,
+) -> dict[str, Any]:
+    """Request AH Track D — Exact character-to-token offset mapping handling SentencePiece leading whitespace & merged tokens."""
+    c_start = full_text.find(needle_str)
+    if c_start < 0:
+        raise ValueError(f"Needle {needle_str!r} not present in full_text!")
+    c_end = c_start + len(needle_str)
+    try:
+        enc = tokenizer(full_text, add_special_tokens=False, return_offsets_mapping=True)
+        offsets = enc["offset_mapping"]
+        tok_idxs = [i for i, (s, e) in enumerate(offsets) if e > c_start and s < c_end]
+    except Exception:
+        # Deterministic prefix fallback for slow tokenizers without offset_mapping
+        pre_ids = tokenizer(full_text[:c_start], add_special_tokens=False).input_ids
+        upto_ids = tokenizer(full_text[:c_end], add_special_tokens=False).input_ids
+        lo = max(0, len(pre_ids) - 1)
+        hi = max(lo + 1, len(upto_ids))
+        tok_idxs = list(range(lo, hi))
+    if not tok_idxs:
+        raise RuntimeError(f"Offset mapping failed to locate tokens for needle {needle_str!r} at chars [{c_start}, {c_end})")
+    t_lo, t_hi = int(tok_idxs[0]), int(tok_idxs[-1]) + 1
+    blk_ids = sorted(set(i // int(block_size) for i in range(t_lo, t_hi)))
+    return {
+        "needle": needle_str,
+        "char_span": [c_start, c_end],
+        "token_span": [t_lo, t_hi],
+        "block_ids": blk_ids,
+        "primary_block_id": blk_ids[0],
+    }
 
 
 def extract_canonical_answer(raw_text: str) -> tuple[str, bool, bool]:
@@ -126,14 +169,23 @@ def score_strict_retrieval_response(
 
     conflicting_id = bool(len(unique_ids) > 1 or (category == "negative_unanswerable" and len(unique_ids) > 0))
 
+    # Explicit final-answer-line EM for multi-hop CoT tasks (preserves `strict_full_response_em` strictly!)
+    final_line_em = False
+    m_fa = re.search(r"Final\s+Answer\s*:\s*\*?\*?([A-Z]+_[A-Z0-9_]+|NOT_FOUND)\*?\*?", raw, re.IGNORECASE)
+    if m_fa:
+        final_line_em = (m_fa.group(1).strip() == exp) and (not distractor_captured)
+    else:
+        final_line_em = bool(canonical_em)
+
     return {
         "strict_full_response_em": bool(strict_full_em),
         "canonical_final_answer_em": bool(canonical_em),
+        "final_answer_line_em": bool(final_line_em),
         "identifier_recovery": bool(id_recovery),
         "conflicting_identifier": conflicting_id,
         "distractor_capture": bool(distractor_captured),
         "unsupported_answer": bool(unsupported),
-        "multi_hop_correct": bool(canonical_em) if category == "two_hop_reasoning" else None,
+        "multi_hop_correct": bool(final_line_em) if category == "two_hop_reasoning" else None,
         "output_format_compliance": bool(fmt_ok),
         "had_glued_thought_artifact": bool(glued_thought),
         "extracted_canonical_answer": canon[:64],
@@ -166,6 +218,7 @@ def build_exact_length_long_context_retrieval_suite(
     filler_texts: Sequence[str],
     target_lengths: Sequence[int] = (4096, 16384, 32768, 65536),
     seed: int = 2026,
+    use_task_local_seed: bool = False,
 ) -> list[dict[str, Any]]:
     """Priority 2: Build EXACT tokenizer-length-controlled long-context retrieval tasks at `4K, 16K, 32K, 64K`!
 
@@ -272,7 +325,8 @@ def build_exact_length_long_context_retrieval_suite(
             ovh_toks = len(tokenizer(dummy_prompt, add_special_tokens=False).input_ids)
             rec_toks_all = len(tokenizer(ev_str + "".join(decoys), add_special_tokens=False).input_ids)
             filler_budget = max(64, L - ovh_toks - rec_toks_all - 8)
-            start_off = rng.randint(0, max(0, len(filler_toks) - filler_budget - 1))
+            rng_task = random.Random(derive_task_local_seed(int(seed), tid)) if use_task_local_seed else rng
+            start_off = rng_task.randint(0, max(0, len(filler_toks) - filler_budget - 1))
             f_slice = filler_toks[start_off : start_off + filler_budget]
 
             # Split filler into segments inserting evidence at exact `ev_frac` & decoys spread across context!
@@ -308,5 +362,6 @@ def build_exact_length_long_context_retrieval_suite(
                 "expected_answer": exp_ans,
                 "distractor_values": d_vals,
                 "input_ids": ids,
+                "prompt_text": full_prompt,
             })
     return tasks

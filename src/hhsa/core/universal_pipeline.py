@@ -546,6 +546,7 @@ class UniversalSparseAttentionBackend:
         self.cross_layer_sharing_mode: str = "none"   # "none" | "shared_candidates_local_r1" (L3) | "shared_final_tokens" (L1)
         self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}    # Request AF/AG calibration B_k [Hkv*D, d_low]
         self.stat_query_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AG asymmetric A_q [Hkv*D, d_low] (defaults to B_k if omitted!)
+        self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH Track B: B0 | B1 | B2 | B3
         self._shared_leader_state: dict[int, dict[str, torch.Tensor]] = {}
         self.graph_device_pos: torch.Tensor | None = None
         self.graph_bucket_max_blocks: int = 0
@@ -992,6 +993,7 @@ class UniversalSparseAttentionBackend:
                     max_candidates=max_c_cap, max_k=k_budget_g, num_kv_heads=hkv, head_dim=d,
                     block_size=self.block_size, device=q.device, dtype=q.dtype,
                     max_blocks_cap=max(self.graph_bucket_max_blocks, (self.max_seq_len + self.block_size - 1) // self.block_size),
+                    num_q_heads=hq,
                 )
                 self._static_workspaces[ws_key] = ws
             cos_h, sin_h = (
@@ -1011,6 +1013,7 @@ class UniversalSparseAttentionBackend:
                 shared_leader_in=sh_in,
                 shared_leader_out=sh_out,
                 sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
+                execution_architecture=self.execution_architecture,
                 ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_g, diagnostics={"graph_decode_active": True})
@@ -1140,7 +1143,7 @@ class UniversalSparseAttentionBackend:
             if ws is None:
                 ws = StaticHierarchicalWorkspace.allocate(
                     max_candidates=max_c_cap, max_k=k_budget, num_kv_heads=hkv, head_dim=d,
-                    block_size=self.block_size, device=q.device, dtype=q.dtype,
+                    block_size=self.block_size, device=q.device, dtype=q.dtype, num_q_heads=hq,
                 )
                 self._static_workspaces[ws_key] = ws
 
@@ -1159,6 +1162,7 @@ class UniversalSparseAttentionBackend:
                 shared_leader_in=sh_in,
                 shared_leader_out=sh_out,
                 sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
+                execution_architecture=self.execution_architecture,
                 profiler=prof, ledger=self.kernel_ledger,
             )
             return AttentionOutput(output=out_fast, diagnostics={"fast_decode_mode": True})
