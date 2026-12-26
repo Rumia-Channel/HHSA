@@ -548,6 +548,8 @@ class UniversalSparseAttentionBackend:
         self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}    # Request AF/AG calibration B_k [Hkv*D, d_low]
         self.stat_query_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AG asymmetric A_q [Hkv*D, d_low] (defaults to B_k if omitted!)
         self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH/AI Track B: B0|B1|B1b|B2|B2b|B3|B3b|diag_A1..A3
+        self.routing_engine: str = "R0_ref"                          # Request AL Track B: R0_ref|R1_opt_score|R2_fused_key64|R3_monolithic|R4_hierarchical|R5_exact_radix|R6_approx_2x
+        self._fused_routing_ws: Any | None = None
         self.dense_exception_layers: set[int] = set()                # Request AI Track D: architecture-relative full-retention exceptions
         self.learned_exception_layers: set[int] = set()              # Request AI Track D: hybrid learned-indexer exception layers
         self.diag_forced_include_blocks: tuple[int, ...] = ()        # Request AI/AJ Track D DIAGNOSTIC ONLY (equal-budget replacement!)
@@ -1078,6 +1080,12 @@ class UniversalSparseAttentionBackend:
                 if spec.kind == "shared_projection_kv"
                 else (None, None)
             )
+            if self.routing_engine != "R0_ref":
+                from hhsa.kernels.fused_exact_routing import FusedRoutingWorkspace
+
+                mb_r = max(self.graph_bucket_max_blocks, (self.max_seq_len + self.block_size - 1) // self.block_size)
+                if self._fused_routing_ws is None or self._fused_routing_ws.max_blocks < mb_r or self._fused_routing_ws.key64_buf.device != q.device:
+                    self._fused_routing_ws = FusedRoutingWorkspace.allocate(mb_r, q.device)
             out_g, _sel_g = zero_sync_graph_safe_hierarchical_decode(
                 q=q, l_idx=l_idx, device_pos=self.graph_device_pos,
                 bucket_max_blocks=self.graph_bucket_max_blocks,
@@ -1091,6 +1099,8 @@ class UniversalSparseAttentionBackend:
                 shared_leader_out=sh_out,
                 sharing_mode=(self.cross_layer_sharing_mode if sh_in is not None else "none"),
                 execution_architecture=self.execution_architecture,
+                routing_engine=self.routing_engine,
+                fused_routing_ws=self._fused_routing_ws,
                 follower_private_ratio=self.follower_private_ratio,
                 diag_forced_include_blocks=self.diag_forced_include_blocks,
                 diag_forced_exclude_blocks=self.diag_forced_exclude_blocks,

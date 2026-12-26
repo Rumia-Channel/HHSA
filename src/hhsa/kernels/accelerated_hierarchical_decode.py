@@ -970,6 +970,8 @@ def zero_sync_graph_safe_hierarchical_decode(
     shared_leader_out: dict[str, torch.Tensor] | None = None,
     sharing_mode: str = "none",
     execution_architecture: str = "B0_hierarchical_r1",
+    routing_engine: str = "R0_ref",
+    fused_routing_ws: Any | None = None,
     follower_private_ratio: float = 0.0,
     diag_forced_include_blocks: tuple[int, ...] = (),
     diag_forced_exclude_blocks: tuple[int, ...] = (),
@@ -1060,25 +1062,45 @@ def zero_sync_graph_safe_hierarchical_decode(
             b_priv = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, torch.zeros_like(is_self_blk), k=n_priv)
             top_cb = torch.cat([b_sh, b_priv], dim=0)
         else:
-            raw_blk_sc = score_int8_block_indexer_fast(
-                inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
-                out_buf=workspace.block_scores_buf, ledger=ledger,
-            )
-            self_blk = torch.div(device_pos, r, rounding_mode="floor")
-            blk_ids = workspace.block_ids_buf[:b_cap]
-            is_future_blk = blk_ids > self_blk
-            is_self_blk = blk_ids == self_blk
-            blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
-            # Request AJ/AK Track D DIAGNOSTIC ONLY: equal-budget force-include/exclude (now layer-scoped!)
-            if _apply_diag_here and (diag_forced_include_blocks or diag_forced_exclude_blocks):
-                blk_sc = blk_sc.clone()
-                for fb in diag_forced_include_blocks:
-                    if 0 <= int(fb) < b_cap:
-                        blk_sc[int(fb)] = 5e8
-                for eb in diag_forced_exclude_blocks:
-                    if 0 <= int(eb) < b_cap:
-                        blk_sc[int(eb)] = -3.4e38
-            top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks_b)
+            if routing_engine != "R0_ref" and not (_apply_diag_here and (diag_forced_include_blocks or diag_forced_exclude_blocks)):
+                from hhsa.kernels.fused_exact_routing import run_competing_block_router
+
+                top_cb_raw, _used_r = run_competing_block_router(
+                    engine=routing_engine, inc_cache=inc_cache, l_idx=l_idx, q_idx=q_idx,
+                    device_pos=device_pos, b_cap=b_cap, k_blocks=c_blocks_b, block_size=r,
+                    workspace_scores=workspace.block_scores_buf, workspace_blk_ids=workspace.block_ids_buf,
+                    fused_ws=fused_routing_ws, use_triton=use_triton, ledger=ledger,
+                )
+                # Copy into per-layer persistent slot if sharing so subsequent leaders never overwrite shared top_cb!
+                if shared_leader_out is not None:
+                    per_l = shared_leader_out.get("_owned_top_cb")
+                    if per_l is None or per_l.shape != top_cb_raw.shape:
+                        per_l = torch.empty_like(top_cb_raw)
+                        shared_leader_out["_owned_top_cb"] = per_l
+                    per_l.copy_(top_cb_raw)
+                    top_cb = per_l
+                else:
+                    top_cb = top_cb_raw
+            else:
+                raw_blk_sc = score_int8_block_indexer_fast(
+                    inc_cache, l_idx, q_idx, use_triton=use_triton, num_blocks_override=b_cap,
+                    out_buf=workspace.block_scores_buf, ledger=ledger,
+                )
+                self_blk = torch.div(device_pos, r, rounding_mode="floor")
+                blk_ids = workspace.block_ids_buf[:b_cap]
+                is_future_blk = blk_ids > self_blk
+                is_self_blk = blk_ids == self_blk
+                blk_sc = torch.where(is_self_blk, torch.full_like(raw_blk_sc, 1e9), torch.where(is_future_blk, torch.full_like(raw_blk_sc, -3.4e38), raw_blk_sc))
+                # Request AJ/AK Track D DIAGNOSTIC ONLY: equal-budget force-include/exclude (now layer-scoped!)
+                if _apply_diag_here and (diag_forced_include_blocks or diag_forced_exclude_blocks):
+                    blk_sc = blk_sc.clone()
+                    for fb in diag_forced_include_blocks:
+                        if 0 <= int(fb) < b_cap:
+                            blk_sc[int(fb)] = 5e8
+                    for eb in diag_forced_exclude_blocks:
+                        if 0 <= int(eb) < b_cap:
+                            blk_sc[int(eb)] = -3.4e38
+                top_cb = lexicographic_topk_indices(blk_sc, blk_ids, ~is_future_blk, is_self_blk, k=c_blocks_b)
         if shared_leader_out is not None:
             shared_leader_out["top_cb"] = top_cb
 

@@ -1,0 +1,93 @@
+[
+  {
+    "id": "AL-H1",
+    "statement": "Primary removable bottleneck is exact routing selection (key construction + Top-K).",
+    "baseline": "R0_ref (~171 us/leader)",
+    "falsification": "Selection + key construction < 50% of total per-leader routing time.",
+    "status": "PENDING_GPU_PROFILE"
+  },
+  {
+    "id": "AL-H2",
+    "statement": "Exact fused routing reduces per-leader routing latency below 83 us at 32K C=2K.",
+    "baseline": "R0_ref",
+    "falsification": "Best exact engine >= 83 us/leader.",
+    "status": "PENDING_GPU_BENCH"
+  },
+  {
+    "id": "AL-H3",
+    "statement": "Exact fused routing reduces per-leader latency below 32 us and challenges PyTorch SDPA (10.757 ms).",
+    "baseline": "PyTorch SDPA 10.757 ms",
+    "falsification": "Best exact engine >= 32 us/leader or whole-model TPOT >= 10.757 ms.",
+    "status": "PENDING_GPU_BENCH"
+  },
+  {
+    "id": "AL-H4",
+    "statement": "Multi-stage exact selection (R4/R5) outperforms monolithic single-CTA kernel (R3) due to occupancy/register pressure.",
+    "baseline": "R3_monolithic",
+    "falsification": "R3 <= min(R2, R4, R5) on H100 32K.",
+    "status": "PENDING_GPU_BENCH"
+  },
+  {
+    "id": "AL-H5",
+    "statement": "Optimal number of Auto-DAG leaders is architecture/context-dependent and potentially < 12.",
+    "baseline": "12L Auto-DAG",
+    "falsification": "All N_leader < 12 degrade \u0394NLL > +0.01 vs 12L.",
+    "status": "PENDING_GPU_BENCH"
+  },
+  {
+    "id": "AL-H6",
+    "statement": "Cross-layer sharing provides measurable beneficial regularization by suppressing noisy independent retrieval.",
+    "baseline": "Independent 36L & Random Causal 12L",
+    "falsification": "Auto-DAG <= Random Causal OR single-layer dense-mass agreement does not improve.",
+    "status": "TESTED_CPU_PENDING_GPU"
+  },
+  {
+    "id": "AL-H7",
+    "statement": "Historical follower-specific disagreements predict future important candidate omissions.",
+    "baseline": "H0 & H1 random",
+    "falsification": "H4 <= H1 or fails under relevance shift.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H8",
+    "statement": "Bounded temporal retention recovers missed evidence at fixed capacity without full per-follower routing.",
+    "baseline": "H0 & H5",
+    "falsification": "Net mass gain <= 0 or overhead > 1% TPOT.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H9",
+    "statement": "Temporal memory can reduce routing computation by safely reusing previous candidate IDs.",
+    "baseline": "T0 every step",
+    "falsification": "Reuse causes > +0.01 \u0394NLL or retrieval drop without real compute reduction.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H10",
+    "statement": "Adaptive retention gate (H15) mitigates degradation after changes in query intent/relevance.",
+    "baseline": "Ungated H4",
+    "falsification": "H15 fails to beat ungated H4 on switching/contradiction scenarios.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H11",
+    "statement": "Simple neighborhood gap repair (H13) recovers some failures at much lower cost than full HTR.",
+    "baseline": "H0 & H4",
+    "falsification": "H13 fails to improve ER/MER over H0/H1.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H12",
+    "statement": "Compact learned residual (rank 8/16/32) corrects statistically predictable errors beyond P2c with verified step-0 gradient flow.",
+    "baseline": "Base P2c",
+    "falsification": "Zero grad at init or eval L2 >= base P2c.",
+    "status": "TESTED_CPU"
+  },
+  {
+    "id": "AL-H13",
+    "statement": "Combined system achieves all 4 original HHSA goals simultaneously under one frozen config at 32K B=1.",
+    "baseline": "A0 Strong Dense",
+    "falsification": "Any of the 4 goals fails or remains inconclusive on the same frozen config.",
+    "status": "PENDING_GPU_VALIDATION"
+  }
+]

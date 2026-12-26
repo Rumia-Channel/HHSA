@@ -390,7 +390,7 @@ class _BatchedWholeModelAttentionBackend:
             self._step_leader_cands[lid] = (cand_pos, valid_slot)
 
         # 3. Vectorized INT8 Candidate Gather & Dequantization into ONE Shared Static Scratch Workspace
-        # (Request AK Track G: single-stream sequential layer lifetime -> 8x-36x smaller CUDA-Graph private pool!)
+        # (Request AK/AL Track H: ZERO per-layer FP32 allocations inside CUDA Graph private pool!)
         c_tot = int(cand_pos.shape[1])
         ws_key = (B, Hkv, c_tot, D)
         shared_ws = getattr(self, "_shared_batched_scratch", None)
@@ -400,18 +400,26 @@ class _BatchedWholeModelAttentionBackend:
                 torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=self.dtype),
                 torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=self.dtype),
                 torch.empty((B, Hkv, c_tot, 1), device=self.device, dtype=torch.float32),
+                torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=torch.int8),
+                torch.empty((B, Hkv, c_tot, D), device=self.device, dtype=torch.float32),
             )
             self._shared_batched_scratch = shared_ws
-        _, k_cand, v_cand, sc_tmp = shared_ws
+        _, k_cand, v_cand, sc_tmp, i8_tmp, f32_tmp = shared_ws
         g_idx = cand_pos.view(B, 1, c_tot, 1).expand(B, Hkv, c_tot, D)
         g_idx_s = cand_pos.view(B, 1, c_tot, 1).expand(B, Hkv, c_tot, 1)
         vm4 = valid_slot.view(B, 1, c_tot, 1)
         torch.gather(vec.k_s[lid], 2, g_idx_s, out=sc_tmp)
         sc_tmp.masked_fill_(~vm4, 0.0)
-        k_cand.copy_((torch.gather(vec.k_q[lid], 2, g_idx).float() * sc_tmp).to(self.dtype))
+        torch.gather(vec.k_q[lid], 2, g_idx, out=i8_tmp)
+        f32_tmp.copy_(i8_tmp)
+        f32_tmp.mul_(sc_tmp)
+        k_cand.copy_(f32_tmp)
         torch.gather(vec.v_s[lid], 2, g_idx_s, out=sc_tmp)
         sc_tmp.masked_fill_(~vm4, 0.0)
-        v_cand.copy_((torch.gather(vec.v_q[lid], 2, g_idx).float() * sc_tmp).to(self.dtype))
+        torch.gather(vec.v_q[lid], 2, g_idx, out=i8_tmp)
+        f32_tmp.copy_(i8_tmp)
+        f32_tmp.mul_(sc_tmp)
+        v_cand.copy_(f32_tmp)
 
         if vec.direct_candidate_attn:
             k_sel, v_sel, sel_valid = k_cand, v_cand, valid_slot
@@ -495,10 +503,38 @@ class BatchedWholeModelHHSASession:
         return self
 
     def __exit__(self, *args: Any) -> None:
-        self.graph = None
+        # Request AL P0.6 & Track H: Explicit synchronized CUDA Graph teardown prevents exit-139 segfault!
+        if self.dev.type == "cuda":
+            torch.cuda.synchronize(self.dev)
+        if self.graph is not None:
+            try:
+                self.graph.reset()
+            except Exception:
+                pass
+            self.graph = None
+        self.graph_captured = False
+        self._static_in = None
+        self._static_pos = None
+        self._static_out = None
+        self.snap = None
+        self.prefill_logits = None
+        if hasattr(self.bk, "_step_leader_cands"):
+            self.bk._step_leader_cands.clear()
+        if hasattr(self.bk, "_shared_batched_scratch"):
+            self.bk._shared_batched_scratch = None
+        self.bk.dense_k.clear()
+        self.bk.dense_v.clear()
+        self.bk.swa_k.clear()
+        self.bk.swa_v.clear()
+        self.bk.vec_hhsa = None
         if hasattr(self.model, "_hhsa_allow_explicit_position_ids"):
             delattr(self.model, "_hhsa_allow_explicit_position_ids")
         self.adapter.uninstall(self.model)
+        if self.dev.type == "cuda":
+            import gc as _gc
+            _gc.collect()
+            torch.cuda.empty_cache()
+            torch.cuda.synchronize(self.dev)
 
     def _prefill_all(self) -> None:
         if self.dev.type == "cuda":

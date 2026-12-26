@@ -1,0 +1,402 @@
+{
+  "gemma4": {
+    "backbone": "Gemma4-12B",
+    "htr_static_real_archive_falsification": {
+      "H0_ordinary_shared": {
+        "mean_rel_l2": 0.412055,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": null,
+        "mean_DL": 0.0,
+        "mean_NMG": 0.0,
+        "mean_retained_mass": 0.303391
+      },
+      "H1_random_pool_qrecall": {
+        "mean_rel_l2": 0.414171,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.6875,
+        "mean_DL": 0.007224,
+        "mean_NMG": -0.004668,
+        "mean_retained_mass": 0.298723
+      },
+      "H1b_direct_random_replace": {
+        "mean_rel_l2": 0.405837,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": -0.001149,
+        "mean_retained_mass": 0.302242
+      },
+      "H2_temp_strat_equal": {
+        "mean_rel_l2": 0.407961,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.875,
+        "mean_DL": 0.005625,
+        "mean_NMG": -0.00166,
+        "mean_retained_mass": 0.301731
+      },
+      "H2b_temp_strat_log": {
+        "mean_rel_l2": 0.412572,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.6875,
+        "mean_DL": 0.006859,
+        "mean_NMG": -0.003322,
+        "mean_retained_mass": 0.300069
+      },
+      "H3_novelty_b099": {
+        "mean_rel_l2": 0.39347,
+        "mean_ER": 0.3125,
+        "mean_MER": 0.041667,
+        "mean_PUC": 0.75,
+        "mean_DL": 0.005642,
+        "mean_NMG": 0.004957,
+        "mean_retained_mass": 0.308349
+      },
+      "H5_local_PCA32": {
+        "mean_rel_l2": 0.333485,
+        "mean_ER": 0.5625,
+        "mean_MER": 0.375,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": 0.08872,
+        "mean_retained_mass": 0.392111
+      },
+      "H5b_local_C3b": {
+        "mean_rel_l2": 0.327027,
+        "mean_ER": 0.6875,
+        "mean_MER": 0.558334,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": 0.105212,
+        "mean_retained_mass": 0.408603
+      },
+      "H6_directional_rank_disagree": {
+        "mean_rel_l2": 0.380632,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": 0.009874,
+        "mean_retained_mass": 0.313265
+      },
+      "H12_oracle_mass": {
+        "mean_rel_l2": 0.31906,
+        "mean_ER": 0.78125,
+        "mean_MER": 0.7,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": 0.125905,
+        "mean_retained_mass": 0.429296
+      },
+      "H13_gap_2sided_1": {
+        "mean_rel_l2": 0.410804,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.007652,
+        "mean_NMG": -0.003386,
+        "mean_retained_mass": 0.300005
+      },
+      "H13b_gap_2sided_2": {
+        "mean_rel_l2": 0.413772,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": -0.002214,
+        "mean_retained_mass": 0.301177
+      },
+      "H13c_gap_1sided": {
+        "mean_rel_l2": 0.410901,
+        "mean_ER": 0.28125,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.00847,
+        "mean_NMG": -0.002251,
+        "mean_retained_mass": 0.30114
+      }
+    },
+    "track_d_regularization_diagnostic": {
+      "n_follower_eval_instances": 4,
+      "cases_where_sharing_retained_MORE_dense_mass_than_indep": 0,
+      "cases_where_sharing_retained_LESS_dense_mass_than_indep": 4,
+      "mean_swapped_blocks_per_follower": 49.75,
+      "single_layer_verdict": "At the single-layer attention-mass level, independent P2c almost always retains MORE dense mass than pure sharing; therefore any whole-model \u0394NLL advantage of Auto-DAG over 36L independent (as seen on JA/Code in Request AK, though CI crossed zero!) cannot be attributed solely to higher single-layer dense-mass agreement and must involve multi-layer error cancellation, quantization interaction, or finite-sample variance."
+    },
+    "track_i_residual_readiness": {
+      "rank_8": {
+        "params_per_leader": 8192,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 5,
+            "u_k_grad_norm": 0.006701,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 29,
+            "u_k_grad_norm": 0.008385,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 47,
+            "u_k_grad_norm": 0.012558,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.268477,
+        "P2c_plus_residual_eval_rel_l2": 0.240862
+      },
+      "rank_16": {
+        "params_per_leader": 16384,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 5,
+            "u_k_grad_norm": 0.005595,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 29,
+            "u_k_grad_norm": 0.014902,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 47,
+            "u_k_grad_norm": 0.010506,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.268477,
+        "P2c_plus_residual_eval_rel_l2": 0.241484
+      },
+      "rank_32": {
+        "params_per_leader": 32768,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 5,
+            "u_k_grad_norm": 0.004992,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 29,
+            "u_k_grad_norm": 0.010622,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 47,
+            "u_k_grad_norm": 0.012436,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.268477,
+        "P2c_plus_residual_eval_rel_l2": 0.238346
+      }
+    }
+  },
+  "qwen35": {
+    "backbone": "Qwen3.5-9B",
+    "htr_static_real_archive_falsification": {
+      "H0_ordinary_shared": {
+        "mean_rel_l2": 0.207784,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": null,
+        "mean_DL": 0.0,
+        "mean_NMG": 0.0,
+        "mean_retained_mass": 0.600866
+      },
+      "H1_random_pool_qrecall": {
+        "mean_rel_l2": 0.209932,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.625,
+        "mean_DL": 0.00616,
+        "mean_NMG": -0.000263,
+        "mean_retained_mass": 0.600604
+      },
+      "H1b_direct_random_replace": {
+        "mean_rel_l2": 0.213346,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.9375,
+        "mean_DL": 0.008922,
+        "mean_NMG": -0.006967,
+        "mean_retained_mass": 0.593899
+      },
+      "H2_temp_strat_equal": {
+        "mean_rel_l2": 0.211485,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.8125,
+        "mean_DL": 0.007487,
+        "mean_NMG": -0.001807,
+        "mean_retained_mass": 0.599059
+      },
+      "H2b_temp_strat_log": {
+        "mean_rel_l2": 0.211201,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 0.6875,
+        "mean_DL": 0.006955,
+        "mean_NMG": -0.00405,
+        "mean_retained_mass": 0.596816
+      },
+      "H3_novelty_b099": {
+        "mean_rel_l2": 0.209239,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.000153,
+        "mean_retained_mass": 0.601019
+      },
+      "H5_local_PCA32": {
+        "mean_rel_l2": 0.173968,
+        "mean_ER": 0.84375,
+        "mean_MER": 0.25,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.040607,
+        "mean_retained_mass": 0.641473
+      },
+      "H5b_local_C3b": {
+        "mean_rel_l2": 0.16467,
+        "mean_ER": 0.875,
+        "mean_MER": 0.333334,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.046227,
+        "mean_retained_mass": 0.647093
+      },
+      "H6_directional_rank_disagree": {
+        "mean_rel_l2": 0.212542,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": -0.00313,
+        "mean_retained_mass": 0.597736
+      },
+      "H12_oracle_mass": {
+        "mean_rel_l2": 0.158109,
+        "mean_ER": 0.9375,
+        "mean_MER": 0.833333,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.053998,
+        "mean_retained_mass": 0.654863
+      },
+      "H13_gap_2sided_1": {
+        "mean_rel_l2": 0.207285,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.007139,
+        "mean_retained_mass": 0.608005
+      },
+      "H13b_gap_2sided_2": {
+        "mean_rel_l2": 0.20899,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.00542,
+        "mean_retained_mass": 0.606287
+      },
+      "H13c_gap_1sided": {
+        "mean_rel_l2": 0.208706,
+        "mean_ER": 0.75,
+        "mean_MER": 0.0,
+        "mean_PUC": 1.0,
+        "mean_DL": 0.009048,
+        "mean_NMG": 0.002051,
+        "mean_retained_mass": 0.602917
+      }
+    },
+    "track_d_regularization_diagnostic": {
+      "n_follower_eval_instances": 4,
+      "cases_where_sharing_retained_MORE_dense_mass_than_indep": 0,
+      "cases_where_sharing_retained_LESS_dense_mass_than_indep": 4,
+      "mean_swapped_blocks_per_follower": 30.75,
+      "single_layer_verdict": "At the single-layer attention-mass level, independent P2c almost always retains MORE dense mass than pure sharing; therefore any whole-model \u0394NLL advantage of Auto-DAG over 36L independent (as seen on JA/Code in Request AK, though CI crossed zero!) cannot be attributed solely to higher single-layer dense-mass agreement and must involve multi-layer error cancellation, quantization interaction, or finite-sample variance."
+    },
+    "track_i_residual_readiness": {
+      "rank_8": {
+        "params_per_leader": 16384,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 3,
+            "u_k_grad_norm": 0.318179,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 19,
+            "u_k_grad_norm": 0.525746,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 31,
+            "u_k_grad_norm": 0.297826,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.145936,
+        "P2c_plus_residual_eval_rel_l2": 0.197945
+      },
+      "rank_16": {
+        "params_per_leader": 32768,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 3,
+            "u_k_grad_norm": 0.282103,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 19,
+            "u_k_grad_norm": 0.565674,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 31,
+            "u_k_grad_norm": 0.298566,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.145936,
+        "P2c_plus_residual_eval_rel_l2": 0.609195
+      },
+      "rank_32": {
+        "params_per_leader": 65536,
+        "init_step0_nonzero_u_k_grad_verified": true,
+        "init_step0_grads": [
+          {
+            "layer": 3,
+            "u_k_grad_norm": 0.256395,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 19,
+            "u_k_grad_norm": 0.519509,
+            "u_q_grad_norm": 0.0
+          },
+          {
+            "layer": 31,
+            "u_k_grad_norm": 0.287695,
+            "u_q_grad_norm": 0.0
+          }
+        ],
+        "base_P2c_eval_rel_l2": 0.145936,
+        "P2c_plus_residual_eval_rel_l2": 0.454616
+      }
+    }
+  }
+}
