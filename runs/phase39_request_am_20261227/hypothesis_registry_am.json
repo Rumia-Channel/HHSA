@@ -1,0 +1,93 @@
+[
+  {
+    "id": "AM-H1",
+    "statement": "R5b preserves exact selection semantics and accelerates whole-model decoding relative to R5.",
+    "baseline": "R5_exact_radix (11.732 ms)",
+    "falsification": "Parity mismatch OR R5b whole-model TPOT >= R5.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H2",
+    "statement": "A significant fraction of the ~60 us/leader projection, append, and routing-state overhead can be eliminated via Triton fusion.",
+    "baseline": "Unfused 38-launch PyTorch q/k proj+append",
+    "falsification": "Fused kernel saves < 25 us/leader.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H3",
+    "statement": "Routing stability differs systematically across transformer depth across EN, JA, Code, and retrieval tasks.",
+    "baseline": "Uniform depth stability",
+    "falsification": "Early/deep vs mid-layer stability gap disappears across languages/docs.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H4",
+    "statement": "Layer-specific periodic refresh (MTSA k in {1, 2}) reduces routing work while preserving quality.",
+    "baseline": "T0 full refresh every step",
+    "falsification": "MTSA degrades \u0394NLL > +0.005 OR fails to reduce actual TPOT.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H5",
+    "statement": "Attention-mass-weighted stability predicts safe candidate reuse more accurately than raw Jaccard overlap.",
+    "baseline": "Raw Jaccard overlap",
+    "falsification": "Correlation(Jaccard, O_err) >= Correlation(MassRet, O_err).",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H6",
+    "statement": "Query change (1 - cos(q_t, q_{t-1})) predicts when cached candidate sets become invalid.",
+    "baseline": "Random/constant invalidation",
+    "falsification": "Weak correlation (r < 0.25) with actual candidate mass loss.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H7",
+    "statement": "Bounded self-block/exploration repair reduces temporal reuse failures at lower cost than full refresh.",
+    "baseline": "No repair vs full refresh",
+    "falsification": "Mandatory self-block update fails to bound error or costs >= full refresh.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H8",
+    "statement": "Optimal leader topology depends on temporal refresh policy.",
+    "baseline": "Fixed static Auto-DAG",
+    "falsification": "Same leader set remains optimal under k=2 temporal reuse.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H9",
+    "statement": "Layer-specific candidate allocation (Track G) improves quality/runtime frontier over uniform C2K/C4K.",
+    "baseline": "Uniform C2K & C4K",
+    "falsification": "Heterogeneous C fails to improve \u0394NLL at equal/lower attended tokens.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H10",
+    "statement": "HTR adaptive invalidation (H15) improves resistance to stale information on real model traces.",
+    "baseline": "Ungated reuse & full refresh",
+    "falsification": "Adaptive gate fails to detect topic/correction shifts on real traces.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H11",
+    "statement": "Combined spatiotemporal HHSA outperforms the fastest validated Dense reference (PyTorch SDPA 10.994 ms) at 32K B=1.",
+    "baseline": "PyTorch SDPA 10.994 ms & Triton Dense 11.588 ms",
+    "falsification": "Measured whole-model TPOT >= 10.994 ms.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H12",
+    "statement": "One identical frozen configuration simultaneously satisfies all four original HHSA goals at 32K B=1.",
+    "baseline": "All 4 original thresholds on same frozen config",
+    "falsification": "Any goal fails or stays INCONCLUSIVE.",
+    "status": "PENDING_GPU"
+  },
+  {
+    "id": "AM-H13",
+    "statement": "Fused batched B3b Triton execution converts memory savings into actual batched throughput wins over Batched Dense.",
+    "baseline": "Batched Dense BF16 (B=1,2,4 @ 16K/32K)",
+    "falsification": "Fused Batched HHSA agg tok/s <= Batched Dense agg tok/s.",
+    "status": "PENDING_GPU"
+  }
+]

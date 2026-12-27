@@ -1,0 +1,246 @@
+{
+  "p0_audit": {
+    "p0_1_10p75_reconciliation": {
+      "al_c4k_baseline_ms": 11.861,
+      "al_c2k_baseline_ms": 11.732,
+      "r5_to_r5b_12l_est_savings_ms": 0.12017,
+      "five_stable_leaders_k2_est_savings_ms": 0.08356,
+      "remaining_c4k_before_proj_append_fusion_ms": 11.65727,
+      "inferred_whole_model_per_leader_total_us": 107.333,
+      "inferred_non_selection_per_leader_us": 63.894,
+      "lower_bound_c4k_if_all_nonsel_zeroed_ms": 10.89054,
+      "al_10p75_erratum": "ERRATUM: Request AL's informal ~10.75 ms C4K projection overstated achievable savings by ~0.15-0.25 ms. Even subtracting 12*(R5-R5b) (0.120 ms) + 5L k=2 (0.084 ms) + ALL 12*63.9 us non-selection overhead (0.767 ms) from C4K (11.861 ms) yields a theoretical floor of 10.891 ms (and ~10.762 ms for C2K), with realistic fused Triton overhead (~7-10 us/leader) landing near ~10.95-11.05 ms on 12L C2K / ~10.65-10.85 ms on 6L-8L C2K!"
+    },
+    "p0_2_exact_9_to_9_bootstrap": {
+      "A5_12L_C2K_minus_Random_12L": {
+        "mean": -0.009938,
+        "median": -0.011157,
+        "exact_95ci": [
+          -0.017251,
+          -0.002312
+        ],
+        "p_ge_0": 0.00565,
+        "by_lang": {
+          "en": -0.006598,
+          "ja": -0.00957,
+          "code": -0.013647
+        }
+      },
+      "A5_6L_C2K_minus_A5_12L_C2K": {
+        "mean": 0.01219,
+        "median": 0.003843,
+        "exact_95ci": [
+          0.00127,
+          0.023589
+        ],
+        "p_ge_0": 0.98707,
+        "by_lang": {
+          "en": 0.012309,
+          "ja": 0.018367,
+          "code": 0.005894
+        }
+      },
+      "A5_12L_C4K_minus_A5_12L_C2K": {
+        "mean": -0.001185,
+        "median": 0.002182,
+        "exact_95ci": [
+          -0.014768,
+          0.009338
+        ],
+        "p_ge_0": 0.45623,
+        "by_lang": {
+          "en": 0.013119,
+          "ja": -0.017043,
+          "code": 0.000368
+        }
+      },
+      "A5_12L_C4K_minus_A0_Dense": {
+        "mean": 0.009239,
+        "median": -0.010473,
+        "exact_95ci": [
+          -0.01058,
+          0.032961
+        ],
+        "p_ge_0": 0.78214,
+        "by_lang": {
+          "en": 0.034928,
+          "ja": 0.009862,
+          "code": -0.017074
+        }
+      },
+      "A5_12L_C2K_minus_A0_Dense": {
+        "mean": 0.010424,
+        "median": -0.006069,
+        "exact_95ci": [
+          -0.013023,
+          0.03933
+        ],
+        "p_ge_0": 0.76061,
+        "by_lang": {
+          "en": 0.021809,
+          "ja": 0.026905,
+          "code": -0.017442
+        }
+      }
+    },
+    "p0_3_val432700_erratum": {
+      "status": "UNRESOLVED_IN_AL_RETEST_IN_AM_P1",
+      "finding": "AL's teacher-forced logit check on `S32768_near_id_early` used `clean_9_docs[:3]` (`[code, code, code]`) instead of AK's `[code, code, en]` filler (`clean_6_docs[:3]`), and BOTH Dense & HHSA produced `<|im_end|> = 35-36` vs `'0' = 18.4-22.6` under teacher forcing while free generation emitted `'VAL_102700'` on that filler. Therefore AL did NOT independently reproduce AK's exact `'VAL_432700'` failure; AM GPU-P1 tests AK's exact filler."
+    },
+    "p0_4_r5b_scope": {
+      "al_scope": "AL measured R5b_4096bin_2bit ONLY in standalone CUDA-Graph microbenchmark (33.43 us) + exact set match.",
+      "am_requirement": "AM integrates R5b into production whole-model routing and verifies all 9 metrics separately (scoring, exact selection, ordering, B3b attn parity, whole-model logit parity, generation parity, quality, memory, speed)."
+    },
+    "p0_5_temporal_2J_over_1pJ": {
+      "L0": {
+        "mean_jaccard": 0.7903,
+        "implied_intersection_over_K": 0.8829,
+        "implied_changed_fraction": 0.1171
+      },
+      "L2": {
+        "mean_jaccard": 0.7143,
+        "implied_intersection_over_K": 0.8333,
+        "implied_changed_fraction": 0.1667
+      },
+      "L7": {
+        "mean_jaccard": 0.5655,
+        "implied_intersection_over_K": 0.7225,
+        "implied_changed_fraction": 0.2775
+      },
+      "L8": {
+        "mean_jaccard": 0.6527,
+        "implied_intersection_over_K": 0.7899,
+        "implied_changed_fraction": 0.2101
+      },
+      "L11": {
+        "mean_jaccard": 0.7141,
+        "implied_intersection_over_K": 0.8332,
+        "implied_changed_fraction": 0.1668
+      },
+      "L15": {
+        "mean_jaccard": 0.3283,
+        "implied_intersection_over_K": 0.4943,
+        "implied_changed_fraction": 0.5057
+      },
+      "L20": {
+        "mean_jaccard": 0.3285,
+        "implied_intersection_over_K": 0.4945,
+        "implied_changed_fraction": 0.5055
+      },
+      "L22": {
+        "mean_jaccard": 0.391,
+        "implied_intersection_over_K": 0.5622,
+        "implied_changed_fraction": 0.4378
+      },
+      "L29": {
+        "mean_jaccard": 0.4634,
+        "implied_intersection_over_K": 0.6333,
+        "implied_changed_fraction": 0.3667
+      },
+      "L30": {
+        "mean_jaccard": 0.6882,
+        "implied_intersection_over_K": 0.8153,
+        "implied_changed_fraction": 0.1847
+      },
+      "L31": {
+        "mean_jaccard": 0.496,
+        "implied_intersection_over_K": 0.6631,
+        "implied_changed_fraction": 0.3369
+      },
+      "L35": {
+        "mean_jaccard": 0.7049,
+        "implied_intersection_over_K": 0.8269,
+        "implied_changed_fraction": 0.1731
+      }
+    }
+  },
+  "spatiotemporal_plan": {
+    "model_basis": "Calibrated from AL measured A5_6L=11.088ms, A5_12L_C2K=11.732ms, A5_12L_C4K=11.861ms (ESTIMATES ONLY, NOT MEASUREMENTS!)",
+    "pareto_candidates": [
+      {
+        "id": "F0_AutoDAG_12L_R5_unfused_C2K",
+        "n_ldr": 12,
+        "k_eff": 1.0,
+        "n_c4k_layers": 0,
+        "r_us": 43.4,
+        "proj_us": 63.9,
+        "desc": "AL baseline (measured 11.732 ms)",
+        "est_route_ms": 1.2876,
+        "est_whole_model_ms": 11.732,
+        "beats_sdpa_10p994_est": false
+      },
+      {
+        "id": "F1_AutoDAG_12L_R5_unfused_C4K",
+        "n_ldr": 12,
+        "k_eff": 1.0,
+        "n_c4k_layers": 36,
+        "r_us": 43.4,
+        "proj_us": 63.9,
+        "desc": "AL C4K baseline (measured 11.861 ms)",
+        "est_route_ms": 1.2876,
+        "est_whole_model_ms": 11.861,
+        "beats_sdpa_10p994_est": false
+      },
+      {
+        "id": "F2_AutoDAG_12L_R5b_Fused_C2K",
+        "n_ldr": 12,
+        "k_eff": 1.0,
+        "n_c4k_layers": 0,
+        "r_us": 33.4,
+        "proj_us": 9.0,
+        "desc": "Exact zero-approximation R5b + Fused Proj/Append",
+        "est_route_ms": 0.5088,
+        "est_whole_model_ms": 10.953,
+        "beats_sdpa_10p994_est": true
+      },
+      {
+        "id": "F3_AutoDAG_12L_R5b_Fused_C4K",
+        "n_ldr": 12,
+        "k_eff": 1.0,
+        "n_c4k_layers": 36,
+        "r_us": 33.4,
+        "proj_us": 9.0,
+        "desc": "Exact zero-approximation R5b + Fused Proj/Append C4K",
+        "est_route_ms": 0.5088,
+        "est_whole_model_ms": 11.082,
+        "beats_sdpa_10p994_est": false
+      },
+      {
+        "id": "F4_Joint_12L_R5b_Fused_MTSA_6k2",
+        "n_ldr": 12,
+        "k_eff": 0.75,
+        "n_c4k_layers": 0,
+        "r_us": 33.4,
+        "proj_us": 9.0,
+        "desc": "6 stable leaders k=2 (staggered 3+3), 6 volatile k=1",
+        "est_route_ms": 0.4011,
+        "est_whole_model_ms": 10.845,
+        "beats_sdpa_10p994_est": true
+      },
+      {
+        "id": "F5_Joint_12L_R5b_Fused_HeteroC",
+        "n_ldr": 12,
+        "k_eff": 0.75,
+        "n_c4k_layers": 12,
+        "r_us": 33.4,
+        "proj_us": 9.0,
+        "desc": "Heterogeneous C: C4K on 12 high-sensitivity layers, C1K-C2K on 24 stable layers",
+        "est_route_ms": 0.4011,
+        "est_whole_model_ms": 10.888,
+        "beats_sdpa_10p994_est": true
+      },
+      {
+        "id": "F6_SpeedFrontier_6L_R5b_Fused_C2K",
+        "n_ldr": 6,
+        "k_eff": 1.0,
+        "n_c4k_layers": 0,
+        "r_us": 33.4,
+        "proj_us": 9.0,
+        "desc": "6L speed frontier with exact R5b + Fused Proj/Append",
+        "est_route_ms": 0.2544,
+        "est_whole_model_ms": 10.698,
+        "beats_sdpa_10p994_est": true
+      }
+    ]
+  }
+}

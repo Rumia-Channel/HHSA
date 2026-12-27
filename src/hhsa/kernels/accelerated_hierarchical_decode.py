@@ -972,6 +972,7 @@ def zero_sync_graph_safe_hierarchical_decode(
     execution_architecture: str = "B0_hierarchical_r1",
     routing_engine: str = "R0_ref",
     fused_routing_ws: Any | None = None,
+    mtsa_skip_routing: bool = False,
     follower_private_ratio: float = 0.0,
     diag_forced_include_blocks: tuple[int, ...] = (),
     diag_forced_exclude_blocks: tuple[int, ...] = (),
@@ -1040,6 +1041,12 @@ def zero_sync_graph_safe_hierarchical_decode(
         if execution_architecture == "diag_A2_precomputed_selection":
             assert workspace.diag_top_cb_buf is not None
             top_cb = workspace.diag_top_cb_buf[:c_blocks_b]
+        elif mtsa_skip_routing and shared_leader_out is not None and "_owned_top_cb" in shared_leader_out:
+            # Request AM Track C/D MTSA: GENUINELY SKIPS R5/R5b routing! Guarantees self_blk visibility in ~1.5 us!
+            from hhsa.kernels.fused_projection_append import update_reused_top_cb_with_self_block
+
+            top_cb = shared_leader_out["_owned_top_cb"]
+            update_reused_top_cb_with_self_block(top_cb, device_pos, block_size=r, use_triton=use_triton)
         elif shared_leader_in is not None and sharing_mode == "shared_candidates_local_r1":
             top_cb = shared_leader_in["top_cb"]
         elif shared_leader_in is not None and sharing_mode == "selective_compact_private_repair" and follower_private_ratio > 0.0:

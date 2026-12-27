@@ -356,7 +356,7 @@ class _BatchedWholeModelAttentionBackend:
 
         ldr = vec.follower_to_leader.get(lid)
         if ldr is not None:
-            cand_pos, valid_slot = self._step_leader_cands[ldr]
+            top_cb_step, cand_pos, valid_slot = self._step_leader_cands[ldr]
         else:
             kf = k.float().squeeze(2).reshape(B, Hkv * D)
             bm = vec.b_key_proj.get(lid)
@@ -377,17 +377,43 @@ class _BatchedWholeModelAttentionBackend:
             is_val_b = blk_ids <= self_blk.unsqueeze(-1)
             bk_clean = torch.where(is_comp.unsqueeze(-1), vec.blk_k_i8[lid].float() * torch.where(is_comp.unsqueeze(-1), vec.blk_sc[lid], torch.zeros_like(vec.blk_sc[lid])), torch.zeros((B, vec.max_blocks, vec.d_proj), device=self.device))
             raw_sc = torch.bmm(bk_clean, qp.unsqueeze(-1)).squeeze(-1) * (1.0 / _m.sqrt(float(vec.d_proj)))
-            top_cb = lexicographic_topk_indices(raw_sc, blk_ids, is_val_b, is_self, k=c_blocks)
-            coarse_raw = (top_cb.unsqueeze(-1) * r + vec._offsets_r.view(1, 1, r)).reshape(B, c_blocks * r)
-            coarse_val = (coarse_raw < tk_b.unsqueeze(-1)) & (coarse_raw >= sink_n) & (coarse_raw < rec_start_b.unsqueeze(-1))
-            sink_pos = vec._sink_offs.unsqueeze(0).expand(B, sink_n)
-            sink_val = sink_pos < tk_b.unsqueeze(-1)
-            rec_pos = rec_start_b.unsqueeze(-1) + vec._rec_offs.unsqueeze(0)
-            rec_val = (rec_pos >= sink_n) & (rec_pos < tk_b.unsqueeze(-1))
-            raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=1)
-            valid_slot = torch.cat([coarse_val, sink_val, rec_val], dim=1) & act.unsqueeze(-1)
-            cand_pos = torch.minimum(raw_pos.clamp_min(0), max_pos_b.unsqueeze(-1))
-            self._step_leader_cands[lid] = (cand_pos, valid_slot)
+            top_cb_step = lexicographic_topk_indices(raw_sc, blk_ids, is_val_b, is_self, k=c_blocks)
+            # If fused batched Triton B3b is active (direct_candidate_attn & CUDA), skip cand_pos materialization!
+            if vec.direct_candidate_attn and q.is_cuda:
+                cand_pos, valid_slot = None, None
+            else:
+                coarse_raw = (top_cb_step.unsqueeze(-1) * r + vec._offsets_r.view(1, 1, r)).reshape(B, c_blocks * r)
+                coarse_val = (coarse_raw < tk_b.unsqueeze(-1)) & (coarse_raw >= sink_n) & (coarse_raw < rec_start_b.unsqueeze(-1))
+                sink_pos = vec._sink_offs.unsqueeze(0).expand(B, sink_n)
+                sink_val = sink_pos < tk_b.unsqueeze(-1)
+                rec_pos = rec_start_b.unsqueeze(-1) + vec._rec_offs.unsqueeze(0)
+                rec_val = (rec_pos >= sink_n) & (rec_pos < tk_b.unsqueeze(-1))
+                raw_pos = torch.cat([coarse_raw, sink_pos, rec_pos], dim=1)
+                valid_slot = torch.cat([coarse_val, sink_val, rec_val], dim=1) & act.unsqueeze(-1)
+                cand_pos = torch.minimum(raw_pos.clamp_min(0), max_pos_b.unsqueeze(-1))
+            self._step_leader_cands[lid] = (top_cb_step, cand_pos, valid_slot)
+
+        # Request AM Track J: Genuine Fused Batched B3b GQA INT8 Triton Attention (ZERO k_cand/v_cand gather!)
+        if vec.direct_candidate_attn and q.is_cuda and cand_pos is None:
+            from hhsa.kernels.fused_batched_b3b_gqa import fused_batched_b3b_int8_gqa_attention
+
+            p_sp = 8 if B >= 2 else 16
+            ws_b_key = (B, p_sp, Hq, D)
+            b_ws = getattr(self, "_shared_batched_b3b_ws", None)
+            if b_ws is None or b_ws[0] != ws_b_key:
+                b_ws = (
+                    ws_b_key,
+                    torch.empty((B, p_sp, Hq, D), device=self.device, dtype=torch.float32),
+                    torch.empty((B, p_sp, Hq), device=self.device, dtype=torch.float32),
+                )
+                self._shared_batched_b3b_ws = b_ws
+            out_b3b, _ = fused_batched_b3b_int8_gqa_attention(
+                q=q, k_q=vec.k_q[lid], k_s=vec.k_s[lid], v_q=vec.v_q[lid], v_s=vec.v_s[lid],
+                top_cb=top_cb_step, tk_b=tk_b, active_mask=act, scaling=scaling,
+                block_size=r, sink_tokens=sink_n, recent_tokens=rec_n, p_splits=p_sp,
+                o_part_buf=b_ws[1], lse_part_buf=b_ws[2], use_triton=True,
+            )
+            return out_b3b
 
         # 3. Vectorized INT8 Candidate Gather & Dequantization into ONE Shared Static Scratch Workspace
         # (Request AK/AL Track H: ZERO per-layer FP32 allocations inside CUDA Graph private pool!)
@@ -522,6 +548,8 @@ class BatchedWholeModelHHSASession:
             self.bk._step_leader_cands.clear()
         if hasattr(self.bk, "_shared_batched_scratch"):
             self.bk._shared_batched_scratch = None
+        if hasattr(self.bk, "_shared_batched_b3b_ws"):
+            self.bk._shared_batched_b3b_ws = None
         self.bk.dense_k.clear()
         self.bk.dense_v.clear()
         self.bk.swa_k.clear()

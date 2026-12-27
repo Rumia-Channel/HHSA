@@ -548,7 +548,13 @@ class UniversalSparseAttentionBackend:
         self.stat_key_proj_by_layer: dict[int, torch.Tensor] = {}    # Request AF/AG calibration B_k [Hkv*D, d_low]
         self.stat_query_proj_by_layer: dict[int, torch.Tensor] = {}  # Request AG asymmetric A_q [Hkv*D, d_low] (defaults to B_k if omitted!)
         self.execution_architecture: str = "B0_hierarchical_r1"      # Request AH/AI Track B: B0|B1|B1b|B2|B2b|B3|B3b|diag_A1..A3
-        self.routing_engine: str = "R0_ref"                          # Request AL Track B: R0_ref|R1_opt_score|R2_fused_key64|R3_monolithic|R4_hierarchical|R5_exact_radix|R6_approx_2x
+        self.routing_engine: str = "R0_ref"                          # Request AL/AM Track B: R0_ref|R1..R5|R5b_exact_radix|R6_approx_2x
+        self.use_fused_proj_append: bool = False                     # Request AM Track B: fuse 38 q/k pool+proj+append launches -> 1 Triton kernel!
+        self.mtsa_phase1_skip_layers: set[int] = set()               # Request AM Track C/D: stable leaders skipping routing on Phase-1 steps!
+        self.mtsa_active_skip_layers: set[int] = set()               # Live per-phase skip set toggled ONLY during capture/CPU step!
+        self.mtsa_period: int = 1                                    # Refresh period (1 = every step, 2 = k=2, 4 = k=4)
+        self.c_budget_by_layer: dict[int, int] = {}                  # Request AM Track G: heterogeneous per-layer candidate budgets!
+        self._fused_q_idx_buf: torch.Tensor | None = None
         self._fused_routing_ws: Any | None = None
         self.dense_exception_layers: set[int] = set()                # Request AI Track D: architecture-relative full-retention exceptions
         self.learned_exception_layers: set[int] = set()              # Request AI Track D: hybrid learned-indexer exception layers
@@ -1044,26 +1050,44 @@ class UniversalSparseAttentionBackend:
             else:
                 if _is_selective_repair_follower and leader_for_me is not None and leader_for_me >= l_idx:
                     raise ValueError(f"Selective sharing causal violation: follower {l_idx} >= leader {leader_for_me}!")
+                _mtsa_skip_here = bool((l_idx in self.mtsa_active_skip_layers) and (not _is_selective_repair_follower))
                 if not _use_learned_this_layer:
-                    n_rep_s = hq // hkv
-                    q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
-                    k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
                     p_k = self.stat_key_proj_by_layer.get(l_idx)
                     p_q = self.stat_query_proj_by_layer.get(l_idx, p_k)
-                    if p_q is not None:
-                        q_idx = torch.matmul(q_idx, p_q)
-                    if p_k is not None:
-                        k_new = torch.matmul(k_new, p_k)
+                    if self.use_fused_proj_append or _mtsa_skip_here:
+                        from hhsa.kernels.fused_projection_append import fused_q_pool_proj_and_k_append
+
+                        d_out_f = int(ic._slots[l_idx].d_idx)
+                        if self._fused_q_idx_buf is None or int(self._fused_q_idx_buf.shape[-1]) != d_out_f or self._fused_q_idx_buf.device != q.device:
+                            self._fused_q_idx_buf = torch.empty((1, 1, d_out_f), device=q.device, dtype=torch.float32)
+                        q_idx, _ = fused_q_pool_proj_and_k_append(
+                            q=q, k=k_in, p_q=p_q, p_k=p_k, inc_cache=ic, l_idx=l_idx,
+                            q_idx_out=self._fused_q_idx_buf, compute_q=(not _mtsa_skip_here),
+                            use_triton=self.use_triton_fast_decode,
+                        )
+                    else:
+                        n_rep_s = hq // hkv
+                        q_idx = q.view(1, hkv, n_rep_s, d).mean(dim=2).reshape(1, 1, hkv * d).float()
+                        k_new = k_in.transpose(1, 2).reshape(1, 1, hkv * d).float()
+                        if p_q is not None:
+                            q_idx = torch.matmul(q_idx, p_q)
+                        if p_k is not None:
+                            k_new = torch.matmul(k_new, p_k)
+                        ic.append_token_graph_safe(l_idx, k_new)
                 else:
                     assert self.indexer_module is not None and inputs.hidden_states is not None
                     q_idx = self.indexer_module.project_q(l_idx, inputs.hidden_states).float()
                     k_new = self.indexer_module.project_k(l_idx, inputs.hidden_states).float()
-                ic.append_token_graph_safe(l_idx, k_new)
+                    ic.append_token_graph_safe(l_idx, k_new)
                 sh_in = self._shared_leader_state[leader_for_me] if (_is_selective_repair_follower and leader_for_me is not None) else None
-                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if (sharing_active and l_idx in set(self.follower_to_leader.values()) and l_idx not in self.dense_exception_layers) else None
+                _needs_sh_out = (
+                    (sharing_active and l_idx in set(self.follower_to_leader.values()))
+                    or (l_idx in self.mtsa_phase1_skip_layers)
+                ) and (l_idx not in self.dense_exception_layers)
+                sh_out = self._shared_leader_state.setdefault(l_idx, {}) if _needs_sh_out else None
 
-            k_budget_g = int(self.max_seq_len) if (l_idx in self.dense_exception_layers) else int(self.policy.k_per_layer.get(l_idx, 512))
-            c_m = 1.0 if (l_idx in self.dense_exception_layers) else self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
+            k_budget_g = int(self.max_seq_len) if (l_idx in self.dense_exception_layers) else int(self.c_budget_by_layer.get(l_idx, self.policy.k_per_layer.get(l_idx, 512)))
+            c_m = 1.0 if (l_idx in self.dense_exception_layers or l_idx in self.c_budget_by_layer) else self.candidate_multiplier_by_layer.get(l_idx, self.candidate_multiplier)
             max_c_cap = max(k_budget_g, int(math.ceil(c_m * k_budget_g)) + self.block_size * 2) + 32
             ws_key = (hkv, d, max_c_cap)
             ws = self._static_workspaces.get(ws_key)
@@ -1101,6 +1125,7 @@ class UniversalSparseAttentionBackend:
                 execution_architecture=self.execution_architecture,
                 routing_engine=self.routing_engine,
                 fused_routing_ws=self._fused_routing_ws,
+                mtsa_skip_routing=bool(l_idx in self.mtsa_active_skip_layers and leader_for_me is None),
                 follower_private_ratio=self.follower_private_ratio,
                 diag_forced_include_blocks=self.diag_forced_include_blocks,
                 diag_forced_exclude_blocks=self.diag_forced_exclude_blocks,

@@ -278,6 +278,10 @@ class UnifiedProductionSession:
         stat_query_proj_by_layer: dict[int, torch.Tensor] | None = None,
         execution_architecture: str = "B0_hierarchical_r1",
         routing_engine: str = "R0_ref",
+        use_fused_proj_append: bool = False,
+        mtsa_phase1_skip_layers: Sequence[int] = (),
+        mtsa_period: int = 1,
+        c_budget_by_layer: Mapping[int, int] | None = None,
         dense_exception_layers: set[int] | None = None,
         learned_exception_layers: set[int] | None = None,
         diag_forced_include_blocks: Sequence[int] = (),
@@ -297,6 +301,10 @@ class UnifiedProductionSession:
         self.stat_query_proj_by_layer = {int(k): v for k, v in (stat_query_proj_by_layer or {}).items()}
         self.execution_architecture = str(execution_architecture)
         self.routing_engine = str(routing_engine)
+        self.use_fused_proj_append = bool(use_fused_proj_append)
+        self.mtsa_phase1_skip_layers: set[int] = set(int(x) for x in mtsa_phase1_skip_layers)
+        self.mtsa_period: int = max(1, int(mtsa_period))
+        self.c_budget_by_layer: dict[int, int] = {int(k): int(v) for k, v in (c_budget_by_layer or {}).items()}
         self.dense_exception_layers: set[int] = set(int(x) for x in (dense_exception_layers or set()))
         self.learned_exception_layers: set[int] = set(int(x) for x in (learned_exception_layers or set()))
         self.diag_forced_include_blocks: tuple[int, ...] = tuple(int(x) for x in diag_forced_include_blocks)
@@ -400,6 +408,10 @@ class UnifiedProductionSession:
         self.bk.stat_query_proj_by_layer = {int(k): v.to(device=self.dev, dtype=torch.float32) for k, v in self.stat_query_proj_by_layer.items()}
         self.bk.execution_architecture = self.execution_architecture
         self.bk.routing_engine = self.routing_engine
+        self.bk.use_fused_proj_append = self.use_fused_proj_append
+        self.bk.mtsa_phase1_skip_layers = set(self.mtsa_phase1_skip_layers)
+        self.bk.mtsa_period = self.mtsa_period
+        self.bk.c_budget_by_layer = dict(self.c_budget_by_layer)
         self.bk.dense_exception_layers = set(self.dense_exception_layers)
         self.bk.learned_exception_layers = set(self.learned_exception_layers)
         self.bk.diag_forced_include_blocks = self.diag_forced_include_blocks

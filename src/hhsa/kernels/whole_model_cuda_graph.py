@@ -79,6 +79,9 @@ class WholeModelHHSAStaticGraphRunner:
         self.static_next_token = torch.zeros((1, 1), device=self.device, dtype=torch.long)
 
         self.graph: Any = None
+        self.graph_phase1: Any = None
+        self.mtsa_period: int = max(1, int(getattr(backend, "mtsa_period", 1)))
+        self._mtsa_phase1_replays: int = 0
         self.captured: bool = False
         self.capture_error: str | None = None
         self._steps_replayed: int = 0
@@ -175,12 +178,33 @@ class WholeModelHHSAStaticGraphRunner:
             torch.cuda.current_stream(self.device).wait_stream(s)
             torch.cuda.synchronize(self.device)
 
+            # Request AM Track D: Phase-0 full-refresh graph + optional Phase-1 MTSA reuse graph sharing SAME pool (`0 MiB` extra)!
+            self.backend.mtsa_active_skip_layers = set()
             g = torch.cuda.CUDAGraph()
             with torch.cuda.graph(g), torch.no_grad():
                 self.static_logits = self._single_graph_step()
+            self.graph = g
+            # If MTSA reuse layers are configured (`mtsa_period >= 2`), capture Phase-1 reuse graph sharing `g.pool()`!
+            skip_p1 = set(getattr(self.backend, "mtsa_phase1_skip_layers", set()) or set())
+            self.mtsa_period = max(1, int(getattr(self.backend, "mtsa_period", 1)))
+            if skip_p1 and self.mtsa_period >= 2:
+                self.backend.mtsa_active_skip_layers = skip_p1
+                # Warmup Phase-1 path once on live side stream before capture
+                with torch.cuda.stream(s), torch.no_grad():
+                    _ = self._single_graph_step()
+                torch.cuda.current_stream(self.device).wait_stream(s)
+                torch.cuda.synchronize(self.device)
+                g1 = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(g1, pool=g.pool()), torch.no_grad():
+                    lg1 = self._single_graph_step()
+                    assert self.static_logits is not None
+                    self.static_logits.copy_(lg1)
+                self.graph_phase1 = g1
+                self.backend.mtsa_active_skip_layers = set()
+            else:
+                self.graph_phase1 = None
             # Graph capture executes once during recording; restore exact prefill state cleanly!
             _restore_all()
-            self.graph = g
             self.captured = True
             self.capture_error = None
             return WholeModelGraphStatus(True, "whole_model_cuda_graph", self.bucket_max_blocks, self.start_pos, None, "cuda")
@@ -207,14 +231,24 @@ class WholeModelHHSAStaticGraphRunner:
             if not (self.captured and self.graph is not None):
                 if require_cuda_graph:
                     raise RuntimeError(f"FAIL-CLOSED Phase D1: Whole-model CUDA Graph not captured ({self.capture_error}); silent eager fallback forbidden!")
-            self.graph.replay()
+            if self.graph_phase1 is not None and self.mtsa_period >= 2 and (self._steps_replayed % self.mtsa_period) != 0:
+                self.graph_phase1.replay()
+                self._mtsa_phase1_replays += 1
+            else:
+                self.graph.replay()
             self._steps_replayed += 1
             assert self.static_logits is not None
             return self.static_logits, self.static_next_token
 
-        # CPU graph-contract step (executes identical branchless device-counter logic!)
+        # CPU graph-contract step (executes identical Phase-0 / Phase-1 MTSA schedule!)
+        skip_p1 = set(getattr(self.backend, "mtsa_phase1_skip_layers", set()) or set())
+        use_p1 = bool(skip_p1 and self.mtsa_period >= 2 and (self._steps_replayed % self.mtsa_period) != 0)
+        self.backend.mtsa_active_skip_layers = skip_p1 if use_p1 else set()
+        if use_p1:
+            self._mtsa_phase1_replays += 1
         with torch.no_grad():
             lg = self._single_graph_step()
+        self.backend.mtsa_active_skip_layers = set()
         assert self.static_logits is not None
         self.static_logits.copy_(lg)
         self._steps_replayed += 1
