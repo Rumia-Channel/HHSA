@@ -1,0 +1,120 @@
+{
+  "triton_used": {
+    "R5b_exact_radix": true,
+    "fused_proj_append": true,
+    "fused_batched_b3b_gqa": true
+  },
+  "max_abs_diff": {
+    "R5b_exact_radix": 0.0,
+    "fused_proj_append": 4e-06,
+    "fused_batched_b3b_gqa": 0.000977
+  },
+  "track_b_direct_profiling_us": {
+    "unfused_38launch_q_k_proj_append_us": 49.432,
+    "q_pool_only_us": 4.107,
+    "q_matmul_only_us": 4.574,
+    "append_token_graph_safe_only_us": 39.76,
+    "fused_1kernel_q_k_proj_append_us": 7.761,
+    "fused_1kernel_k_only_mtsa_reuse_us": 7.517,
+    "net_savings_per_leader_us": 41.671,
+    "max_q_diff": 4e-06,
+    "max_k_int8_diff": 0,
+    "max_scale_diff": 0.0
+  },
+  "track_a_r5b_scaling_grid": {
+    "S4096_C512": {
+      "R5_us": 7.74,
+      "R5b_us": 8.635,
+      "exact_set": true
+    },
+    "S4096_C1024": {
+      "R5_us": 10.382,
+      "R5b_us": 11.034,
+      "exact_set": true
+    },
+    "S4096_C2048": {
+      "R5_us": 7.707,
+      "R5b_us": 8.699,
+      "exact_set": true
+    },
+    "S4096_C4096": {
+      "R5_us": 6.423,
+      "R5b_us": 7.987,
+      "exact_set": true
+    },
+    "S8192_C512": {
+      "R5_us": 15.069,
+      "R5b_us": 13.15,
+      "exact_set": true
+    },
+    "S8192_C1024": {
+      "R5_us": 12.655,
+      "R5b_us": 11.994,
+      "exact_set": true
+    },
+    "S8192_C2048": {
+      "R5_us": 15.175,
+      "R5b_us": 13.023,
+      "exact_set": true
+    },
+    "S8192_C4096": {
+      "R5_us": 7.609,
+      "R5b_us": 8.851,
+      "exact_set": true
+    },
+    "S16384_C512": {
+      "R5_us": 19.906,
+      "R5b_us": 16.385,
+      "exact_set": true
+    },
+    "S16384_C1024": {
+      "R5_us": 24.71,
+      "R5b_us": 20.494,
+      "exact_set": true
+    },
+    "S16384_C2048": {
+      "R5_us": 29.38,
+      "R5b_us": 22.474,
+      "exact_set": true
+    },
+    "S16384_C4096": {
+      "R5_us": 29.397,
+      "R5b_us": 24.548,
+      "exact_set": true
+    },
+    "S32768_C512": {
+      "R5_us": 43.938,
+      "R5b_us": 29.314,
+      "exact_set": true
+    },
+    "S32768_C1024": {
+      "R5_us": 43.986,
+      "R5b_us": 29.361,
+      "exact_set": true
+    },
+    "S32768_C2048": {
+      "R5_us": 43.883,
+      "R5b_us": 29.377,
+      "exact_set": true
+    },
+    "S32768_C4096": {
+      "R5_us": 43.986,
+      "R5b_us": 33.334,
+      "exact_set": true
+    }
+  },
+  "telemetry": {
+    "pid": 333,
+    "process_nvml_used_mib": null,
+    "device_nvml_used_mib": 803.0,
+    "sm_clock_mhz": 1980.0,
+    "mem_clock_mhz": 2619.0,
+    "temp_c": 24.84,
+    "power_w": 116.16
+  },
+  "schema_version": "hhsa_al_v1",
+  "config_sha256": "0b9b222a2c0553ae",
+  "retry_id": "r1",
+  "recorded_utc_epoch": 1798332453.383,
+  "gate_status": "PASSED"
+}

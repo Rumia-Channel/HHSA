@@ -1,0 +1,121 @@
+{
+  "triton_used": {
+    "R5b_exact_radix": true,
+    "fused_proj_append": true,
+    "fused_batched_b3b_gqa": true
+  },
+  "max_abs_diff": {
+    "R5b_exact_radix": 0.0,
+    "fused_proj_append": 0.056879,
+    "fused_batched_b3b_gqa": 0.03125
+  },
+  "track_b_direct_profiling_us": {
+    "unfused_38launch_q_k_proj_append_us": 49.54,
+    "q_pool_only_us": 4.179,
+    "q_matmul_only_us": 4.485,
+    "append_token_graph_safe_only_us": 39.73,
+    "fused_1kernel_q_k_proj_append_us": 7.809,
+    "fused_1kernel_k_only_mtsa_reuse_us": 7.555,
+    "net_savings_per_leader_us": 41.731,
+    "max_q_diff": 0.056879,
+    "max_k_int8_diff": 0,
+    "max_scale_diff": 0.0
+  },
+  "track_a_r5b_scaling_grid": {
+    "S4096_C512": {
+      "R5_us": 7.878,
+      "R5b_us": 8.611,
+      "exact_set": true
+    },
+    "S4096_C1024": {
+      "R5_us": 10.481,
+      "R5b_us": 11.014,
+      "exact_set": true
+    },
+    "S4096_C2048": {
+      "R5_us": 7.775,
+      "R5b_us": 8.766,
+      "exact_set": true
+    },
+    "S4096_C4096": {
+      "R5_us": 6.586,
+      "R5b_us": 7.952,
+      "exact_set": true
+    },
+    "S8192_C512": {
+      "R5_us": 15.322,
+      "R5b_us": 13.051,
+      "exact_set": true
+    },
+    "S8192_C1024": {
+      "R5_us": 12.798,
+      "R5b_us": 11.993,
+      "exact_set": true
+    },
+    "S8192_C2048": {
+      "R5_us": 15.366,
+      "R5b_us": 13.044,
+      "exact_set": true
+    },
+    "S8192_C4096": {
+      "R5_us": 7.858,
+      "R5b_us": 8.795,
+      "exact_set": true
+    },
+    "S16384_C512": {
+      "R5_us": 20.158,
+      "R5b_us": 16.412,
+      "exact_set": true
+    },
+    "S16384_C1024": {
+      "R5_us": 24.994,
+      "R5b_us": 20.522,
+      "exact_set": true
+    },
+    "S16384_C2048": {
+      "R5_us": 29.73,
+      "R5b_us": 22.441,
+      "exact_set": true
+    },
+    "S16384_C4096": {
+      "R5_us": 29.7,
+      "R5b_us": 24.641,
+      "exact_set": true
+    },
+    "S32768_C512": {
+      "R5_us": 44.269,
+      "R5b_us": 29.181,
+      "exact_set": true
+    },
+    "S32768_C1024": {
+      "R5_us": 44.358,
+      "R5b_us": 29.356,
+      "exact_set": true
+    },
+    "S32768_C2048": {
+      "R5_us": 44.382,
+      "R5b_us": 29.383,
+      "exact_set": true
+    },
+    "S32768_C4096": {
+      "R5_us": 44.349,
+      "R5b_us": 33.199,
+      "exact_set": true
+    }
+  },
+  "telemetry": {
+    "pid": 275,
+    "process_nvml_used_mib": null,
+    "device_nvml_used_mib": 803.0,
+    "sm_clock_mhz": 1980.0,
+    "mem_clock_mhz": 2619.0,
+    "temp_c": 25.16,
+    "power_w": 116.11
+  },
+  "schema_version": "hhsa_al_v1",
+  "config_sha256": "0b9b222a2c0553ae",
+  "retry_id": "r0",
+  "recorded_utc_epoch": 1798332350.012,
+  "gate_status": "FAILED",
+  "gate_error": "ValidationGateError: Numerical parity gate FAILED for kernel 'fused_proj_append': max_abs_diff=0.056879 > 0.005"
+}
